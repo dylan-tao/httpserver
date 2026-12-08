@@ -53,16 +53,28 @@ public class FileServerHandler implements HttpHandler {
   int invocation = 1;
 
   public void handle(HttpExchange t) throws IOException {
-    InputStream is = t.getRequestBody();
     Headers map = t.getRequestHeaders();
     Headers rmap = t.getResponseHeaders();
     URI uri = t.getRequestURI();
     String path = uri.getPath();
 
-    is.readAllBytes();
-    is.close();
+    // GET/HEAD never need the body; leave unread bytes to the core drain
+    // path instead of materialising them into a byte[]
+    t.getRequestBody().close();
 
-    File f = new File(docroot, path);
+    String method = t.getRequestMethod();
+    if (!method.equals("GET") && !method.equals("HEAD")) {
+      t.sendResponseHeaders(405, -1);
+      t.close();
+      return;
+    }
+
+    String ctxPath = t.getHttpContext().getPath();
+    String relative = path.startsWith(ctxPath) ? path.substring(ctxPath.length()) : path;
+    while (relative.startsWith("/")) {
+      relative = relative.substring(1);
+    }
+    File f = new File(docroot, relative);
     Path filepath = Files.isSymbolicLink(f.toPath()) ? Files.readSymbolicLink(f.toPath()) : f.toPath();
     f = filepath.toFile();
 
@@ -71,24 +83,25 @@ public class FileServerHandler implements HttpHandler {
       return;
     }
 
-    String fixedrequest = map.getFirst("XFixed");
+    String etag = "\"" + Long.toHexString(f.length()) + "-" + Long.toHexString(f.lastModified()) + "\"";
+    if (etag.equals(map.getFirst("If-None-Match"))) {
+      t.sendResponseHeaders(304, -1);
+      t.close();
+      return;
+    }
+    rmap.set("ETag", etag);
+    rmap.set("Cache-Control", "public, max-age=60");
 
-    String method = t.getRequestMethod();
+    String contentType = path.endsWith(".html") || path.endsWith(".htm") ? "text/html" : "text/plain";
+    rmap.set("Content-type", contentType);
+
     if (method.equals("HEAD")) {
       rmap.set("Content-length", Long.toString(f.length()));
       t.sendResponseHeaders(200, -1);
       t.close();
-    } else if (!method.equals("GET")) {
-      t.sendResponseHeaders(405, -1);
-      t.close();
       return;
     }
 
-    if (path.endsWith(".html") || path.endsWith(".htm")) {
-      rmap.set("Content-type", "text/html");
-    } else {
-      rmap.set("Content-type", "text/plain");
-    }
     if (f.isDirectory()) {
       if (!path.endsWith("/")) {
         moved(t);
@@ -107,14 +120,10 @@ public class FileServerHandler implements HttpHandler {
       p.println("</ul><p><hr>");
       p.flush();
       p.close();
+    } else if (map.getFirst("XFixed") != null) {
+      robaho.net.httpserver.extras.Sendfile.serve(t, f.toPath(), contentType);
     } else {
-      int clen;
-      if (fixedrequest != null) {
-        clen = (int) f.length();
-      } else {
-        clen = 0;
-      }
-      t.sendResponseHeaders(200, clen);
+      t.sendResponseHeaders(200, 0);
       try (OutputStream os = t.getResponseBody(); FileInputStream fis = new FileInputStream(f)) {
         fis.transferTo(os);
       }

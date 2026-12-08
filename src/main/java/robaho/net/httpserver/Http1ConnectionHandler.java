@@ -30,6 +30,17 @@ class Http1ConnectionHandler implements Runnable {
 
   private record UriMemo(String uriStr, URI uri) {}
 
+  private static final String[] COMMON_METHODS = {"GET", "POST", "HEAD", "PUT", "DELETE", "PATCH", "OPTIONS"};
+
+  private static String commonMethod(String requestLine, int space) {
+    for (String method : COMMON_METHODS) {
+      if (space == method.length() && requestLine.regionMatches(0, method, 0, space)) {
+        return method;
+      }
+    }
+    return requestLine.substring(0, space);
+  }
+
   InputStream rawin;
 
   OutputStream rawout;
@@ -169,23 +180,23 @@ class Http1ConnectionHandler implements Runnable {
     if (space == -1) {
       throw new RequestRejectedException(HttpStatus.HTTP_BAD_REQUEST, requestLine, "Bad request line");
     }
-    String method = requestLine.substring(0, space);
+    String method = commonMethod(requestLine, space);
     int start = space + 1;
     space = requestLine.indexOf(' ', start);
     if (space == -1) {
       throw new RequestRejectedException(HttpStatus.HTTP_BAD_REQUEST, requestLine, "Bad request line");
     }
-    String uriStr = requestLine.substring(start, space);
     // reject authority-form ambiguity: "//" can be parsed as an
     // authority component rather than a path (JDK parity)
-    if (uriStr.startsWith("//")) {
+    if (space - start >= 2 && requestLine.charAt(start) == '/' && requestLine.charAt(start + 1) == '/') {
       throw new RequestRejectedException(HttpStatus.HTTP_BAD_REQUEST, requestLine, "Bad request URI");
     }
     URI uri;
     UriMemo m = uriMemo;
-    if (m != null && uriStr.equals(m.uriStr())) {
+    if (m != null && m.uriStr().length() == space - start && requestLine.regionMatches(start, m.uriStr(), 0, space - start)) {
       uri = m.uri();
     } else {
+      String uriStr = requestLine.substring(start, space);
       try {
         uri = new URI(uriStr);
       } catch (URISyntaxException e3) {
@@ -193,9 +204,11 @@ class Http1ConnectionHandler implements Runnable {
       }
       uriMemo = new UriMemo(uriStr, uri);
     }
-    start = space + 1;
-    String version = requestLine.substring(start);
-    if (!"HTTP/1.1".equals(version) && !"HTTP/1.0".equals(version)) {
+    int versionStart = space + 1;
+    int versionLen = requestLine.length() - versionStart;
+    boolean is11 = versionLen == 8 && requestLine.regionMatches(versionStart, "HTTP/1.1", 0, 8);
+    boolean is10 = versionLen == 8 && requestLine.regionMatches(versionStart, "HTTP/1.0", 0, 8);
+    if (!is11 && !is10) {
       // the h2c PRI line was already handled above; anything else
       // is an unsupported protocol version
       throw new RequestRejectedException(HttpStatus.HTTP_VERSION, requestLine, "Unsupported HTTP version");
@@ -246,7 +259,7 @@ class Http1ConnectionHandler implements Runnable {
     if (chdr != null && chdr.equalsIgnoreCase("close")) {
       tx.close = true;
     }
-    if (version.equalsIgnoreCase("http/1.0")) {
+    if (is10) {
       tx.http10 = true;
       if (chdr == null) {
         tx.close = true;

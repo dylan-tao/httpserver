@@ -24,6 +24,13 @@ public class NoSyncBufferedOutputStream extends FilterOutputStream {
    */
   private GatheringByteChannel gather;
 
+  /** reusable writev views: this stream has a single owning writer */
+  private final ByteBuffer[] gatherBuffers = new ByteBuffer[2];
+
+  private ByteBuffer gatherHead;
+
+  private ByteBuffer gatherBody;
+
   /**
    * The internal buffer where data is stored. lazily allocated on the first
    * buffered write (connections that only write large chunks bypass it
@@ -104,12 +111,21 @@ public class NoSyncBufferedOutputStream extends FilterOutputStream {
    * exception either way
    */
   private void gatherPendingPlus(byte[] b, int off, int len) throws IOException {
-    ByteBuffer head = ByteBuffer.wrap(buf, 0, count);
-    ByteBuffer body = ByteBuffer.wrap(b, off, len);
-    ByteBuffer[] bufs = {head, body};
+    if (gatherHead == null || gatherHead.array() != buf) {
+      gatherHead = ByteBuffer.wrap(buf);
+    }
+    gatherHead.clear().limit(count);
+    if (gatherBody == null || gatherBody.array() != b) {
+      gatherBody = ByteBuffer.wrap(b);
+    }
+    gatherBody.clear().limit(off + len).position(off);
+    gatherBuffers[0] = gatherHead;
+    gatherBuffers[1] = gatherBody;
+    ByteBuffer head = gatherHead;
+    ByteBuffer body = gatherBody;
     long parkNanos = 0;
     while (head.hasRemaining() || body.hasRemaining()) {
-      long n = gather.write(bufs);
+      long n = gather.write(gatherBuffers);
       if (n > 0) {
         parkNanos = 0;
         if (!head.hasRemaining()) {

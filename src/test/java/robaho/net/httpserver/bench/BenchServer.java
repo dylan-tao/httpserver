@@ -136,6 +136,23 @@ public class BenchServer {
       }
 
     });
+    // harness-only shutdown endpoint: lets A/B scripts stop the server
+    // without relying on external process termination
+    server.createContext("/__shutdown", ex -> {
+      byte[] body = "bye".getBytes(StandardCharsets.UTF_8);
+      ex.sendResponseHeaders(200, body.length);
+      try (OutputStream os = ex.getResponseBody()) {
+        os.write(body);
+      }
+      new Thread(() -> {
+        try {
+          Thread.sleep(200);
+        } catch (InterruptedException ignored) {
+          Thread.currentThread().interrupt();
+        }
+        System.exit(0);
+      }).start();
+    });
     // virtual-thread-per-task: this server's blocking model parks a thread
     // per keep-alive connection, so platform threads cap concurrency
     server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());

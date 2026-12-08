@@ -86,11 +86,11 @@ class Http2ExchangeImpl extends HttpsExchange implements AuthFilter.PrincipalExc
     // 204 (h1 suppresses it for the same codes; the body suppression
     // alone was only half the parity)
     if (responseLength > 0 && rCode != 204 && rCode != 304 && (rCode < 100 || rCode >= 200)) {
-      response.set("Content-length", Long.toString(responseLength));
+      response.set("Content-length", ExchangeImpl.contentLengthString(responseLength));
     }
     // 0: no body, no chunked encoding in h2; -1: no data will be sent,
     // END_STREAM is set via closeStream below
-    response.set(":status", Long.toString(rCode));
+    response.set(":status", ExchangeImpl.statusCodeString(rCode));
     // h1/h2 parity: h1 sends Date for every non-1xx response (RFC 9110
     // 6.5.1 SHOULD) and skips informational ones - match that here.
     // HPACK has 'date' in its static table so encoding is cheap

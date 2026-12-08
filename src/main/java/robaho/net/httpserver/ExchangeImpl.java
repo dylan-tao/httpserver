@@ -192,6 +192,8 @@ class ExchangeImpl {
       uos.close();
     } catch (IOException e) {
       connection.close();
+    } finally {
+      connection.returnPlaceholder(uosOrig);
     }
   }
 
@@ -256,7 +258,7 @@ class ExchangeImpl {
      * }
      */
     if (uos == null) {
-      uosOrig = new PlaceholderOutputStream(null);
+      uosOrig = connection.borrowPlaceholder();
       uos = uosOrig;
     }
     return uos;
@@ -439,8 +441,19 @@ class ExchangeImpl {
     }
   }
 
-  private static String contentLengthString(long len) {
+  static String contentLengthString(long len) {
     return len >= 0 && len < SMALL_LENGTHS.length ? SMALL_LENGTHS[(int) len] : Long.toString(len);
+  }
+
+  private static final String[] STATUS_CODES = new String[600];
+  static {
+    for (int i = 0; i < STATUS_CODES.length; i++) {
+      STATUS_CODES[i] = Integer.toString(i);
+    }
+  }
+
+  static String statusCodeString(int code) {
+    return code >= 0 && code < STATUS_CODES.length ? STATUS_CODES[code] : Integer.toString(code);
   }
 
   private static final byte[] STATUS_101 = "HTTP/1.1 101 Switching Protocols\r\n".getBytes(ISO_CHARSET);
@@ -522,22 +535,22 @@ class ExchangeImpl {
     System.arraycopy(statusLine, 0, buf, pos, statusLine.length);
     pos += statusLine.length;
     if (map instanceof robaho.net.httpserver.internal.OptimizedHeaders optimized) {
-      // fast path: raw scan of the parallel arrays, no entrySet
-      // wrappers. values were validated by getTotal's validation pass
-      final int[] posRef = {pos};
-      optimized.forEachRaw((key, raw) -> {
+      // fast path: raw scan of the parallel arrays, no entrySet wrappers
+      // and no BiConsumer/int[] capture. values were validated by getTotal
+      for (int i = 0; i < optimized.rawCapacity(); i++) {
+        String key = optimized.rawKeyAt(i);
+        Object raw = optimized.rawValueAt(i);
+        if (key == null || raw == null) {
+          continue;
+        }
         if (raw instanceof String single) {
-          posRef[0] = writeHeaderLine(buf, posRef[0], key, single);
+          pos = writeHeaderLine(buf, pos, key, single);
         } else if (raw instanceof List<?> list) {
-          // indexed loop: an enhanced-for would allocate an
-          // Iterator per multi-valued header per response pass
-          // (this loop runs twice - validation and write)
           for (int li = 0; li < list.size(); li++) {
-            posRef[0] = writeHeaderLine(buf, posRef[0], key, (String) list.get(li));
+            pos = writeHeaderLine(buf, pos, key, (String) list.get(li));
           }
         }
-      });
-      pos = posRef[0];
+      }
     } else {
       for (Map.Entry<String, List<String>> entry : map.entrySet()) {
         String key = entry.getKey();
@@ -585,25 +598,26 @@ class ExchangeImpl {
 
   private static int getTotal(byte[] statusLine, Headers map) throws IOException {
     if (map instanceof robaho.net.httpserver.internal.OptimizedHeaders optimized) {
-      // fast path: raw scan of the parallel arrays, no entrySet
-      // wrapper allocations (SimpleEntry + ArrayList per header).
-      // validation first (BiConsumers cannot throw checked
-      // exceptions), then a pure counting pass
+      // fast path: raw scan of the parallel arrays, no entrySet wrappers
+      // and no BiConsumer/int[] capture. validate first, then count
       validateResponseHeaderValues(optimized);
-      final int[] totalRef = {statusLine.length + 2}; // trailing CRLF
-      optimized.forEachRaw((key, raw) -> {
+      int total = statusLine.length + 2; // trailing CRLF
+      for (int i = 0; i < optimized.rawCapacity(); i++) {
+        String key = optimized.rawKeyAt(i);
+        Object raw = optimized.rawValueAt(i);
+        if (key == null || raw == null) {
+          continue;
+        }
         int keyLen = key.length();
         if (raw instanceof String single) {
-          totalRef[0] += keyLen + 2 + single.length() + 2;
+          total += keyLen + 2 + single.length() + 2;
         } else if (raw instanceof List<?> list) {
           for (int li = 0; li < list.size(); li++) {
-            // nulls were rejected by validation; toString is the
-            // same value the generic path writes
-            totalRef[0] += keyLen + 2 + ((String) list.get(li)).length() + 2;
+            total += keyLen + 2 + ((String) list.get(li)).length() + 2;
           }
         }
-      });
-      return totalRef[0];
+      }
+      return total;
     }
     int total = statusLine.length + 2; // trailing CRLF
     for (Map.Entry<String, List<String>> entry : map.entrySet()) {
@@ -620,34 +634,29 @@ class ExchangeImpl {
    * and the null-value contract), walking the raw storage directly
    */
   private static void validateResponseHeaderValues(robaho.net.httpserver.internal.OptimizedHeaders headers) throws IOException {
-    // a lambda cannot throw a checked exception, so the scan collects the
-    // first violation and this method throws after the pass
-    var violation = new String[2];
-    headers.forEachRaw((key, raw) -> {
-      if (violation[0] != null) {
-        return;
+    for (int i = 0; i < headers.rawCapacity(); i++) {
+      String key = headers.rawKeyAt(i);
+      Object raw = headers.rawValueAt(i);
+      if (key == null || raw == null) {
+        continue;
       }
       if (raw instanceof String single) {
         if (single.indexOf('\r') >= 0 || single.indexOf('\n') >= 0) {
-          violation[0] = key;
+          throw new IOException("illegal response header value for " + key);
         }
       } else if (raw instanceof List<?> list) {
         for (int li = 0; li < list.size(); li++) {
           String v = (String) list.get(li);
           if (v == null || v.indexOf('\r') >= 0 || v.indexOf('\n') >= 0) {
-            violation[0] = key;
-            break;
+            throw new IOException("illegal response header value for " + key);
           }
         }
       } else {
         // the NULL_VALUE marker: a null stored through the lenient
         // mutation paths (or merged from a reflectively swapped map
         // carrying [null]) - illegal as a response header value
-        violation[0] = key;
+        throw new IOException("illegal response header value for " + key);
       }
-    });
-    if (violation[0] != null) {
-      throw new IOException("illegal response header value for " + violation[0]);
     }
   }
 

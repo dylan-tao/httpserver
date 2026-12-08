@@ -96,6 +96,22 @@ public class SimpleFileServer {
 
         HttpContext c3 = server.createContext("/", h3);
 
+        // harness-only shutdown endpoint for A/B benchmarks
+        server.createContext("/__shutdown", ex -> {
+            byte[] body = "bye".getBytes();
+            ex.sendResponseHeaders(200, body.length);
+            try (OutputStream os = ex.getResponseBody()) {
+                os.write(body);
+            }
+            new Thread(() -> {
+                try {
+                    Thread.sleep(200);
+                } catch (InterruptedException ignored) {
+                    Thread.currentThread().interrupt();
+                }
+                System.exit(0);
+            }).start();
+        });
 
         server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
         // server.setExecutor(Executors.newFixedThreadPool(8));

@@ -121,6 +121,9 @@ public class Http2Connection {
   private final java.util.ArrayList<robaho.net.httpserver.http2.hpack.Http2HeaderField> rawFieldsScratch =
       new java.util.ArrayList<>(8);
 
+  /** reader-thread scratch for multi-fragment header block assembly */
+  private byte[] decodedHeaderBlockScratch;
+
   /**
    * count of writer threads parked in the in-loop flow-control park (the
    * connection-window park site). lets the connection-level WINDOW_UPDATE
@@ -425,7 +428,8 @@ public class Http2Connection {
    * simply ignored
    */
   private void completeTrailer(Http2Stream stream, boolean endStream) throws Http2Exception {
-    hpack.decodeFieldSegments(BinaryCodec.concat(headerBlockFragments));
+    decodedHeaderBlockScratch = BinaryCodec.concat(headerBlockFragments, decodedHeaderBlockScratch);
+    hpack.decodeFieldSegments(decodedHeaderBlockScratch);
     headerBlockFragments.clear();
     headerBlockBytes = 0;
     pendingTrailerEndStream = false;
@@ -788,7 +792,8 @@ public class Http2Connection {
           continue;
         }
         peakConcurrentStreams = Math.max(peakConcurrentStreams, currentSize);
-        byte[] headerBlock = BinaryCodec.concat(headerBlockFragments);
+        decodedHeaderBlockScratch = BinaryCodec.concat(headerBlockFragments, decodedHeaderBlockScratch);
+        byte[] headerBlock = decodedHeaderBlockScratch;
         // decode into the raw scratch, then run the per-field
         // validation by adding through HeaderFieldList (decodeInto
         // appends raw: bypassing addHeaderField skips the

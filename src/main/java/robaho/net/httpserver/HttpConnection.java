@@ -50,6 +50,9 @@ class HttpConnection implements robaho.net.httpserver.internal.Http2ConnectionHa
 
   private static final Logger logger = System.getLogger("robaho.net.httpserver");
 
+  /** per-owner-thread drain scratch: close paths never share the same byte[] */
+  private static final ThreadLocal<byte[]> DRAIN_SCRATCH = ThreadLocal.withInitial(() -> new byte[8192]);
+
   HttpContextImpl context;
 
   /* low level stream that sits directly over channel */
@@ -73,6 +76,9 @@ class HttpConnection implements robaho.net.httpserver.internal.Http2ConnectionHa
    * allocation so a huge-header application cannot pin memory
    */
   byte[] headerScratch;
+
+  /** single-use-per-response wrapper, reset and reused on the same connection VT */
+  private PlaceholderOutputStream placeholderOutputStream;
 
   /**
    * pre-encoded ISO-8859-1 bytes of response header names already
@@ -301,6 +307,26 @@ class HttpConnection implements robaho.net.httpserver.internal.Http2ConnectionHa
    */
   void setHeaderScratch(byte[] head) { headerScratch = head; }
 
+  /** borrow a reset response-body placeholder (single writer per connection) */
+  PlaceholderOutputStream borrowPlaceholder() {
+    PlaceholderOutputStream p = placeholderOutputStream;
+    if (p == null) {
+      return new PlaceholderOutputStream(null);
+    }
+    placeholderOutputStream = null;
+    p.setWrappedStream(null);
+    return p;
+  }
+
+  /** return a closed placeholder for the next response on this connection */
+  void returnPlaceholder(PlaceholderOutputStream p) {
+    if (p != null) {
+      // keep wrapped as-is until borrow(): a handler that writes after
+      // close still hits the closed stream instead of the next response
+      placeholderOutputStream = p;
+    }
+  }
+
   /**
    * true when pipelined request bytes are already buffered and waiting:
    * lets response completion defer its flush so a pipelined batch
@@ -466,7 +492,7 @@ class HttpConnection implements robaho.net.httpserver.internal.Http2ConnectionHa
           long drainDeadline = System.currentTimeMillis() + 250;
           socket.setSoTimeout(50);
           var raw = socket.getInputStream();
-          byte[] scratch = new byte[8192];
+          byte[] scratch = DRAIN_SCRATCH.get();
           while (raw.read(scratch) != -1) {
             if (System.currentTimeMillis() >= drainDeadline) {
               break;

@@ -36,9 +36,13 @@ class ContextList {
 
   private final List<HttpContextImpl> list = new CopyOnWriteArrayList<>();
 
-  private final Map<CacheKey, HttpContextImpl> cache = new ConcurrentHashMap<>();
+  private final Map<Long, CacheEntry> cache = new ConcurrentHashMap<>();
 
-  private record CacheKey(String protocol, String path) {}
+  private record CacheEntry(String protocol, String path, HttpContextImpl ctx) {}
+
+  private static long cacheKey(String protocol, String path) {
+    return ((long) protocol.hashCode() << 32) ^ (path.hashCode() & 0xffffffffL);
+  }
 
   /**
    * serializes add/remove against each other (rare admin operations).
@@ -80,11 +84,12 @@ class ContextList {
    * Context with longest prefix matches (currently case-sensitive)
    */
   HttpContextImpl findContext(String protocol, String path) {
-    CacheKey key = new CacheKey(protocol, path);
-    var ctx = cache.get(key);
-    if (ctx != null)
-      return ctx;
-    ctx = findContext(protocol, path, false);
+    long key = cacheKey(protocol, path);
+    CacheEntry entry = cache.get(key);
+    if (entry != null && entry.protocol().equals(protocol) && entry.path().equals(path)) {
+      return entry.ctx();
+    }
+    var ctx = findContext(protocol, path, false);
     // only cache exact matches, otherwise path parameters will
     // explode memory
     if (ctx != null && ctx.getPath().equals(path)) {
@@ -98,7 +103,7 @@ class ContextList {
       lock.lock();
       try {
         if (list.contains(ctx)) {
-          cache.put(key, ctx);
+          cache.put(key, new CacheEntry(protocol, path, ctx));
         }
       } finally {
         lock.unlock();
@@ -138,7 +143,7 @@ class ContextList {
       }
       list.remove(ctx);
       // invalidate cached lookups pointing at the removed context
-      cache.values().removeIf(c -> c == ctx);
+      cache.values().removeIf(e -> e.ctx() == ctx);
     } finally {
       lock.unlock();
     }
@@ -151,7 +156,7 @@ class ContextList {
         if (ctx.equals(context)) {
           list.remove(ctx);
           // invalidate cached lookups pointing at the removed context
-          cache.values().removeIf(c -> c == context);
+          cache.values().removeIf(e -> e.ctx() == context);
           return;
         }
       }

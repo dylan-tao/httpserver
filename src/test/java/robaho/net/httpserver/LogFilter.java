@@ -31,7 +31,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.time.format.DateTimeFormatter;
 
 public class LogFilter extends Filter {
@@ -40,9 +40,29 @@ public class LogFilter extends Filter {
 
   DateTimeFormatter df;
 
+  private volatile long lastSecond = -1;
+
+  private volatile String timestamp = "";
+
   public LogFilter(File file) throws IOException {
     ps = new PrintStream(new BufferedOutputStream(new FileOutputStream(file)));
-    df = DateTimeFormatter.ISO_DATE_TIME;
+    df = DateTimeFormatter.ISO_INSTANT;
+  }
+
+  private String timestamp() {
+    long second = System.currentTimeMillis() / 1000;
+    if (lastSecond == second) {
+      return timestamp;
+    }
+    synchronized (this) {
+      if (lastSecond != second) {
+        StringBuilder sb = new StringBuilder(32);
+        df.formatTo(Instant.ofEpochSecond(second), sb);
+        timestamp = sb.toString();
+        lastSecond = second;
+      }
+      return timestamp;
+    }
   }
 
   /**
@@ -50,8 +70,8 @@ public class LogFilter extends Filter {
    */
   public void doFilter(HttpExchange t, Filter.Chain chain) throws IOException {
     chain.doFilter(t);
-    StringBuilder sb = new StringBuilder();
-    df.formatTo(LocalDateTime.now(), sb);
+    StringBuilder sb = new StringBuilder(128);
+    sb.append(timestamp());
     sb.append(" ");
     sb.append(t.getRequestMethod());
     sb.append(" ");
@@ -69,6 +89,8 @@ public class LogFilter extends Filter {
     return "Request logger";
   }
 
-  public void destroy(HttpContext c) {}
+  public void destroy(HttpContext c) {
+    ps.close();
+  }
 
 }

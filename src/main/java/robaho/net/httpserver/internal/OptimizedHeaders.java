@@ -582,6 +582,19 @@ public class OptimizedHeaders extends Headers {
     map.forEach((k, v) -> action.accept(k, v));
   }
 
+  /** allocation-free cursor over live raw entries */
+  public int rawCapacity() {
+    return map.rawCapacity();
+  }
+
+  public String rawKeyAt(int index) {
+    return map.rawKeyAt(index);
+  }
+
+  public Object rawValueAt(int index) {
+    return map.rawValueAt(index);
+  }
+
   /**
    * copy entries into a JDK Headers without the entrySet()/forEach()
    * wrapper allocations: putAll() iterated wrappers (SimpleEntry +

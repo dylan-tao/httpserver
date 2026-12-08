@@ -94,6 +94,14 @@ public class BinaryCodec {
    * as-is (no copy)
    */
   public static byte[] concat(List<byte[]> blocks) {
+    return concat(blocks, null);
+  }
+
+  /**
+   * concatenate into {@code scratch} when it is large enough; the caller
+   * keeps ownership of the returned array and may reuse it next block.
+   */
+  public static byte[] concat(List<byte[]> blocks, byte[] scratch) {
     if (blocks.isEmpty()) {
       return EMPTY;
     }
@@ -104,7 +112,7 @@ public class BinaryCodec {
     for (byte[] block : blocks) {
       totalLength += block.length;
     }
-    byte[] combined = new byte[totalLength];
+    byte[] combined = scratch != null && scratch.length >= totalLength ? scratch : new byte[totalLength];
     int offset = 0;
     for (byte[] block : blocks) {
       System.arraycopy(block, 0, combined, offset, block.length);

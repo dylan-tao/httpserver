@@ -1,0 +1,146 @@
+#!/usr/bin/env python3
+"""Small keep-alive load probe with RSS/CPU sampling (no external deps)."""
+
+import argparse
+import concurrent.futures
+import http.client
+import json
+import os
+import statistics
+import subprocess
+import threading
+import time
+from urllib.parse import urlsplit
+
+
+def sample_process(pid, stop, samples):
+    while not stop.is_set():
+        try:
+            out = subprocess.check_output(
+                ["ps", "-o", "rss=,%cpu=", "-p", str(pid)], text=True
+            ).strip()
+            rss_kb, cpu = out.split()
+            samples.append((float(rss_kb) / 1024.0, float(cpu)))
+        except Exception:
+            pass
+        stop.wait(1.0)
+
+
+def request_once(conn, method, path, headers):
+    headers = dict(headers)
+    headers["Connection"] = "keep-alive"
+    conn.request(method, path, headers=headers)
+    resp = conn.getresponse()
+    while True:
+        chunk = resp.read(65536)
+        if not chunk:
+            break
+    return resp.status
+
+
+def worker(url, seconds, warmup, results, stop, headers):
+    parts = urlsplit(url)
+    host, port = parts.hostname, parts.port or 80
+    path = parts.path or "/"
+    if parts.query:
+        path += "?" + parts.query
+    conn = http.client.HTTPConnection(host, port, timeout=10)
+    deadline = time.perf_counter() + warmup + seconds
+    warmup_end = time.perf_counter() + warmup
+    ok = 0
+    errors = 0
+    latencies = []
+    while time.perf_counter() < deadline:
+        t0 = time.perf_counter()
+        try:
+            status = request_once(conn, "GET", path, headers)
+            if status != 200:
+                errors += 1
+            elif t0 < warmup_end:
+                pass
+            else:
+                ok += 1
+                latencies.append((time.perf_counter() - t0) * 1000.0)
+        except Exception:
+            errors += 1
+            try:
+                conn.close()
+            except Exception:
+                pass
+            conn = http.client.HTTPConnection(host, port, timeout=10)
+    try:
+        conn.close()
+    except Exception:
+        pass
+    results.append((ok, errors, latencies))
+
+
+def percentile(values, p):
+    if not values:
+        return 0.0
+    s = sorted(values)
+    k = min(len(s) - 1, int(len(s) * p))
+    return round(s[k], 3)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--url", required=True)
+    ap.add_argument("--seconds", type=float, default=10)
+    ap.add_argument("--warmup", type=float, default=2)
+    ap.add_argument("--concurrency", type=int, default=16)
+    ap.add_argument("--pid", type=int, default=0)
+    ap.add_argument("--label", default="probe")
+    ap.add_argument("--header", action="append", default=[], metavar="K:V")
+    args = ap.parse_args()
+
+    headers = {}
+    for item in args.header:
+        key, value = item.split(":", 1)
+        headers[key.strip()] = value.strip()
+
+    results = []
+    samples = []
+    stop = threading.Event()
+    sampler = None
+    if args.pid:
+        sampler = threading.Thread(
+            target=sample_process, args=(args.pid, stop, samples), daemon=True
+        )
+        sampler.start()
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=args.concurrency) as pool:
+        futures = [
+            pool.submit(worker, args.url, args.seconds, args.warmup, results, stop, headers)
+            for _ in range(args.concurrency)
+        ]
+        for f in futures:
+            f.result()
+
+    stop.set()
+    if sampler:
+        sampler.join(timeout=2)
+
+    total_ok = sum(r[0] for r in results)
+    total_err = sum(r[1] for r in results)
+    all_lat = [x for r in results for x in r[2]]
+    rss = round(sum(s[0] for s in samples) / len(samples), 2) if samples else None
+    cpu = round(sum(s[1] for s in samples) / len(samples), 2) if samples else None
+    print(json.dumps({
+        "label": args.label,
+        "url": args.url,
+        "seconds": args.seconds,
+        "concurrency": args.concurrency,
+        "requests": total_ok,
+        "rps": round(total_ok / args.seconds, 1),
+        "errors": total_err,
+        "p50_ms": percentile(all_lat, 0.50),
+        "p95_ms": percentile(all_lat, 0.95),
+        "p99_ms": percentile(all_lat, 0.99),
+        "avg_rss_mb": rss,
+        "avg_cpu_pct": cpu,
+    }, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()

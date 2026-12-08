@@ -383,8 +383,8 @@ public class HPackContext {
         if (v instanceof String single) {
           fields.appendField(lower, single);
         } else if (v instanceof List<?> values) {
-          for (String value : (List<String>) values) {
-            fields.appendField(lower, value);
+          for (int vi = 0; vi < values.size(); vi++) {
+            fields.appendField(lower, (String) values.get(vi));
           }
         }
         // v == OptimizedHeaders' NULL_VALUE marker (a single null

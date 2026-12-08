@@ -4,6 +4,8 @@ on:
   push:
     branches: [ main ]
   pull_request:
+  schedule:
+    - cron: '17 3 * * *'
 
 jobs:
   build:
@@ -16,6 +18,48 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: maven
-      - name: Build and test
-        # package (not just test) so the sources/javadoc jars are validated too
-        run: mvn -B -ntp package
+      - name: Build and verify
+        # verify (not just package) so PMD/SpotBugs run as quality gates
+        run: mvn -B -ntp verify
+
+  perf-baseline:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - name: Build
+        run: mvn -B -ntp -DskipTests package
+      - name: Run baseline probes
+        run: |
+          nohup "$JAVA_HOME/bin/java" \
+            -XX:+UseCompactObjectHeaders -XX:MaxRAMPercentage=50 \
+            -Drobaho.net.httpserver.http2OverNonSSL=true \
+            -Drobaho.net.httpserver.maxRequestBodySize=1048576 \
+            -cp target/classes:target/test-classes \
+            robaho.net.httpserver.bench.BenchServer 18081 > bench.log 2>&1 &
+          PID=$!
+          for i in $(seq 1 10); do
+            curl -fsS http://127.0.0.1:18081/hello -o /dev/null && break
+            sleep 1
+          done
+          python3 src/test/bench/perf_probe.py --url http://127.0.0.1:18081/hello \
+            --seconds 8 --warmup 2 --concurrency 16 --pid "$PID" --label nightly-hello | tee hello-probe.json
+          python3 src/test/bench/perf_probe.py --url http://127.0.0.1:18081/bulk64k \
+            --seconds 8 --warmup 2 --concurrency 16 --pid "$PID" --label nightly-bulk64k | tee bulk64k-probe.json
+          python3 src/test/bench/perf_probe.py --url http://127.0.0.1:18081/sendfile \
+            --seconds 8 --warmup 2 --concurrency 8 --pid "$PID" --label nightly-sendfile | tee sendfile-probe.json
+          curl -fsS http://127.0.0.1:18081/__shutdown || true
+          wait "$PID" || true
+      - name: Upload baseline
+        uses: actions/upload-artifact@v4
+        with:
+          name: perf-baseline
+          path: |
+            *-probe.json
+            bench.log

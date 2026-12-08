@@ -80,7 +80,19 @@ class Request {
 
     requestLine = readRequestLine();
     int lastSpace = requestLine.lastIndexOf(' ');
-    protocol = lastSpace >= 0 ? requestLine.substring(lastSpace + 1) : "";
+    if (lastSpace < 0) {
+      protocol = "";
+    } else {
+      int start = lastSpace + 1;
+      int len = requestLine.length() - start;
+      if (len == 8 && requestLine.regionMatches(start, "HTTP/1.1", 0, 8)) {
+        protocol = "HTTP/1.1";
+      } else if (len == 8 && requestLine.regionMatches(start, "HTTP/1.0", 0, 8)) {
+        protocol = "HTTP/1.0";
+      } else {
+        protocol = requestLine.substring(start);
+      }
+    }
   }
 
   public InputStream inputStream() {

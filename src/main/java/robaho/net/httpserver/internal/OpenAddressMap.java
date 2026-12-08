@@ -149,6 +149,19 @@ public class OpenAddressMap<K, V> {
     used = 0;
   }
 
+  /** direct contiguous-array access: lets hot callers avoid BiConsumer lambdas */
+  public int rawCapacity() {
+    return keys.length;
+  }
+
+  public K rawKeyAt(int index) {
+    return (K) keys[index];
+  }
+
+  public V rawValueAt(int index) {
+    return (V) values[index];
+  }
+
   public void forEach(BiConsumer<K, V> action) {
     for (int i = 0; i < keys.length; i++) {
       if (keys[i] != null && values[i] != null) {
