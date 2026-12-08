@@ -71,6 +71,29 @@ public abstract class WebSocket {
    */
   private long continuousBytes;
 
+  /**
+   * cap on the number of fragments aggregated into one message (audit W13,
+   * 2026-11-20, residual2026-11-23): the byte cap alone bounded the payload
+   * but not the object count - a 1-byte x 4M-fragment flood stayed under the
+   * 4MB byte cap while retaining ~330MB of WebSocketFrame objects on one
+   * connection. the count cap is DERIVED, not fixed: a fixed 1024 rejected
+   * legitimate fine-grained fragmenting (a 4MB message in 2KB fragments is
+   * 2048 frames and tripped at ~2MB). the flood bound only needs the
+   * product of count x minimum-fragment-size to exceed the byte cap, so
+   * the count cap is {@code maxMessageSize / MIN_FRAGMENT_BYTES} (a
+   * fragment smaller than this is 99% overhead - the flood shape itself),
+   * floored at 1024 and capped at 1M
+   */
+  private static final int MIN_FRAGMENT_BYTES = 64;
+
+  private static final int ABS_MAX_FRAGMENTS = 1024 * 1024;
+
+  /** package-private: the fragment-limit regression test sends exactly this many frames */
+  static int maxFragments() {
+    long derived = (long) Math.ceil(ServerConfig.getMaxWebSocketMessageSize() / (double) MIN_FRAGMENT_BYTES);
+    return (int) Math.max(1024, Math.min(derived, ABS_MAX_FRAGMENTS));
+  }
+
   /** package-private: BufferedWebSocket's send guard reads it */
   volatile WebSocketLifecycle state = WebSocketLifecycle.UNCONNECTED;
 
@@ -317,21 +340,40 @@ public abstract class WebSocket {
       } catch (IOException expected) {}
     }
     this.state = WebSocketLifecycle.CLOSED;
+    // subclass hook AFTER the CLOSED store: BufferedWebSocket's drain task
+    // is on its way out by now, so frames stranded between sendFrame's
+    // CLOSED check and its enqueue have no consumer left - their queue
+    // accounting must be reclaimed here (re-audit E5 residual). runs under
+    // the lock; the default is a no-op
+    afterClosed();
     onClose(code, reason, initiatedByRemote);
   }
+
+  /**
+   * subclass hook invoked under the lock immediately after the once-only
+   * CLOSED transition: last-chance cleanup for resources whose owners may
+   * still be racing with the close. the default is a no-op
+   */
+  void afterClosed() {}
 
   // --------------------------------IO--------------------------------------
 
   private void handleCloseFrame(WebSocketFrame frame) throws IOException {
     CloseCode code = CloseCode.NormalClosure;
     String reason = "";
-    if (frame instanceof CloseFrame) {
-      code = ((CloseFrame) frame).getCloseCode();
-      reason = ((CloseFrame) frame).getCloseReason();
+    int rawCode = -1;
+    if (frame instanceof CloseFrame close) {
+      code = close.getCloseCode();
+      reason = close.getCloseReason();
+      rawCode = close.getRawCode();
     }
-    // a received code that can never legally appear on the wire is a
-    // protocol violation: answer with 1002, not an echo (RFC 6455 7.4.1)
-    if (code != null && sanitizeCloseCode(code) == null) {
+    // a received code that can never legally appear on the wire (RFC 6455
+    // 7.4.1: 1005/1006/1015 and the unassigned 1016-2999) is a protocol
+    // violation: answer with 1002, not a codeless close. the RAW wire
+    // value decides - the enum mapping is null for every unmapped value,
+    // which cannot distinguish an illegal code from a legal private-use
+    // one (3000-4999, which surface codeless by the tested design)
+    if (rawCode == 1005 || rawCode == 1006 || rawCode == 1015 || (rawCode >= 1016 && rawCode < 3000)) {
       code = CloseCode.ProtocolError;
       reason = "invalid close code in close frame";
     }
@@ -370,6 +412,7 @@ public abstract class WebSocket {
       if (this.continuousOpCode == null) {
         throw new WebSocketException(CloseCode.ProtocolError, "Continuous frame sequence was not started.");
       }
+      checkFragmentCount();
       checkMessageSize(frame);
       this.continuousBytes += frame.getBinaryPayload().length;
       this.continuousFrames.add(frame);
@@ -393,9 +436,17 @@ public abstract class WebSocket {
       throw new WebSocketException(CloseCode.ProtocolError, "Continuous frame sequence was not started.");
     } else {
       // Intermediate
+      checkFragmentCount();
       checkMessageSize(frame);
       this.continuousBytes += frame.getBinaryPayload().length;
       this.continuousFrames.add(frame);
+    }
+  }
+
+  /** reject a fragment flood: see maxFragments() */
+  private void checkFragmentCount() throws WebSocketException {
+    if (continuousFrames.size() >= maxFragments()) {
+      throw new WebSocketException(CloseCode.MessageTooBig, "fragmented message exceeds " + maxFragments() + " fragments");
     }
   }
 
@@ -420,6 +471,11 @@ public abstract class WebSocket {
     } else if (this.continuousOpCode != null) {
       throw new WebSocketException(CloseCode.ProtocolError, "Continuous frame sequence not completed.");
     } else if (frame.getOpCode() == OpCode.Text || frame.getOpCode() == OpCode.Binary) {
+      // a single unfragmented frame skips handleFrameFragment entirely, so
+      // its message-size check must be repeated here: with a configured
+      // message cap below the frame cap, one big frame bypassed the
+      // message-size enforcement (audit W13)
+      checkMessageSize(frame);
       onMessage(frame);
     } else {
       throw new WebSocketException(CloseCode.ProtocolError, "Non control or continuous frame expected.");

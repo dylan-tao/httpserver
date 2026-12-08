@@ -5,7 +5,6 @@ import robaho.net.httpserver.internal.NoSyncBufferedOutputStream;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -83,6 +82,18 @@ public class MultipartFormParser {
     }
   }
 
+  /**
+   * release a path the abort cleanup already deleted (re-audit E4 residual):
+   * frees the tracking slot so cumulative aborts cannot exhaust the
+   * shutdown-hook backstop. removes BEFORE decrementing: a path that was
+   * never offered (over the cap at track time) never held a slot
+   */
+  private static void untrackForExitCleanup(Path p) {
+    if (CREATED_FILES.remove(p)) {
+      trackedFileCount.decrementAndGet();
+    }
+  }
+
   private record PartMetadata(String contentType, String name, String filename) {
 
   }
@@ -104,15 +115,50 @@ public class MultipartFormParser {
     // the LeftOver lock across single-byte reads, so it follows the same
     // sizing knob as the connection buffers
     is = new NoSyncBufferedInputStream(is, robaho.net.httpserver.ServerConfig.bufferSize());
+    // every byte of the body - the preamble scan, part headers, and part
+    // data - counts against the total cap (audit E4): the old accounting
+    // covered only part DATA, so a boundary-less or header-heavy body
+    // streamed unbounded preamble/header bytes while never tripping the cap
+    is = new BoundedInputStream(is, MAX_TOTAL_BYTES);
 
     Map<String, List<Part>> results = new HashMap<>();
-    // part count and total data caps: the per-field cap was bypassable
-    // by splitting into many parts (100 x 1MB fields OOM'd a 64MB heap)
+    // files this parse already created: an aborted parse never returns
+    // results, so its files are nobody's responsibility - they are deleted
+    // on the way out (the exit-hook tracking stays as a backstop for
+    // files created before the cleanup existed, and for crashes)
+    java.util.List<Path> created = new java.util.ArrayList<>();
+    // part count cap: the per-field cap was bypassable by splitting into
+    // many parts (100 x 1MB fields OOM'd a 64MB heap)
     int maxParts = MAX_PARTS;
-    long maxTotal = MAX_TOTAL_BYTES;
-    long totalBytes = 0;
-    int partCount = 0;
 
+    try {
+      return parseBody(charset, boundary, is, results, created, storage, maxParts);
+    } catch (IOException | RuntimeException | Error t) {
+      // an aborted parse (truncation, the part-count cap, the total-bytes
+      // cap, an IO error) must not leave its already-created files on disk
+      // for the shutdown hook - repeated abuse piled them up until disk
+      // exhaustion (the E4 audit finding). the multicatch rethrows the
+      // original (precise rethrow keeps the declared IOException-only
+      // signature while preserving the exception and its stack trace)
+      for (Path p : created) {
+        try {
+          java.nio.file.Files.deleteIfExists(p);
+        } catch (IOException ignored) {
+          // best effort: a locked file stays for the exit hook
+        }
+        // release the exit-hook tracking too (re-audit E4 residual): the
+        // abort left the path in CREATED_FILES with the count still up, so
+        // 10k cumulative aborts quietly disabled the shutdown-hook
+        // backstop for every later successful parse
+        untrackForExitCleanup(p);
+      }
+      throw t;
+    }
+  }
+
+  private static Map<String, List<Part>> parseBody(Charset charset, String boundary, InputStream is,
+      Map<String, List<Part>> results, java.util.List<Path> created, Path storage, int maxParts) throws IOException {
+    int partCount = 0;
     // the CRLF is considered part of the boundary
     byte[] boundaryCheck = ("\r\n--" + boundary).getBytes(charset);
 
@@ -151,9 +197,9 @@ public class MultipartFormParser {
 
     while (true) {
       if (maxParts != 0 && partCount >= maxParts) {
-        // checked BEFORE the FileOutputStream below: the old
-        // placement threw after opening it, leaking one fd and an
-        // orphan file per abusive request
+        // checked BEFORE the file creation below: the old placement threw
+        // after opening one, leaking an fd and an orphan file per abusive
+        // request
         throw new IOException("multipart part count exceeds the maximum of " + maxParts);
       }
 
@@ -193,9 +239,18 @@ public class MultipartFormParser {
         addToResults = () -> results.computeIfAbsent(meta.name, k -> new LinkedList<Part>())
             .add(new Part(meta.contentType, null, bos.toString(charset), null));
       } else {
-        File file = uniqueTarget(storage, meta.filename);
-        trackForExitCleanup(file);
-        os = new NoSyncBufferedOutputStream(new FileOutputStream(file));
+        // ATOMIC creation + registration AFTER the file exists (re-audit
+        // E4 residual): uniqueTarget's exists() probe + FileOutputStream was
+        // check-then-act - two concurrent parses of the same filename could
+        // open the SAME path (the second truncating the first's upload) and
+        // one abort's deleteIfExists could remove the other's in-use file.
+        // CREATE_NEW makes the create atomic, a collision rolls to the next
+        // suffix, and created/tracking register only a file that exists
+        var opened = openUniqueTarget(storage, meta.filename);
+        created.add(opened.path());
+        trackForExitCleanup(opened.path().toFile());
+        os = opened.out();
+        File file = opened.path().toFile();
         addToResults = () -> results.computeIfAbsent(meta.name, k -> new LinkedList<Part>())
             .add(new Part(meta.contentType, meta.filename, null, file));
       }
@@ -209,9 +264,8 @@ public class MultipartFormParser {
           if (c == -1) {
             throw new IOException("truncated multipart body: EOF in part data");
           }
-          if (maxTotal != 0 && ++totalBytes > maxTotal) {
-            throw new IOException("multipart body exceeds the configured maximum of " + maxTotal + " bytes");
-          }
+          // the total-bytes cap lives in BoundedInputStream: preamble,
+          // part headers, and part data all count against it
           if (c == boundaryCheck[matchCount]) {
             matchCount++;
             if (matchCount == boundaryCheck.length) {
@@ -285,19 +339,33 @@ public class MultipartFormParser {
    * the same (sanitized) filename: browsers send duplicate names whenever
    * two file inputs hold same-named files
    */
-  private static File uniqueTarget(Path storage, String filename) {
+  private record OpenedTarget(Path path, OutputStream out) {}
+
+  /**
+   * atomically create the storage target (re-audit E4 residual): the old
+   * uniqueTarget probed exists() then opened a plain FileOutputStream -
+   * check-then-act across parses, so two concurrent uploads of the same
+   * filename could open the SAME path (the second truncating the first's
+   * upload) and one abort's deleteIfExists could remove the other's
+   * in-use file. CREATE_NEW fails the concurrent create instead; a
+   * collision rolls to the next suffix (the same dedup naming as before);
+   * the returned path is guaranteed to exist and be THIS parse's own
+   */
+  private static OpenedTarget openUniqueTarget(Path storage, String filename) throws IOException {
     String safe = sanitizeFilename(filename);
-    File file = Path.of(storage.toString(), safe).toFile();
-    if (!file.exists()) {
-      return file;
-    }
     int dot = safe.lastIndexOf('.');
     String base = dot < 0 ? safe : safe.substring(0, dot);
     String ext = dot < 0 ? "" : safe.substring(dot);
-    for (int i = 1; file.exists(); i++) {
-      file = Path.of(storage.toString(), base + "-" + i + ext).toFile();
+    for (int i = 0;; i++) {
+      Path candidate = storage.resolve(i == 0 ? safe : base + "-" + i + ext);
+      try {
+        OutputStream out = new NoSyncBufferedOutputStream(java.nio.file.Files.newOutputStream(candidate,
+            java.nio.file.StandardOpenOption.CREATE_NEW, java.nio.file.StandardOpenOption.WRITE));
+        return new OpenedTarget(candidate, out);
+      } catch (java.nio.file.FileAlreadyExistsException e) {
+        // a concurrent parse holds this name: the next suffix
+      }
     }
-    return file;
   }
 
   /**
@@ -399,6 +467,53 @@ public class MultipartFormParser {
       }
     }
     return new PartMetadata(contentType, name, filename);
+  }
+
+  /**
+   * an InputStream that fails once more than {@code maxTotal} bytes have been
+   * read: the total cap covers EVERY byte of the body (the preamble scan,
+   * part headers, and part data), not just the part-data bytes (audit E4 -
+   * a boundary-less body streamed unbounded preamble bytes under the old
+   * data-only accounting). {@code maxTotal} of 0 disables the cap
+   */
+  private static final class BoundedInputStream extends InputStream {
+
+    private final InputStream delegate;
+
+    private final long maxTotal;
+
+    private long total;
+
+    BoundedInputStream(InputStream delegate, long maxTotal) {
+      this.delegate = delegate;
+      this.maxTotal = maxTotal;
+    }
+
+    @Override
+    public int read() throws IOException {
+      int c = delegate.read();
+      if (c >= 0) {
+        count(1);
+      }
+      return c;
+    }
+
+    @Override
+    public int read(byte[] b, int off, int len) throws IOException {
+      int n = delegate.read(b, off, len);
+      if (n > 0) {
+        count(n);
+      }
+      return n;
+    }
+
+    private void count(int n) throws IOException {
+      total += n;
+      if (maxTotal != 0 && total > maxTotal) {
+        throw new IOException("multipart body exceeds the configured maximum of " + maxTotal + " bytes");
+      }
+    }
+
   }
 
   /** an OutputStream that fails once more than limit bytes have been written */

@@ -51,6 +51,20 @@ class Http1ConnectionHandler implements Runnable {
 
   HttpContextImpl ctx;
 
+  /**
+   * request-boundary output-shrink threshold: a connection whose previous
+   * request started more than this long ago is treated as a polling
+   * client, and the output-side buffer set (16KB output buffer, head
+   * scratch, chunk staging, name table) is released at the request
+   * boundary - the cleaner's shrink (quiet >= IDLE/4 = 7.5s) can never
+   * fire for a client polled faster than that (lastActivityTime keeps
+   * refreshing), so the whole set stayed resident between polls. below
+   * the threshold a steady fast poller keeps its buffers: shrinking
+   * per-request would reintroduce exactly the per-request buffer churn
+   * the IDLE_READ_BUFFER_SIZE work removed
+   */
+  private static final long QUIET_OUTPUT_SHRINK_MS = 2000;
+
   Http1ConnectionHandler(ServerImpl server, HttpConnection conn) throws IOException {
     this.server = server;
     this.connection = conn;
@@ -66,6 +80,7 @@ class Http1ConnectionHandler implements Runnable {
       server.logger().log(Level.TRACE, "exchange started " + connection);
     }
 
+    long lastRequestStart = System.currentTimeMillis();
     while (!connection.closed) {
       try {
         // between requests: the reader thread owns the input buffer
@@ -74,6 +89,21 @@ class Http1ConnectionHandler implements Runnable {
         if (rawin instanceof NoSyncBufferedInputStream nis) {
           nis.shrinkForNextRequest();
         }
+        // polling-client output shrink (see QUIET_OUTPUT_SHRINK_MS): this
+        // boundary is the connection VT's own safe point (the previous
+        // response fully flushed before runPerRequest returned), the
+        // same single-ownership argument the cleaner's shrink relies on.
+        // the CLEANER's shrink request is NOT consumed here (re-audit
+        // N3): a parked idle connection never reaches this boundary, and
+        // letting the flag bypass the QUIET threshold churned the buffers
+        // of every low-frequency poller - the cleaner's request rides
+        // the input-shrink flag instead and fill() consumes both at its
+        // pre-read safe point (M2's requestInputShrink mechanism)
+        long now = System.currentTimeMillis();
+        if (now - lastRequestStart > QUIET_OUTPUT_SHRINK_MS) {
+          connection.shrinkBuffers();
+        }
+        lastRequestStart = now;
         runPerRequest();
       } catch (RequestRejectedException e) {
         // a malformed request: reply and close (sendReply's
@@ -101,6 +131,11 @@ class Http1ConnectionHandler implements Runnable {
           server.closeConnection(connection);
           break;
         }
+        // the exchange is dead but the connection is reused: drop the
+        // reference (it may hold a materialized request-headers map
+        // and the framing streams), or it lingers until the next
+        // request overwrites the field
+        tx = null;
       } catch (Throwable t) {
         server.closeConnection(connection);
         server.logger().log(Level.ERROR, "ServerImpl critical error", t);
@@ -122,7 +157,9 @@ class Http1ConnectionHandler implements Runnable {
     Request req;
     final String requestLine;
     try {
-      req = new Request(rawin, rawout);
+      // the connection's parse buffers: reused across its requests (the
+      // per-connection state the static ThreadLocals used to hold)
+      req = new Request(rawin, rawout, connection.parseBuffers());
       requestLine = req.requestLine();
     } catch (IOException e) {
       // mark in-request before the 400 write: with inRequest false
@@ -175,7 +212,11 @@ class Http1ConnectionHandler implements Runnable {
     if (ServerStats.ENABLED)
       server.stats().requestCount.incrementAndGet();
 
-    server.logger().log(Level.DEBUG, () -> "Http1 request line: " + requestLine);
+    // isLoggable gate: the supplier lambda allocates even with DEBUG off
+    // (same JFR finding that gated the h2 TRACE loggers)
+    if (server.logger().isLoggable(Level.DEBUG)) {
+      server.logger().log(Level.DEBUG, () -> "Http1 request line: " + requestLine);
+    }
     int space = requestLine.indexOf(' ');
     if (space == -1) {
       throw new RequestRejectedException(HttpStatus.HTTP_BAD_REQUEST, requestLine, "Bad request line");
@@ -204,11 +245,11 @@ class Http1ConnectionHandler implements Runnable {
       }
       uriMemo = new UriMemo(uriStr, uri);
     }
-    int versionStart = space + 1;
-    int versionLen = requestLine.length() - versionStart;
-    boolean is11 = versionLen == 8 && requestLine.regionMatches(versionStart, "HTTP/1.1", 0, 8);
-    boolean is10 = versionLen == 8 && requestLine.regionMatches(versionStart, "HTTP/1.0", 0, 8);
-    if (!is11 && !is10) {
+    // req.protocol() already cached the same substring at Request
+    // construction (lastIndexOf(' ')+1): substringing it again here
+    // allocated a second String + byte[] per request
+    String version = req.protocol();
+    if (!"HTTP/1.1".equals(version) && !"HTTP/1.0".equals(version)) {
       // the h2c PRI line was already handled above; anything else
       // is an unsupported protocol version
       throw new RequestRejectedException(HttpStatus.HTTP_VERSION, requestLine, "Unsupported HTTP version");
@@ -253,17 +294,36 @@ class Http1ConnectionHandler implements Runnable {
       throw new RequestRejectedException(HttpStatus.HTTP_INTERNAL_ERROR, requestLine, "No handler for context");
     }
     tx = new ExchangeImpl(method, uri, req, clen, connection);
-    String chdr = headers.getFirst("Connection");
     Headers rheaders = tx.getResponseHeaders();
 
-    if (chdr != null && chdr.equalsIgnoreCase("close")) {
+    // the Connection header is a comma-separated token list and may span
+    // several header lines (RFC 9112 7.6.1): a 'close' (or, for 1.0, a
+    // 'keep-alive') token ANYWHERE in the list decides the connection's
+    // fate. the old whole-value comparison only saw the FIRST line's
+    // exact string, so "keep-alive, close" kept the connection alive and
+    // the response carried no 'Connection: close' - the client waited out
+    // the idle timeout on a connection it had closed (audit W1)
+    boolean connectionClose = false;
+    boolean connectionKeepAlive = false;
+    for (String value : headers.getOrDefault("Connection", java.util.List.of())) {
+      for (String token : value.split(",")) {
+        String t = token.trim();
+        if (t.equalsIgnoreCase("close")) {
+          connectionClose = true;
+        } else if (t.equalsIgnoreCase("keep-alive")) {
+          connectionKeepAlive = true;
+        }
+      }
+    }
+
+    if (connectionClose) {
       tx.close = true;
     }
-    if (is10) {
+    if (version.equalsIgnoreCase("http/1.0")) {
       tx.http10 = true;
-      if (chdr == null) {
+      if (!connectionClose && !connectionKeepAlive) {
         tx.close = true;
-      } else if (chdr.equalsIgnoreCase("keep-alive")) {
+      } else if (connectionKeepAlive) {
         rheaders.set("Connection", "keep-alive");
         int idleSeconds = (int) (ServerConfig.getIdleIntervalMillis() / 1000);
         String val = "timeout=" + idleSeconds;

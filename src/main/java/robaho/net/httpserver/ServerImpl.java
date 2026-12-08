@@ -423,7 +423,11 @@ class ServerImpl {
    */
   private boolean noConnectionBusy() {
     for (var c : allConnections) {
-      if (c.inRequest || (c.http2Connection != null && c.http2Connection.requestsInProgress.get() > 0)) {
+      // hasPartialLine: the h1 request-line read window between endRequest()
+      // and beginRequest() is in-flight parse work stop() must wait for -
+      // before the signal it looked idle and the sweep abandoned the
+      // half-received request immediately
+      if (c.inRequest || c.hasPartialLine() || (c.http2Connection != null && c.http2Connection.requestsInProgress.get() > 0)) {
         return false;
       }
     }
@@ -689,7 +693,10 @@ class ServerImpl {
 
     @Override
     public void handleStream(Http2Stream stream, InputStream in, OutputStream out) throws IOException {
-      connection.requestCount.incrementAndGet();
+      // the connection's requestCount was already counted once at HEADERS
+      // dispatch (Http2Stream.performRequest, on the reader thread - its
+      // single writer): counting here too double-counted every h2 request
+      // (a refactor leftover). only the server-level stat counts here
       if (ServerStats.ENABLED)
         stats.requestCount.incrementAndGet();
 
@@ -734,12 +741,15 @@ class ServerImpl {
         throw new IOException("Invalid HTTP/2 headers: missing :method");
       }
 
-      // Validate Transfer-Encoding headers for HTTP/2
+      // Validate Transfer-Encoding headers for HTTP/2: it is a
+      // connection-specific header in h2 (RFC 9113 8.1.2.1 - the framing
+      // is the transport's own, a hop-by-hop TE is a CL/TE parsing
+      // differential against strict front proxies). the re-audit W19
+      // residual: the old code let a lone 'TE: chunked' through to the
+      // handler
       List<String> transferEncoding = request.get("Transfer-encoding");
       if (transferEncoding != null && !transferEncoding.isEmpty()) {
-        if (transferEncoding.size() > 1 || !transferEncoding.get(0).equalsIgnoreCase("chunked")) {
-          throw new IOException("Unsupported Transfer-Encoding value");
-        }
+        throw new IOException("Transfer-Encoding is prohibited in HTTP/2");
       }
 
       // opt-in request body cap: reject a declared Content-Length up

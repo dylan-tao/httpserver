@@ -582,17 +582,24 @@ public class OptimizedHeaders extends Headers {
     map.forEach((k, v) -> action.accept(k, v));
   }
 
-  /** allocation-free cursor over live raw entries */
-  public int rawCapacity() {
-    return map.rawCapacity();
+  /**
+   * slot-based raw iteration for allocation-free MULTI-pass scans (the
+   * response head is validated, sized, then written): nextEntry returns
+   * the next live slot at or after the argument (-1 at the end), keyAt /
+   * rawValueAt read it. the raw value shapes are exactly forEachRaw's
+   * (String, NULL_VALUE marker, List). the slot sequence is stable while
+   * this map is not mutated between the passes
+   */
+  public int nextEntry(int from) {
+    return map.nextEntry(from);
   }
 
-  public String rawKeyAt(int index) {
-    return map.rawKeyAt(index);
+  public String keyAt(int slot) {
+    return map.keyAt(slot);
   }
 
-  public Object rawValueAt(int index) {
-    return map.rawValueAt(index);
+  public Object rawValueAt(int slot) {
+    return map.valueAt(slot);
   }
 
   /**

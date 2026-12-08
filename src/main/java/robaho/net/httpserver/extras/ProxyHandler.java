@@ -65,7 +65,7 @@ public class ProxyHandler implements HttpHandler {
 
   private ProxyHandler(Optional<HostPort> defaultProxy) {
     this.defaultProxy = defaultProxy;
-    proxyClient = HttpClient.newBuilder().proxy(new ProxySelector() {
+    proxyClient = HttpClient.newBuilder().connectTimeout(UPSTREAM_CONNECT_TIMEOUT).proxy(new ProxySelector() {
 
       @Override
       public List<Proxy> select(URI uri) {
@@ -144,25 +144,7 @@ public class ProxyHandler implements HttpHandler {
           // than failing with an NPE
           executor = java.util.concurrent.ForkJoinPool.commonPool();
         }
-        // when either direction reaches EOF the remote socket is closed,
-        // which unblocks the other direction's transfer
-        executor.execute(() -> {
-          try {
-            transfer(s.getInputStream(), exchange.getResponseBody());
-          } catch (IOException ex) {
-            logger.fine("tunnel upstream->client ended: " + ex);
-          } finally {
-            closeQuietly(s);
-          }
-        });
-        try {
-          transfer(exchange.getRequestBody(), s.getOutputStream());
-        } catch (IOException ex) {
-          logger.fine("tunnel client->upstream ended: " + ex);
-        } finally {
-          // closing the remote socket unblocks the upstream->client transfer
-          closeQuietly(s);
-        }
+        pumpBothDirections(exchange, s, executor);
         logger.fine("proxy connection to " + s.getRemoteSocketAddress() + " ended");
       }
       // the CONNECT exchange is complete: return instead of falling
@@ -204,6 +186,19 @@ public class ProxyHandler implements HttpHandler {
       // calling (virtual) thread, and unbinds automatically afterwards
       ScopedValue.where(CURRENT_PROXY, proxy).call(() -> {
         var requestBuilder = HttpRequest.newBuilder(target);
+        // only a BODYLESS forward carries the response timeout (the W12
+        // residual of the 2026-11-23 re-audit): the JDK's HttpRequest
+        // timeout spans the WHOLE exchange - the request body upload
+        // included - so a slow legitimate upload (1GB over a slow link,
+        // any forward longer than the bound) was cut with
+        // HttpTimeoutException. a bodyful forward is bounded by its own
+        // upload (client-driven) and the operator's limits instead
+        List<String> contentLength = exchange.getRequestHeaders().get("Content-length");
+        boolean hasRequestBody = exchange.getRequestHeaders().containsKey("Transfer-encoding")
+            || (contentLength != null && !contentLength.isEmpty() && !"0".equals(contentLength.get(0).trim()));
+        if (!hasRequestBody) {
+          requestBuilder = requestBuilder.timeout(upstreamResponseTimeout);
+        }
         String[] forwardedHeaders = headers(exchange.getRequestHeaders());
         // HttpRequest.Builder.headers() rejects an empty array: a request
         // whose headers were all restricted (e.g. only Host and Connection)
@@ -219,13 +214,18 @@ public class ProxyHandler implements HttpHandler {
         exchange.getResponseHeaders().putAll(response.headers().map());
         // strip hop-by-hop and framing headers: this server performs its own
         // chunked framing, so forwarding them would emit both
-        // Content-length and Transfer-encoding (RFC 7230 6.1)
-        for (String h : HOP_BY_HOP_HEADERS) {
+        // Content-length and Transfer-encoding (RFC 7230 6.1). the union
+        // also honors the upstream's own Connection header (the header
+        // names it lists are hop-by-hop too) - the request side always
+        // did, the response side dropped them before (audit W12)
+        for (String h : hopByHopUnion(exchange.getResponseHeaders())) {
           exchange.getResponseHeaders().remove(h);
         }
         exchange.sendResponseHeaders(response.statusCode(), 0);
-        try (var os = exchange.getResponseBody()) {
-          transfer(response.body(), os);
+        // the response body stream is closed explicitly too: an aborted
+        // transfer left the upstream subscription uncancelled
+        try (var in = response.body(); var os = exchange.getResponseBody()) {
+          transfer(in, os);
         }
         return null;
       });
@@ -260,6 +260,128 @@ public class ProxyHandler implements HttpHandler {
 
   private static final int CONNECT_TIMEOUT_MILLIS = 30_000;
 
+  /**
+   * read-silence bound for the tunnel drain after the client half-closed
+   * (re-audit N2): one idle interval - the response direction gets this
+   * long per read to make progress before its pump fails. bounds silence,
+   * not duration: a slowly streaming response resets the clock on every
+   * read. package-private and non-final so the regression tests can shrink
+   * it
+   */
+  static int tunnelDrainSilenceMillis = 30_000;
+
+  /** connect bound for the forwarding client: an unresponsive upstream must not hold the exchange thread (audit W12) */
+  private static final java.time.Duration UPSTREAM_CONNECT_TIMEOUT = java.time.Duration.ofSeconds(30);
+
+  /**
+   * response-arrival bound for a BODYLESS forwarded request (an unresponsive
+   * upstream must not hold the exchange thread forever). requests WITH a
+   * body carry no timeout: the JDK's HttpRequest timeout spans the request
+   * body upload too, cutting slow legitimate uploads (the W12 residual of
+   * the 2026-11-23 re-audit). package-private and non-final so the
+   * regression tests can shrink it
+   */
+  static java.time.Duration upstreamResponseTimeout = java.time.Duration.ofSeconds(60);
+
+  /**
+   * drive both tunnel directions to completion (audit E3, 2026-11-20): the
+   * old shape closed the whole remote socket on EITHER direction's EOF, so
+   * a client half-close (TLS-over-CONNECT close_notify flows, HTTP/1.0-style
+   * clients) truncated the upstream response still in flight, and handle()
+   * returned as soon as the client-to-upstream direction ended - the
+   * connection loop's post-exchange close then killed the still-streaming
+   * upstream-to-client pump.
+   * <p>
+   * the client-to-upstream direction runs inline and mirrors the client's
+   * (half-)close with a {@code shutdownOutput} toward the upstream instead
+   * of a full close; the upstream-to-client direction runs on the executor.
+   * handle() blocks here until BOTH directions ended, so the connection
+   * loop's close (with its RST-prevention input drain) is the one that
+   * delivers EOF to the client - closing the response body from the pump
+   * would bypass that drain and could purge undelivered bytes with an RST.
+   * <p>
+   * bounded drain (re-audit N2, 2026-11-23): the unbounded await let a
+   * silent upstream park the tunnel forever - the client half-closed, the
+   * upstream neither answered nor closed, and the handler VT + executor VT
+   * + fd sat there permanently (the idle cleaner exempts handed-off
+   * tunnels, so nothing else reclaimed them). once the CLIENT direction
+   * ends, a watchdog bounds the remaining drain: after a full silent
+   * interval with no tunnel progress the upstream socket is closed (the
+   * close unblocks a pump already parked in a read - a mid-read
+   * setSoTimeout is NOT picked up by the JDK's NIO socket). the watchdog
+   * bounds SILENCE, not duration: any progress resets the window, so a
+   * slowly streaming response survives. a quiet tunnel BEFORE the client's
+   * half-close stays unbounded by design (the idle-connection cap owns it)
+   */
+  private void pumpBothDirections(com.sun.net.httpserver.HttpExchange exchange, Socket s,
+      java.util.concurrent.Executor executor) {
+    var done = new java.util.concurrent.CountDownLatch(2);
+    // the last tunnel progress timestamp: every pump read/write advances it,
+    // the drain watchdog compares against it
+    var lastProgress = new java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis());
+    Runnable progress = () -> lastProgress.set(System.currentTimeMillis());
+    executor.execute(() -> {
+      try {
+        transfer(s.getInputStream(), exchange.getResponseBody(), progress);
+      } catch (IOException ex) {
+        logger.fine("tunnel upstream->client ended: " + ex);
+      } finally {
+        done.countDown();
+      }
+    });
+    try {
+      transfer(exchange.getRequestBody(), s.getOutputStream(), progress);
+    } catch (IOException ex) {
+      logger.fine("tunnel client->upstream ended: " + ex);
+    } finally {
+      // the client finished sending: mirror the half-close toward the
+      // upstream - a full close here RSTs the still-streaming response
+      // direction
+      try {
+        s.shutdownOutput();
+      } catch (IOException ignored) {
+        // the upstream socket already failed: nothing to mirror
+      }
+      // bound the remaining drain (see the method comment)
+      watchDrain(done, lastProgress, s);
+      done.countDown();
+    }
+    try {
+      done.await();
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+    }
+    closeQuietly(s);
+  }
+
+  /** the drain watchdog: one daemon thread, shared by every tunnel */
+  private static final java.util.concurrent.ScheduledExecutorService TUNNEL_WATCHDOG =
+      java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "proxy-tunnel-drain");
+        t.setDaemon(true);
+        return t;
+      });
+
+  /**
+   * wake every silent interval while the drain is still running; if no
+   * progress happened since the last wake, close the upstream socket -
+   * closing is the only reliable way to unblock a pump already parked in a
+   * read. progress (a slowly streaming response) reschedules the check
+   */
+  private void watchDrain(java.util.concurrent.CountDownLatch done, java.util.concurrent.atomic.AtomicLong lastProgress,
+      Socket s) {
+    TUNNEL_WATCHDOG.schedule(() -> {
+      if (done.getCount() == 0) {
+        return; // the drain finished: nothing to bound
+      }
+      if (System.currentTimeMillis() - lastProgress.get() >= tunnelDrainSilenceMillis) {
+        closeQuietly(s);
+        return;
+      }
+      watchDrain(done, lastProgress, s);
+    }, tunnelDrainSilenceMillis, java.util.concurrent.TimeUnit.MILLISECONDS);
+  }
+
   private static void closeQuietly(Socket s) {
     try {
       s.close();
@@ -267,12 +389,20 @@ public class ProxyHandler implements HttpHandler {
   }
 
   private static void transfer(InputStream in, OutputStream out) throws IOException {
+    transfer(in, out, null);
+  }
+
+  /** a tunneled copy; {@code progress} (when non-null) marks each read+write as tunnel progress */
+  private static void transfer(InputStream in, OutputStream out, Runnable progress) throws IOException {
     Objects.requireNonNull(out, "out");
     byte[] buffer = new byte[DEFAULT_BUFFER_SIZE];
     int read;
     while ((read = in.read(buffer, 0, DEFAULT_BUFFER_SIZE)) >= 0) {
       out.write(buffer, 0, read);
       out.flush();
+      if (progress != null) {
+        progress.run();
+      }
     }
   }
 
@@ -293,28 +423,38 @@ public class ProxyHandler implements HttpHandler {
       "EXPECT");
 
   private static String[] headers(Headers headers) {
-    // headers NAMED IN the Connection header are hop-by-hop too (RFC
-    // 7230 6.1) and must be stripped alongside the static set
-    Set<String> connectionListed = new java.util.HashSet<>();
-    for (String v : headers.getOrDefault("Connection", List.of())) {
-      for (String token : v.split(",")) {
-        String t = token.trim();
-        if (!t.isEmpty()) {
-          connectionListed.add(t.toUpperCase(java.util.Locale.ROOT));
-        }
-      }
-    }
+    // hop-by-hop: the static set plus the headers the request's own
+    // Connection header named - they must not be forwarded (RFC 7230 6.1)
+    Set<String> hopByHop = hopByHopUnion(headers);
     List<String> copy = new ArrayList<>();
     // Locale.ROOT: the default locale maps i -> İ in tr/az, which would
     // break the restricted-header match and fail every proxied request
     headers.entrySet().stream().filter(e -> {
       String upper = e.getKey().toUpperCase(java.util.Locale.ROOT);
-      return !restrictedHeaders.contains(upper) && !connectionListed.contains(upper);
+      return !restrictedHeaders.contains(upper) && !hopByHop.contains(upper);
     }).forEach(e -> e.getValue().forEach(v -> {
       copy.add(e.getKey());
       copy.add(v);
     }));
     return copy.toArray(String[]::new);
+  }
+
+  /**
+   * the static hop-by-hop set plus the headers NAMED IN the Connection
+   * header (RFC 7230 6.1: those are hop-by-hop too). shared by the request
+   * filter and the response strip so the two sides cannot drift
+   */
+  private static Set<String> hopByHopUnion(Headers headers) {
+    Set<String> union = new java.util.HashSet<>(HOP_BY_HOP_HEADERS);
+    for (String v : headers.getOrDefault("Connection", List.of())) {
+      for (String token : v.split(",")) {
+        String t = token.trim();
+        if (!t.isEmpty()) {
+          union.add(t.toUpperCase(java.util.Locale.ROOT));
+        }
+      }
+    }
+    return union;
   }
 
   protected Optional<HostPort> proxyTo(HttpExchange exchange) {

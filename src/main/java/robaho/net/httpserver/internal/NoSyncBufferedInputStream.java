@@ -111,8 +111,71 @@ public class NoSyncBufferedInputStream extends FilterInputStream {
   }
 
   /**
+   * set by the idle cleaner to request a shrink of the read buffer ON THE
+   * READER THREAD. the h2 reader never passes a request boundary (it
+   * parks inside processFrames for the connection's lifetime), so the
+   * h1-only shrinkForNextRequest() safe point never runs for it and the
+   * 16KB read buffer stayed resident on every idle h2 connection. the
+   * cleaner only sets this FLAG (one volatile store); the swap itself
+   * happens in fill(), the one point where the reader thread is between
+   * buffers (pos/count already reset by fill's drained contract, no
+   * other read in flight) - the byte[] field store publishes the swap
+   * atomically. functionally safe for h2: full-frame bodies bypass this
+   * buffer (the len >= bufferSize direct-read path), it only stages
+   * 9-byte frame headers, and traffic resumes through fill()'s
+   * small-buffer reallocation (then growBuffer on demand)
+   */
+  private volatile boolean shrinkRequested;
+
+  /**
+   * the idle cleaner's OUTPUT-side shrink request (re-audit N3): consumed by
+   * this stream's owning connection at the fill() safe point below - the
+   * h1 request boundary never reached a parked idle connection, and letting
+   * the flag bypass the boundary's QUIET threshold churned every
+   * low-frequency poller. volatile: written by the cleaner thread, consumed
+   * on the reader thread before the blocking read
+   */
+  private volatile boolean outputShrinkRequested;
+
+  /** cleaner thread: request the fill() safe-point shrink (see above) */
+  public void requestInputShrink() {
+    shrinkRequested = true;
+  }
+
+  /** cleaner thread: request the owning connection's output shrink at the fill() safe point */
+  public void requestOutputShrink() {
+    outputShrinkRequested = true;
+  }
+
+  /** the connection's output-shrink hook, executed at the fill() safe point; null = no connection attached */
+  public Runnable outputShrinkHook;
+
+  /**
+   * true while the reader is parked mid-line: bytes of an unterminated
+   * line (request line or header line) have been consumed from the stream
+   * buffer into {@link #lineBuf} but no LF has arrived yet. volatile:
+   * written only by the reader thread inside readLine, read by the stop()
+   * thread through the connection's busy check - a stop() that ignores it
+   * abandons the half-received request at the sweep (the E2 audit
+   * finding: stop(5) returned in 9ms while a connection sat on
+   * "GET / HTT"). NOT consulted by the idle cleaner: a slowloris
+   * connection must still be reclaimed by the 30s idle interval
+   */
+  private volatile boolean partialLine;
+
+  /** true when a readLine consumed bytes of a still-unterminated line */
+  public boolean hasPartialLine() {
+    return partialLine;
+  }
+
+  /** clear the partial-line mark (line complete, EOF, or stream reset) */
+  private void clearPartialLine() {
+    partialLine = false;
+  }
+
+  /**
    * Fills the buffer with more data.
-   * This method also assumes that all data has already been read in,
+   * This method also assumes that all data has been read in,
    * hence pos > count.
    */
   private void fill() throws IOException {
@@ -127,12 +190,40 @@ public class NoSyncBufferedInputStream extends FilterInputStream {
       // the old eager 16KB grow cost 18KB of churn per request
       buffer = new byte[IDLE_READ_BUFFER_SIZE];
       buf = buffer;
+    } else if (shrinkRequested) {
+      // the idle cleaner asked for a shrink (requestInputShrink). fill
+      // runs on the reader thread with the buffer drained (pos >= count
+      // is this method's contract), so swapping the buffer HERE is the
+      // same safe-point argument shrinkForNextRequest() makes at the h1
+      // request boundary - no other read can be in flight. the new
+      // buffer must be the SMALL one (not EMPTY): the read at the
+      // bottom of this method needs a slot to land bytes in. one-shot:
+      // the flag clears whether or not the buffer was already small
+      shrinkRequested = false;
+      if (buffer.length > IDLE_READ_BUFFER_SIZE) {
+        buffer = new byte[IDLE_READ_BUFFER_SIZE];
+        buf = buffer;
+      }
     }
     Runnable flushHook = preReadFlush;
     if (flushHook != null) {
       // the read below may block: push any deferred response bytes
       // out first (a no-op when the output buffer is empty)
       flushHook.run();
+    }
+    // the cleaner's output-shrink request lands here (re-audit N3): fill
+    // is the same reader-thread safe point as the input shrink above -
+    // no request processing is in flight (pos >= count), so the h1
+    // output buffers are the VT's alone. one-shot; the parked-idle case
+    // consumes it on the next fill (a keep-alive ping or real data
+    // wakes the reader), and a truly silent connection dies at the idle
+    // close which releases everything anyway
+    if (outputShrinkRequested) {
+      outputShrinkRequested = false;
+      Runnable hook = outputShrinkHook;
+      if (hook != null) {
+        hook.run();
+      }
     }
     int n = getInIfOpen().read(buffer);
     if (n > 0)
@@ -256,17 +347,20 @@ public class NoSyncBufferedInputStream extends FilterInputStream {
       if (lf >= 0 && lineLen == 0) {
         int len = lf - pos;
         if (len > maxLen) {
+          clearPartialLine();
           throw new IOException("line too long (limit " + maxLen + " bytes)");
         }
         viewBuf = b;
         viewOffset = pos;
         pos = lf + 1;
+        clearPartialLine();
         return len;
       }
       int chunkEnd = lf >= 0 ? lf : count;
       int avail = chunkEnd - pos;
       if (avail > 0) {
         if (lineLen + avail > maxLen) {
+          clearPartialLine();
           throw new IOException("line too long (limit " + maxLen + " bytes)");
         }
         if (lineBuf.length < lineLen + avail) {
@@ -278,19 +372,40 @@ public class NoSyncBufferedInputStream extends FilterInputStream {
       }
       if (lf >= 0) {
         pos = lf + 1;
+        clearPartialLine();
         return lineLen;
+      }
+      // no LF yet and line bytes are already consumed from the stream
+      // buffer: mark the connection as mid-line BEFORE the blocking
+      // fill below - stop(delay)'s busy check must see this state the
+      // moment the reader parks (the E2 audit finding: the request-line
+      // read window between endRequest() and beginRequest() was invisible
+      // to stop(), which returned immediately and abandoned the
+      // half-received request). cleared on line completion, EOF, and the
+      // too-long exception. zero-cost when lines complete on the first
+      // fill (the common case: the flag store never executes)
+      if (lineLen > 0) {
+        partialLine = true;
       }
       // no LF buffered. if part of a line is already accumulated the
       // line spans the whole small buffer (a long request line or
       // header): switch to the full size. lineLen == 0 means the
       // buffer is simply drained (e.g. waiting for the next request)
-      // - the small buffer is correct there, growing would restore
-      // the per-request 16KB churn this scheme exists to remove
+      // - the small buffer is correct there, growing would restore the
+      // per-request 16KB churn this scheme exists to remove
       if (lineLen > 0 && getBufIfOpen().length < bufferSize) {
         growBuffer();
       }
-      fill();
+      try {
+        fill();
+      } catch (IOException e) {
+        // the connection is failing: the partial-line mark would leak a
+        // busy signal on a dying connection (the re-audit's opt note)
+        clearPartialLine();
+        throw e;
+      }
       if (count <= 0) {
+        clearPartialLine();
         return -1;
       }
     }

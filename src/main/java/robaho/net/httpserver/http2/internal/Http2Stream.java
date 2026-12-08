@@ -48,12 +48,28 @@ public class Http2Stream {
   /**
    * auto-tuned stream-window target: starts at the advertised initial window
    * and doubles (bounded by {@link ServerConfig#http2AutoTuneMaxWindow()}) as
-   * the client keeps sending. reader-thread-confined like the growth counter
+   * the client keeps sending. written only by the reader (the growth is
+   * arrival-driven), but READ cross-thread by the handler's recovery path
+   * (releaseBuffer's low-watermark check), hence volatile: a stale read is
+   * still safe (the target only grows and is frozen while gated, so stale =
+   * smaller = earlier recovery), but the race would be unbounded without
+   * the happens-before edge. frozen while {@link #windowGated} is set:
+   * growth driven by ARRIVAL bytes would let an unbounded slow-handler
+   * queue feed its own doubling
    */
-  private int streamWindowTarget;
+  private volatile int streamWindowTarget;
 
-  /** DATA payload bytes received on this stream since the last growth; reader-thread-confined */
+  /** DATA payload bytes received since the last growth; reader-thread-confined */
   private long streamBytesSinceGrowth;
+
+  /**
+   * set by the reader when it withheld stream-window credit because the
+   * handler was not keeping up (DataIn holding more than the gate). cleared
+   * by the handler's consumption-side recovery path when it drains back
+   * below the low watermark. volatile: read on the reader fast path and by
+   * the handler thread, written by both
+   */
+  private volatile boolean windowGated;
 
   private final Http2Connection connection;
 
@@ -95,6 +111,19 @@ public class Http2Stream {
 
   private long dataInSize = 0;
 
+  /**
+   * arrival minus consumption for this stream's DataIn, the parse-side
+   * credit's OOM vector: with credit returned at the parse site the client's
+   * window never runs out, so a handler slower than the wire can accumulate
+   * an unbounded arrived-but-unconsumed queue. this counter is that backlog
+   * in bytes. RMW'd by the reader (enqueue) and the handler (release), hence
+   * atomic; a transient one-frame over/under-count from the two sides'
+   * independent arithmetic is harmless against the 2x-window GATE (the gate
+   * is a heuristic bound, not exact accounting). reader by the gates on both
+   * threads
+   */
+  final AtomicLong dataInBacklog = new AtomicLong();
+
   public Http2Stream(int streamId, Http2Connection connection, Headers requestHeaders, Http2Connection.StreamHandler handler)
       throws IOException {
     this.streamId = streamId;
@@ -103,6 +132,10 @@ public class Http2Stream {
     this.requestHeaders = requestHeaders;
     this.handler = handler;
     this.dataIn = new DataIn();
+    // snapshot before the stream is published: see the field comment - the
+    // handler thread mutates requestHeaders ("Host"), the reader must not
+    // read it after dispatch
+    this.expectedSize = parseExpectedSize(requestHeaders);
     // the stream level buffer bounds the DATA frame size: use 16KB (the
     // default max frame size) so small writes coalesce into full frames
     // instead of 1KB frames with per frame header overhead
@@ -137,7 +170,7 @@ public class Http2Stream {
   public void debug() {
     logger.log(Level.INFO, connection.toString() + ", stream " + streamId + " open " + streamOpen + " half closed " + halfClosed
         + ", streamOutputClosed " + streamOutputClosed + ", thread " + thread);
-    logger.log(Level.INFO, connection + ", stream " + streamId + " data in size " + dataInSize + " expected " + expectedSize());
+    logger.log(Level.INFO, connection + ", stream " + streamId + " data in size " + dataInSize + " expected " + expectedSize);
     // thread is assigned inside the executor lambda: a stream reset
     // before dispatch (or registered-but-not-yet-dispatched) has null
     // here, and an NPE would abort the whole /debug dump
@@ -152,15 +185,29 @@ public class Http2Stream {
 
   public SSLSession getSSLSession() { return connection.httpConnection.getSSLSession(); }
 
-  private long expectedSize() {
-    String value = requestHeaders.getFirst("Content-length");
+  /**
+   * the request's declared Content-Length, snapshotted ONCE at construction
+   * (audit W5, 2026-11-20): the old per-call read raced the handler
+   * thread's {@code request.set("Host", authority)} (ServerImpl.handleStream)
+   * - the two touch the same OptimizedHeaders/OpenAddressMap from two
+   * threads with no synchronization, so the END_STREAM check could see a
+   * torn resize (an error tearing down the connection) or miss the entry
+   * and silently skip the RFC 7540 8.1.2.6 content-length consistency check
+   * (a request-smuggling gap). the constructor runs on the reader thread
+   * before the stream is published, so the snapshot is race-free; the
+   * framework no longer reads the table from the reader after dispatch
+   */
+  private final long expectedSize;
+
+  /** -1 = none declared, -2 = unparsable (forces a mismatch on END_STREAM) */
+  private static long parseExpectedSize(Headers headers) {
+    String value = headers.getFirst("Content-length");
     if (value != null) {
       try {
         return Long.parseLong(value);
       } catch (NumberFormatException e) {
-        // an invalid length forces a mismatch on END_STREAM so the
-        // stream is reset, instead of an uncaught NumberFormatException
-        logger.log(Level.DEBUG, "invalid content-length {0} on stream {1}", value, streamId);
+        // an invalid length forces a mismatch on END_STREAM so the stream
+        // is reset, instead of an uncaught NumberFormatException
         return -2;
       }
     }
@@ -176,6 +223,10 @@ public class Http2Stream {
     if (connection.http2Streams.remove(streamId) == null) {
       return;
     }
+    // this stream's DataIn backlog just left the connection total: when
+    // the connection window is gated, re-check the recovery condition now
+    // (a closed/reset stream never runs the consumption-side release)
+    onUnregister();
 
     if (rstReceived) {
       // the peer reset the stream: do NOT flush the stream buffer.
@@ -249,7 +300,7 @@ public class Http2Stream {
    */
   void receiveTrailer(boolean endStream) {
     if (endStream) {
-      long expected = expectedSize();
+      long expected = expectedSize;
       if (expected != -1 && dataInSize != expected) {
         // RFC 7540 8.1.2.6: a content-length mismatch is a stream
         // error regardless of which frame carries END_STREAM - the
@@ -328,9 +379,7 @@ public class Http2Stream {
       case DATA:
         DataFrame dataFrame = (DataFrame) frame;
         if (logger.isLoggable(Level.TRACE)) {
-          if (logger.isLoggable(Level.TRACE)) {
-            logger.log(Level.TRACE, "received data frame, length " + dataFrame.body.length + " on stream " + streamId);
-          }
+          logger.log(Level.TRACE, "received data frame, length " + dataFrame.body.length + " on stream " + streamId);
         }
         if (halfClosed) {
           connection.sendResetStream(Http2ErrorCode.STREAM_CLOSED, streamId);
@@ -352,10 +401,13 @@ public class Http2Stream {
         // a full window's worth received since the last growth doubles the
         // target. with parse-side credit the growth flows to the client in
         // the SAME replenishment (the target bump IS the credit), so a
-        // window-cycling client's bursts stop paying a round trip per window
+        // window-cycling client's bursts stop paying a round trip per window.
+        // frozen while gated: arrival-driven growth would let a slow
+        // handler's backlog feed its own doubling
         int autoTuneCap = ServerConfig.http2AutoTuneMaxWindow();
         streamBytesSinceGrowth += frame.getHeader().length();
-        if (autoTuneCap > 0 && streamWindowTarget < autoTuneCap && streamBytesSinceGrowth >= streamWindowTarget) {
+        if (autoTuneCap > 0 && !windowGated && streamWindowTarget < autoTuneCap
+            && streamBytesSinceGrowth >= streamWindowTarget) {
           streamWindowTarget = (int) Math.min(streamWindowTarget * 2L, autoTuneCap);
           streamBytesSinceGrowth = 0;
         }
@@ -378,13 +430,19 @@ public class Http2Stream {
         // containers a JDK-poller wake costs ~1.4ms, which throttled a
         // 256KB single-stream upload to ~22ms. replenishing from the parse
         // site keeps the client's window open while the reader is hot, so
-        // uploads pipeline like h1 bulk bodies. memory stays bounded by
-        // the SAME streamWindowTarget the auto-tune already granted: the
-        // credit only ever tops the window back up to its target, and a
-        // slow handler's queue is bounded by exactly that window
+        // uploads pipeline like h1 bulk bodies.
+        // memory bound: the original claim that the queue was "bounded by
+        // exactly that window" was wrong - returning credit at ARRIVAL
+        // means the client's window never runs out, so a handler slower
+        // than the wire accumulates arrived-minus-consumed without limit.
+        // the gate below withholds replenishment while the backlog is
+        // above 2x the window target; the handler's recovery path
+        // (DataIn.releaseBuffer) returns the window once it drains below
+        // half the target, so a fast handler never touches the slow path
+        // while a slow handler's queue is bounded at the gate
         replenishStreamWindow();
         if (dataFrame.getHeader().flags().contains(FrameFlag.END_STREAM)) {
-          long expected = expectedSize();
+          long expected = expectedSize;
           if (expected != -1 && dataInSize != expected) {
             resetAndClose(Http2ErrorCode.PROTOCOL_ERROR);
             break;
@@ -434,21 +492,58 @@ public class Http2Stream {
    * increment). the flush after the frame write is load-bearing: the peer
    * may be parked with an exhausted window waiting for exactly this update.
    * padding credit folds in for free: the increment is target-relative, so
-   * discarded padding octets no longer need their own accounting
+   * discarded padding octets no longer need their own accounting.
+   * <p>
+   * the watermark gate is the memory bound for slow handlers: when DataIn
+   * holds more than 2x the target the replenishment is WITHHELD and
+   * {@link #windowGated} is set - the client's stream window then runs dry
+   * on its own and the backlog stops growing at the gate (plus one in-flight
+   * window). consumption-side recovery (DataIn buffer release) clears the
+   * gate and returns the window once the backlog drains below half the
+   * target. fast handlers keep 1-2 frames buffered and never trip the gate,
+   * so their replenishment timing and increments are byte-identical to the
+   * un-gated policy.
+   * <p>
+   * the lock-free pre-check (threshold + backlog gate) keeps the reader's
+   * per-frame cost unchanged when no replenishment is due - taking the
+   * connection lock on EVERY DATA frame would tax the fast path the parse-
+   * side credit exists to keep hot. the accounting (the addAndGet + WU
+   * frame write) then runs under the connection lock with a re-check: the
+   * handler-side recovery can race this method, and a double credit would
+   * over-authorize the client beyond the target
    */
   private void replenishStreamWindow() throws IOException {
     int threshold = Math.min(Math.max(streamWindowTarget / 2, ServerConfig.http2MaxFrameSize()), streamWindowTarget);
     int current = (int) receiveWindow.get(); // bounded: window values fit int
-    int increment = streamWindowTarget - current;
-    if (current >= threshold || increment <= 0) {
-      // nothing to replenish, or the configured window is below the RFC
-      // 7540 initial the counter started from (a zero/negative increment
-      // is a protocol error for the peer)
+    if (current >= threshold) {
+      // nothing to replenish - the common per-frame case, lock-free
       return;
     }
-    receiveWindow.addAndGet(increment);
+    if (dataInBacklog.get() > 2L * streamWindowTarget) {
+      // the handler is not keeping up: withhold the credit and let the
+      // client's window drain. the recovery path re-opens it. no lock
+      // needed to SET the flag - it is a hint, and the recovery re-checks
+      // everything under the lock
+      windowGated = true;
+      if (logger.isLoggable(Level.TRACE)) {
+        logger.log(Level.TRACE, "stream " + streamId + " gated: backlog " + dataInBacklog.get() + " vs 2x target "
+            + (2L * streamWindowTarget) + ", receive window " + receiveWindow.get());
+      }
+      return;
+    }
     connection.lock();
     try {
+      // re-check under the lock: the recovery path may have already topped
+      // the window up, or a concurrent growth may have changed the target
+      current = (int) receiveWindow.get();
+      int increment = streamWindowTarget - current;
+      if (increment <= 0) {
+        // the configured window may also be below the RFC 7540 initial the
+        // counter started from (a zero/negative increment is a protocol
+        // error for the peer)
+        return;
+      }
+      receiveWindow.addAndGet(increment);
       WindowUpdateFrame frame = new WindowUpdateFrame(streamId, increment);
       frame.writeTo(connection.outputStream);
       connection.outputStream.flush();
@@ -456,6 +551,79 @@ public class Http2Stream {
           + " on stream " + streamId);
     } finally {
       connection.unlock();
+    }
+  }
+
+  /**
+   * consumption-side recovery for a gated stream: called by DataIn when the
+   * handler released a buffer and the backlog is below the low watermark
+   * (half the target). re-opens the stream window to its target with the
+   * same increment math as the reader path and clears the gate (which also
+   * unfreezes the auto-tune). runs on the HANDLER thread - the only
+   * cross-thread credit left, deliberately confined to the slow-path
+   * recovery branch so fast handlers never pay for it
+   */
+  private void recoverStreamWindow() throws IOException {
+    connection.lock();
+    try {
+      int current = (int) receiveWindow.get(); // bounded: window values fit int
+      int increment = streamWindowTarget - current;
+      if (increment > 0) {
+        receiveWindow.addAndGet(increment);
+        WindowUpdateFrame frame = new WindowUpdateFrame(streamId, increment);
+        frame.writeTo(connection.outputStream);
+        connection.outputStream.flush();
+        logger.log(Level.TRACE, () -> "recovery stream window update " + increment + " on stream " + streamId);
+      }
+      windowGated = false;
+    } finally {
+      connection.unlock();
+    }
+  }
+
+  /**
+   * consumption-side recovery for the connection window: called by DataIn's
+   * release path when the connection gate is set (any stream's handler
+   * released a buffer - the connection total, not this stream's share,
+   * decides). re-checks the combined backlog under the connection lock and
+   * tops the connection window back up when the total is back below the
+   * gate. also the re-check point when a stream CLOSES: a gated stream that
+   * is unregistered takes its backlog out of the sum, and without this hook
+   * the remaining parked senders would wait for a recovery that no running
+   * handler ever triggers
+   */
+  void recoverConnectionWindow() throws IOException {
+    connection.lock();
+    try {
+      if (!connection.connectionWindowGated) {
+        return;
+      }
+      if (connection.totalDataInBacklog() > 2L * connection.windowTarget) {
+        return;
+      }
+      connection.replenishGatedConnectionWindow();
+      connection.connectionWindowGated = false;
+    } finally {
+      connection.unlock();
+    }
+  }
+
+  /**
+   * unregister hook: the stream is leaving the registry, so its DataIn
+   * backlog leaves the connection total. when the connection window is
+   * gated, re-check the total now - a reset/closed stream never runs the
+   * consumption-side recovery, and without this re-check the client could
+   * sit on a drained connection window while every remaining handler is
+   * already parked (their next release would recover it, but a stream whose
+   * handler finished without reading the body has no releases left)
+   */
+  void onUnregister() {
+    try {
+      if (connection.connectionWindowGated) {
+        recoverConnectionWindow();
+      }
+    } catch (IOException e) {
+      logger.log(Level.DEBUG, () -> "connection window recovery on unregister failed for stream " + streamId, e);
     }
   }
 
@@ -734,6 +902,16 @@ public class Http2Stream {
             if (Http2Stats.ENABLED)
               connection.stats.flushes.incrementAndGet();
           }
+        } catch (IOException e) {
+          // refund the connection-window credit reserved for this frame
+          // (audit W6): the write failed mid-frame, the credit was spent
+          // on bytes that never went out. the reservation itself stays
+          // BEFORE the write - it is what keeps two concurrent writers
+          // from over-sending the window; only the failure path refunds
+          // it (the connection dies with the exception either way - this
+          // is accounting hygiene, not recovery)
+          connection.sendWindow.addAndGet(_len);
+          throw e;
         } finally {
           connection.unlock();
         }
@@ -835,9 +1013,23 @@ public class Http2Stream {
     /** set when the stream is closed; blocked and future reads return -1 */
     private volatile boolean closed = false;
 
+    /**
+     * exclusive queue ownership (re-audit N4, 2026-11-23): null = unclaimed,
+     * the consuming reader thread = claimed, {@link #CLOSE_DRAIN} = the close
+     * side claimed and drained. a reader claims before its FIRST peek; the
+     * close() drain may only run while the queue is UNclaimed, so a
+     * close-side poll can never race a reader's in-flight peeked buffer (the
+     * old reader==null check-then-act raced a reader ENTERING read())
+     */
+    private final java.util.concurrent.atomic.AtomicReference<Object> queueClaim =
+        new java.util.concurrent.atomic.AtomicReference<>();
+
+    private static final Object CLOSE_DRAIN = new Object();
+
     public DataIn() {}
 
     void enqueue(byte[] data) {
+      dataInBacklog.addAndGet(data.length);
       queue.add(data);
       LockSupport.unpark(reader);
     }
@@ -846,14 +1038,83 @@ public class Http2Stream {
       LockSupport.unpark(reader);
     }
 
+    /**
+     * the handler consumed the last byte of a queue buffer: update the
+     * backlog and run the gated-window recovery checks. the stream-gate
+     * check is guarded by the low watermark (half the target) so a fast
+     * handler's releases almost always short-circuit on the plain volatile
+     * read of windowGated; the connection-gate check runs on every release
+     * because the connection total, not this stream's share, decides. both
+     * recoveries take the connection lock and verify under it, so races
+     * between this handler thread and other handlers' recoveries cannot
+     * double-credit. per released buffer (~16KB), not per byte
+     */
+    private void releaseBuffer(byte[] data) throws IOException {
+      dataInBacklog.addAndGet(-data.length);
+      if (!rstReceived && streamOpen) {
+        // WINDOW_UPDATE is legal on open and half-closed streams, but not
+        // on a stream the peer (or we) reset: an RST can land between the
+        // peek-consume and this release, and a recovery WU on a closed
+        // stream is a protocol violation the client may escalate to a
+        // connection error (RFC 7540 5.1)
+        if (windowGated && dataInBacklog.get() < streamWindowTarget / 2) {
+          recoverStreamWindow();
+        }
+        if (connection.connectionWindowGated) {
+          recoverConnectionWindow();
+        }
+      }
+    }
+
     @Override
     public void close() throws IOException {
-      // do NOT drain the remaining data here: reading would park forever
+      // do NOT read the remaining data here: reading would park forever
       // when the peer has not sent END_STREAM yet (and the close may be
       // called from the connection reader thread, which would wedge the
-      // whole connection). Just mark closed and wake any blocked reader.
+      // whole connection). just mark closed, wake any blocked reader, and
+      // hand the still-queued buffers back to the pool: on an abandoned
+      // stream (RST, handler early close, peer cancellation) those pooled
+      // arrays were pure garbage before (audit W7 - 100 cancelled uploads
+      // stranded up to ~100MB of pooled 16KB arrays until the GC got to
+      // them, and none returned to the pool).
+      // the drain is GUARDED - only when no other thread can be mid-copy:
+      // the stream's own reader thread calling close (the handler finished,
+      // the output close path) or a stream nobody ever read. a close from
+      // the connection reader (an RST racing a handler mid-copy) skips the
+      // drain and leaves the arrays for the GC: a concurrent poll would
+      // hand the handler's in-flight peeked buffer to a second owner
+      // (tainted body bytes), and the handler's own poll-after-consume
+      // would then see null. a parked reader parks only on an empty queue,
+      // so the skip strands nothing in the common cancel case
       closed = true;
+      // claim the queue atomically (re-audit N4): the old reader==null
+      // check-then-act raced a reader ENTERING read() - the close-side
+      // drain polled the very buffer the reader had peeked and was
+      // copying from (tainted body bytes once the pool re-lent it; the
+      // reader's own subsequent poll then saw null and NPE'd release).
+      // unclaimed queue: drain here. claimed by the CURRENT thread (the
+      // reader closing its own stream - it cannot be mid-copy while
+      // running close): drain here too. claimed by another live reader:
+      // that reader drains at its -1 exit instead
+      if (queueClaim.compareAndSet(null, CLOSE_DRAIN) || queueClaim.get() == Thread.currentThread()) {
+        drainAtEof();
+      }
       LockSupport.unpark(reader);
+    }
+
+    /**
+     * the consumer is done (EOF, failure, or the reader's own close):
+     * return the still-queued buffers to the pool and hand the queue claim
+     * back. each element goes to exactly one poller, so this is race-free
+     * against any other poller
+     */
+    private void drainAtEof() {
+      byte[] stranded;
+      while ((stranded = queue.poll()) != null) {
+        DataFrameBodyPool.release(stranded);
+        dataInBacklog.addAndGet(-stranded.length);
+      }
+      queueClaim.compareAndSet(Thread.currentThread(), null);
     }
 
     private final byte[] single = new byte[1];
@@ -871,8 +1132,28 @@ public class Http2Stream {
         // recorded at method entry: dataIn.close() unparks this field,
         // and assigning it only before the park opened a lost-unpark
         // window (close between the flag check and the assignment
-        // unparks a stale reader; park() has no timeout to self-heal)
-        reader = Thread.currentThread();
+        // unparks a stale reader; park() has no timeout to self-heal).
+        // compare-then-set instead of an unconditional store: this is
+        // the SOLE consumer thread for the stream's lifetime, so the
+        // field holds it after the first read and every unpark (enqueue,
+        // close, wakeupReader) still targets the live thread - a losing
+        // unpark can only land on this same thread and pre-seeds a
+        // park permit, which the loop re-checks. the unconditional
+        // store paid a storeLoad barrier per read() call (per byte for
+        // single-byte readers)
+        if (reader != Thread.currentThread()) {
+          reader = Thread.currentThread();
+        }
+        // claim exclusive queue ownership BEFORE the first peek (re-audit
+        // N4): see the queueClaim javadoc. the first read pays the CAS;
+        // later reads already hold their own claim. a lost CAS means the
+        // close side drained (the sentinel) or another consumer holds it -
+        // both mean this reader owns nothing to drain at its exit, and the
+        // closed check below returns -1 without ever copying from a queue
+        // that belongs to the closer
+        if (queueClaim.get() != Thread.currentThread()) {
+          queueClaim.compareAndSet(null, Thread.currentThread());
+        }
         while (len > 0) {
           byte[] data;
           while ((data = queue.peek()) == null) {
@@ -888,6 +1169,9 @@ public class Http2Stream {
               if (data != null) {
                 break;
               }
+              // this consumer is done: return the remainder (usually
+              // empty - the close-side drain already ran)
+              drainAtEof();
               return -1;
             }
             LockSupport.park();
@@ -906,18 +1190,32 @@ public class Http2Stream {
           if (available == 0) { // remove top buffer from queue
             // the sole owner (this thread) just consumed the last
             // byte: full-size DATA bodies go back to the pool,
-            // everything else is GC'd
-            DataFrameBodyPool.release(queue.poll());
+            // everything else is GC'd. null is belt-only - with the
+            // queue claimed no other poller exists - but a future
+            // double-poll must not NPE (re-audit N4 asked for the guard)
+            byte[] released = queue.poll();
             offset = 0;
+            if (released != null) {
+              DataFrameBodyPool.release(released);
+              // gated-window recovery check (no-op on the fast path)
+              releaseBuffer(released);
+            }
           }
         }
         return read;
+      } catch (IOException | RuntimeException e) {
+        // the consumer failed (interrupted by an RST close, tainted
+        // stream): this reader is done - return the remainder (re-audit
+        // N4: a claimed queue must not wait for a closer that lost the
+        // claim to the failed reader)
+        drainAtEof();
+        throw e;
       } finally {
         // stream flow-control credit moved to the parse site (see the DATA
-        // case in processFrame): consumption no longer returns the window,
-        // so this handler thread holds no flow-control accounting at all.
-        // the window is replenished on the connection reader thread while
-        // it is hot, bounded by the SAME auto-tune target as before
+        // case in processFrame): consumption no longer returns the window.
+        // the ONE consumption-side exception is the gated-stream recovery
+        // (releaseBuffer), which exists purely to re-open a window that the
+        // watermark gate withheld from a slow handler
       }
     }
 

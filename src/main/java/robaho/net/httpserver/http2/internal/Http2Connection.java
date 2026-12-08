@@ -205,6 +205,20 @@ public class Http2Connection {
   }
 
   /**
+   * shrink the response-head encode scratch if oversized (the audit W11/M5
+   * blind spot: nothing ever shrank it, so one huge response head pinned
+   * its peak capacity for the connection's remaining lifetime). the
+   * CAS-borrow guard makes it safe from the idle cleaner: a concurrent
+   * encoder is mid-flight with its own block, this one only shrinks when
+   * idle
+   */
+  public void shrinkHeaderBlockScratch() {
+    if (headerBlockScratch.tryBorrow()) {
+      headerBlockScratch.release();
+    }
+  }
+
+  /**
    * shrink the connection-level output buffer (the shared HttpConnection
    * os) while holding the connection lock: every h2 frame write goes
    * through that buffer under this lock, so an unlocked shrink from the
@@ -265,13 +279,29 @@ public class Http2Connection {
   /**
    * auto-tuned replenish target: starts at the configured window and doubles
    * (bounded by {@link ServerConfig#http2AutoTuneMaxWindow()}) as the client
-   * keeps sending. reader-thread-confined: mutated only in the DATA case and
-   * read by {@link #sendWindowUpdate()} - both run on the connection reader
+   * keeps sending. written only by the reader (the DATA-case growth), but
+   * READ cross-thread by the handler-side recovery
+   * (Http2Stream.recoverConnectionWindow), hence volatile: a stale read is
+   * still safe (the target only grows and is frozen while gated, so stale =
+   * smaller = a conservative gate), but the race would be unbounded without
+   * the happens-before edge
    */
-  private int windowTarget;
+  volatile int windowTarget;
 
   /** DATA payload bytes received since the last window growth; reader-thread-confined */
   private long bytesSinceGrowth;
+
+  /**
+   * set by the reader when it withheld connection-window credit because the
+   * streams' combined DataIn backlog exceeded the gate (2x the connection
+   * window target). cleared by the consumption-side recovery
+   * (Http2Stream.recoverConnectionWindow, also run from the stream
+   * unregister hook) once the total drains below the gate. volatile: read
+   * by the reader fast path and by handler threads' release paths, written
+   * by reader and handler threads (the writes are lock-protected; the flag
+   * itself is only a hint that gates the expensive re-check)
+   */
+  volatile boolean connectionWindowGated;
 
   private int maxConcurrentStreams = -1;
 
@@ -471,6 +501,29 @@ public class Http2Connection {
         throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR,
             "invalid stream id " + streamId + " on type " + frame.getHeader().type());
       }
+      if (streamId == 0) {
+        FrameType frameType = frame.getHeader().type();
+        if (frameType == FrameType.DATA || frameType == FrameType.HEADERS || frameType == FrameType.CONTINUATION
+            || frameType == FrameType.RST_STREAM) {
+          // frames that address a single stream must never carry stream 0
+          // (RFC 7540 6.1/6.2/6.4/6.10; stream 0 is the connection itself).
+          // the old code silently swallowed stream-0 DATA through the
+          // closed-stream ignore branch - after debiting the connection
+          // flow-control window for it - and decoded+discarded stream-0
+          // HEADERS as a stale block (audit W19)
+          throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, frameType + " frame on stream 0");
+        }
+      } else {
+        // the re-audit W19 residual: the guard was one-directional. the
+        // connection-scoped frames must never carry a NON-zero stream id
+        // (RFC 7540 6.5/6.7/6.8) - a stream-N SETTINGS used to walk the
+        // whole stream registry and mutate every window
+        FrameType frameType = frame.getHeader().type();
+        if (frameType == FrameType.SETTINGS || frameType == FrameType.PING || frameType == FrameType.GOAWAY) {
+          throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR,
+              frameType + " frame on stream " + streamId + " (connection frames carry stream 0)");
+        }
+      }
 
       // rfc7540 (section 6.5): SETTINGS frames always apply to a
       // connection, never a single stream.
@@ -529,11 +582,13 @@ public class Http2Connection {
           }
           continue;
         case WINDOW_UPDATE:
-          if (inHeaders && streamId != 0) {
+          if (inHeaders) {
             // RFC 7540 6.2: only CONTINUATION may follow an incomplete
             // header block. letting a stream-level WINDOW_UPDATE fall
             // through to the common path would dispatch a request from
-            // the PARTIAL header block and wedge the state machine
+            // the PARTIAL header block and wedge the state machine; a
+            // connection-level one (stream 0) during the block is equally
+            // illegal (audit W19: it used to slip through)
             throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, "WINDOW_UPDATE frame received during headers receive");
           }
           if (streamId == 0) {
@@ -586,10 +641,12 @@ public class Http2Connection {
           // window's worth since the last growth is window-cycling - double
           // the target so its bursts stop paying a WINDOW_UPDATE round trip
           // per window. idle or trickle senders never reach the trigger.
-          // bounded by http2AutoTuneMaxWindow (0 disables)
+          // bounded by http2AutoTuneMaxWindow (0 disables). frozen while
+          // the connection window is gated: arrival-driven growth would
+          // let a slow handler's backlog feed its own doubling
           int autoTuneCap = ServerConfig.http2AutoTuneMaxWindow();
           bytesSinceGrowth += frame.getHeader().length();
-          if (autoTuneCap > 0 && windowTarget < autoTuneCap && bytesSinceGrowth >= windowTarget) {
+          if (autoTuneCap > 0 && !connectionWindowGated && windowTarget < autoTuneCap && bytesSinceGrowth >= windowTarget) {
             windowTarget = (int) Math.min(windowTarget * 2L, autoTuneCap);
             bytesSinceGrowth = 0;
           }
@@ -603,11 +660,27 @@ public class Http2Connection {
           // policy (DataIn flushes at initialWindowSize/2).
           // the threshold is clamped to the target window: a
           // threshold above it (maxFrameSize > windowTarget)
-          // would trigger replenishment with the window already at
-          // the target and send a zero/negative increment
+          // would trigger replenishment with the window already at the
+          // target and send a zero/negative increment.
+          // the watermark gate: parse-side credit keeps the client's
+          // connection window open, so without this check a connection
+          // full of slow handlers accumulates an unbounded combined
+          // DataIn backlog (the stream-level gate alone bounds each
+          // stream, but auto-tuned stream windows grow to the same cap
+          // as the connection window, so N streams can still hold
+          // N x cap). when the combined backlog is above 2x the
+          // connection window target the replenishment is withheld and
+          // the client's connection window drains on its own; the
+          // handlers' recovery paths re-open it once the total drops
+          // below the gate. fast connections keep a few frames buffered
+          // and never trip this
           int replenishThreshold = Math.min(Math.max(windowTarget / 2, ServerConfig.http2MaxFrameSize()), windowTarget);
           if (receiveWindow.get() < replenishThreshold) {
-            sendWindowUpdate();
+            if (connectionWindowGated || totalDataInBacklog() > 2L * windowTarget) {
+              connectionWindowGated = true;
+            } else {
+              sendWindowUpdate();
+            }
           }
           if (inHeaders) {
             throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, "DATA frame received while headers being received");
@@ -738,6 +811,12 @@ public class Http2Connection {
           // stream priority is ignore for now
           continue;
         case RST_STREAM:
+          // RFC 7540 6.2: only CONTINUATION may follow an incomplete
+          // header block (the re-audit W19 residual: every other case
+          // guards, this one did not)
+          if (inHeaders) {
+            throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, "RST_STREAM frame during incomplete header block");
+          }
           // any RST_STREAM (including NO_ERROR and codes the enum
           // does not know) must close the stream: the peer considers
           // it cancelled
@@ -768,6 +847,21 @@ public class Http2Connection {
       if (targetStream != null) {
         // found existing stream
       } else if (lastSeenStreamId < streamId) {
+        FrameType frameType = frame.getHeader().type();
+        if (frameType != FrameType.HEADERS && frameType != FrameType.CONTINUATION) {
+          // a DATA or stream-level WINDOW_UPDATE frame on a never-opened
+          // (idle) stream id is a connection error (RFC 7540 5.1: only
+          // HEADERS and PRIORITY may be sent on an idle stream - PRIORITY
+          // is consumed by its own case and never reaches here). the old
+          // path fell through to the stream creation below, whose
+          // HPACK-decode of the EMPTY header-block assembly failed the
+          // ":path" validation - the same GOAWAY outcome, but via a
+          // misleading error message and the phantom-stream machinery
+          // (an empty decode, a registry peak bump, and a path a REFUSED
+          // stream's in-flight frames could also reach - see the
+          // lastSeenStreamId advance in the refusal branches below)
+          throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, frameType + " frame on idle stream " + streamId);
+        }
         if (clientGoawayStreamId >= 0 && streamId > clientGoawayStreamId) {
           // the peer promised (GOAWAY) not to open streams beyond
           // this id: refuse the stream, keep the connection alive
@@ -776,6 +870,14 @@ public class Http2Connection {
           sendResetStream(Http2ErrorCode.REFUSED_STREAM, streamId);
           completeTrailer(null, false);
           inHeaders = false;
+          // the refusal PROCESSED this id: advance lastSeenStreamId so the
+          // refused stream's later in-flight frames (DATA/WU the client sent
+          // before seeing the RST) hit the closed-stream ignore branch below.
+          // without the advance they re-entered this creation branch - and
+          // with the registry back below the limit they fell through into
+          // the phantom path, GOAWAYing every concurrent stream over one
+          // legal in-flight frame
+          lastSeenStreamId = streamId;
           continue;
         }
         int currentSize = http2Streams.size();
@@ -789,6 +891,10 @@ public class Http2Connection {
           // retry (RFC 7540 5.1.2 invites retry after REFUSED_STREAM)
           // hits the inHeaders guard and kills ALL streams with GOAWAY
           inHeaders = false;
+          // same lastSeenStreamId advance as the GOAWAY refusal above: the
+          // refused stream's in-flight frames must not re-enter the creation
+          // branch once the registry dips back below the limit
+          lastSeenStreamId = streamId;
           continue;
         }
         peakConcurrentStreams = Math.max(peakConcurrentStreams, currentSize);
@@ -854,6 +960,46 @@ public class Http2Connection {
         targetStream.receiveTrailer(true);
         pendingEndStream = false;
       }
+    }
+  }
+
+  /**
+   * sum of every registered stream's DataIn backlog (arrived minus
+   * consumed). called from the reader's DATA gate and from the handler-side
+   * recovery (both sides tolerate the documented one-frame transient error
+   * on the per-stream counters). O(streams) but only on the replenish path
+   * where the receive window is already below its threshold - a few times
+   * per window's worth of data, not per frame
+   */
+  long totalDataInBacklog() {
+    long total = 0;
+    for (var stream : http2Streams.values()) {
+      total += stream.dataInBacklog.get();
+    }
+    return total;
+  }
+
+  /**
+   * consumption-side connection-window recovery (called by
+   * Http2Stream.recoverConnectionWindow with the connection lock held and
+   * the combined backlog verified below the gate): top the connection
+   * window back up to its target. the caller holds the lock, so this cannot
+   * race the reader's sendWindowUpdate into double-crediting
+   */
+  void replenishGatedConnectionWindow() throws IOException {
+    int current = receiveWindow.get();
+    int increment = windowTarget - current;
+    if (increment <= 0) {
+      // already at or above the target (the window can exceed the target
+      // only transiently via a SETTINGS delta): nothing to return
+      return;
+    }
+    receiveWindow.addAndGet(increment);
+    WindowUpdateFrame frame = new WindowUpdateFrame(0, increment);
+    frame.writeTo(outputStream);
+    outputStream.flush();
+    if (logger.isLoggable(Level.DEBUG)) {
+      logger.log(Level.DEBUG, () -> "recovery connection window update " + increment);
     }
   }
 

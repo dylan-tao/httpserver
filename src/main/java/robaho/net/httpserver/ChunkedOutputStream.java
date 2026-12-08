@@ -90,7 +90,8 @@ class ChunkedOutputStream extends FilterOutputStream {
 
   private static final byte[] CRNL_BYTES = "\r\n".getBytes(StandardCharsets.ISO_8859_1);
 
-  private static final byte[] HEX = "0123456789abcdef".getBytes(StandardCharsets.ISO_8859_1);
+  /** lowercase hex digits for writeChunk's direct digit emission */
+  private static final byte[] HEX_DIGITS = "0123456789abcdef".getBytes(StandardCharsets.ISO_8859_1);
 
   ChunkedOutputStream(ExchangeImpl t, OutputStream src) {
     super(src);
@@ -164,12 +165,13 @@ class ChunkedOutputStream extends FilterOutputStream {
    * count must == number of user bytes (<= CHUNK_SIZE)
    */
   private void writeChunk() throws IOException {
-    // encode the size digits backwards into the 4-byte header slot:
-    // no Integer.toHexString String + toCharArray per short chunk
+    // emit the size digits backwards into the 4-byte header slot:
+    // no Integer.toHexString String + toCharArray per chunk, and the
+    // loop covers the full 0..CHUNK_SIZE range (0x1000 included)
     int value = count;
     int startByte = 4;
     do {
-      buf[--startByte] = HEX[value & 0xF];
+      buf[--startByte] = HEX_DIGITS[value & 0xF];
       value >>>= 4;
     } while (value != 0);
     buf[4] = '\r';

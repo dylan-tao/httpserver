@@ -182,6 +182,16 @@ class HttpConnection implements robaho.net.httpserver.internal.Http2ConnectionHa
   // h1 buffer shrink against concurrent h2 frame writes
   volatile robaho.net.httpserver.http2.internal.Http2Connection http2Connection;
 
+  /**
+   * requests served on this connection. AtomicLong: increments are
+   * single-writer in practice (the h1 connection VT, or the h2 reader
+   * thread at HEADERS dispatch; an h2c upgrade hands the SAME thread
+   * between the roles), but a volatile long increment is a non-atomic
+   * read-modify-write that SpotBugs rightly flags
+   * (VO_VOLATILE_INCREMENT) and the saving was nanoseconds per request -
+   * the RMW stays (a volatile-long downgrade was attempted and reverted
+   * by the static gate)
+   */
   final AtomicLong requestCount = new AtomicLong();
 
   /**
@@ -243,6 +253,15 @@ class HttpConnection implements robaho.net.httpserver.internal.Http2ConnectionHa
         }
       }
     });
+    // the cleaner's output-shrink request executes here (re-audit N3):
+    // fill()'s pre-read safe point runs on this connection's own VT (the
+    // guard mirrors the cleaner's h1 branch - h2 shrinks directly under
+    // its own locks). see requestOutputShrink
+    this.is.outputShrinkHook = () -> {
+      if (http2Connection == null && !streamsHandedOff) {
+        shrinkBuffers();
+      }
+    };
     connectionId = "[" + socket.getLocalPort() + "." + socket.getPort() + "]";
   }
 
@@ -291,9 +310,52 @@ class HttpConnection implements robaho.net.httpserver.internal.Http2ConnectionHa
     peerDoneSending = true;
   }
 
+  /**
+   * true when a partially received (unterminated) request or header line is
+   * pending: in-flight parse work for stop(delay)'s busy check only, NOT the
+   * idle cleaner's - a slowloris partial line must stay reclaimable by the
+   * idle interval, only stop() must wait out its delay for it
+   */
+  boolean hasPartialLine() {
+    return is.hasPartialLine();
+  }
+
+  /**
+   * the h1 parse state (header table + line builders), handed to each
+   * Request. moved from Request's static ThreadLocals (audit 3.3): the
+   * ThreadLocals died only with the parked VT, so the idle cleaner could
+   * never reclaim them (~430B per idle connection). null while shrunk -
+   * re-created on demand at the next request
+   */
+  private Request.ParseBuffers parseBuffers;
+
+  /** the connection's parse buffers, lazily (re-)created */
+  Request.ParseBuffers parseBuffers() {
+    var b = parseBuffers;
+    if (b == null) {
+      b = new Request.ParseBuffers();
+      parseBuffers = b;
+    }
+    return b;
+  }
+
   /** start the close-drain window (peer asked to close). */
   void markDraining() {
     drainingAt = System.currentTimeMillis();
+  }
+
+  /**
+   * the idle cleaner's h1 shrink request (re-audit N3): rides the input
+   * stream's shrink-request flag - fill() consumes it at its pre-read safe
+   * point (the M2 requestInputShrink mechanism) together with the input
+   * shrink. the connection's own VT executes the output-side shrink there
+   * (its unlocked buf/count swap from the cleaner raced the VT's writes,
+   * and consuming the old boundary flag never reached a parked idle
+   * connection while churning every low-frequency poller past the QUIET
+   * threshold)
+   */
+  void requestOutputShrink() {
+    is.requestOutputShrink();
   }
 
   /** clear the close-drain window (drain completed). */
@@ -540,18 +602,42 @@ class HttpConnection implements robaho.net.httpserver.internal.Http2ConnectionHa
    * is idle (not in a request) and no write is in progress.
    */
   void shrinkBuffers() {
+    // the h1 parse state: h1-only, but an h2c connection may have parsed
+    // h1 requests before the upgrade, so drop it on both branches
+    parseBuffers = null;
     if (http2Connection != null) {
       // h2 frame writes go through this connection's output buffer from
       // handler threads under the h2 connection lock: shrink it while
       // holding that lock, or the buf swap races a concurrent write
       http2Connection.shrinkConnectionOutputBuffer();
       http2Connection.shrinkBuffers();
+      // the response-head encode scratch (peak-capacity retention was the
+      // W11/M5 idle-memory blind spot: nothing else ever shrank it)
+      http2Connection.shrinkHeaderBlockScratch();
+      // an h2c connection may have served h1 responses before the
+      // upgrade: the head-assembly scratch is only touched by this
+      // connection's single VT, so it is releasable on the h2 branch
+      // too (ALPN h2 never allocates it - the null store is free)
+      headerScratch = null;
+      // the h2 reader parks inside processFrames and never passes the
+      // h1 request-boundary safe point, so the 16KB input buffer
+      // cannot be swapped here: only REQUEST the shrink - the reader
+      // performs it at its next fill() (the ping keepalive wakes it
+      // within ~1s; with pings disabled the buffer survives until the
+      // 30s idle close)
+      is.requestInputShrink();
     } else if (os instanceof NoSyncBufferedOutputStream nos) {
       nos.shrinkBuffers();
       // the response-head assembly scratch: only touched by this
       // connection's single VT during request processing, so it is
       // safe to release here (same argument as the output buffer)
       headerScratch = null;
+      // the chunked-staging buffer is only held while lent out to a
+      // chunked exchange (the holder returns it at close), and the
+      // name-encoding table is single-VT like the scratch: both are
+      // idle here and re-allocate on demand on the next response
+      chunkBuffer = null;
+      headerNameBytes = null;
     }
   }
 

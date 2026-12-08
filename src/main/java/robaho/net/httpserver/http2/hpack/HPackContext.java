@@ -358,17 +358,36 @@ public class HPackContext {
    * so steady-state responses (same shape) stop allocating entirely
    */
   public static EncodedHeaderBlock encodeHeaderBlock(Headers headers, EncodedHeaderBlock scratch) throws IOException {
-    // sized from the header count: the old fixed 256 started ~2 growth
-    // copies behind for a typical response (average block ~800 bytes)
-    EncodedHeaderBlock fields =
-        scratch != null && scratch.tryBorrow() ? scratch : new EncodedHeaderBlock(Math.max(256, headers.size() * 64 + 64));
-    fields.reset();
-
-    // ':status' is required and the only allowed outbound pseudo headers
+    // ':status' is required and the only allowed outbound pseudo header.
+    // checked BEFORE borrowing the scratch (audit W11/M5): a throw after a
+    // successful tryBorrow() never released it, permanently locking the
+    // connection's scratch - every later response on that connection
+    // allocated a fresh block for its remaining lifetime
     String status = headers.getFirst(":status");
     if (status == null) {
       throw new IOException("response is missing the required :status pseudo header");
     }
+    // sized from the header count: the old fixed 256 started ~2 growth
+    // copies behind for a typical response (average block ~800 bytes)
+    EncodedHeaderBlock fields =
+        scratch != null && scratch.tryBorrow() ? scratch : new EncodedHeaderBlock(Math.max(256, headers.size() * 64 + 64));
+    // release on ANY failure from here on (re-audit W11 residual): the
+    // callers' release() sits in a finally that an encode-phase throw
+    // never reaches - an exception after a successful borrow left the
+    // scratch permanently borrowed (every later response on the
+    // connection allocated fresh)
+    try {
+      encodeInto(fields, status, headers);
+    } catch (Throwable t) {
+      fields.release();
+      throw t;
+    }
+    return fields;
+  }
+
+  /** the append loop shared by the failure-safe wrapper (see above) */
+  private static void encodeInto(EncodedHeaderBlock fields, String status, Headers headers) throws IOException {
+    fields.reset();
     fields.appendField(":status", status);
 
     // raw iteration when possible: forEach() wraps every single-valued
@@ -405,8 +424,6 @@ public class HPackContext {
         }
       });
     }
-
-    return fields;
   }
 
   /**
@@ -437,15 +454,29 @@ public class HPackContext {
     }
 
     /** try to claim this block for reuse; false when already in flight */
-    boolean tryBorrow() {
+    public boolean tryBorrow() {
       return borrowed.compareAndSet(false, true);
     }
 
     /** release after writeFrames consumed the block; same thread that borrowed */
     public void release() {
       reset();
+      if (buf.length > RETAIN_CAPACITY_LIMIT) {
+        // a 1MB response head must not pin 1MB per idle connection for the
+        // connection's remaining lifetime (audit W11/M5: 200 such
+        // connections = 200MB). one oversized response pays one re-grow;
+        // steady-state shapes (a few KB) stay under the limit untouched
+        buf = new byte[512];
+      }
       borrowed.set(false);
     }
+
+    /**
+     * released blocks above this capacity shrink back to the initial size:
+     * typical response heads are under 8KB; anything above is an outlier
+     * whose capacity must not be retained
+     */
+    private static final int RETAIN_CAPACITY_LIMIT = 64 * 1024;
 
     /**
      * drop the length, keep the capacity: called by encodeHeaderBlock on
@@ -469,11 +500,20 @@ public class HPackContext {
     }
 
     /**
+     * scratch for stringEncodedSize to hand its huffman length to
+     * encodeStringInto: an instance field (not a fresh int[1] per field)
+     * because appendField runs per response header under the connection
+     * lock on the single writer thread
+     */
+    private final int[] huffLenScratch = new int[1];
+
+    /**
      * append one encoded header field, written positionally: the old
      * encodeHeader() allocated an exact-size byte[] per field and the
      * buffer absorbed it with another copy. the value's UTF-8 bytes
      * remain one allocation (String.getBytes is the only portable
-     * encoder); the huffman length is computed over them as before
+     * encoder); the huffman length is computed over them exactly once
+     * and threaded through the sizing and encoding passes
      */
     void appendField(String name, String value) {
       if (":status".equals(name)) {
@@ -486,15 +526,20 @@ public class HPackContext {
       var index = RFC7541StaticTable.getIndex(name);
       byte[] valueBytes = value.getBytes(java.nio.charset.StandardCharsets.UTF_8);
       if (index != null) {
-        ensure(indexedFieldEncodedSize(index, 4) + stringEncodedSize(valueBytes));
+        ensure(indexedFieldEncodedSize(index, 4) + stringEncodedSize(valueBytes, huffLenScratch));
+        int valueHuffLen = huffLenScratch[0];
         int pos = encodeIndexedFieldInto(buf, len, index, 4);
-        len = encodeStringInto(buf, pos, valueBytes);
+        len = encodeStringInto(buf, pos, valueBytes, valueHuffLen);
       } else {
         byte[] nameBytes = name.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        ensure(1 + stringEncodedSize(nameBytes) + stringEncodedSize(valueBytes));
+        int nameSize = stringEncodedSize(nameBytes, huffLenScratch);
+        int nameHuffLen = huffLenScratch[0];
+        int valueSize = stringEncodedSize(valueBytes, huffLenScratch);
+        int valueHuffLen = huffLenScratch[0];
+        ensure(1 + nameSize + valueSize);
         buf[len] = 0x00; // Literal Header Field without Indexing
-        int pos = encodeStringInto(buf, len + 1, nameBytes);
-        len = encodeStringInto(buf, pos, valueBytes);
+        int pos = encodeStringInto(buf, len + 1, nameBytes, nameHuffLen);
+        len = encodeStringInto(buf, pos, valueBytes, valueHuffLen);
       }
     }
 
@@ -540,10 +585,15 @@ public class HPackContext {
 
   /**
    * exact encoded size of a string literal: huffman when shorter (RFC 7541
-   * 5.2 "SHOULD"), literal otherwise - varint length prefix + payload
+   * 5.2 "SHOULD"), literal otherwise - varint length prefix + payload.
+   * also returns the huffman length via the encodedLengths out-param so
+   * the caller can pass it to encodeStringInto, which must make the SAME
+   * huffman-vs-literal decision without re-walking the code table (the
+   * old shape computed Huffman.encodedLength twice per field)
    */
-  private static int stringEncodedSize(byte[] value) {
+  private static int stringEncodedSize(byte[] value, int[] encodedLengths) {
     int huffLen = Huffman.encodedLength(value);
+    encodedLengths[0] = huffLen;
     if (huffLen < value.length) {
       return stringLengthPrefixSize(huffLen) + huffLen;
     }
@@ -566,10 +616,12 @@ public class HPackContext {
 
   /**
    * write a string literal into the target buffer at pos: huffman-coded
-   * when shorter (flag bit set), raw otherwise. returns the new position
+   * when shorter (flag bit set), raw otherwise. the huffLen argument is
+   * the length the sizing pass (stringEncodedSize) already computed -
+   * the two MUST agree, so it is passed instead of recomputed. returns
+   * the new position
    */
-  private static int encodeStringInto(byte[] out, int pos, byte[] value) {
-    int huffLen = Huffman.encodedLength(value);
+  private static int encodeStringInto(byte[] out, int pos, byte[] value, int huffLen) {
     if (huffLen < value.length) {
       pos = encodeLengthPrefix(out, pos, huffLen, true);
       return Huffman.encodeInto(value, out, pos);
