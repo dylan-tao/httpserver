@@ -1,13 +1,12 @@
 package robaho.net.httpserver.http2.frame;
 
+import java.io.IOException;
+import java.io.OutputStream;
+import java.util.List;
 import robaho.net.httpserver.http2.Http2ErrorCode;
 import robaho.net.httpserver.http2.Http2Exception;
 import robaho.net.httpserver.http2.frame.FrameFlag.FlagSet;
 import robaho.net.httpserver.http2.internal.BinaryCodec;
-
-import java.io.IOException;
-import java.io.OutputStream;
-import java.util.List;
 
 public class PingFrame extends BaseFrame {
 

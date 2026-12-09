@@ -1,9 +1,5 @@
 package robaho.net.httpserver.websockets;
 
-import robaho.net.httpserver.api.HttpExchange;
-import robaho.net.httpserver.AttributeKeys;
-import robaho.net.httpserver.api.ServerConfig;
-
 import java.io.IOException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -11,6 +7,9 @@ import java.util.concurrent.Future;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.ReentrantLock;
+import robaho.net.httpserver.AttributeKeys;
+import robaho.net.httpserver.api.HttpExchange;
+import robaho.net.httpserver.api.ServerConfig;
 
 /**
  * a BufferedWebSocket allows the producer to buffer in user space (by limited

@@ -1,13 +1,12 @@
 package robaho.net.httpserver;
 
-import robaho.net.httpserver.api.Filter;
-import robaho.net.httpserver.api.HttpContext;
-import robaho.net.httpserver.api.HttpExchange;
-
 import java.io.IOException;
 import java.text.DateFormat;
 import java.util.Date;
 import java.util.logging.Logger;
+import robaho.net.httpserver.api.Filter;
+import robaho.net.httpserver.api.HttpContext;
+import robaho.net.httpserver.api.HttpExchange;
 
 public class LoggingFilter extends Filter {
 

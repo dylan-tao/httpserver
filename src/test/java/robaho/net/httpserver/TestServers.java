@@ -2,7 +2,6 @@ package robaho.net.httpserver;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
-
 import robaho.net.httpserver.api.HttpServer;
 import robaho.net.httpserver.api.HttpsServer;
 

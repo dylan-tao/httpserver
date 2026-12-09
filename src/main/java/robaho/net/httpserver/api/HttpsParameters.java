@@ -1,7 +1,7 @@
 package robaho.net.httpserver.api;
 
-import javax.net.ssl.SSLParameters;
 import java.net.InetSocketAddress;
+import javax.net.ssl.SSLParameters;
 
 /** TLS configuration view passed to a {@link HttpsConfigurator}. */
 public abstract class HttpsParameters {

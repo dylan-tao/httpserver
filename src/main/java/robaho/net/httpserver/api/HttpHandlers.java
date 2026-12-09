@@ -1,6 +1,5 @@
 package robaho.net.httpserver.api;
 
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 
 /** Minimal project-owned replacement for robaho.net.httpserver.api.HttpHandlers. */

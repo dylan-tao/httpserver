@@ -23,8 +23,7 @@
 
 package jdk.test.lib;
 
-import jdk.test.lib.process.OutputAnalyzer;
-import jdk.test.lib.process.ProcessTools;
+import static jdk.test.lib.Asserts.assertTrue;
 
 import java.io.BufferedReader;
 import java.io.File;
@@ -73,8 +72,8 @@ import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
-
-import static jdk.test.lib.Asserts.assertTrue;
+import jdk.test.lib.process.OutputAnalyzer;
+import jdk.test.lib.process.ProcessTools;
 
 /**
  * Common library for various test helper functions.

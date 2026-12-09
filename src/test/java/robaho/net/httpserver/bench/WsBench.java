@@ -1,7 +1,11 @@
 package robaho.net.httpserver.bench;
 
-import java.io.*;
-import java.net.*;
+import java.io.ByteArrayOutputStream;
+import java.io.EOFException;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.Socket;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -12,7 +16,7 @@ import java.util.Random;
 /** WS echo load client: handshake, send masked binary frames, verify echoed bytes */
 public class WsBench {
 
-  public static void main(String[] args) throws Exception {
+  static void main(String[] args) throws Exception {
     String host = "127.0.0.1";
     int port = Integer.parseInt(args[0]);
     int size = Integer.parseInt(args[1]); // payload bytes per frame

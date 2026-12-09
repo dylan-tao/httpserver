@@ -25,8 +25,6 @@
 
 package robaho.net.httpserver;
 
-import robaho.net.httpserver.api.ServerConfig;
-
 import java.io.EOFException;
 import java.io.FilterInputStream;
 import java.io.IOException;

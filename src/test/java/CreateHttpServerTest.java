@@ -28,14 +28,13 @@
  * @run testng/othervm CreateHttpServerTest
  */
 
-import robaho.net.httpserver.api.HttpServer;
-import org.testng.annotations.Test;
+import static org.testng.Assert.assertTrue;
 
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
-
-import static org.testng.Assert.assertTrue;
+import org.testng.annotations.Test;
+import robaho.net.httpserver.api.HttpServer;
 
 public class CreateHttpServerTest {
 

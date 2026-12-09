@@ -23,13 +23,11 @@
  * questions.
  */
 
-import robaho.net.httpserver.api.HeaderMap;
-import robaho.net.httpserver.api.HttpExchange;
-import robaho.net.httpserver.api.HttpHandler;
-import robaho.net.httpserver.api.HttpServer;
-import jdk.test.lib.net.URIBuilder;
-import org.testng.annotations.DataProvider;
-import org.testng.annotations.Test;
+import static java.net.http.HttpClient.Builder.NO_PROXY;
+import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertFalse;
+import static org.testng.Assert.assertThrows;
+import static org.testng.Assert.assertTrue;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -45,12 +43,13 @@ import java.util.Arrays;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
-
-import static java.net.http.HttpClient.Builder.NO_PROXY;
-import static org.testng.Assert.assertEquals;
-import static org.testng.Assert.assertFalse;
-import static org.testng.Assert.assertThrows;
-import static org.testng.Assert.assertTrue;
+import jdk.test.lib.net.URIBuilder;
+import org.testng.annotations.DataProvider;
+import org.testng.annotations.Test;
+import robaho.net.httpserver.api.HeaderMap;
+import robaho.net.httpserver.api.HttpExchange;
+import robaho.net.httpserver.api.HttpHandler;
+import robaho.net.httpserver.api.HttpServer;
 
 /** Tests for the project-owned HeaderMap API (no Map compatibility surface). */
 public class HeadersTest {

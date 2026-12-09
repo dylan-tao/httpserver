@@ -1,5 +1,19 @@
 package robaho.net.httpserver.http2.internal;
 
+import java.io.EOFException;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.lang.System.Logger;
+import java.lang.System.Logger.Level;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.ReentrantLock;
+import robaho.net.httpserver.api.HeaderMap;
 import robaho.net.httpserver.api.ServerConfig;
 import robaho.net.httpserver.http2.Http2ErrorCode;
 import robaho.net.httpserver.http2.Http2Exception;
@@ -23,21 +37,6 @@ import robaho.net.httpserver.http2.hpack.HPackContext;
 import robaho.net.httpserver.http2.hpack.HeaderFieldList;
 import robaho.net.httpserver.http2.hpack.Http2HeaderField;
 import robaho.net.httpserver.internal.Http2ConnectionHandle;
-import robaho.net.httpserver.api.HeaderMap;
-
-import java.io.EOFException;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.lang.System.Logger;
-import java.lang.System.Logger.Level;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.concurrent.Executor;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicLong;
-import java.util.concurrent.locks.ReentrantLock;
 
 public class Http2Connection {
 

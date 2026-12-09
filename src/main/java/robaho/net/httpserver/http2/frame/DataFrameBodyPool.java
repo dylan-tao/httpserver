@@ -1,8 +1,7 @@
 package robaho.net.httpserver.http2.frame;
 
-import robaho.net.httpserver.api.ServerConfig;
-
 import java.util.concurrent.ArrayBlockingQueue;
+import robaho.net.httpserver.api.ServerConfig;
 
 /**
  * Bounded pool for full-size DATA frame bodies.

@@ -1,8 +1,6 @@
 package robaho.net.httpserver.extras;
 
-import org.testng.Assert;
-import org.testng.annotations.Test;
-import robaho.net.httpserver.extras.MultipartFormParser.Part;
+import static robaho.net.httpserver.extras.MultipartFormParser.parse;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -14,8 +12,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
-
-import static robaho.net.httpserver.extras.MultipartFormParser.parse;
+import org.testng.Assert;
+import org.testng.annotations.Test;
+import robaho.net.httpserver.extras.MultipartFormParser.Part;
 
 public class MultipartFormParserTest {
 

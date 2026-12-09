@@ -29,16 +29,14 @@
  * @run testng/othervm HttpContextTest
  */
 
+import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertThrows;
+
+import java.io.IOException;
+import org.testng.annotations.Test;
 import robaho.net.httpserver.api.HttpContext;
 import robaho.net.httpserver.api.HttpExchange;
 import robaho.net.httpserver.api.HttpHandler;
-import robaho.net.httpserver.api.HttpServer;
-import org.testng.annotations.Test;
-
-import java.io.IOException;
-
-import static org.testng.Assert.assertEquals;
-import static org.testng.Assert.assertThrows;
 
 public class HttpContextTest {
 

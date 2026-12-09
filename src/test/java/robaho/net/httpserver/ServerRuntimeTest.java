@@ -1,19 +1,18 @@
 package robaho.net.httpserver;
 
-import robaho.net.httpserver.api.HttpExchange;
-import robaho.net.httpserver.api.HttpServer;
-import robaho.net.httpserver.api.ServerBuilder;
-import robaho.net.httpserver.api.ServerOptions;
-import robaho.net.httpserver.api.ServerRuntime;
-import org.testng.Assert;
-import org.testng.annotations.Test;
-
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import org.testng.Assert;
+import org.testng.annotations.Test;
+import robaho.net.httpserver.api.HttpExchange;
+import robaho.net.httpserver.api.HttpServer;
+import robaho.net.httpserver.api.ServerBuilder;
+import robaho.net.httpserver.api.ServerOptions;
+import robaho.net.httpserver.api.ServerRuntime;
 
 /** Verifies that the core artifact exposes lifecycle without an executable entry point. */
 public class ServerRuntimeTest {

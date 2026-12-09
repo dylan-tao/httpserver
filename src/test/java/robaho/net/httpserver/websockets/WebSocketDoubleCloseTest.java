@@ -1,17 +1,17 @@
 package robaho.net.httpserver.websockets;
 
-import robaho.net.httpserver.api.HttpExchange;
-import robaho.net.httpserver.api.HttpServer;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.http.WebSocket;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.testng.Assert;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
-
-import java.io.IOException;
-import java.net.InetSocketAddress;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
+import robaho.net.httpserver.api.HttpExchange;
+import robaho.net.httpserver.api.HttpServer;
 
 /**
  * regression for the double-close lock deadlock: close() on an already-CLOSING

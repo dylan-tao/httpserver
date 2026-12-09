@@ -1,8 +1,8 @@
 package robaho.net.httpserver;
 
-import robaho.net.httpserver.api.HttpServer;
 import java.util.ArrayList;
 import java.util.List;
+import robaho.net.httpserver.api.HttpServer;
 
 /**
  * package-bridge for WebSocketIdleCapTest (which lives in the websockets

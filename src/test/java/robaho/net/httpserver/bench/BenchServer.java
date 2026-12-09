@@ -1,8 +1,5 @@
 package robaho.net.httpserver.bench;
 
-import robaho.net.httpserver.api.HttpExchange;
-import robaho.net.httpserver.api.HttpHandler;
-import robaho.net.httpserver.api.HttpServer;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -13,11 +10,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.concurrent.Executors;
+import robaho.net.httpserver.api.HttpExchange;
+import robaho.net.httpserver.api.HttpHandler;
+import robaho.net.httpserver.api.HttpServer;
 
 /** load-test server: h1 + h2 (prior-knowledge) on 18080 */
 public class BenchServer {
 
-  public static void main(String[] args) throws Exception {
+  static void main(String[] args) throws Exception {
     int port = args.length > 0 ? Integer.parseInt(args[0]) : 18080;
     Path big = Path.of(System.getProperty("java.io.tmpdir"), "benchserver-payload10m.bin");
     if (!Files.exists(big)) {

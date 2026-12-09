@@ -1,11 +1,10 @@
 package robaho.net.httpserver.http2.frame;
 
+import java.io.InputStream;
 import robaho.net.httpserver.api.ServerConfig;
 import robaho.net.httpserver.http2.Http2ErrorCode;
 import robaho.net.httpserver.http2.Http2Exception;
 import robaho.net.httpserver.http2.internal.Http2Connection;
-
-import java.io.InputStream;
 
 public class FrameParser {
 

@@ -1,11 +1,10 @@
 package robaho.net.httpserver.websockets;
 
-import robaho.net.httpserver.api.HttpExchange;
-
 import java.io.IOException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Base64;
+import robaho.net.httpserver.api.HttpExchange;
 
 public final class WebSocketHandshake {
 

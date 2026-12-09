@@ -33,8 +33,9 @@ package robaho.net.httpserver.websockets;
  * #L%
  */
 
-import robaho.net.httpserver.api.HttpExchange;
-import robaho.net.httpserver.api.ServerConfig;
+import static java.lang.System.Logger.Level.DEBUG;
+import static java.lang.System.Logger.Level.INFO;
+import static java.lang.System.Logger.Level.TRACE;
 
 import java.io.EOFException;
 import java.io.IOException;
@@ -47,10 +48,8 @@ import java.util.List;
 import java.util.TimerTask;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
-
-import static java.lang.System.Logger.Level.DEBUG;
-import static java.lang.System.Logger.Level.INFO;
-import static java.lang.System.Logger.Level.TRACE;
+import robaho.net.httpserver.api.HttpExchange;
+import robaho.net.httpserver.api.ServerConfig;
 
 public abstract class WebSocket {
 

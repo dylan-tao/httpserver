@@ -1,5 +1,18 @@
 package robaho.net.httpserver.http2.internal;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.lang.System.Logger;
+import java.lang.System.Logger.Level;
+import java.net.InetSocketAddress;
+import java.util.Arrays;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.LockSupport;
+import javax.net.ssl.SSLSession;
 import robaho.net.httpserver.api.HeaderMap;
 import robaho.net.httpserver.api.ServerConfig;
 import robaho.net.httpserver.http2.Http2ErrorCode;
@@ -17,21 +30,6 @@ import robaho.net.httpserver.http2.frame.SettingParameter;
 import robaho.net.httpserver.http2.frame.WindowUpdateFrame;
 import robaho.net.httpserver.http2.hpack.HPackContext;
 import robaho.net.httpserver.internal.NoSyncBufferedOutputStream;
-import robaho.net.httpserver.api.HeaderMap;
-
-import javax.net.ssl.SSLSession;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.lang.System.Logger;
-import java.lang.System.Logger.Level;
-import java.net.InetSocketAddress;
-import java.util.Arrays;
-import java.util.concurrent.ConcurrentLinkedQueue;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicLong;
-import java.util.concurrent.locks.LockSupport;
 
 public class Http2Stream {
 
@@ -1185,12 +1183,6 @@ public class Http2Stream {
         // claim to the failed reader)
         drainAtEof();
         throw e;
-      } finally {
-        // stream flow-control credit moved to the parse site (see the DATA
-        // case in processFrame): consumption no longer returns the window.
-        // the ONE consumption-side exception is the gated-stream recovery
-        // (releaseBuffer), which exists purely to re-open a window that the
-        // watermark gate withheld from a slow handler
       }
     }
 

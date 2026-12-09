@@ -1,13 +1,12 @@
 package robaho.net.httpserver.http2.hpack;
 
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
 import robaho.net.httpserver.http2.Http2ErrorCode;
 import robaho.net.httpserver.http2.Http2Exception;
 import robaho.net.httpserver.internal.BloomSet;
 import robaho.net.httpserver.internal.OpenAddressMap;
-
-import java.util.ArrayList;
-import java.util.Iterator;
-import java.util.List;
 
 /**
  * container for emitted Http2HeaderField from field block decoding. Many of the rules of valid

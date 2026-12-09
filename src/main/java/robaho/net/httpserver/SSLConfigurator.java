@@ -1,11 +1,10 @@
 package robaho.net.httpserver;
 
-import robaho.net.httpserver.api.HttpsConfigurator;
-import robaho.net.httpserver.api.HttpsParameters;
-
+import java.net.InetSocketAddress;
 import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSocket;
-import java.net.InetSocketAddress;
+import robaho.net.httpserver.api.HttpsConfigurator;
+import robaho.net.httpserver.api.HttpsParameters;
 
 class SSLConfigurator {
 

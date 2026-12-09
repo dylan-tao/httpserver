@@ -1,16 +1,15 @@
 package robaho.net.httpserver.http2;
 
-import robaho.net.httpserver.api.HttpExchange;
-import robaho.net.httpserver.api.HttpServer;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.Socket;
 import org.testng.Assert;
 import org.testng.SkipException;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
-
-import java.io.IOException;
-import java.net.InetSocketAddress;
-import java.net.Socket;
+import robaho.net.httpserver.api.HttpExchange;
+import robaho.net.httpserver.api.HttpServer;
 
 /**
  * Regression tests for the 2026-09-21 review batch

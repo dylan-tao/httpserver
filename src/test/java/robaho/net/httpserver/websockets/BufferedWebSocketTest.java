@@ -1,9 +1,5 @@
 package robaho.net.httpserver.websockets;
 
-import robaho.net.httpserver.api.HttpExchange;
-import org.testng.Assert;
-import org.testng.annotations.Test;
-
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -12,6 +8,9 @@ import java.net.URI;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.testng.Assert;
+import org.testng.annotations.Test;
+import robaho.net.httpserver.api.HttpExchange;
 
 /**
  * First coverage for BufferedWebSocket

@@ -1,13 +1,11 @@
 package robaho.net.httpserver;
 
-import robaho.net.httpserver.api.ServerConfig;
-
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.PriorityQueue;
 import java.util.TimerTask;
+import robaho.net.httpserver.api.ServerConfig;
 
 /**
  * The idle-connection sweeper, extracted from ServerImpl (the God-class

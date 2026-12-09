@@ -1,5 +1,9 @@
 package robaho.net.httpserver.http2.hpack;
 
+import java.io.IOException;
+import java.util.ArrayDeque;
+import java.util.List;
+import java.util.Map;
 import robaho.net.httpserver.api.HeaderMap;
 import robaho.net.httpserver.http2.Http2ErrorCode;
 import robaho.net.httpserver.http2.Http2Exception;
@@ -8,11 +12,6 @@ import robaho.net.httpserver.http2.frame.FrameFlag.FlagSet;
 import robaho.net.httpserver.http2.frame.FrameHeader;
 import robaho.net.httpserver.http2.frame.FrameType;
 import robaho.net.httpserver.internal.OpenAddressMap;
-
-import java.io.IOException;
-import java.util.ArrayDeque;
-import java.util.List;
-import java.util.Map;
 
 public class HPackContext {
 

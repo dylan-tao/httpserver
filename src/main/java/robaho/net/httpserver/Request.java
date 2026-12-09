@@ -25,17 +25,14 @@
 
 package robaho.net.httpserver;
 
-import robaho.net.httpserver.api.ServerConfig;
-
-import robaho.net.httpserver.api.HeaderMap;
-import robaho.net.httpserver.internal.NoSyncBufferedInputStream;
-import robaho.net.httpserver.api.HeaderMap;
-
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import robaho.net.httpserver.api.HeaderMap;
+import robaho.net.httpserver.api.ServerConfig;
+import robaho.net.httpserver.internal.NoSyncBufferedInputStream;
 
 /**
  */

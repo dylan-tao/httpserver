@@ -3,23 +3,12 @@ package robaho.net.httpserver.api;
 import java.security.Principal;
 
 /** Authenticated principal. */
-public class HttpPrincipal implements Principal {
-
-  private final String username;
-
-  private final String realm;
-
-  public HttpPrincipal(String username, String realm) {
-    this.username = username;
-    this.realm = realm;
-  }
-
-  public String getUsername() { return username; }
-
-  public String getRealm() { return realm; }
+public record HttpPrincipal(String username, String realm) implements Principal {
 
   @Override
-  public String getName() { return realm + ":" + username; }
+  public String getName() {
+    return realm + ":" + username;
+  }
 
   @Override
   public String toString() {
@@ -33,7 +22,7 @@ public class HttpPrincipal implements Principal {
 
   @Override
   public boolean equals(Object other) {
-    return other instanceof HttpPrincipal p && username.equals(p.username) && realm.equals(p.realm);
+    return other instanceof HttpPrincipal(String username1, String realm1) && username.equals(username1) && realm.equals(realm1);
   }
 
 }

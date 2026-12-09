@@ -22,10 +22,6 @@ package robaho.net.httpserver;
  * questions.
  */
 
-import robaho.net.httpserver.api.Filter;
-import robaho.net.httpserver.api.HttpContext;
-import robaho.net.httpserver.api.HttpExchange;
-
 import java.io.BufferedOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -33,6 +29,9 @@ import java.io.IOException;
 import java.io.PrintStream;
 import java.time.Instant;
 import java.time.format.DateTimeFormatter;
+import robaho.net.httpserver.api.Filter;
+import robaho.net.httpserver.api.HttpContext;
+import robaho.net.httpserver.api.HttpExchange;
 
 public class LogFilter extends Filter {
 

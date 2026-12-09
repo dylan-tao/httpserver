@@ -1,12 +1,8 @@
 package robaho.net.httpserver.http2;
 
-import robaho.net.httpserver.api.HttpExchange;
-import robaho.net.httpserver.api.HttpsConfigurator;
-import robaho.net.httpserver.api.HttpsServer;
-import jdk.test.lib.net.SimpleSSLContext;
-import org.testng.annotations.Test;
+import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertTrue;
 
-import javax.net.ssl.SSLContext;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -18,9 +14,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
-
-import static org.testng.Assert.assertEquals;
-import static org.testng.Assert.assertTrue;
+import javax.net.ssl.SSLContext;
+import jdk.test.lib.net.SimpleSSLContext;
+import org.testng.annotations.Test;
+import robaho.net.httpserver.api.HttpExchange;
+import robaho.net.httpserver.api.HttpsConfigurator;
+import robaho.net.httpserver.api.HttpsServer;
 
 /**
  * End-to-end coverage of the ALPN path: the JDK HttpClient offers "h2" in the

@@ -1,11 +1,5 @@
 package robaho.net.httpserver.extras;
 
-import robaho.net.httpserver.api.HttpExchange;
-import robaho.net.httpserver.api.HttpServer;
-import org.testng.Assert;
-import org.testng.annotations.Test;
-import robaho.net.httpserver.extras.ProxyHandler.HostPort;
-
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -15,6 +9,11 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
+import org.testng.Assert;
+import org.testng.annotations.Test;
+import robaho.net.httpserver.api.HttpExchange;
+import robaho.net.httpserver.api.HttpServer;
+import robaho.net.httpserver.extras.ProxyHandler.HostPort;
 
 /**
  * end-to-end coverage for the CONNECT tunnel (audit E3, 2026-11-20, and the

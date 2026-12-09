@@ -1,20 +1,20 @@
 package robaho.net.httpserver.websockets;
 
-import robaho.net.httpserver.api.HeaderMap;
-import robaho.net.httpserver.api.HttpExchange;
-import org.testng.Assert;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
-import robaho.net.httpserver.HttpStatus;
-import robaho.net.httpserver.StubHttpExchange;
+import static org.testng.Assert.assertEquals;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-
-import static org.testng.Assert.assertEquals;
+import java.net.http.WebSocket;
+import org.testng.Assert;
+import org.testng.annotations.BeforeMethod;
+import org.testng.annotations.Test;
+import robaho.net.httpserver.HttpStatus;
+import robaho.net.httpserver.StubHttpExchange;
+import robaho.net.httpserver.api.HeaderMap;
+import robaho.net.httpserver.api.HttpExchange;
 
 /*
  * #%L

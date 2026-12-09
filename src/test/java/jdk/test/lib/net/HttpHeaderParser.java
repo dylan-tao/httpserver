@@ -23,6 +23,8 @@
 
 package jdk.test.lib.net;
 
+import static java.util.Objects.requireNonNull;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.ProtocolException;
@@ -31,8 +33,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-
-import static java.util.Objects.requireNonNull;
 
 public final class HttpHeaderParser {
 

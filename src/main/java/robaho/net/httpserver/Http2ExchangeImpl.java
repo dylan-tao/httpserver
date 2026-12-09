@@ -1,20 +1,19 @@
 package robaho.net.httpserver;
 
-import robaho.net.httpserver.api.HeaderMap;
-import robaho.net.httpserver.api.HttpContext;
-import robaho.net.httpserver.api.BodyMode;
-import robaho.net.httpserver.api.HttpPrincipal;
-import robaho.net.httpserver.api.HttpsExchange;
-import robaho.net.httpserver.api.Response;
-import robaho.net.httpserver.http2.internal.Http2Stream;
-
-import javax.net.ssl.SSLSession;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.util.function.UnaryOperator;
+import javax.net.ssl.SSLSession;
+import robaho.net.httpserver.api.BodyMode;
+import robaho.net.httpserver.api.HeaderMap;
+import robaho.net.httpserver.api.HttpContext;
+import robaho.net.httpserver.api.HttpPrincipal;
+import robaho.net.httpserver.api.HttpsExchange;
+import robaho.net.httpserver.api.Response;
+import robaho.net.httpserver.http2.internal.Http2Stream;
 
 class Http2ExchangeImpl extends HttpsExchange {
 

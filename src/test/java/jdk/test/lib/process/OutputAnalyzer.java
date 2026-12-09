@@ -23,8 +23,6 @@
 
 package jdk.test.lib.process;
 
-import jdk.test.lib.Asserts;
-
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.charset.Charset;
@@ -35,6 +33,7 @@ import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import jdk.test.lib.Asserts;
 
 public final class OutputAnalyzer {
 

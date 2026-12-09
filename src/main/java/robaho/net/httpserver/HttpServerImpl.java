@@ -25,15 +25,14 @@
 
 package robaho.net.httpserver;
 
-import robaho.net.httpserver.api.HttpContext;
-import robaho.net.httpserver.api.HttpHandler;
-import robaho.net.httpserver.api.HttpServer;
-import robaho.net.httpserver.api.ServerOptions;
-
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.time.Duration;
 import java.util.concurrent.Executor;
+import robaho.net.httpserver.api.HttpContext;
+import robaho.net.httpserver.api.HttpHandler;
+import robaho.net.httpserver.api.HttpServer;
+import robaho.net.httpserver.api.ServerOptions;
 
 class HttpServerImpl extends HttpServer {
 

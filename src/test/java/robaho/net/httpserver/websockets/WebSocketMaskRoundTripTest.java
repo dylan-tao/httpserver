@@ -1,11 +1,10 @@
 package robaho.net.httpserver.websockets;
 
-import org.testng.Assert;
-import org.testng.annotations.Test;
-
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.util.Random;
+import org.testng.Assert;
+import org.testng.annotations.Test;
 
 /**
  * masked-frame round trips across every alignment boundary of the 8-byte

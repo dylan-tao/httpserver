@@ -25,13 +25,6 @@
 
 package robaho.net.httpserver;
 
-import robaho.net.httpserver.api.ServerConfig;
-
-import robaho.net.httpserver.internal.NoSyncBufferedInputStream;
-import robaho.net.httpserver.internal.NoSyncBufferedOutputStream;
-
-import javax.net.ssl.SSLSession;
-import javax.net.ssl.SSLSocket;
 import java.io.FilterInputStream;
 import java.io.FilterOutputStream;
 import java.io.IOException;
@@ -42,6 +35,11 @@ import java.lang.System.Logger.Level;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.util.concurrent.atomic.AtomicLong;
+import javax.net.ssl.SSLSession;
+import javax.net.ssl.SSLSocket;
+import robaho.net.httpserver.api.ServerConfig;
+import robaho.net.httpserver.internal.NoSyncBufferedInputStream;
+import robaho.net.httpserver.internal.NoSyncBufferedOutputStream;
 
 /**
  * encapsulates all the connection specific state for a HTTP/S connection

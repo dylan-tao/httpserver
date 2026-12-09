@@ -1,12 +1,6 @@
 package robaho.net.httpserver.websockets;
 
-import robaho.net.httpserver.api.HttpContext;
-import robaho.net.httpserver.api.HttpHandler;
-import robaho.net.httpserver.api.HttpServer;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
-import robaho.net.httpserver.LoggingFilter;
+import static org.testng.Assert.fail;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -16,8 +10,13 @@ import java.util.concurrent.TimeUnit;
 import java.util.logging.ConsoleHandler;
 import java.util.logging.Level;
 import java.util.logging.Logger;
-
-import static org.testng.Assert.fail;
+import org.testng.annotations.AfterMethod;
+import org.testng.annotations.BeforeMethod;
+import org.testng.annotations.Test;
+import robaho.net.httpserver.LoggingFilter;
+import robaho.net.httpserver.api.HttpContext;
+import robaho.net.httpserver.api.HttpHandler;
+import robaho.net.httpserver.api.HttpServer;
 
 public class WebSocketTest {
 

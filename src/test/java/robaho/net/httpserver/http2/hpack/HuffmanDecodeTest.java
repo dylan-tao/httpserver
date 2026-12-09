@@ -1,11 +1,10 @@
 package robaho.net.httpserver.http2.hpack;
 
-import org.testng.annotations.Test;
+import static org.testng.Assert.assertEquals;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Random;
-
-import static org.testng.Assert.assertEquals;
+import org.testng.annotations.Test;
 
 /**
  * differential tests for the table-driven Huffman decoder against the

@@ -1,12 +1,11 @@
 package robaho.net.httpserver.websockets;
 
+import java.io.IOException;
+import java.security.NoSuchAlgorithmException;
+import robaho.net.httpserver.HttpStatus;
 import robaho.net.httpserver.api.HeaderMap;
 import robaho.net.httpserver.api.HttpExchange;
 import robaho.net.httpserver.api.HttpHandler;
-import robaho.net.httpserver.HttpStatus;
-
-import java.io.IOException;
-import java.security.NoSuchAlgorithmException;
 
 public abstract class WebSocketHandler implements HttpHandler {
 

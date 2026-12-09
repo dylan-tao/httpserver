@@ -1,9 +1,7 @@
 package robaho.net.httpserver.extras;
 
-import robaho.net.httpserver.api.HeaderMap;
-
 import java.nio.charset.StandardCharsets;
-import java.util.List;
+import robaho.net.httpserver.api.HeaderMap;
 
 /**
  * extracts the charset parameter from the Content-Type header. the 1.x name

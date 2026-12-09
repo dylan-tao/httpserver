@@ -1,10 +1,9 @@
 package robaho.net.httpserver;
 
-import robaho.net.httpserver.api.ServerConfig;
-
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import robaho.net.httpserver.api.ServerConfig;
 
 /**
  * The default executor, extracted from ServerImpl (the God-class diet):

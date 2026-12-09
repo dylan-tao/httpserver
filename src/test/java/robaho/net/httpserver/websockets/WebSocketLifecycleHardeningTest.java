@@ -1,16 +1,16 @@
 package robaho.net.httpserver.websockets;
 
-import robaho.net.httpserver.api.HttpServer;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.http.WebSocket;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import org.testng.Assert;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
-
-import java.io.IOException;
-import java.net.InetSocketAddress;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicReference;
+import robaho.net.httpserver.api.HttpServer;
 
 /**
  * regressions for the 2026-10-23 audit websocket lifecycle findings: the

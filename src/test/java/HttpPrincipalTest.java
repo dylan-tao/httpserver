@@ -28,10 +28,10 @@
  * @run testng/othervm HttpPrincipalTest
  */
 
-import robaho.net.httpserver.api.HttpPrincipal;
-import org.testng.annotations.Test;
-
 import static org.testng.Assert.assertEquals;
+
+import org.testng.annotations.Test;
+import robaho.net.httpserver.api.HttpPrincipal;
 
 public class HttpPrincipalTest {
 
@@ -39,8 +39,8 @@ public class HttpPrincipalTest {
   public void testGetters() {
     var principal = new HttpPrincipal("test", "123");
 
-    assertEquals(principal.getUsername(), "test");
-    assertEquals(principal.getRealm(), "123");
+    assertEquals(principal.username(), "test");
+    assertEquals(principal.realm(), "123");
     assertEquals(principal.getName(), "123:test");
     assertEquals(principal.toString(), principal.getName());
     assertEquals(("test" + "123").hashCode(), principal.hashCode());

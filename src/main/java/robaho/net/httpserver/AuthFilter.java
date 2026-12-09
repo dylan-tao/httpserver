@@ -25,14 +25,13 @@
 
 package robaho.net.httpserver;
 
+import java.io.IOException;
 import robaho.net.httpserver.api.AuthResult;
 import robaho.net.httpserver.api.Authenticator;
 import robaho.net.httpserver.api.Filter;
 import robaho.net.httpserver.api.HttpExchange;
 import robaho.net.httpserver.api.HttpPrincipal;
 import robaho.net.httpserver.api.Middleware;
-
-import java.io.IOException;
 
 /**
  * Project-owned middleware that authenticates every request through an
@@ -76,10 +75,10 @@ public class AuthFilter extends Middleware {
   public void doFilter(HttpExchange t, Filter.Chain chain) throws IOException {
     if (authenticator != null) {
       AuthResult r = authenticator.authenticate(t);
-      if (r instanceof AuthResult.Authenticated s) {
-        t.setPrincipal(s.principal());
+      if (r instanceof AuthResult.Authenticated(HttpPrincipal principal)) {
+        t.setPrincipal(principal);
         chain.doFilter(t);
-      } else if (r instanceof AuthResult.Retry ry) {
+      } else if (r instanceof AuthResult.Retry(int status1)) {
         // the reply goes out IMMEDIATELY: consuming the request body
         // first (the JDK-inherited behavior) read the RAW socket
         // stream forever on upgrade/CONNECT requests (getRequestBody
@@ -89,9 +88,9 @@ public class AuthFilter extends Middleware {
         // the framework's own bounded drain (64KB/1s) after the
         // response handles the leftover bytes, exactly as it does
         // for any handler that ignores the body
-        t.sendResponseHeaders(ry.status(), -1);
-      } else if (r instanceof AuthResult.Rejected f) {
-        t.sendResponseHeaders(f.status(), -1);
+        t.sendResponseHeaders(status1, -1);
+      } else if (r instanceof AuthResult.Rejected(int status)) {
+        t.sendResponseHeaders(status, -1);
       }
     } else {
       chain.doFilter(t);

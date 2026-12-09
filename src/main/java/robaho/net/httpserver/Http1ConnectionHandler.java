@@ -1,19 +1,16 @@
 package robaho.net.httpserver;
 
-import robaho.net.httpserver.api.ServerConfig;
+import static java.nio.charset.StandardCharsets.ISO_8859_1;
 
-import robaho.net.httpserver.api.Filter;
-import robaho.net.httpserver.api.HeaderMap;
-import java.lang.System.Logger.Level;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.lang.System.Logger.Level;
 import java.net.URI;
 import java.net.URISyntaxException;
-import java.util.List;
+import robaho.net.httpserver.api.Filter;
+import robaho.net.httpserver.api.HeaderMap;
 import robaho.net.httpserver.internal.NoSyncBufferedInputStream;
-
-import static java.nio.charset.StandardCharsets.ISO_8859_1;
 
 /** package-private: h1 connection-level request loop, extracted from ServerImpl */
 class Http1ConnectionHandler implements Runnable {

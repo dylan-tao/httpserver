@@ -30,12 +30,9 @@
  * @run testng/othervm BasicAuthenticatorRealm
  */
 
-import robaho.net.httpserver.api.BasicAuthenticator;
-import robaho.net.httpserver.api.HeaderMap;
-import robaho.net.httpserver.api.HttpHandlers;
-import robaho.net.httpserver.api.HttpServer;
-import jdk.test.lib.net.URIBuilder;
-import org.testng.annotations.Test;
+import static java.net.http.HttpClient.Builder.NO_PROXY;
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.testng.Assert.assertEquals;
 
 import java.net.Authenticator;
 import java.net.HttpURLConnection;
@@ -47,10 +44,12 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse.BodyHandlers;
-
-import static java.net.http.HttpClient.Builder.NO_PROXY;
-import static java.nio.charset.StandardCharsets.UTF_8;
-import static org.testng.Assert.assertEquals;
+import jdk.test.lib.net.URIBuilder;
+import org.testng.annotations.Test;
+import robaho.net.httpserver.api.BasicAuthenticator;
+import robaho.net.httpserver.api.HeaderMap;
+import robaho.net.httpserver.api.HttpHandlers;
+import robaho.net.httpserver.api.HttpServer;
 
 public class BasicAuthenticatorRealm {
 

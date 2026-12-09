@@ -24,24 +24,6 @@
  */
 package robaho.net.httpserver;
 
-import robaho.net.httpserver.api.ServerConfig;
-
-import robaho.net.httpserver.api.Filter;
-import robaho.net.httpserver.api.HeaderMap;
-import robaho.net.httpserver.api.HttpContext;
-import robaho.net.httpserver.api.HttpExchange;
-import robaho.net.httpserver.api.HttpHandler;
-import robaho.net.httpserver.api.HttpServer;
-import robaho.net.httpserver.api.HttpsConfigurator;
-import robaho.net.httpserver.api.ServerOptions;
-import robaho.net.httpserver.http2.Http2ErrorCode;
-import robaho.net.httpserver.http2.Http2Exception;
-import robaho.net.httpserver.http2.internal.Http2Connection;
-import robaho.net.httpserver.http2.internal.Http2Stream;
-import robaho.net.httpserver.internal.NoSyncBufferedInputStream;
-
-import javax.net.ssl.SSLSocket;
-import javax.net.ssl.SSLSocketFactory;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -50,14 +32,11 @@ import java.lang.System.Logger.Level;
 import java.net.BindException;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
-import java.net.Socket;
-import java.nio.channels.ServerSocketChannel;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.nio.channels.ServerSocketChannel;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.Collections;
-import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.Timer;
@@ -65,10 +44,17 @@ import java.util.TimerTask;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-
-import static java.nio.charset.StandardCharsets.ISO_8859_1;
+import robaho.net.httpserver.api.Filter;
+import robaho.net.httpserver.api.HttpContext;
+import robaho.net.httpserver.api.HttpHandler;
+import robaho.net.httpserver.api.HttpServer;
+import robaho.net.httpserver.api.HttpsConfigurator;
+import robaho.net.httpserver.api.ServerConfig;
+import robaho.net.httpserver.api.ServerOptions;
+import robaho.net.httpserver.http2.Http2ErrorCode;
+import robaho.net.httpserver.http2.Http2Exception;
+import robaho.net.httpserver.http2.internal.Http2Connection;
+import robaho.net.httpserver.http2.internal.Http2Stream;
 
 /**
  * Provides implementation for both HTTP and HTTPS

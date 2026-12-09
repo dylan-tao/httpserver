@@ -21,17 +21,6 @@
  * questions.
  */
 
-import robaho.net.httpserver.api.HttpContext;
-import robaho.net.httpserver.api.HttpExchange;
-import robaho.net.httpserver.api.HttpHandler;
-import robaho.net.httpserver.api.HttpServer;
-import robaho.net.httpserver.api.HttpsConfigurator;
-import robaho.net.httpserver.api.HttpsServer;
-import jdk.test.lib.net.SimpleSSLContext;
-import robaho.net.httpserver.LogFilter;
-import robaho.net.httpserver.extras.ContentTypeCharset;
-import robaho.net.httpserver.extras.QueryParameters;
-
 import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -40,6 +29,15 @@ import java.util.concurrent.Executors;
 import java.util.logging.ConsoleHandler;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import jdk.test.lib.net.SimpleSSLContext;
+import robaho.net.httpserver.LogFilter;
+import robaho.net.httpserver.api.HttpContext;
+import robaho.net.httpserver.api.HttpExchange;
+import robaho.net.httpserver.api.HttpHandler;
+import robaho.net.httpserver.api.HttpServer;
+import robaho.net.httpserver.api.HttpsConfigurator;
+import robaho.net.httpserver.extras.ContentTypeCharset;
+import robaho.net.httpserver.extras.QueryParameters;
 
 /**
  * Implements a basic static content HTTP server

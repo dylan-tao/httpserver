@@ -1,9 +1,16 @@
 package robaho.net.httpserver.bench;
 
-import java.io.*;
-import java.net.*;
-import java.util.concurrent.*;
-import java.util.concurrent.atomic.*;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 /** multi-threaded connection-churn: N threads doing connect->GET->close loops */
 public class ChurnBench {
@@ -16,7 +23,7 @@ public class ChurnBench {
 
   static final AtomicLong LAT_MAX = new AtomicLong();
 
-  public static void main(String[] args) throws Exception {
+  static void main(String[] args) throws Exception {
     int port = Integer.parseInt(args[0]);
     int threads = Integer.parseInt(args[1]);
     int seconds = Integer.parseInt(args[2]);

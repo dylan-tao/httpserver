@@ -1,14 +1,13 @@
 package robaho.net.httpserver;
 
-import robaho.net.httpserver.api.HeaderMap;
-import robaho.net.httpserver.api.HttpContext;
-import robaho.net.httpserver.api.HttpExchange;
-import robaho.net.httpserver.api.HttpPrincipal;
-
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.URI;
+import robaho.net.httpserver.api.HeaderMap;
+import robaho.net.httpserver.api.HttpContext;
+import robaho.net.httpserver.api.HttpExchange;
+import robaho.net.httpserver.api.HttpPrincipal;
 
 public class StubHttpExchange extends HttpExchange {
 

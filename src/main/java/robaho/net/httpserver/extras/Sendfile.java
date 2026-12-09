@@ -1,12 +1,11 @@
 package robaho.net.httpserver.extras;
 
-import robaho.net.httpserver.api.HttpExchange;
-
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import robaho.net.httpserver.api.HttpExchange;
 
 /**
  * library-managed file responses. on plain h1 the body reaches the socket

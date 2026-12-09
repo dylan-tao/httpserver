@@ -25,20 +25,17 @@
 
 package robaho.net.httpserver;
 
-import robaho.net.httpserver.api.Authenticator;
-import robaho.net.httpserver.api.Filter;
-import robaho.net.httpserver.api.HttpContext;
-import robaho.net.httpserver.api.HttpExchange;
-import robaho.net.httpserver.api.HttpHandler;
-import robaho.net.httpserver.api.HttpServer;
-
-import java.io.IOException;
 import java.lang.System.Logger;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import robaho.net.httpserver.api.Authenticator;
+import robaho.net.httpserver.api.Filter;
+import robaho.net.httpserver.api.HttpContext;
+import robaho.net.httpserver.api.HttpHandler;
+import robaho.net.httpserver.api.HttpServer;
 
 /**
  * HttpContext represents a mapping between a protocol (http or https) together

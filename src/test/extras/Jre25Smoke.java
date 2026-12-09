@@ -1,7 +1,3 @@
-import robaho.net.httpserver.api.HttpExchange;
-import robaho.net.httpserver.api.ServerBuilder;
-import robaho.net.httpserver.api.ServerRuntime;
-
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.InetAddress;
@@ -9,6 +5,9 @@ import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import robaho.net.httpserver.api.HttpExchange;
+import robaho.net.httpserver.api.ServerBuilder;
+import robaho.net.httpserver.api.ServerRuntime;
 
 /**
  * Application-side smoke main used by the JRE25 verification script. It lives
@@ -16,7 +15,7 @@ import java.time.Duration;
  */
 public class Jre25Smoke {
 
-  public static void main(String[] args) throws Exception {
+  static void main(String[] args) throws Exception {
     if (Runtime.version().feature() != 25) {
       throw new AssertionError("expected Java 25 runtime, got " + Runtime.version());
     }

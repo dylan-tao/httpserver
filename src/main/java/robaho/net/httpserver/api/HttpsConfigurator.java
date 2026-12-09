@@ -1,7 +1,7 @@
 package robaho.net.httpserver.api;
 
-import javax.net.ssl.SSLContext;
 import java.util.Objects;
+import javax.net.ssl.SSLContext;
 
 /** TLS configuration callback. */
 public class HttpsConfigurator {

@@ -1,8 +1,8 @@
 package robaho.net.httpserver.websockets;
 
-import robaho.net.httpserver.api.HttpExchange;
-
 import java.io.IOException;
+import java.net.http.WebSocket;
+import robaho.net.httpserver.api.HttpExchange;
 
 public class EchoWebSocketHandler extends WebSocketHandler {
 

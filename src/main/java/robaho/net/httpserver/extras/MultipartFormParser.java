@@ -1,8 +1,5 @@
 package robaho.net.httpserver.extras;
 
-import robaho.net.httpserver.internal.NoSyncBufferedInputStream;
-import robaho.net.httpserver.internal.NoSyncBufferedOutputStream;
-
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
@@ -17,6 +14,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import robaho.net.httpserver.internal.NoSyncBufferedInputStream;
+import robaho.net.httpserver.internal.NoSyncBufferedOutputStream;
 
 /**
  * parse multipart form data

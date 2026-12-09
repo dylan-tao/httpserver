@@ -1,7 +1,5 @@
 package robaho.net.httpserver;
 
-import robaho.net.httpserver.api.ServerConfig;
-
 import java.io.IOException;
 import java.lang.System.Logger.Level;
 import java.net.Socket;

@@ -12,8 +12,7 @@
  * @run junit/othervm -Djava.net.preferIPv6Addresses=true InputRead100Test
  */
 
-import robaho.net.httpserver.api.HttpServer;
-import org.testng.annotations.Test;
+import static java.nio.charset.StandardCharsets.UTF_8;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -25,8 +24,8 @@ import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.util.logging.Level;
 import java.util.logging.Logger;
-
-import static java.nio.charset.StandardCharsets.UTF_8;
+import org.testng.annotations.Test;
+import robaho.net.httpserver.api.HttpServer;
 
 public class InputRead100Test {
 

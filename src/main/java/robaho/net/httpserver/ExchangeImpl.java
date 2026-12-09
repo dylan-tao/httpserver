@@ -25,10 +25,6 @@
 
 package robaho.net.httpserver;
 
-import robaho.net.httpserver.api.HeaderMap;
-import robaho.net.httpserver.api.HttpPrincipal;
-
-import javax.net.ssl.SSLSession;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -44,7 +40,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.UnaryOperator;
-
+import javax.net.ssl.SSLSession;
+import robaho.net.httpserver.api.HeaderMap;
+import robaho.net.httpserver.api.HttpPrincipal;
 import robaho.net.httpserver.api.HttpsExchange;
 import robaho.net.httpserver.api.Response;
 

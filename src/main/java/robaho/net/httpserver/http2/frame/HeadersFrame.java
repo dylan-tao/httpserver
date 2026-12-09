@@ -1,12 +1,11 @@
 package robaho.net.httpserver.http2.frame;
 
-import robaho.net.httpserver.http2.Http2ErrorCode;
-import robaho.net.httpserver.http2.Http2Exception;
-import robaho.net.httpserver.http2.internal.BinaryCodec;
-
 import java.io.IOException;
 import java.io.OutputStream;
 import java.util.Arrays;
+import robaho.net.httpserver.http2.Http2ErrorCode;
+import robaho.net.httpserver.http2.Http2Exception;
+import robaho.net.httpserver.http2.internal.BinaryCodec;
 
 /**
  * [rfc7540 Section 6.2] The HEADERS frame (type=0x1) is used to open a stream

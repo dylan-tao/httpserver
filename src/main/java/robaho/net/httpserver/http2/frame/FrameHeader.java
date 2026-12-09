@@ -1,11 +1,10 @@
 package robaho.net.httpserver.http2.frame;
 
+import java.io.IOException;
+import java.io.OutputStream;
 import robaho.net.httpserver.http2.Http2Exception;
 import robaho.net.httpserver.http2.frame.FrameFlag.FlagSet;
 import robaho.net.httpserver.http2.internal.BinaryCodec;
-
-import java.io.IOException;
-import java.io.OutputStream;
 
 /**
  * Create a frame header object

@@ -1,14 +1,11 @@
 package robaho.net.httpserver.bench;
 
-import robaho.net.httpserver.api.HttpExchange;
-import robaho.net.httpserver.api.HttpHandler;
-import robaho.net.httpserver.api.HttpsServer;
-import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.concurrent.Executors;
+import robaho.net.httpserver.api.HttpsServer;
 
 /**
  * TLS arm of the bench harness (candidate-2 project check: TLS record
@@ -22,7 +19,7 @@ import java.util.concurrent.Executors;
  */
 public class TlsBenchServer {
 
-  public static void main(String[] args) throws Exception {
+  static void main(String[] args) throws Exception {
     int port = args.length > 0 ? Integer.parseInt(args[0]) : 18443;
     var ctx = new jdk.test.lib.net.SimpleSSLContext().get();
     HttpsServer server = robaho.net.httpserver.TestServers.createHttps(new InetSocketAddress("127.0.0.1", port), 1024);
