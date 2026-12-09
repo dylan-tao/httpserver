@@ -1,7 +1,9 @@
 package robaho.net.httpserver;
 
-import com.sun.net.httpserver.Filter;
-import com.sun.net.httpserver.Headers;
+import robaho.net.httpserver.api.ServerConfig;
+
+import robaho.net.httpserver.api.Filter;
+import robaho.net.httpserver.api.HeaderMap;
 import java.lang.System.Logger.Level;
 import java.io.IOException;
 import java.io.InputStream;
@@ -112,7 +114,6 @@ class Http1ConnectionHandler implements Runnable {
       } catch (IOException e) {
         // these are common with clients breaking connections etc
         server.logger().log(Level.TRACE, "ServerImpl IOException", e);
-        server.stats().socketExceptionCount.incrementAndGet();
         server.closeConnection(connection);
         break;
       } catch (Exception e) {
@@ -174,7 +175,7 @@ class Http1ConnectionHandler implements Runnable {
           e.getMessage() == null ? "malformed request" : e.getMessage(), e);
     }
 
-    if ("PRI * HTTP/2.0".equals(requestLine) && ServerConfig.http2OverNonSSL()) {
+    if ("PRI * HTTP/2.0".equals(requestLine) && server.config().http2OverNonSSL()) {
       // mark busy BEFORE the handoff: between the request line and
       // the h2 connection construction no busy marker existed, so
       // stop(delay)'s sweep could close a connection mid-upgrade
@@ -186,7 +187,7 @@ class Http1ConnectionHandler implements Runnable {
         nis.growBuffer();
       }
       // protocol-specific TCP_NODELAY (see ServerConfig.http2NoDelay)
-      connection.getSocket().setTcpNoDelay(ServerConfig.http2NoDelay());
+      connection.getSocket().setTcpNoDelay(server.config().http2NoDelay());
       ServerImpl.Http2ConnectionHandler exchange = server.newHttp2Handler(connection);
       // clear the upgrade-window marker: the h2 connection is now
       // registered, and its busy state is tracked by
@@ -209,8 +210,6 @@ class Http1ConnectionHandler implements Runnable {
       return;
     }
     connection.requestCount.incrementAndGet();
-    if (ServerStats.ENABLED)
-      server.stats().requestCount.incrementAndGet();
 
     // isLoggable gate: the supplier lambda allocates even with DEBUG off
     // (same JFR finding that gated the h2 TRACE loggers)
@@ -254,7 +253,7 @@ class Http1ConnectionHandler implements Runnable {
       // is an unsupported protocol version
       throw new RequestRejectedException(HttpStatus.HTTP_VERSION, requestLine, "Unsupported HTTP version");
     }
-    Headers headers;
+    HeaderMap headers;
     try {
       headers = req.headers();
     } catch (IOException e) {
@@ -268,7 +267,7 @@ class Http1ConnectionHandler implements Runnable {
     if (clen > NoSyncBufferedInputStream.GROW_BODY_THRESHOLD && rawin instanceof NoSyncBufferedInputStream nis) {
       nis.growBuffer();
     }
-    long bodySizeLimit = ServerConfig.getMaxRequestBodySize();
+    long bodySizeLimit = server.config().maxRequestBodySize();
     if (bodySizeLimit > 0 && clen > bodySizeLimit) {
       // declared Content-Length over the opt-in body cap. chunked
       // bodies without a declared length are bounded incrementally
@@ -294,7 +293,7 @@ class Http1ConnectionHandler implements Runnable {
       throw new RequestRejectedException(HttpStatus.HTTP_INTERNAL_ERROR, requestLine, "No handler for context");
     }
     tx = new ExchangeImpl(method, uri, req, clen, connection);
-    Headers rheaders = tx.getResponseHeaders();
+    HeaderMap rheaders = tx.getResponseHeaders();
 
     // the Connection header is a comma-separated token list and may span
     // several header lines (RFC 9112 7.6.1): a 'close' (or, for 1.0, a
@@ -303,18 +302,8 @@ class Http1ConnectionHandler implements Runnable {
     // exact string, so "keep-alive, close" kept the connection alive and
     // the response carried no 'Connection: close' - the client waited out
     // the idle timeout on a connection it had closed (audit W1)
-    boolean connectionClose = false;
-    boolean connectionKeepAlive = false;
-    for (String value : headers.getOrDefault("Connection", java.util.List.of())) {
-      for (String token : value.split(",")) {
-        String t = token.trim();
-        if (t.equalsIgnoreCase("close")) {
-          connectionClose = true;
-        } else if (t.equalsIgnoreCase("keep-alive")) {
-          connectionKeepAlive = true;
-        }
-      }
-    }
+    boolean connectionClose = headers.containsTokenNormalized("Connection", "close");
+    boolean connectionKeepAlive = headers.containsTokenNormalized("Connection", "keep-alive");
 
     if (connectionClose) {
       tx.close = true;
@@ -325,7 +314,7 @@ class Http1ConnectionHandler implements Runnable {
         tx.close = true;
       } else if (connectionKeepAlive) {
         rheaders.set("Connection", "keep-alive");
-        int idleSeconds = (int) (ServerConfig.getIdleIntervalMillis() / 1000);
+        int idleSeconds = (int) (server.config().idleIntervalMillis() / 1000);
         String val = "timeout=" + idleSeconds;
         rheaders.set("Keep-alive", val);
       }
@@ -350,18 +339,14 @@ class Http1ConnectionHandler implements Runnable {
       sendReply(HttpStatus.HTTP_CONTINUE, false, null);
     }
     /*
-     * uf is the list of filters seen/set by the user.
-     * sf is the list of filters established internally
-     * and which are not visible to the user. uc and sc
-     * are the corresponding Filter.Chains.
-     * They are linked together by a LinkHandler
-     * so that they can both be invoked in one call.
+     * the context owns one configuration-time immutable middleware
+     * pipeline (system filters + user filters + handler)
      */
     /* set up the two stream references */
     tx.getRequestBody();
     tx.getResponseBody();
     Filter.Chain uc = server.buildChain(ctx);
-    server.doFilterTracked(uc, server.isHttps() ? new HttpsExchangeImpl(tx) : new HttpExchangeImpl(tx));
+    server.doFilterTracked(uc, tx);
     if (tx.close) {
       server.closeConnection(connection);
     } else {
@@ -381,20 +366,20 @@ class Http1ConnectionHandler implements Runnable {
    * Transfer-Encoding headers: 0 = none, -1 = chunked. throws
    * RequestRejectedException on conflicting or malformed values
    */
-  private long resolveBodyLength(String requestLine, Headers headers) throws IOException {
-    List<String> clHeader = headers.get("Content-length");
-    List<String> teHeader = headers.get("Transfer-encoding");
-    if (clHeader != null && (teHeader != null || clHeader.size() > 1)) {
+  private long resolveBodyLength(String requestLine, HeaderMap headers) throws IOException {
+    int clCount = headers.countNormalized("Content-length");
+    int teCount = headers.countNormalized("Transfer-encoding");
+    if (clCount > 0 && (teCount > 0 || clCount > 1)) {
       throw new RequestRejectedException(HttpStatus.HTTP_BAD_REQUEST, requestLine, "Conflicting or malformed headers detected");
     }
-    if (teHeader != null && !teHeader.isEmpty()) {
-      String teValue = teHeader.get(0);
-      if (teValue.equalsIgnoreCase("chunked") && teHeader.size() == 1) {
+    if (teCount > 0) {
+      String teValue = headers.getFirstNormalized("Transfer-encoding");
+      if (teCount == 1 && "chunked".equalsIgnoreCase(teValue)) {
         return -1L;
       }
       throw new RequestRejectedException(HttpStatus.HTTP_NOT_IMPLEMENTED, requestLine, "Unsupported Transfer-Encoding value");
     }
-    String headerValue = headers.getFirst("Content-length");
+    String headerValue = headers.getFirstNormalized("Content-length");
     if (headerValue != null) {
       // RFC 7230 5.3: Content-Length is 1*DIGIT only - the JDK's
       // parseLong also accepts a leading '+' or '-'
@@ -486,7 +471,6 @@ class Http1ConnectionHandler implements Runnable {
       }
     } catch (IOException e) {
       server.logger().log(Level.TRACE, "ServerImpl.sendReply", e);
-      server.stats().replyErrorCount.incrementAndGet();
       server.closeConnection(connection);
     }
   }

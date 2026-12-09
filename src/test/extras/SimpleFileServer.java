@@ -21,12 +21,12 @@
  * questions.
  */
 
-import com.sun.net.httpserver.HttpContext;
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpHandler;
-import com.sun.net.httpserver.HttpServer;
-import com.sun.net.httpserver.HttpsConfigurator;
-import com.sun.net.httpserver.HttpsServer;
+import robaho.net.httpserver.api.HttpContext;
+import robaho.net.httpserver.api.HttpExchange;
+import robaho.net.httpserver.api.HttpHandler;
+import robaho.net.httpserver.api.HttpServer;
+import robaho.net.httpserver.api.HttpsConfigurator;
+import robaho.net.httpserver.api.HttpsServer;
 import jdk.test.lib.net.SimpleSSLContext;
 import robaho.net.httpserver.LogFilter;
 import robaho.net.httpserver.extras.ContentTypeCharset;
@@ -60,7 +60,7 @@ public class SimpleFileServer {
             System.out.println("usage: java SimpleFileServer rootDir port logfilename");
             System.exit(1);
         }
-        Logger logger = Logger.getLogger("com.sun.net.httpserver");
+        Logger logger = Logger.getLogger(SimpleFileServer.class.getName());
         ConsoleHandler ch = new ConsoleHandler();
         logger.setLevel(Level.ALL);
         ch.setLevel(Level.ALL);
@@ -73,12 +73,12 @@ public class SimpleFileServer {
         String logfile = args[2];
         HttpServer server;
         if(port==443) {
-            var httpsServer = HttpsServer.create(new InetSocketAddress(port), 8192);
+            var httpsServer = robaho.net.httpserver.TestServers.createHttps(new InetSocketAddress(port), 8192);
             var ctx = new SimpleSSLContext().get();
             httpsServer.setHttpsConfigurator(new HttpsConfigurator (ctx));
             server = httpsServer;
         } else {
-            server = HttpServer.create(new InetSocketAddress(port), 8192);
+            server = robaho.net.httpserver.TestServers.create(new InetSocketAddress(port), 8192);
         }
         HttpHandler h = new FileServerHandler(rootDir);
         HttpHandler h1 = new EchoHandler();
@@ -86,13 +86,13 @@ public class SimpleFileServer {
         HttpHandler h3 = new HelloWorldHandler();
 
         HttpContext c = server.createContext("/files", h);
-        c.getFilters().add(new LogFilter(new File(logfile)));
+        c.addFilter(new LogFilter(new File(logfile)));
 
         HttpContext c1 = server.createContext("/echo", h1);
-        c1.getFilters().add(new LogFilter(new File(logfile)));
+        c1.addFilter(new LogFilter(new File(logfile)));
 
         HttpContext c2 = server.createContext("/devnull", h2);
-        c2.getFilters().add(new LogFilter(new File(logfile)));
+        c2.addFilter(new LogFilter(new File(logfile)));
 
         HttpContext c3 = server.createContext("/", h3);
 

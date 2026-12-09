@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.util.List;
 
 import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertFalse;
 import static org.testng.Assert.assertNull;
 import static org.testng.Assert.assertThrows;
 import static org.testng.Assert.fail;
@@ -31,7 +32,7 @@ public class RequestHeadersTest {
     // the normalize() fast path folds ASCII in one byte[] pass; names
     // containing >0xFF chars must fall back to the unicode-aware
     // slowFold with identical results
-    var h = new robaho.net.httpserver.internal.OptimizedHeaders();
+    var h = new robaho.net.httpserver.api.HeaderMap();
     // 'ž' (0x17E) exceeds one byte: a fix-path name carrying it takes
     // the slowFold branch (fix triggered by the lowercase first char)
     h.add("x-ž", "v");
@@ -49,7 +50,13 @@ public class RequestHeadersTest {
     h.add("ÿX", "y");
     assertEquals(h.getFirst("Ÿx"), "y");
     // and the truncation is gone: the stored key is no longer "xx"
-    assertEquals(h.keySet().stream().filter(k -> k.equals("xx")).count(), 0);
+    final boolean[] foundXx = {false};
+    h.forEachRaw((key, value) -> {
+      if (key.equals("xx")) {
+        foundXx[0] = true;
+      }
+    });
+    assertFalse(foundXx[0]);
     // pure ASCII mixed case: the fast fold, one slot per name
     h.add("set-cookie", "c1");
     assertEquals(h.getFirst("Set-Cookie"), "c1");
@@ -59,12 +66,12 @@ public class RequestHeadersTest {
 
   @Test
   public void TestNormalizeCRLFRejection() {
-    var h = new robaho.net.httpserver.internal.OptimizedHeaders();
+    var h = new robaho.net.httpserver.api.HeaderMap();
     // a lowercase-first name with a hidden CR in the tail passed the
     // old scan loop; the fold must reject it like the JDK does.
-    // (VALUE bytes are validated on the write path, not here)
+    // the raw API rejects CRLF at mutation time on both names and values
     assertThrows(IllegalArgumentException.class, () -> h.add("bad\rname", "v"));
-    h.add("good", "v\rvalue"); // stored; getTotal rejects it at write time
+    assertThrows(IllegalArgumentException.class, () -> h.add("good", "v\rvalue"));
   }
 
   @Test

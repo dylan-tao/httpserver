@@ -1,8 +1,8 @@
 package robaho.net.httpserver.bench;
 
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpHandler;
-import com.sun.net.httpserver.HttpsServer;
+import robaho.net.httpserver.api.HttpExchange;
+import robaho.net.httpserver.api.HttpHandler;
+import robaho.net.httpserver.api.HttpsServer;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
@@ -25,11 +25,11 @@ public class TlsBenchServer {
   public static void main(String[] args) throws Exception {
     int port = args.length > 0 ? Integer.parseInt(args[0]) : 18443;
     var ctx = new jdk.test.lib.net.SimpleSSLContext().get();
-    HttpsServer server = HttpsServer.create(new InetSocketAddress("127.0.0.1", port), 1024);
-    server.setHttpsConfigurator(new com.sun.net.httpserver.HttpsConfigurator(ctx) {
+    HttpsServer server = robaho.net.httpserver.TestServers.createHttps(new InetSocketAddress("127.0.0.1", port), 1024);
+    server.setHttpsConfigurator(new robaho.net.httpserver.api.HttpsConfigurator(ctx) {
 
       @Override
-      public void configure(com.sun.net.httpserver.HttpsParameters params) {
+      public void configure(robaho.net.httpserver.api.HttpsParameters params) {
         // defaults: the bench cares about the write path, not the
         // handshake parameters (same shape as SSLSessionTest)
         super.configure(params);

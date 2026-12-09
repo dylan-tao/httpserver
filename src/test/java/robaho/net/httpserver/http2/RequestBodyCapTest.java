@@ -1,6 +1,6 @@
 package robaho.net.httpserver.http2;
 
-import com.sun.net.httpserver.HttpServer;
+import robaho.net.httpserver.api.HttpServer;
 import org.testng.Assert;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeMethod;
@@ -32,7 +32,7 @@ public class RequestBodyCapTest {
 
   @BeforeMethod
   void setUp() throws IOException {
-    server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server = robaho.net.httpserver.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext("/echo", exchange -> {
       byte[] body = exchange.getRequestBody().readAllBytes();
       exchange.sendResponseHeaders(200, body.length);

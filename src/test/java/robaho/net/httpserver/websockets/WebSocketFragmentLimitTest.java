@@ -1,7 +1,7 @@
 package robaho.net.httpserver.websockets;
 
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpServer;
+import robaho.net.httpserver.api.HttpExchange;
+import robaho.net.httpserver.api.HttpServer;
 import org.testng.Assert;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeMethod;
@@ -41,7 +41,7 @@ public class WebSocketFragmentLimitTest {
   void setUp() throws IOException {
     closeInfo.set(null);
     closeLatch = new java.util.concurrent.CountDownLatch(1);
-    server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server = robaho.net.httpserver.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext("/ws", new WebSocketHandler() {
 
       @Override

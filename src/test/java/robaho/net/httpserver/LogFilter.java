@@ -22,9 +22,9 @@ package robaho.net.httpserver;
  * questions.
  */
 
-import com.sun.net.httpserver.Filter;
-import com.sun.net.httpserver.HttpContext;
-import com.sun.net.httpserver.HttpExchange;
+import robaho.net.httpserver.api.Filter;
+import robaho.net.httpserver.api.HttpContext;
+import robaho.net.httpserver.api.HttpExchange;
 
 import java.io.BufferedOutputStream;
 import java.io.File;

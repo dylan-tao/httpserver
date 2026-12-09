@@ -1,7 +1,7 @@
 package robaho.net.httpserver.extras;
 
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpServer;
+import robaho.net.httpserver.api.HttpExchange;
+import robaho.net.httpserver.api.HttpServer;
 import org.testng.Assert;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeMethod;
@@ -29,12 +29,12 @@ public class ProxyForwardingTest {
 
   @BeforeMethod
   void setUp() throws IOException {
-    backend = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    backend = robaho.net.httpserver.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
     backend.createContext("/", ProxyForwardingTest::serveFixedLength);
     backend.start();
 
     var target = new ProxyHandler.HostPort("127.0.0.1", backend.getAddress().getPort(), "http");
-    front = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    front = robaho.net.httpserver.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
     front.createContext("/", new ProxyHandler(target));
     front.start();
   }
@@ -181,7 +181,7 @@ public class ProxyForwardingTest {
         }
 
       };
-      HttpServer proxy = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+      HttpServer proxy = robaho.net.httpserver.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
       proxy.createContext("/", allowing);
       proxy.start();
       // NOTE: the CONNECT target must be a hostname, not an IP

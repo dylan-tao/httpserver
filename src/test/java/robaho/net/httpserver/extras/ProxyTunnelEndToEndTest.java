@@ -1,17 +1,18 @@
 package robaho.net.httpserver.extras;
 
-import com.sun.net.httpserver.BasicAuthenticator;
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpHandler;
-import com.sun.net.httpserver.HttpServer;
-import com.sun.net.httpserver.HttpsConfigurator;
-import com.sun.net.httpserver.HttpsServer;
+import robaho.net.httpserver.api.BasicAuthenticator;
+import robaho.net.httpserver.api.HttpExchange;
+import robaho.net.httpserver.api.HttpHandler;
+import robaho.net.httpserver.api.HttpServer;
+import robaho.net.httpserver.api.HttpsConfigurator;
+import robaho.net.httpserver.api.HttpsServer;
 import jdk.test.lib.net.SimpleSSLContext;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
 
 import javax.net.ssl.SSLContext;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.PasswordAuthentication;
@@ -24,14 +25,11 @@ import java.nio.charset.StandardCharsets;
 import static org.testng.Assert.assertEquals;
 
 /**
- * TestNG ports of the three standalone test_mains harnesses (batch 4 of the
- * re-audit, 2026-11-23): TunnelProxyTest, ProxyHandlerTest and
- * SecureProxyHandlerTest ran only via their main() methods - never in the
- * suite - so the JDK-client end-to-end paths (an HTTPS request tunneled
+ * TestNG end-to-end coverage of the proxy paths: an HTTPS request tunneled
  * through CONNECT, plain forwarding with a POST echo, and a BasicAuth
- * challenge answered THROUGH the proxy) had no coverage. the raw-socket
- * siblings (ProxyForwardingTest, ConnectTunnelTest) pin the wire shape;
- * these pin what a real client experiences through the proxy.
+ * challenge answered THROUGH the proxy. the raw-socket siblings
+ * (ProxyForwardingTest, ConnectTunnelTest) pin the wire shape; these pin what
+ * a real client experiences through the proxy.
  */
 public class ProxyTunnelEndToEndTest {
 
@@ -89,11 +87,11 @@ public class ProxyTunnelEndToEndTest {
   public void testHttpsOverConnectTunnel() throws Exception {
     SSLContext sslContext = new SimpleSSLContext().get();
 
-    tlsBackend = HttpsServer.create(new InetSocketAddress("127.0.0.1", 0), 100);
+    tlsBackend = robaho.net.httpserver.TestServers.createHttps(new InetSocketAddress("127.0.0.1", 0), 100);
     tlsBackend.setHttpsConfigurator(new HttpsConfigurator(sslContext));
     tlsBackend.createContext("/test", helloOrEcho());
 
-    proxy = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 100);
+    proxy = robaho.net.httpserver.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 100);
     proxy.createContext("/", new ProxyHandler() {
 
       @Override
@@ -130,10 +128,10 @@ public class ProxyTunnelEndToEndTest {
 
   @Test
   public void testPlainForwardGetAndPostEcho() throws Exception {
-    backend = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 100);
+    backend = robaho.net.httpserver.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 100);
     backend.createContext("/test", helloOrEcho());
 
-    proxy = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 100);
+    proxy = robaho.net.httpserver.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 100);
     proxy.createContext("/test", new ProxyHandler(
         new ProxyHandler.HostPort(backend.getAddress().getHostName(), backend.getAddress().getPort(), "http")));
 
@@ -160,11 +158,11 @@ public class ProxyTunnelEndToEndTest {
 
   @Test
   public void testBasicAuthChallengeAnsweredThroughProxy() throws Exception {
-    backend = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 100);
+    backend = robaho.net.httpserver.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 100);
     var ctx = backend.createContext("/test", helloOrEcho());
     ctx.setAuthenticator(new ServerAuthenticator(REALM));
 
-    proxy = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 100);
+    proxy = robaho.net.httpserver.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 100);
     proxy.createContext("/test", new ProxyHandler(
         new ProxyHandler.HostPort(backend.getAddress().getHostName(), backend.getAddress().getPort(), "http")));
 
@@ -196,6 +194,66 @@ public class ProxyTunnelEndToEndTest {
     } finally {
       proxy.stop(0);
       backend.stop(0);
+    }
+  }
+
+  @Test
+  public void testChunkedPostBodyForwarding() throws Exception {
+    backend = robaho.net.httpserver.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 100);
+    backend.createContext("/test", helloOrEcho());
+    proxy = robaho.net.httpserver.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 100);
+    proxy.createContext("/test", new ProxyHandler(
+        new ProxyHandler.HostPort(backend.getAddress().getHostName(), backend.getAddress().getPort(), "http")));
+
+    backend.start();
+    proxy.start();
+    try (HttpClient client = HttpClient.newHttpClient()) {
+      java.net.URI viaProxy = java.net.URI.create("http://localhost:" + proxy.getAddress().getPort() + "/test");
+      HttpResponse<String> response = client.send(
+          HttpRequest.newBuilder(viaProxy)
+              .POST(HttpRequest.BodyPublishers
+                  .ofInputStream(() -> new ByteArrayInputStream("senditback".getBytes(StandardCharsets.UTF_8))))
+              .build(),
+          HttpResponse.BodyHandlers.ofString());
+      assertEquals(response.statusCode(), 200);
+      assertEquals(response.body(), "senditback");
+    } finally {
+      proxy.stop(0);
+      backend.stop(0);
+    }
+  }
+
+  @Test
+  public void testHttpsUpstreamViaProxyHandler() throws Exception {
+    SSLContext sslContext = new SimpleSSLContext().get();
+    tlsBackend = robaho.net.httpserver.TestServers.createHttps(new InetSocketAddress("127.0.0.1", 0), 100);
+    tlsBackend.setHttpsConfigurator(new HttpsConfigurator(sslContext));
+    tlsBackend.createContext("/test", helloOrEcho());
+
+    proxy = robaho.net.httpserver.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 100);
+    String tlsHost =
+        tlsBackend.getAddress().getHostName().equals("127.0.0.1") ? "localhost" : tlsBackend.getAddress().getHostName();
+    proxy.createContext("/test",
+        new ProxyHandler(new ProxyHandler.HostPort(tlsHost, tlsBackend.getAddress().getPort(), "https")) {
+
+          @Override
+          protected javax.net.SocketFactory sslSocketFactory() {
+            return sslContext.getSocketFactory();
+          }
+
+        });
+
+    tlsBackend.start();
+    proxy.start();
+    try (HttpClient client = HttpClient.newHttpClient()) {
+      java.net.URI viaProxy = java.net.URI.create("http://localhost:" + proxy.getAddress().getPort() + "/test");
+      HttpResponse<String> response =
+          client.send(HttpRequest.newBuilder(viaProxy).build(), HttpResponse.BodyHandlers.ofString());
+      assertEquals(response.statusCode(), 200);
+      assertEquals(response.body(), "hello");
+    } finally {
+      proxy.stop(0);
+      tlsBackend.stop(0);
     }
   }
 

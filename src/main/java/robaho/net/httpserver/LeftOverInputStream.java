@@ -25,6 +25,8 @@
 
 package robaho.net.httpserver;
 
+import robaho.net.httpserver.api.ServerConfig;
+
 import java.io.EOFException;
 import java.io.FilterInputStream;
 import java.io.IOException;
@@ -58,6 +60,7 @@ abstract class LeftOverInputStream extends FilterInputStream {
     super(src);
     this.t = t;
     this.server = t.getServerImpl();
+    this.drainBuffer = new byte[Math.max(2048, server.config().bufferSize())];
   }
 
   /**
@@ -81,7 +84,7 @@ abstract class LeftOverInputStream extends FilterInputStream {
       }
       closed = true;
       if (!eof) {
-        eof = drain(ServerConfig.getDrainAmount());
+        eof = drain(server.config().drainAmount());
       }
     } finally {
       lock.unlock();
@@ -134,7 +137,7 @@ abstract class LeftOverInputStream extends FilterInputStream {
       if (c == -1) {
         return c;
       }
-      long cap = ServerConfig.getMaxRequestBodySize();
+      long cap = server.config().maxRequestBodySize();
       if (cap > 0 && ++totalRead > cap) {
         throw new IOException("request body exceeds the configured maximum of " + cap + " bytes");
       }
@@ -160,7 +163,7 @@ abstract class LeftOverInputStream extends FilterInputStream {
       }
       int n = readImpl(b, off, len);
       if (n > 0) {
-        long cap = ServerConfig.getMaxRequestBodySize();
+        long cap = server.config().maxRequestBodySize();
         if (cap > 0 && (totalRead += n) > cap) {
           throw new IOException("request body exceeds the configured maximum of " + cap + " bytes");
         }
@@ -194,7 +197,7 @@ abstract class LeftOverInputStream extends FilterInputStream {
         // the same incremental body cap the read paths enforce:
         // skip() used to bypass it, so a handler discarding the body
         // via skip() consumed an unbounded chunked stream
-        long cap = ServerConfig.getMaxRequestBodySize();
+        long cap = server.config().maxRequestBodySize();
         if (cap > 0 && (totalRead += len) > cap) {
           throw new IOException("request body exceeds the configured maximum of " + cap + " bytes");
         }
@@ -211,7 +214,7 @@ abstract class LeftOverInputStream extends FilterInputStream {
   // in 2KB chunks cost ~32 readImpl rounds per teardown, each with
   // chunked parse overhead; at buffer granularity the syscall count
   // drops to the socket-buffer refill minimum
-  private static final byte[] drainBuffer = new byte[Math.max(2048, robaho.net.httpserver.ServerConfig.bufferSize())];
+  private final byte[] drainBuffer;
 
   /**
    * how long drain() waits for straggling body bytes before giving up on

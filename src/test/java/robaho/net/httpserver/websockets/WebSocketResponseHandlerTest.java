@@ -1,7 +1,7 @@
 package robaho.net.httpserver.websockets;
 
-import com.sun.net.httpserver.Headers;
-import com.sun.net.httpserver.HttpExchange;
+import robaho.net.httpserver.api.HeaderMap;
+import robaho.net.httpserver.api.HttpExchange;
 import org.testng.Assert;
 import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
@@ -51,7 +51,7 @@ import static org.testng.Assert.assertEquals;
 
 public class WebSocketResponseHandlerTest {
 
-  Headers headers;
+  HeaderMap headers;
 
   WebSocketHandler handler;
 
@@ -59,7 +59,7 @@ public class WebSocketResponseHandlerTest {
 
   @BeforeMethod
   public void setUp() {
-    this.headers = new Headers();
+    this.headers = new HeaderMap();
     this.headers.add("upgrade", "websocket");
     this.headers.add("connection", "Upgrade");
     this.headers.add("sec-websocket-key", "x3JJHMbDL1EzLkh9GBhXDw==");
@@ -67,7 +67,7 @@ public class WebSocketResponseHandlerTest {
     this.headers.add("sec-websocket-version", "13");
 
     handler = new TestWebsocketHandler();
-    exchange = new TestHttpExchange(headers, new Headers());
+    exchange = new TestHttpExchange(headers, new HeaderMap());
   }
 
   private static class TestWebsocketHandler extends WebSocketHandler {
@@ -103,7 +103,7 @@ public class WebSocketResponseHandlerTest {
 
   private static class TestHttpExchange extends StubHttpExchange {
 
-    private final Headers request, response;
+    private final HeaderMap request, response;
 
     private final InputStream in = new ByteArrayInputStream(new byte[0]);
 
@@ -111,16 +111,16 @@ public class WebSocketResponseHandlerTest {
 
     private int responseCode;
 
-    TestHttpExchange(Headers request, Headers response) {
+    TestHttpExchange(HeaderMap request, HeaderMap response) {
       this.request = request;
       this.response = response;
     }
 
     @Override
-    public Headers getRequestHeaders() { return request; }
+    public HeaderMap getRequestHeaders() { return request; }
 
     @Override
-    public Headers getResponseHeaders() { return response; }
+    public HeaderMap getResponseHeaders() { return response; }
 
     @Override
     public InputStream getRequestBody() { return in; }

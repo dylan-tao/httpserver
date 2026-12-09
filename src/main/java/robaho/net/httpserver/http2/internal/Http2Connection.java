@@ -1,9 +1,8 @@
 package robaho.net.httpserver.http2.internal;
 
-import robaho.net.httpserver.ServerConfig;
+import robaho.net.httpserver.api.ServerConfig;
 import robaho.net.httpserver.http2.Http2ErrorCode;
 import robaho.net.httpserver.http2.Http2Exception;
-import robaho.net.httpserver.http2.Http2Stats;
 import robaho.net.httpserver.http2.frame.BaseFrame;
 import robaho.net.httpserver.http2.frame.ContinuationFrame;
 import robaho.net.httpserver.http2.frame.FrameFlag;
@@ -24,7 +23,7 @@ import robaho.net.httpserver.http2.hpack.HPackContext;
 import robaho.net.httpserver.http2.hpack.HeaderFieldList;
 import robaho.net.httpserver.http2.hpack.Http2HeaderField;
 import robaho.net.httpserver.internal.Http2ConnectionHandle;
-import robaho.net.httpserver.internal.OptimizedHeaders;
+import robaho.net.httpserver.api.HeaderMap;
 
 import java.io.EOFException;
 import java.io.IOException;
@@ -169,7 +168,7 @@ public class Http2Connection {
       pooledBufferCount.decrementAndGet();
       return buffer;
     }
-    return new byte[robaho.net.httpserver.ServerConfig.bufferSize()];
+    return new byte[config.bufferSize()];
   }
 
   void offerStreamBuffer(byte[] buffer) {
@@ -258,6 +257,8 @@ public class Http2Connection {
 
   final Http2ConnectionHandle httpConnection;
 
+  final ServerConfig config;
+
   final Logger logger;
 
   final HPackContext hpack = new HPackContext();
@@ -271,8 +272,6 @@ public class Http2Connection {
    * packages: public within the non-exported internal package
    */
   public final AtomicInteger requestsInProgress = new AtomicInteger();
-
-  final Http2Stats stats;
 
   private final int connectionWindowSize;
 
@@ -316,26 +315,25 @@ public class Http2Connection {
    * @param input HTTP2Client passes the ExBufferedInputStream
    * @param output
    */
-  public Http2Connection(Http2ConnectionHandle httpConnection, Http2Stats stats, InputStream input, OutputStream output,
-      StreamHandler handler) {
+  public Http2Connection(Http2ConnectionHandle httpConnection, InputStream input, OutputStream output, StreamHandler handler,
+      ServerConfig config) {
     this.httpConnection = httpConnection;
     this.inputStream = input;
     this.outputStream = output;
     this.handler = handler;
-    this.stats = stats;
+    this.config = config;
     this.logger = System.getLogger("robaho.net.httpserver.http2");
 
-    connectionWindowSize = ServerConfig.http2ConnectionWindowSize();
+    connectionWindowSize = config.http2ConnectionWindowSize();
     windowTarget = connectionWindowSize;
 
-    localSettings.set(new SettingParameter(SettingIdentifier.SETTINGS_MAX_FRAME_SIZE, ServerConfig.http2MaxFrameSize()));
-    localSettings
-        .set(new SettingParameter(SettingIdentifier.SETTINGS_INITIAL_WINDOW_SIZE, ServerConfig.http2InitialWindowSize()));
+    localSettings.set(new SettingParameter(SettingIdentifier.SETTINGS_MAX_FRAME_SIZE, config.http2MaxFrameSize()));
+    localSettings.set(new SettingParameter(SettingIdentifier.SETTINGS_INITIAL_WINDOW_SIZE, config.http2InitialWindowSize()));
 
     // enforce the stream limit from the start: previously it was only
     // assigned when the client's SETTINGS ack arrived, so a client that
     // never acked could open unlimited streams
-    maxConcurrentStreams = ServerConfig.http2MaxConcurrentStreams();
+    maxConcurrentStreams = config.http2MaxConcurrentStreams();
     if (maxConcurrentStreams != -1) {
       localSettings.set(new SettingParameter(SettingIdentifier.SETTINGS_MAX_CONCURRENT_STREAMS, maxConcurrentStreams));
     }
@@ -399,8 +397,6 @@ public class Http2Connection {
       }
       outputStream.write(frame);
       outputStream.flush();
-      if (Http2Stats.ENABLED)
-        stats.flushes.incrementAndGet();
     } finally {
       unlock();
     }
@@ -441,9 +437,9 @@ public class Http2Connection {
    */
   private void addHeaderFragment(byte[] block) throws Http2Exception {
     headerBlockBytes += block.length;
-    if (headerBlockBytes > ServerConfig.http2MaxHeaderBlockSize()) {
+    if (headerBlockBytes > config.http2MaxHeaderBlockSize()) {
       throw new Http2Exception(Http2ErrorCode.ENHANCE_YOUR_CALM,
-          "header block exceeds " + ServerConfig.http2MaxHeaderBlockSize() + " bytes");
+          "header block exceeds " + config.http2MaxHeaderBlockSize() + " bytes");
     }
     headerBlockFragments.add(block);
   }
@@ -459,7 +455,7 @@ public class Http2Connection {
    */
   private void completeTrailer(Http2Stream stream, boolean endStream) throws Http2Exception {
     decodedHeaderBlockScratch = BinaryCodec.concat(headerBlockFragments, decodedHeaderBlockScratch);
-    hpack.decodeFieldSegments(decodedHeaderBlockScratch);
+    hpack.decodeInto(decodedHeaderBlockScratch, rawFieldsScratch);
     headerBlockFragments.clear();
     headerBlockBytes = 0;
     pendingTrailerEndStream = false;
@@ -490,7 +486,7 @@ public class Http2Connection {
       // the activity timestamp as of BEFORE this frame's bytes were
       // read: a PING ACK must not count as activity (see the PING case)
       long preFrameActivity = httpConnection.lastActivityTime();
-      BaseFrame frame = FrameParser.deserialize(inputStream, headerScratch);
+      BaseFrame frame = FrameParser.deserialize(inputStream, headerScratch, config.http2MaxFrameSize());
 
       int streamId = frame.getHeader().streamIdentifier();
       // box once per frame: every registry get/put below autoboxes the
@@ -644,7 +640,7 @@ public class Http2Connection {
           // bounded by http2AutoTuneMaxWindow (0 disables). frozen while
           // the connection window is gated: arrival-driven growth would
           // let a slow handler's backlog feed its own doubling
-          int autoTuneCap = ServerConfig.http2AutoTuneMaxWindow();
+          int autoTuneCap = config.http2AutoTuneMaxWindow();
           bytesSinceGrowth += frame.getHeader().length();
           if (autoTuneCap > 0 && !connectionWindowGated && windowTarget < autoTuneCap && bytesSinceGrowth >= windowTarget) {
             windowTarget = (int) Math.min(windowTarget * 2L, autoTuneCap);
@@ -674,7 +670,7 @@ public class Http2Connection {
           // handlers' recovery paths re-open it once the total drops
           // below the gate. fast connections keep a few frames buffered
           // and never trip this
-          int replenishThreshold = Math.min(Math.max(windowTarget / 2, ServerConfig.http2MaxFrameSize()), windowTarget);
+          int replenishThreshold = Math.min(Math.max(windowTarget / 2, config.http2MaxFrameSize()), windowTarget);
           if (receiveWindow.get() < replenishThreshold) {
             if (connectionWindowGated || totalDataInBacklog() > 2L * windowTarget) {
               connectionWindowGated = true;
@@ -900,18 +896,16 @@ public class Http2Connection {
         peakConcurrentStreams = Math.max(peakConcurrentStreams, currentSize);
         decodedHeaderBlockScratch = BinaryCodec.concat(headerBlockFragments, decodedHeaderBlockScratch);
         byte[] headerBlock = decodedHeaderBlockScratch;
-        // decode into the raw scratch, then run the per-field
-        // validation by adding through HeaderFieldList (decodeInto
-        // appends raw: bypassing addHeaderField skips the
-        // pseudo-header/duplicate validation and GOAWAYs the stream)
-        hpack.decodeInto(headerBlock, rawFieldsScratch);
+        // decode straight into the validated scratch: the sink delegates
+        // to addHeaderField, so pseudo-header/duplicate checks still run
+        // without the raw-list-plus-copy round trip
         HeaderFieldList fields = headerFieldScratch;
         fields.reset();
-        fields.addAll(rawFieldsScratch);
+        hpack.decodeInto(headerBlock, fields);
         // streamID is not present and has to be greater than all
         // the stream IDs present
         fields.validate();
-        OptimizedHeaders requestHeaders = new OptimizedHeaders(fields.size() * 2);
+        HeaderMap requestHeaders = new HeaderMap(fields.size() * 2);
         for (Http2HeaderField field : fields) {
           if (field.value == null) {
             logger.log(Level.TRACE, () -> "ignoring null header for " + field.getName());
@@ -1057,7 +1051,9 @@ public class Http2Connection {
   public void sendSettingsAck() throws IOException {
     byte[] frame = FrameHeader.encode(0, FrameType.SETTINGS, FlagSet.of(FrameFlag.ACK), 0);
     writeFrame(frame);
-    logger.log(Level.TRACE, () -> "sent Settings Ack");
+    if (logger.isLoggable(Level.TRACE)) {
+      logger.log(Level.TRACE, () -> "sent Settings Ack");
+    }
   }
 
   public void sendMySettings() throws IOException {
@@ -1065,7 +1061,9 @@ public class Http2Connection {
     SettingsFrame frame = new SettingsFrame(header);
     localSettings.forEach(setting -> frame.getSettingParameters().add(setting));
     writeFrame(frame.encode());
-    logger.log(Level.TRACE, () -> "sent My Settings");
+    if (logger.isLoggable(Level.TRACE)) {
+      logger.log(Level.TRACE, () -> "sent My Settings");
+    }
   }
 
   public void sendWindowUpdate() throws IOException {
@@ -1127,8 +1125,6 @@ public class Http2Connection {
   public void sendPing() throws IOException {
     PingFrame frame = new PingFrame();
     writeFrame(frame.encode());
-    if (Http2Stats.ENABLED)
-      stats.pingsSent.incrementAndGet();
     logger.log(Level.TRACE, () -> "Sent Ping ");
   }
 

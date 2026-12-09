@@ -11,7 +11,7 @@ import java.util.function.BiConsumer;
  * single threaded or externally synchronized use.
  * slot states: {@code keys[i] == null} - empty; {@code keys[i] != null &&
  * values[i] == null} - tombstone, the put-null-as-remove convention
- * shared by OptimizedHeaders, HeaderFieldList and the HPACK context (the
+ * shared by HeaderMap, HeaderFieldList and the HPACK context (the
  * map itself never allocates a marker object for a stored null).
  */
 public class OpenAddressMap<K, V> {

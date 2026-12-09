@@ -1,6 +1,6 @@
 package robaho.net.httpserver.websockets;
 
-import com.sun.net.httpserver.HttpExchange;
+import robaho.net.httpserver.api.HttpExchange;
 import org.testng.Assert;
 import org.testng.annotations.Test;
 
@@ -64,17 +64,17 @@ public class BufferedWebSocketTest {
       public void close() {}
 
       @Override
-      public com.sun.net.httpserver.HttpPrincipal getPrincipal() {
+      public robaho.net.httpserver.api.HttpPrincipal getPrincipal() {
         throw new UnsupportedOperationException();
       }
 
       @Override
-      public com.sun.net.httpserver.Headers getRequestHeaders() {
+      public robaho.net.httpserver.api.HeaderMap getRequestHeaders() {
         throw new UnsupportedOperationException();
       }
 
       @Override
-      public com.sun.net.httpserver.Headers getResponseHeaders() {
+      public robaho.net.httpserver.api.HeaderMap getResponseHeaders() {
         throw new UnsupportedOperationException();
       }
 
@@ -87,7 +87,7 @@ public class BufferedWebSocketTest {
       public String getRequestMethod() { return "GET"; }
 
       @Override
-      public com.sun.net.httpserver.HttpContext getHttpContext() {
+      public robaho.net.httpserver.api.HttpContext getHttpContext() {
         throw new UnsupportedOperationException();
       }
 
@@ -111,11 +111,6 @@ public class BufferedWebSocketTest {
 
       @Override
       public void setAttribute(String name, Object value) {}
-
-      @Override
-      public void setStreams(InputStream in, OutputStream out) {
-        throw new UnsupportedOperationException();
-      }
 
       @Override
       public int getResponseCode() { return -1; }

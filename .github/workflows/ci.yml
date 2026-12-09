@@ -32,6 +32,10 @@ jobs:
         # bind to the verify phase - a package-only CI never ran the
         # quality gates at all
         run: mvn -B -ntp verify
+      - name: JRE25 decoupling gate
+        # explicit jdeps / module-info / manifest / SPI checks plus a
+        # java.base-only jlink image and smoke request
+        run: bash src/test/jre25/verify-jre25.sh
 
   perf-baseline:
     if: github.event_name == 'schedule'

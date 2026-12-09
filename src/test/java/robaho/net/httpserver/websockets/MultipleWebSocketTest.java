@@ -1,8 +1,8 @@
 package robaho.net.httpserver.websockets;
 
-import com.sun.net.httpserver.HttpContext;
-import com.sun.net.httpserver.HttpHandler;
-import com.sun.net.httpserver.HttpServer;
+import robaho.net.httpserver.api.HttpContext;
+import robaho.net.httpserver.api.HttpHandler;
+import robaho.net.httpserver.api.HttpServer;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
@@ -42,10 +42,10 @@ public class MultipleWebSocketTest {
     ch.setLevel(Level.ALL);
     logger.addHandler(ch);
 
-    server = HttpServer.create(new InetSocketAddress(port), 0);
+    server = robaho.net.httpserver.TestServers.create(new InetSocketAddress(port), 0);
     HttpHandler h = new EchoWebSocketHandler();
     HttpContext c = server.createContext(path, h);
-    c.getFilters().add(new LoggingFilter(logger));
+    c.addFilter(new LoggingFilter(logger));
     HttpContext c2 = server.createContext(path2, h);
     server.setExecutor(Executors.newCachedThreadPool());
     server.start();

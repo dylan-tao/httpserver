@@ -1,6 +1,6 @@
 package robaho.net.httpserver;
 
-import com.sun.net.httpserver.HttpServer;
+import robaho.net.httpserver.api.HttpServer;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -13,7 +13,7 @@ import java.util.List;
  */
 public class WebSocketIdleCapBridge {
 
-  /** the ServerImpl behind an HttpServer.create() instance */
+  /** the ServerImpl behind an robaho.net.httpserver.TestServers.create() instance */
   private static ServerImpl impl(HttpServer server) {
     return ((HttpServerImpl) server).server;
   }

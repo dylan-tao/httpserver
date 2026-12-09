@@ -1,31 +1,26 @@
 package robaho.net.httpserver.extras;
 
-import com.sun.net.httpserver.Headers;
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpHandler;
+import robaho.net.httpserver.api.HeaderMap;
+import robaho.net.httpserver.api.HttpExchange;
+import robaho.net.httpserver.api.HttpHandler;
 
 import javax.net.SocketFactory;
+import javax.net.ssl.SSLSocketFactory;
+import java.io.BufferedInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
-import java.net.Proxy;
-import java.net.ProxySelector;
 import java.net.Socket;
-import java.net.SocketAddress;
 import java.net.URI;
 import java.net.URISyntaxException;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
-import java.util.logging.Logger;
 
 /**
  * proxy requests to another host
@@ -34,67 +29,20 @@ public class ProxyHandler implements HttpHandler {
 
   public record HostPort(String server, int port, String scheme) {}
 
-  /**
-   * the proxy selected for the request currently being sent. bound with a
-   * ScopedValue (JDK 25, JEP 506): immutable per scope, no ThreadLocalMap
-   * per virtual thread, and cannot leak if a remove() is skipped. falls
-   * back to the (bounded) proxies map when the client invokes the selector
-   * on one of its own executor threads - outside the scope.
-   */
-  private static final ScopedValue<HostPort> CURRENT_PROXY = ScopedValue.newInstance();
-
-  /**
-   * proxy selections keyed by URI authority - bounded by the set of distinct
-   * upstream targets rather than by full request URIs
-   */
-  private final ConcurrentMap<String, HostPort> proxies = new ConcurrentHashMap<>();
-
-  private final HttpClient proxyClient;
-
   private final Optional<HostPort> defaultProxy;
 
-  protected final Logger logger = Logger.getLogger("robaho.net.httpserver.ProxyHandler");
+  protected final System.Logger logger = System.getLogger("robaho.net.httpserver.ProxyHandler");
 
   public ProxyHandler() {
     this(Optional.empty());
   }
 
   public ProxyHandler(HostPort defaultProxy) {
-    this(Optional.of(defaultProxy));
+    this(Optional.of(Objects.requireNonNull(defaultProxy, "null proxy")));
   }
 
   private ProxyHandler(Optional<HostPort> defaultProxy) {
     this.defaultProxy = defaultProxy;
-    proxyClient = HttpClient.newBuilder().connectTimeout(UPSTREAM_CONNECT_TIMEOUT).proxy(new ProxySelector() {
-
-      @Override
-      public List<Proxy> select(URI uri) {
-        // ScopedValue.get() throws when unbound (the selector can run
-        // on HttpClient threads outside the scope): isBound() first
-        var hp = CURRENT_PROXY.isBound() ? CURRENT_PROXY.get() : null;
-        if (hp == null) {
-          hp = proxies.get(authorityOf(uri));
-        }
-        if (hp == null) {
-          // no proxy is known for this target - connect directly
-          // rather than failing with an NPE
-          return List.of(Proxy.NO_PROXY);
-        }
-        return List.of(new Proxy(Proxy.Type.HTTP, new InetSocketAddress(hp.server, hp.port)));
-      }
-
-      /** {@inheritDoc} - a failed tunnel connect is logged and given up on */
-      @Override
-      public void connectFailed(URI uri, SocketAddress sa, IOException ioe) {
-        ProxyHandler.this.connectFailed(uri, sa, ioe);
-      }
-
-    }).build();
-  }
-
-  private static String authorityOf(URI uri) {
-    String authority = uri.getAuthority();
-    return authority != null ? authority : uri.toString();
   }
 
   /**
@@ -113,7 +61,7 @@ public class ProxyHandler implements HttpHandler {
         try {
           port = Integer.parseInt(uri.getSchemeSpecificPart());
         } catch (NumberFormatException e) {
-          logger.warning("invalid CONNECT target port: " + uri);
+          logger.log(System.Logger.Level.WARNING, "invalid CONNECT target port: " + uri);
           exchange.sendResponseHeaders(400, -1);
           return;
         }
@@ -121,7 +69,7 @@ public class ProxyHandler implements HttpHandler {
           // parseInt accepts "-1"/"70000": InetSocketAddress would
           // then throw IAE and kill the connection with an
           // "unexpected exception" instead of a clean 400
-          logger.warning("CONNECT target port out of range: " + uri);
+          logger.log(System.Logger.Level.WARNING, "CONNECT target port out of range: " + uri);
           exchange.sendResponseHeaders(400, -1);
           return;
         }
@@ -131,11 +79,11 @@ public class ProxyHandler implements HttpHandler {
           // hold the tunnel thread indefinitely
           s.connect(addr, CONNECT_TIMEOUT_MILLIS);
         } catch (Exception e) {
-          logger.warning("failed to connect to " + addr + ": " + e);
+          logger.log(System.Logger.Level.WARNING, "failed to connect to " + addr + ": " + e);
           exchange.sendResponseHeaders(502, -1);
           return;
         }
-        logger.fine("connected to " + s.getRemoteSocketAddress());
+        logger.log(System.Logger.Level.DEBUG, "connected to " + s.getRemoteSocketAddress());
         exchange.sendResponseHeaders(200, 0);
 
         var executor = exchange.getHttpContext().getServer().getExecutor();
@@ -145,7 +93,7 @@ public class ProxyHandler implements HttpHandler {
           executor = java.util.concurrent.ForkJoinPool.commonPool();
         }
         pumpBothDirections(exchange, s, executor);
-        logger.fine("proxy connection to " + s.getRemoteSocketAddress() + " ended");
+        logger.log(System.Logger.Level.DEBUG, "proxy connection to " + s.getRemoteSocketAddress() + " ended");
       }
       // the CONNECT exchange is complete: return instead of falling
       // through into the forwarding path below (an earlier cleanup
@@ -164,80 +112,86 @@ public class ProxyHandler implements HttpHandler {
         // "/foo/bar?q=a&b" - path confusion and query splitting
         String rawPath = uri.getRawPath() == null ? "" : uri.getRawPath();
         String rawQuery = uri.getRawQuery();
-        // getHostString(): getHostName() does a REVERSE-DNS lookup
-        // per request (blocking resolver on the hot path)
-        String target = proxy.scheme + "://" + exchange.getLocalAddress().getHostString() + ":"
-            + exchange.getLocalAddress().getPort() + rawPath + (rawQuery == null ? "" : "?" + rawQuery);
+        // http upstreams get an absolute-form URI whose authority is the
+        // proxy's client-facing address (the upstream acts as an HTTP proxy);
+        // an https upstream is a TLS origin and needs its real authority for
+        // SNI and the Host header
+        boolean tlsUpstream = "https".equalsIgnoreCase(proxy.scheme());
+        String authority = tlsUpstream ? proxy.server() + ":" + proxy.port()
+            : exchange.getLocalAddress().getHostString() + ":" + exchange.getLocalAddress().getPort();
+        String target = proxy.scheme() + "://" + authority + rawPath + (rawQuery == null ? "" : "?" + rawQuery);
         uri = new URI(target);
       } catch (URISyntaxException ex) {
         throw new IOException("invalid proxy uri ", ex);
       }
     }
-    // bounded: absolute-form request targets carry client-controlled
-    // authorities, so an unbounded map is attacker-driven memory growth
-    if (proxies.size() < 1024) {
-      proxies.put(authorityOf(uri), proxy);
+
+    boolean https = "https".equalsIgnoreCase(uri.getScheme());
+    String targetHost = uri.getHost();
+    if (targetHost == null) {
+      throw new IOException("no upstream host for " + uri);
     }
-    // effectively final for the lambda below (uri may have been rebuilt above)
-    final URI target = uri;
-    try {
-      // call() propagates checked exceptions; the scope is bound for the
-      // whole forwarding so the selector sees CURRENT_PROXY on the
-      // calling (virtual) thread, and unbinds automatically afterwards
-      ScopedValue.where(CURRENT_PROXY, proxy).call(() -> {
-        var requestBuilder = HttpRequest.newBuilder(target);
-        // only a BODYLESS forward carries the response timeout (the W12
-        // residual of the 2026-11-23 re-audit): the JDK's HttpRequest
-        // timeout spans the WHOLE exchange - the request body upload
-        // included - so a slow legitimate upload (1GB over a slow link,
-        // any forward longer than the bound) was cut with
-        // HttpTimeoutException. a bodyful forward is bounded by its own
-        // upload (client-driven) and the operator's limits instead
-        List<String> contentLength = exchange.getRequestHeaders().get("Content-length");
-        boolean hasRequestBody = exchange.getRequestHeaders().containsKey("Transfer-encoding")
-            || (contentLength != null && !contentLength.isEmpty() && !"0".equals(contentLength.get(0).trim()));
+    int targetPort = uri.getPort() > 0 ? uri.getPort() : (https ? 443 : 80);
+    String connectHost = proxy != null ? proxy.server() : targetHost;
+    int connectPort = proxy != null ? proxy.port() : targetPort;
+
+    String contentLength = exchange.getRequestHeaders().getFirstNormalized("Content-length");
+    boolean incomingChunked = isChunked(exchange.getRequestHeaders());
+    boolean hasRequestBody = incomingChunked || (contentLength != null && !"0".equals(contentLength.trim()));
+    String requestTarget = proxy != null && !https ? uri.toString() : originForm(uri);
+    String hostHeader = targetHost + (uri.getPort() > 0 ? ":" + uri.getPort() : "");
+
+    try (Socket raw = https ? sslSocketFactory().createSocket() : SocketFactory.getDefault().createSocket()) {
+      Socket upstream = raw;
+      upstream.connect(new InetSocketAddress(connectHost, connectPort), CONNECT_TIMEOUT_MILLIS);
+
+      try (upstream) {
+        // a bodyful forward is bounded by its own upload and the operator's
+        // limits; only a bodyless forward gets the response-arrival bound
         if (!hasRequestBody) {
-          requestBuilder = requestBuilder.timeout(upstreamResponseTimeout);
+          upstream.setSoTimeout((int) upstreamResponseTimeout.toMillis());
         }
-        String[] forwardedHeaders = headers(exchange.getRequestHeaders());
-        // HttpRequest.Builder.headers() rejects an empty array: a request
-        // whose headers were all restricted (e.g. only Host and Connection)
-        // must skip the call entirely
-        if (forwardedHeaders.length > 0) {
-          requestBuilder = requestBuilder.headers(forwardedHeaders);
+
+        OutputStream out = upstream.getOutputStream();
+        writeAscii(out, exchange.getRequestMethod() + " " + requestTarget + " HTTP/1.1\r\n");
+        writeAscii(out, "Host: " + hostHeader + "\r\n");
+        writeAscii(out, "Connection: close\r\n");
+        String[] forwarded = headers(exchange.getRequestHeaders());
+        for (int i = 0; i < forwarded.length; i += 2) {
+          writeAscii(out, forwarded[i] + ": " + forwarded[i + 1] + "\r\n");
         }
-        var response =
-            proxyClient.send(
-                requestBuilder.method(exchange.getRequestMethod(),
-                    HttpRequest.BodyPublishers.ofInputStream(() -> exchange.getRequestBody())).build(),
-                HttpResponse.BodyHandlers.ofInputStream());
-        exchange.getResponseHeaders().putAll(response.headers().map());
-        // strip hop-by-hop and framing headers: this server performs its own
-        // chunked framing, so forwarding them would emit both
-        // Content-length and Transfer-encoding (RFC 7230 6.1). the union
-        // also honors the upstream's own Connection header (the header
-        // names it lists are hop-by-hop too) - the request side always
-        // did, the response side dropped them before (audit W12)
+        if (incomingChunked) {
+          // the decoded client body has no framing; re-chunk it for the
+          // upstream so a chunked upload keeps a bounded memory profile
+          writeAscii(out, "Transfer-encoding: chunked\r\n");
+        } else if (contentLength != null) {
+          // Content-length is not hop-by-hop for the request direction
+          writeAscii(out, "Content-length: " + contentLength + "\r\n");
+        }
+        writeAscii(out, "\r\n");
+        try (InputStream requestBody = exchange.getRequestBody()) {
+          if (incomingChunked) {
+            writeChunkedBody(requestBody, out);
+          } else {
+            transfer(requestBody, out);
+          }
+        }
+        out.flush();
+        upstream.shutdownOutput();
+
+        BufferedInputStream in = new BufferedInputStream(upstream.getInputStream());
+        int status = readStatus(in);
+        HeaderMap responseHeaders = readResponseHeaders(in);
+        boolean chunked = isChunked(responseHeaders);
+        responseHeaders.copyInto(exchange.getResponseHeaders());
         for (String h : hopByHopUnion(exchange.getResponseHeaders())) {
           exchange.getResponseHeaders().remove(h);
         }
-        exchange.sendResponseHeaders(response.statusCode(), 0);
-        // the response body stream is closed explicitly too: an aborted
-        // transfer left the upstream subscription uncancelled
-        try (var in = response.body(); var os = exchange.getResponseBody()) {
-          transfer(in, os);
+        exchange.sendResponseHeaders(status, 0);
+        try (InputStream body = chunked ? new ChunkedDecoder(in) : in; OutputStream os = exchange.getResponseBody()) {
+          transfer(body, os);
         }
-        return null;
-      });
-    } catch (InterruptedException ex) {
-      Thread.currentThread().interrupt();
-      throw new IOException("unable to proxy request to " + exchange.getRequestURI(), ex);
-    } catch (IOException ex) {
-      throw ex;
-    } catch (Exception ex) {
-      // call()'s exception inference widens to Exception for a body that
-      // throws both IOException and InterruptedException
-      throw new IOException("unable to proxy request to " + exchange.getRequestURI(), ex);
+      }
     }
   }
 
@@ -246,12 +200,17 @@ public class ProxyHandler implements HttpHandler {
    * the implementation must call exchange.sendResponseHeaders() with the appropriate code.
    * @return true if the CONNECT should proceed, else false
    */
+  /** Socket factory used when the configured upstream is an HTTPS origin. */
+  protected SocketFactory sslSocketFactory() {
+    return SSLSocketFactory.getDefault();
+  }
+
   protected boolean authorizeConnect(HttpExchange exchange) {
     // deny by default: an unauthenticated CONNECT is an open relay
     try {
       exchange.sendResponseHeaders(403, -1);
     } catch (IOException e) {
-      logger.warning("failed to send 403 for unauthorized CONNECT: " + e);
+      logger.log(System.Logger.Level.WARNING, "failed to send 403 for unauthorized CONNECT: " + e);
     }
     return false;
   }
@@ -270,18 +229,167 @@ public class ProxyHandler implements HttpHandler {
    */
   static int tunnelDrainSilenceMillis = 30_000;
 
-  /** connect bound for the forwarding client: an unresponsive upstream must not hold the exchange thread (audit W12) */
-  private static final java.time.Duration UPSTREAM_CONNECT_TIMEOUT = java.time.Duration.ofSeconds(30);
-
   /**
-   * response-arrival bound for a BODYLESS forwarded request (an unresponsive
-   * upstream must not hold the exchange thread forever). requests WITH a
-   * body carry no timeout: the JDK's HttpRequest timeout spans the request
-   * body upload too, cutting slow legitimate uploads (the W12 residual of
-   * the 2026-11-23 re-audit). package-private and non-final so the
-   * regression tests can shrink it
+   * response-arrival bound for a BODYLESS forwarded request. requests WITH a
+   * body carry no timeout: the upload itself bounds them. package-private
+   * and non-final so regression tests can shrink it.
    */
   static java.time.Duration upstreamResponseTimeout = java.time.Duration.ofSeconds(60);
+
+  private static String originForm(URI uri) {
+    String path = uri.getRawPath() == null || uri.getRawPath().isEmpty() ? "/" : uri.getRawPath();
+    String query = uri.getRawQuery();
+    return path + (query == null ? "" : "?" + query);
+  }
+
+  private static void writeAscii(OutputStream out, String text) throws IOException {
+    out.write(text.getBytes(StandardCharsets.ISO_8859_1));
+  }
+
+  private static void writeChunkedBody(InputStream in, OutputStream out) throws IOException {
+    byte[] buffer = new byte[DEFAULT_BUFFER_SIZE];
+    int n;
+    while ((n = in.read(buffer)) >= 0) {
+      if (n == 0) {
+        continue;
+      }
+      writeAscii(out, Integer.toHexString(n) + "\r\n");
+      out.write(buffer, 0, n);
+      writeAscii(out, "\r\n");
+    }
+    writeAscii(out, "0\r\n\r\n");
+  }
+
+  private static int readStatus(BufferedInputStream in) throws IOException {
+    String line = readAsciiLine(in);
+    if (!line.regionMatches(true, 0, "HTTP/", 0, 5)) {
+      throw new IOException("invalid upstream status line: " + line);
+    }
+    String[] parts = line.split(" ", 3);
+    if (parts.length < 2) {
+      throw new IOException("invalid upstream status line: " + line);
+    }
+    try {
+      int status = Integer.parseInt(parts[1]);
+      if (status < 100 || status > 599) {
+        throw new IOException("invalid upstream status: " + status);
+      }
+      return status;
+    } catch (NumberFormatException e) {
+      throw new IOException("invalid upstream status line: " + line, e);
+    }
+  }
+
+  private static HeaderMap readResponseHeaders(BufferedInputStream in) throws IOException {
+    HeaderMap headers = new HeaderMap();
+    while (true) {
+      String line = readAsciiLine(in);
+      if (line.isEmpty()) {
+        return headers;
+      }
+      int colon = line.indexOf(':');
+      if (colon > 0) {
+        headers.add(line.substring(0, colon).trim(), line.substring(colon + 1).trim());
+      }
+    }
+  }
+
+  private static String readAsciiLine(BufferedInputStream in) throws IOException {
+    ByteArrayOutputStream line = new ByteArrayOutputStream(128);
+    int c;
+    while ((c = in.read()) >= 0 && c != '\n') {
+      if (c != '\r') {
+        line.write(c);
+      }
+      if (line.size() > 16 * 1024) {
+        throw new IOException("upstream header line too long");
+      }
+    }
+    if (c < 0 && line.size() == 0) {
+      throw new IOException("unexpected EOF from upstream");
+    }
+    return line.toString(StandardCharsets.ISO_8859_1);
+  }
+
+  private static boolean isChunked(HeaderMap headers) {
+    String value = headers.getFirst("Transfer-encoding");
+    return value != null && value.toLowerCase(java.util.Locale.ROOT).contains("chunked");
+  }
+
+  /** Minimal HTTP/1.1 chunked decoder for upstream responses. */
+  private static final class ChunkedDecoder extends InputStream {
+
+    private final BufferedInputStream in;
+
+    private int remaining;
+
+    private boolean done;
+
+    ChunkedDecoder(BufferedInputStream in) {
+      this.in = in;
+    }
+
+    @Override
+    public int read() throws IOException {
+      byte[] one = new byte[1];
+      int n = read(one, 0, 1);
+      return n < 0 ? -1 : one[0] & 0xff;
+    }
+
+    @Override
+    public int read(byte[] b, int off, int len) throws IOException {
+      Objects.checkFromIndexSize(off, len, b.length);
+      if (len == 0) {
+        return 0;
+      }
+      if (remaining == 0) {
+        if (done) {
+          return -1;
+        }
+        nextChunk();
+        if (remaining == 0) {
+          return -1;
+        }
+      }
+      int n = in.read(b, off, Math.min(len, remaining));
+      if (n < 0) {
+        throw new IOException("truncated chunked response");
+      }
+      remaining -= n;
+      if (remaining == 0) {
+        expectCrlf();
+      }
+      return n;
+    }
+
+    private void nextChunk() throws IOException {
+      String line = readAsciiLine(in);
+      int semicolon = line.indexOf(';');
+      String size = (semicolon < 0 ? line : line.substring(0, semicolon)).trim();
+      try {
+        remaining = Integer.parseInt(size, 16);
+      } catch (NumberFormatException e) {
+        throw new IOException("invalid chunk size: " + line, e);
+      }
+      if (remaining == 0) {
+        done = true;
+        while (!readAsciiLine(in).isEmpty()) {
+          // trailers are intentionally dropped: this server has no
+          // response-trailer emit API, and buffering the body only to
+          // promote them would add latency and memory to every proxy call
+        }
+      }
+    }
+
+    private void expectCrlf() throws IOException {
+      int cr = in.read();
+      int lf = in.read();
+      if (cr != '\r' || lf != '\n') {
+        throw new IOException("malformed chunk boundary");
+      }
+    }
+
+  }
 
   /**
    * drive both tunnel directions to completion (audit E3, 2026-11-20): the
@@ -313,7 +421,7 @@ public class ProxyHandler implements HttpHandler {
    * slowly streaming response survives. a quiet tunnel BEFORE the client's
    * half-close stays unbounded by design (the idle-connection cap owns it)
    */
-  private void pumpBothDirections(com.sun.net.httpserver.HttpExchange exchange, Socket s,
+  private void pumpBothDirections(robaho.net.httpserver.api.HttpExchange exchange, Socket s,
       java.util.concurrent.Executor executor) {
     var done = new java.util.concurrent.CountDownLatch(2);
     // the last tunnel progress timestamp: every pump read/write advances it,
@@ -324,7 +432,7 @@ public class ProxyHandler implements HttpHandler {
       try {
         transfer(s.getInputStream(), exchange.getResponseBody(), progress);
       } catch (IOException ex) {
-        logger.fine("tunnel upstream->client ended: " + ex);
+        logger.log(System.Logger.Level.DEBUG, "tunnel upstream->client ended: " + ex);
       } finally {
         done.countDown();
       }
@@ -332,7 +440,7 @@ public class ProxyHandler implements HttpHandler {
     try {
       transfer(exchange.getRequestBody(), s.getOutputStream(), progress);
     } catch (IOException ex) {
-      logger.fine("tunnel client->upstream ended: " + ex);
+      logger.log(System.Logger.Level.DEBUG, "tunnel client->upstream ended: " + ex);
     } finally {
       // the client finished sending: mirror the half-close toward the
       // upstream - a full close here RSTs the still-streaming response
@@ -416,26 +524,34 @@ public class ProxyHandler implements HttpHandler {
   private static final Set<String> HOP_BY_HOP_HEADERS = Set.of("CONNECTION", "CONTENT-LENGTH", "KEEP-ALIVE",
       "PROXY-AUTHENTICATE", "PROXY-AUTHORIZATION", "TE", "TRAILER", "TRANSFER-ENCODING", "UPGRADE");
 
-  private static final Set<String> restrictedHeaders = Set.of("CONNECTION", "HOST", "UPGRADE", "CONTENT-LENGTH",
-      "TRANSFER-ENCODING", "TE", "TRAILER", "KEEP-ALIVE", "PROXY-AUTHORIZATION",
-      // java.net.http's builder rejects it with IllegalArgumentException,
-      // which killed the proxy request after the interim 100 response
-      "EXPECT");
+  private static final Set<String> restrictedHeaders =
+      Set.of("CONNECTION", "HOST", "UPGRADE", "TRANSFER-ENCODING", "TE", "TRAILER", "KEEP-ALIVE", "PROXY-AUTHORIZATION",
+          // never forwarded: an interim 100 response would otherwise desync
+          // the raw upstream socket
+          "EXPECT");
 
-  private static String[] headers(Headers headers) {
+  private static String[] headers(HeaderMap headers) {
     // hop-by-hop: the static set plus the headers the request's own
     // Connection header named - they must not be forwarded (RFC 7230 6.1)
     Set<String> hopByHop = hopByHopUnion(headers);
     List<String> copy = new ArrayList<>();
     // Locale.ROOT: the default locale maps i -> İ in tr/az, which would
     // break the restricted-header match and fail every proxied request
-    headers.entrySet().stream().filter(e -> {
-      String upper = e.getKey().toUpperCase(java.util.Locale.ROOT);
-      return !restrictedHeaders.contains(upper) && !hopByHop.contains(upper);
-    }).forEach(e -> e.getValue().forEach(v -> {
-      copy.add(e.getKey());
-      copy.add(v);
-    }));
+    headers.forEachRaw((key, raw) -> {
+      String upper = key.toUpperCase(java.util.Locale.ROOT);
+      if (restrictedHeaders.contains(upper) || hopByHop.contains(upper)) {
+        return;
+      }
+      if (raw instanceof String single) {
+        copy.add(key);
+        copy.add(single);
+      } else {
+        for (String value : (List<String>) raw) {
+          copy.add(key);
+          copy.add(value);
+        }
+      }
+    });
     return copy.toArray(String[]::new);
   }
 
@@ -444,23 +560,40 @@ public class ProxyHandler implements HttpHandler {
    * header (RFC 7230 6.1: those are hop-by-hop too). shared by the request
    * filter and the response strip so the two sides cannot drift
    */
-  private static Set<String> hopByHopUnion(Headers headers) {
+  private static Set<String> hopByHopUnion(HeaderMap headers) {
     Set<String> union = new java.util.HashSet<>(HOP_BY_HOP_HEADERS);
-    for (String v : headers.getOrDefault("Connection", List.of())) {
-      for (String token : v.split(",")) {
-        String t = token.trim();
-        if (!t.isEmpty()) {
-          union.add(t.toUpperCase(java.util.Locale.ROOT));
-        }
+    headers.forEachRawValue("Connection", value -> forEachToken(value, token -> {
+      if (!token.isEmpty()) {
+        union.add(token.toUpperCase(java.util.Locale.ROOT));
+      }
+    }));
+    return union;
+  }
+
+  private static void forEachToken(String value, java.util.function.Consumer<String> action) {
+    int i = 0;
+    int n = value.length();
+    while (i < n) {
+      while (i < n && (value.charAt(i) == ' ' || value.charAt(i) == '\t')) {
+        i++;
+      }
+      int start = i;
+      while (i < n && value.charAt(i) != ',') {
+        i++;
+      }
+      int end = i;
+      while (end > start && (value.charAt(end - 1) == ' ' || value.charAt(end - 1) == '\t')) {
+        end--;
+      }
+      action.accept(value.substring(start, end));
+      if (i < n) {
+        i++;
       }
     }
-    return union;
   }
 
   protected Optional<HostPort> proxyTo(HttpExchange exchange) {
     return defaultProxy;
   }
-
-  protected void connectFailed(URI uri, SocketAddress sa, IOException ieo) {}
 
 }

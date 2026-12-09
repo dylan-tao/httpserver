@@ -21,9 +21,9 @@
  * questions.
  */
 
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpHandler;
-import com.sun.net.httpserver.HttpServer;
+import robaho.net.httpserver.api.HttpExchange;
+import robaho.net.httpserver.api.HttpHandler;
+import robaho.net.httpserver.api.HttpServer;
 import jdk.test.lib.net.URIBuilder;
 
 import java.io.IOException;
@@ -42,9 +42,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * @test
  * @bug 8203036
  * @library /test/lib
- * @modules jdk.httpserver/sun.net.httpserver
- * @build jdk.httpserver/sun.net.httpserver.HttpExchangeAccess
- *        AutoCloseableHttpExchange
+ * @build AutoCloseableHttpExchange
  * @run main/othervm AutoCloseableHttpExchange
  * @summary Ensure that HttpExchange closes correctly when utilising the
  *          AutoCloseable interface e.g. both request InputStream and response
@@ -99,7 +97,7 @@ public class AutoCloseableHttpExchange {
         CountDownLatch latch = new CountDownLatch(CONNECTION_COUNT);
 
         InetSocketAddress addr = new InetSocketAddress(InetAddress.getLoopbackAddress(), 0);
-        testHttpServer = HttpServer.create(addr, 0);
+        testHttpServer = robaho.net.httpserver.TestServers.create(addr, 0);
         testHttpServer.createContext("/test", new Handler(latch));
 
         ExecutorService executor = Executors.newFixedThreadPool(CONNECTION_COUNT);

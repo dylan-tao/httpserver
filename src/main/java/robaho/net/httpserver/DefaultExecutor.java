@@ -1,5 +1,7 @@
 package robaho.net.httpserver;
 
+import robaho.net.httpserver.api.ServerConfig;
+
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -17,9 +19,13 @@ import java.util.concurrent.Executors;
  */
 final class DefaultExecutor implements Executor {
 
-  private final ExecutorService executor =
-      ServerConfig.virtualThreads() ? Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("httpserver-vt-", 0).factory())
-          : Executors.newCachedThreadPool();
+  private final ExecutorService executor;
+
+  DefaultExecutor(ServerConfig config) {
+    executor =
+        config.virtualThreads() ? Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("httpserver-vt-", 0).factory())
+            : Executors.newCachedThreadPool();
+  }
 
   @Override
   public void execute(Runnable task) {

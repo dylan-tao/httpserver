@@ -25,6 +25,8 @@
 
 package robaho.net.httpserver;
 
+import robaho.net.httpserver.api.ServerConfig;
+
 import robaho.net.httpserver.internal.NoSyncBufferedInputStream;
 import robaho.net.httpserver.internal.NoSyncBufferedOutputStream;
 
@@ -217,17 +219,19 @@ class HttpConnection implements robaho.net.httpserver.internal.Http2ConnectionHa
   @Override
   public boolean isClosed() { return closed; }
 
-  HttpConnection(Socket socket) throws IOException {
+  private final ServerConfig config;
+
+  HttpConnection(Socket socket, ServerConfig config) throws IOException {
     this.socket = socket;
-    this.is =
-        new NoSyncBufferedInputStream(new ActivityTrackingInputStream(socket.getInputStream()), ServerConfig.bufferSize());
+    this.config = config;
+    this.is = new NoSyncBufferedInputStream(new ActivityTrackingInputStream(socket.getInputStream()), config.bufferSize());
     // configured size + 64: a full 16KB h2 DATA frame plus its 9-byte
     // frame header accumulate and flush as ONE write/packet. with a plain
     // 16KB buffer the payload bypasses the buffer and the header is
     // flushed as a separate 9-byte syscall (and, with TCP_NODELAY on, a
     // separate packet) per frame
-    this.os = new NoSyncBufferedOutputStream(new ActivityTrackingOutputStream(socket.getOutputStream()),
-        ServerConfig.bufferSize() + 64);
+    this.os =
+        new NoSyncBufferedOutputStream(new ActivityTrackingOutputStream(socket.getOutputStream()), config.bufferSize() + 64);
     // writev fast path: on a plain (non-TLS) channel-backed socket, a body
     // chunk that bypasses the buffer coalesces with the pending response
     // head in ONE gathering write instead of flush+write. TLS ciphertext
@@ -333,7 +337,7 @@ class HttpConnection implements robaho.net.httpserver.internal.Http2ConnectionHa
   Request.ParseBuffers parseBuffers() {
     var b = parseBuffers;
     if (b == null) {
-      b = new Request.ParseBuffers();
+      b = new Request.ParseBuffers(config);
       parseBuffers = b;
     }
     return b;
@@ -490,8 +494,10 @@ class HttpConnection implements robaho.net.httpserver.internal.Http2ConnectionHa
       if (requestCount.get() == 0) {
         // a client probing the port (connect + close) lands here - debug,
         // not a warning, or TCP health checks flood the log
-        logger.log(Level.DEBUG, () -> "closing connection: remote " + socket.getRemoteSocketAddress() + " with 0 requests");
-      } else {
+        if (logger.isLoggable(Level.DEBUG)) {
+          logger.log(Level.DEBUG, () -> "closing connection: remote " + socket.getRemoteSocketAddress() + " with 0 requests");
+        }
+      } else if (logger.isLoggable(Level.TRACE)) {
         logger.log(Level.TRACE, () -> "closing connection: remote " + socket.getRemoteSocketAddress());
       }
 

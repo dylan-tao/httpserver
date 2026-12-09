@@ -1,9 +1,9 @@
 package robaho.net.httpserver;
 
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpsConfigurator;
-import com.sun.net.httpserver.HttpsParameters;
-import com.sun.net.httpserver.HttpsServer;
+import robaho.net.httpserver.api.HttpExchange;
+import robaho.net.httpserver.api.HttpsConfigurator;
+import robaho.net.httpserver.api.HttpsParameters;
+import robaho.net.httpserver.api.HttpsServer;
 import jdk.test.lib.net.SimpleSSLContext;
 import jdk.test.lib.net.URIBuilder;
 import org.testng.annotations.Test;
@@ -29,7 +29,7 @@ public class HttpsConfiguratorTest {
   public void TestConfigureCalled() throws IOException, URISyntaxException {
     int port = 8443;
 
-    var httpsServer = HttpsServer.create(new InetSocketAddress(port), 8192);
+    var httpsServer = robaho.net.httpserver.TestServers.createHttps(new InetSocketAddress(port), 8192);
     var ctx = new SimpleSSLContext().get();
     httpsServer.setHttpsConfigurator(new MyHttpsConfigurator(ctx));
     httpsServer.createContext("/test", (HttpExchange he) -> {

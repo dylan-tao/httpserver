@@ -28,7 +28,7 @@
  * @run testng/othervm CreateHttpServerTest
  */
 
-import com.sun.net.httpserver.HttpServer;
+import robaho.net.httpserver.api.HttpServer;
 import org.testng.annotations.Test;
 
 import java.io.IOException;
@@ -41,14 +41,14 @@ public class CreateHttpServerTest {
 
   @Test
   public void TestCreate() throws IOException {
-    var server = HttpServer.create();
+    var server = robaho.net.httpserver.TestServers.create();
     assertTrue(server instanceof HttpServer);
   }
 
   @Test
   public void TestCreateWithParameters() throws IOException {
     var addr = new InetSocketAddress(InetAddress.getLoopbackAddress(), 0);
-    var server = HttpServer.create(addr, 123);
+    var server = robaho.net.httpserver.TestServers.create(addr, 123);
     assertTrue(server instanceof HttpServer);
   }
 

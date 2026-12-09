@@ -28,10 +28,10 @@
  * @run testng/othervm FilterTest
  */
 
-import com.sun.net.httpserver.Filter;
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpHandler;
-import com.sun.net.httpserver.HttpServer;
+import robaho.net.httpserver.api.Filter;
+import robaho.net.httpserver.api.HttpExchange;
+import robaho.net.httpserver.api.HttpHandler;
+import robaho.net.httpserver.api.HttpServer;
 import org.testng.annotations.BeforeTest;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
@@ -69,7 +69,7 @@ public class FilterTest {
 
   static final boolean ENABLE_LOGGING = true;
 
-  static final Logger logger = Logger.getLogger("com.sun.net.httpserver");
+  static final Logger logger = Logger.getLogger(FilterTest.class.getName());
 
   @BeforeTest
   public void setup() {
@@ -125,8 +125,8 @@ public class FilterTest {
   @Test(dataProvider = "throwingFilters")
   public void testException(Filter filter, Class<Exception> exception) throws Exception {
     var handler = new EchoHandler();
-    var server = HttpServer.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
-    server.createContext("/", handler).getFilters().add(filter);
+    var server = robaho.net.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
+    server.createContext("/", handler).addFilter(filter);
     server.start();
     try {
       var client = HttpClient.newBuilder().proxy(NO_PROXY).build();
@@ -147,8 +147,8 @@ public class FilterTest {
   public void testBeforeHandler() throws Exception {
     var handler = new EchoHandler();
     var filter = Filter.beforeHandler("Add x-foo response header", e -> e.getResponseHeaders().set("x-foo", "bar"));
-    var server = HttpServer.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
-    server.createContext("/", handler).getFilters().add(filter);
+    var server = robaho.net.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
+    server.createContext("/", handler).addFilter(filter);
     server.start();
     try {
       var client = HttpClient.newBuilder().proxy(NO_PROXY).build();
@@ -167,10 +167,10 @@ public class FilterTest {
     var handler = new EchoHandler();
     var filter1 = Filter.beforeHandler("Add x-foo response header", e -> e.getResponseHeaders().set("x-foo", "bar"));
     var filter2 = Filter.beforeHandler("Update x-foo response header", e -> e.getResponseHeaders().set("x-foo", "barbar"));
-    var server = HttpServer.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
+    var server = robaho.net.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
     var context = server.createContext("/", handler);
-    context.getFilters().add(filter1);
-    context.getFilters().add(filter2);
+    context.addFilter(filter1);
+    context.addFilter(filter2);
     server.start();
     try {
       var client = HttpClient.newBuilder().proxy(NO_PROXY).build();
@@ -199,8 +199,8 @@ public class FilterTest {
         throw new UncheckedIOException(ioe);
       }
     });
-    var server = HttpServer.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
-    server.createContext("/", handler).getFilters().add(filter);
+    var server = robaho.net.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
+    server.createContext("/", handler).addFilter(filter);
     server.start();
     try {
       var client = HttpClient.newBuilder().proxy(NO_PROXY).build();
@@ -219,8 +219,8 @@ public class FilterTest {
     var handler = new EchoHandler();
     var respCode = new CompletableFuture<Integer>();
     var filter = Filter.afterHandler("Log response code", e -> respCode.complete(e.getResponseCode()));
-    var server = HttpServer.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
-    server.createContext("/", handler).getFilters().add(filter);
+    var server = robaho.net.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
+    server.createContext("/", handler).addFilter(filter);
     server.start();
     try {
       var client = HttpClient.newBuilder().proxy(NO_PROXY).build();
@@ -240,10 +240,10 @@ public class FilterTest {
     final var value = "some value";
     var filter1 = Filter.afterHandler("Set attribute", e -> e.setAttribute("test-attr", value));
     var filter2 = Filter.afterHandler("Read attribute", e -> attr.complete((String) e.getAttribute("test-attr")));
-    var server = HttpServer.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
+    var server = robaho.net.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
     var context = server.createContext("/", handler);
-    context.getFilters().add(filter2);
-    context.getFilters().add(filter1);
+    context.addFilter(filter2);
+    context.addFilter(filter1);
     server.start();
     try {
       var client = HttpClient.newBuilder().proxy(NO_PROXY).build();
@@ -272,8 +272,8 @@ public class FilterTest {
         throw new UncheckedIOException(ioe);
       }
     });
-    var server = HttpServer.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
-    server.createContext("/", handler).getFilters().add(filter);
+    var server = robaho.net.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
+    server.createContext("/", handler).addFilter(filter);
     server.start();
     try {
       var client = HttpClient.newBuilder().proxy(NO_PROXY).build();
@@ -292,10 +292,10 @@ public class FilterTest {
     var respCode = new CompletableFuture<Integer>();
     var beforeFilter = Filter.beforeHandler("Add x-foo response header", e -> e.getResponseHeaders().set("x-foo", "bar"));
     var afterFilter = Filter.afterHandler("Log response code", e -> respCode.complete(e.getResponseCode()));
-    var server = HttpServer.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
+    var server = robaho.net.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
     var context = server.createContext("/", handler);
-    context.getFilters().add(beforeFilter);
-    context.getFilters().add(afterFilter);
+    context.addFilter(beforeFilter);
+    context.addFilter(afterFilter);
     server.start();
     try {
       var client = HttpClient.newBuilder().proxy(NO_PROXY).build();
@@ -318,8 +318,8 @@ public class FilterTest {
       inspectedURI.set(r.getRequestURI());
       return r;
     });
-    var server = HttpServer.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
-    server.createContext("/", handler).getFilters().add(filter);
+    var server = robaho.net.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
+    server.createContext("/", handler).addFilter(filter);
     server.start();
     try {
       var client = HttpClient.newBuilder().proxy(NO_PROXY).build();
@@ -352,10 +352,10 @@ public class FilterTest {
       assertEquals(r.getRequestMethod(), originalExchange.getRequestMethod());
       return r.with("x-foo", List.of("bar"));
     });
-    var server = HttpServer.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
+    var server = robaho.net.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
     var context = server.createContext("/", handler);
-    context.getFilters().add(captureFilter);
-    context.getFilters().add(adaptFilter);
+    context.addFilter(captureFilter);
+    context.addFilter(adaptFilter);
     server.start();
     try {
       var client = HttpClient.newBuilder().proxy(NO_PROXY).build();

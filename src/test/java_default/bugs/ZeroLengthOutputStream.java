@@ -21,9 +21,9 @@
  * questions.
  */
 
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpHandler;
-import com.sun.net.httpserver.HttpServer;
+import robaho.net.httpserver.api.HttpExchange;
+import robaho.net.httpserver.api.HttpHandler;
+import robaho.net.httpserver.api.HttpServer;
 import jdk.test.lib.net.URIBuilder;
 import org.testng.annotations.Test;
 
@@ -47,7 +47,7 @@ import static org.testng.Assert.assertTrue;
 public class ZeroLengthOutputStream
 {
 
-    public static final Logger LOGGER = Logger.getLogger("com.sun.net.httpserver");
+    public static final Logger LOGGER = Logger.getLogger(ZeroLengthOutputStream.class.getName());
     public volatile boolean closed;
     public CountDownLatch cdl = new CountDownLatch(1);
 
@@ -81,7 +81,7 @@ public class ZeroLengthOutputStream
         LOGGER.setLevel(Level.FINEST);
         LOGGER.addHandler(outHandler);
         InetAddress loopback = InetAddress.getLoopbackAddress();
-        HttpServer httpServer = HttpServer.create(new InetSocketAddress(loopback, 0), 0);
+        HttpServer httpServer = robaho.net.httpserver.TestServers.create(new InetSocketAddress(loopback, 0), 0);
         httpServer.createContext("/flis/", new MyHandler());
         httpServer.start();
         return httpServer;

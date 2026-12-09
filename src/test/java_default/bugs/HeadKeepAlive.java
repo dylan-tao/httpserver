@@ -21,9 +21,9 @@
  * questions.
  */
 
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpHandler;
-import com.sun.net.httpserver.HttpServer;
+import robaho.net.httpserver.api.HttpExchange;
+import robaho.net.httpserver.api.HttpHandler;
+import robaho.net.httpserver.api.HttpServer;
 import jdk.test.lib.net.URIBuilder;
 import org.testng.annotations.Test;
 
@@ -45,7 +45,7 @@ import static org.testng.Assert.assertEquals;
 public class HeadKeepAlive
 {
 
-    public static final Logger LOGGER = Logger.getLogger("com.sun.net.httpserver");
+    public static final Logger LOGGER = Logger.getLogger(HeadKeepAlive.class.getName());
 
     @Test
     void test() throws IOException, InterruptedException {
@@ -88,7 +88,7 @@ public class HeadKeepAlive
         LOGGER.setLevel(Level.FINEST);
         LOGGER.addHandler(outHandler);
         InetAddress loopback = InetAddress.getLoopbackAddress();
-        HttpServer httpServer = HttpServer.create(new InetSocketAddress(loopback, 0), 0);
+        HttpServer httpServer = robaho.net.httpserver.TestServers.create(new InetSocketAddress(loopback, 0), 0);
         httpServer.createContext("/", new MyHandler());
         httpServer.start();
         return httpServer;

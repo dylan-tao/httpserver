@@ -32,9 +32,9 @@
  * @run testng/othervm -Djava.net.preferIPv6Addresses=true InputNotRead
  */
 
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpHandler;
-import com.sun.net.httpserver.HttpServer;
+import robaho.net.httpserver.api.HttpExchange;
+import robaho.net.httpserver.api.HttpHandler;
+import robaho.net.httpserver.api.HttpServer;
 import jdk.test.lib.RawClient;
 import org.testng.annotations.Test;
 
@@ -80,7 +80,7 @@ public class InputNotRead {
   public void testSendResponse() throws Exception {
     System.out.println("testSendResponse()");
     InetAddress loopback = InetAddress.getLoopbackAddress();
-    HttpServer server = HttpServer.create(new InetSocketAddress(loopback, 0), 0);
+    HttpServer server = robaho.net.httpserver.TestServers.create(new InetSocketAddress(loopback, 0), 0);
     ExecutorService executor = Executors.newCachedThreadPool(new ServerThreadFactory());
     server.setExecutor(executor);
     try {
@@ -121,7 +121,7 @@ public class InputNotRead {
   public void testCloseOutputStream() throws Exception {
     System.out.println("testCloseOutputStream()");
     InetAddress loopback = InetAddress.getLoopbackAddress();
-    HttpServer server = HttpServer.create(new InetSocketAddress(loopback, 0), 0);
+    HttpServer server = robaho.net.httpserver.TestServers.create(new InetSocketAddress(loopback, 0), 0);
     ExecutorService executor = Executors.newCachedThreadPool(new ServerThreadFactory());
     server.setExecutor(executor);
     try {

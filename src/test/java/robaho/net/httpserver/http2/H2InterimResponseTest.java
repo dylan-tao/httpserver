@@ -1,7 +1,7 @@
 package robaho.net.httpserver.http2;
 
-import com.sun.net.httpserver.HttpsConfigurator;
-import com.sun.net.httpserver.HttpsServer;
+import robaho.net.httpserver.api.HttpsConfigurator;
+import robaho.net.httpserver.api.HttpsServer;
 import jdk.test.lib.net.SimpleSSLContext;
 import org.testng.Assert;
 import org.testng.annotations.AfterMethod;
@@ -37,7 +37,7 @@ public class H2InterimResponseTest {
   @BeforeMethod
   void setUp() throws IOException {
     ctx = new SimpleSSLContext().get();
-    server = HttpsServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server = robaho.net.httpserver.TestServers.createHttps(new InetSocketAddress("127.0.0.1", 0), 0);
     server.setHttpsConfigurator(new HttpsConfigurator(ctx));
     server.createContext("/hints", exchange -> {
       exchange.getResponseHeaders().add("Link", "</style.css>; rel=preload");

@@ -21,9 +21,9 @@
  * questions.
  */
 
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpHandler;
-import com.sun.net.httpserver.HttpServer;
+import robaho.net.httpserver.api.HttpExchange;
+import robaho.net.httpserver.api.HttpHandler;
+import robaho.net.httpserver.api.HttpServer;
 import jdk.test.lib.net.URIBuilder;
 import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
@@ -50,7 +50,7 @@ public class ExchangeAttributeTest {
 
   static final boolean ENABLE_LOGGING = true;
 
-  static final Logger logger = Logger.getLogger("com.sun.net.httpserver");
+  static final Logger logger = Logger.getLogger(ExchangeAttributeTest.class.getName());
 
   @BeforeMethod
   public static void setup() {
@@ -65,7 +65,7 @@ public class ExchangeAttributeTest {
   @Test
   public void testExchangeAttributes() throws Exception {
     var handler = new AttribHandler();
-    var server = HttpServer.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
+    var server = robaho.net.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
     server.createContext("/", handler);
     server.start();
     try {

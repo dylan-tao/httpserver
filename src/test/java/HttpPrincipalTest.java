@@ -28,7 +28,7 @@
  * @run testng/othervm HttpPrincipalTest
  */
 
-import com.sun.net.httpserver.HttpPrincipal;
+import robaho.net.httpserver.api.HttpPrincipal;
 import org.testng.annotations.Test;
 
 import static org.testng.Assert.assertEquals;

@@ -1,10 +1,9 @@
 package robaho.net.httpserver.http2.internal;
 
-import com.sun.net.httpserver.Headers;
-import robaho.net.httpserver.ServerConfig;
+import robaho.net.httpserver.api.HeaderMap;
+import robaho.net.httpserver.api.ServerConfig;
 import robaho.net.httpserver.http2.Http2ErrorCode;
 import robaho.net.httpserver.http2.Http2Exception;
-import robaho.net.httpserver.http2.Http2Stats;
 import robaho.net.httpserver.http2.frame.BaseFrame;
 import robaho.net.httpserver.http2.frame.DataFrame;
 import robaho.net.httpserver.http2.frame.DataFrameBodyPool;
@@ -18,7 +17,7 @@ import robaho.net.httpserver.http2.frame.SettingParameter;
 import robaho.net.httpserver.http2.frame.WindowUpdateFrame;
 import robaho.net.httpserver.http2.hpack.HPackContext;
 import robaho.net.httpserver.internal.NoSyncBufferedOutputStream;
-import robaho.net.httpserver.internal.OptimizedHeaders;
+import robaho.net.httpserver.api.HeaderMap;
 
 import javax.net.ssl.SSLSession;
 import java.io.IOException;
@@ -81,9 +80,9 @@ public class Http2Stream {
 
   private final Http2Connection.StreamHandler handler;
 
-  private final Headers requestHeaders;
+  private final HeaderMap requestHeaders;
 
-  private final OptimizedHeaders responseHeaders = new OptimizedHeaders(16);
+  private final HeaderMap responseHeaders = new HeaderMap(16);
 
   private final AtomicBoolean headersSent = new AtomicBoolean(false);
 
@@ -124,7 +123,7 @@ public class Http2Stream {
    */
   final AtomicLong dataInBacklog = new AtomicLong();
 
-  public Http2Stream(int streamId, Http2Connection connection, Headers requestHeaders, Http2Connection.StreamHandler handler)
+  public Http2Stream(int streamId, Http2Connection connection, HeaderMap requestHeaders, Http2Connection.StreamHandler handler)
       throws IOException {
     this.streamId = streamId;
     this.connection = connection;
@@ -158,9 +157,9 @@ public class Http2Stream {
     }
   }
 
-  public Headers getRequestHeaders() { return requestHeaders; }
+  public HeaderMap getRequestHeaders() { return requestHeaders; }
 
-  public Headers getResponseHeaders() { return responseHeaders; }
+  public HeaderMap getResponseHeaders() { return responseHeaders; }
 
   @Override
   public String toString() {
@@ -189,7 +188,7 @@ public class Http2Stream {
    * the request's declared Content-Length, snapshotted ONCE at construction
    * (audit W5, 2026-11-20): the old per-call read raced the handler
    * thread's {@code request.set("Host", authority)} (ServerImpl.handleStream)
-   * - the two touch the same OptimizedHeaders/OpenAddressMap from two
+   * - the two touch the same HeaderMap/OpenAddressMap from two
    * threads with no synchronization, so the END_STREAM check could see a
    * torn resize (an error tearing down the connection) or miss the entry
    * and silently skip the RFC 7540 8.1.2.6 content-length consistency check
@@ -200,7 +199,7 @@ public class Http2Stream {
   private final long expectedSize;
 
   /** -1 = none declared, -2 = unparsable (forces a mismatch on END_STREAM) */
-  private static long parseExpectedSize(Headers headers) {
+  private static long parseExpectedSize(HeaderMap headers) {
     String value = headers.getFirst("Content-length");
     if (value != null) {
       try {
@@ -272,7 +271,9 @@ public class Http2Stream {
       return;
     }
 
-    logger.log(Level.TRACE, () -> "closing stream " + streamId);
+    if (logger.isLoggable(Level.TRACE)) {
+      logger.log(Level.TRACE, () -> "closing stream " + streamId);
+    }
 
     try {
       dataIn.close();
@@ -352,8 +353,6 @@ public class Http2Stream {
       return false;
     }
     connection.requestsInProgress.decrementAndGet();
-    if (Http2Stats.ENABLED)
-      connection.stats.activeStreams.decrementAndGet();
     return true;
   }
 
@@ -404,7 +403,7 @@ public class Http2Stream {
         // window-cycling client's bursts stop paying a round trip per window.
         // frozen while gated: arrival-driven growth would let a slow
         // handler's backlog feed its own doubling
-        int autoTuneCap = ServerConfig.http2AutoTuneMaxWindow();
+        int autoTuneCap = connection.config.http2AutoTuneMaxWindow();
         streamBytesSinceGrowth += frame.getHeader().length();
         if (autoTuneCap > 0 && !windowGated && streamWindowTarget < autoTuneCap
             && streamBytesSinceGrowth >= streamWindowTarget) {
@@ -416,7 +415,7 @@ public class Http2Stream {
         // opt-in request body cap, enforced incrementally for bodies
         // without a declared Content-Length (a declared length is
         // rejected up front at dispatch with a 413)
-        long bodySizeLimit = ServerConfig.getMaxRequestBodySize();
+        long bodySizeLimit = connection.config.maxRequestBodySize();
         if (bodySizeLimit > 0 && dataInSize > bodySizeLimit) {
           resetAndClose(Http2ErrorCode.ENHANCE_YOUR_CALM);
           return;
@@ -453,7 +452,9 @@ public class Http2Stream {
         break;
       case RST_STREAM:
         ResetStreamFrame resetFrame = (ResetStreamFrame) frame;
-        logger.log(Level.DEBUG, () -> "received reset stream " + resetFrame.errorCode + ", on stream " + streamId);
+        if (logger.isLoggable(Level.DEBUG)) {
+          logger.log(Level.DEBUG, () -> "received reset stream " + resetFrame.errorCode + ", on stream " + streamId);
+        }
         halfClosed = true;
         rstReceived = true;
         close();
@@ -513,7 +514,7 @@ public class Http2Stream {
    * over-authorize the client beyond the target
    */
   private void replenishStreamWindow() throws IOException {
-    int threshold = Math.min(Math.max(streamWindowTarget / 2, ServerConfig.http2MaxFrameSize()), streamWindowTarget);
+    int threshold = Math.min(Math.max(streamWindowTarget / 2, connection.config.http2MaxFrameSize()), streamWindowTarget);
     int current = (int) receiveWindow.get(); // bounded: window values fit int
     if (current >= threshold) {
       // nothing to replenish - the common per-frame case, lock-free
@@ -547,8 +548,10 @@ public class Http2Stream {
       WindowUpdateFrame frame = new WindowUpdateFrame(streamId, increment);
       frame.writeTo(connection.outputStream);
       connection.outputStream.flush();
-      logger.log(Level.TRACE, () -> "sent stream window update " + increment + ", receive window " + receiveWindow.get()
-          + " on stream " + streamId);
+      if (logger.isLoggable(Level.TRACE)) {
+        logger.log(Level.TRACE, () -> "sent stream window update " + increment + ", receive window " + receiveWindow.get()
+            + " on stream " + streamId);
+      }
     } finally {
       connection.unlock();
     }
@@ -645,8 +648,6 @@ public class Http2Stream {
     }
     connection.httpConnection.incrementRequestCount();
     connection.requestsInProgress.incrementAndGet();
-    if (Http2Stats.ENABLED)
-      connection.stats.activeStreams.incrementAndGet();
 
     InputStream in = halfClosed ? InputStream.nullInputStream() : dataIn;
 
@@ -673,17 +674,11 @@ public class Http2Stream {
    * goes through writeResponseHeaders afterwards
    */
   public void writeInterimResponseHeaders() throws IOException {
-    // the reflective HeadersTest contract (see OptimizedHeaders):
-    // merge entries swapped into the PARENT map field after handlers
-    // ran; a no-op compiled out on production JVMs
-    responseHeaders.mergeReflectivelySwappedEntries();
     var block = HPackContext.encodeHeaderBlock(responseHeaders, connection.headerBlockScratch);
     connection.lock();
     try {
-      int frames = block.writeFrames(connection.outputStream, connection.frameHeaderScratch, streamId, false,
+      block.writeFrames(connection.outputStream, connection.frameHeaderScratch, streamId, false,
           connection.remoteMaxFrameSize());
-      if (Http2Stats.ENABLED)
-        connection.stats.framesSent.addAndGet(frames);
       connection.outputStream.flush();
     } finally {
       block.release();
@@ -704,8 +699,6 @@ public class Http2Stream {
   public void writeResponseHeaders(boolean closeStream) throws IOException {
     if (headersSent.compareAndSet(false, true)) {
       try {
-        // same reflective-parent-map merge as the interim path
-        responseHeaders.mergeReflectivelySwappedEntries();
         // encode OUTSIDE the connection lock: the encoding is
         // stream-local, only the frame writes need mutual exclusion.
         // this shrinks the per-response critical section ~10x so
@@ -713,10 +706,8 @@ public class Http2Stream {
         var block = HPackContext.encodeHeaderBlock(responseHeaders, connection.headerBlockScratch);
         connection.lock();
         try {
-          int frames = block.writeFrames(connection.outputStream, connection.frameHeaderScratch, streamId, closeStream,
+          block.writeFrames(connection.outputStream, connection.frameHeaderScratch, streamId, closeStream,
               connection.remoteMaxFrameSize());
-          if (Http2Stats.ENABLED)
-            connection.stats.framesSent.addAndGet(frames);
           if (closeStream) {
             streamOutputClosed = true;
           }
@@ -759,8 +750,6 @@ public class Http2Stream {
       connection.lock();
       try {
         connection.outputStream.flush();
-        if (Http2Stats.ENABLED)
-          connection.stats.flushes.incrementAndGet();
       } finally {
         connection.unlock();
       }
@@ -785,8 +774,6 @@ public class Http2Stream {
 
     @Override
     public void write(byte[] b, int off, int len) throws IOException {
-      if (Http2Stats.ENABLED)
-        connection.stats.bytesSent.addAndGet(len);
       // test outside of lock so other streams can progress. the park is
       // bounded only as a safety net: a WINDOW_UPDATE (or stream close)
       // unparks the writer immediately. writerThread is recorded only
@@ -803,8 +790,6 @@ public class Http2Stream {
         if (sendWindow.get() > 0) {
           break;
         }
-        if (Http2Stats.ENABLED)
-          connection.stats.pauses.incrementAndGet();
         LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(50));
       }
       if (rstReceived) {
@@ -864,8 +849,6 @@ public class Http2Stream {
               // record: retry immediately instead of parking
               continue;
             }
-            if (Http2Stats.ENABLED)
-              connection.stats.pauses.incrementAndGet();
             flushConnection();
             LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(50));
             if (connection.isClosed()) {
@@ -895,12 +878,8 @@ public class Http2Stream {
           FrameHeader.encodeInto(connection.frameHeaderScratch, _len, FrameType.DATA, FrameFlag.NONE, streamId);
           connection.outputStream.write(connection.frameHeaderScratch, 0, FrameHeader.LENGTH);
           connection.outputStream.write(b, off, _len);
-          if (Http2Stats.ENABLED)
-            connection.stats.framesSent.incrementAndGet();
-          if (ServerConfig.http2DisableFlushDelay()) {
+          if (connection.config.http2DisableFlushDelay()) {
             connection.outputStream.flush();
-            if (Http2Stats.ENABLED)
-              connection.stats.flushes.incrementAndGet();
           }
         } catch (IOException e) {
           // refund the connection-window credit reserved for this frame
@@ -979,13 +958,9 @@ public class Http2Stream {
           if (!streamOutputClosed) {
             FrameHeader.encodeInto(connection.frameHeaderScratch, 0, FrameType.DATA, END_STREAM, streamId);
             connection.outputStream.write(connection.frameHeaderScratch, 0, FrameHeader.LENGTH);
-            if (Http2Stats.ENABLED)
-              connection.stats.framesSent.incrementAndGet();
           }
           if (lastRequest) {
             connection.outputStream.flush();
-            if (Http2Stats.ENABLED)
-              connection.stats.flushes.incrementAndGet();
           }
         } finally {
           connection.unlock();

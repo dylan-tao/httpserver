@@ -1,6 +1,6 @@
 package robaho.net.httpserver;
 
-import com.sun.net.httpserver.HttpServer;
+import robaho.net.httpserver.api.HttpServer;
 import org.testng.Assert;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeMethod;
@@ -26,7 +26,7 @@ public class Http1RegressionTest {
 
   @BeforeMethod
   void setUp() throws IOException {
-    server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server = robaho.net.httpserver.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
   }
 
   @AfterMethod

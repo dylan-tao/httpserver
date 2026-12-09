@@ -12,7 +12,7 @@
  * @run junit/othervm -Djava.net.preferIPv6Addresses=true InputRead100Test
  */
 
-import com.sun.net.httpserver.HttpServer;
+import robaho.net.httpserver.api.HttpServer;
 import org.testng.annotations.Test;
 
 import java.io.BufferedReader;
@@ -41,7 +41,7 @@ public class InputRead100Test {
   public static void testContinue() throws Exception {
     System.out.println("testContinue()");
     InetAddress loopback = InetAddress.getLoopbackAddress();
-    HttpServer server = HttpServer.create(new InetSocketAddress(loopback, 0), 0);
+    HttpServer server = robaho.net.httpserver.TestServers.create(new InetSocketAddress(loopback, 0), 0);
     try {
       server.createContext(someContext, msg -> {
         System.err.println("Handling request: " + msg.getRequestURI());

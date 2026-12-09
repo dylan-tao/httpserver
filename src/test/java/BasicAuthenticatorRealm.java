@@ -26,15 +26,14 @@
  * @bug 8275534
  * @summary  Check that ISO-8859-1 encoded realm strings are transported correctly
  *           with HttpURLConnection and HttpClient
- * @modules jdk.httpserver
  * @library /test/lib
  * @run testng/othervm BasicAuthenticatorRealm
  */
 
-import com.sun.net.httpserver.BasicAuthenticator;
-import com.sun.net.httpserver.Headers;
-import com.sun.net.httpserver.HttpHandlers;
-import com.sun.net.httpserver.HttpServer;
+import robaho.net.httpserver.api.BasicAuthenticator;
+import robaho.net.httpserver.api.HeaderMap;
+import robaho.net.httpserver.api.HttpHandlers;
+import robaho.net.httpserver.api.HttpServer;
 import jdk.test.lib.net.URIBuilder;
 import org.testng.annotations.Test;
 
@@ -63,8 +62,8 @@ public class BasicAuthenticatorRealm {
 
   @Test
   public static void testURLConnection() throws Exception {
-    var server = HttpServer.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 0);
-    var handler = HttpHandlers.of(200, Headers.of(), "");
+    var server = robaho.net.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 0);
+    var handler = HttpHandlers.of(200, HeaderMap.of(), "");
     var context = server.createContext("/test", handler);
     var auth = new ServerAuthenticator(REALM);
 
@@ -83,8 +82,8 @@ public class BasicAuthenticatorRealm {
 
   @Test
   public static void testURLConnectionAuthenticated() throws Exception {
-    var server = HttpServer.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 0);
-    var handler = HttpHandlers.of(200, Headers.of(), "foo");
+    var server = robaho.net.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 0);
+    var handler = HttpHandlers.of(200, HeaderMap.of(), "foo");
     var context = server.createContext("/test", handler);
     var auth = new ServerAuthenticator(REALM);
 
@@ -104,10 +103,10 @@ public class BasicAuthenticatorRealm {
 
   @Test
   public static void testHttpClient() throws Exception {
-    var server = HttpServer.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 0);
+    var server = robaho.net.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 0);
     var client = HttpClient.newBuilder().proxy(NO_PROXY).build();
     var request = HttpRequest.newBuilder(uri(server)).build();
-    var handler = HttpHandlers.of(200, Headers.of(), "foo");
+    var handler = HttpHandlers.of(200, HeaderMap.of(), "foo");
     var context = server.createContext("/test", handler);
     var authenticator = new ServerAuthenticator(REALM);
 
@@ -125,9 +124,9 @@ public class BasicAuthenticatorRealm {
 
   @Test
   public static void testHttpClientAuthenticated() throws Exception {
-    var server = HttpServer.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 0);
+    var server = robaho.net.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 0);
     var request = HttpRequest.newBuilder(uri(server)).build();
-    var handler = HttpHandlers.of(200, Headers.of(), "foo");
+    var handler = HttpHandlers.of(200, HeaderMap.of(), "foo");
     var context = server.createContext("/test", handler);
     var auth = new ServerAuthenticator(REALM);
     var client = HttpClient.newBuilder().proxy(NO_PROXY).authenticator(new ClientAuthenticator()).build();

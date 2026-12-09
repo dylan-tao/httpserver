@@ -1,9 +1,9 @@
 package robaho.net.httpserver;
 
-import com.sun.net.httpserver.Headers;
-import com.sun.net.httpserver.HttpContext;
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpPrincipal;
+import robaho.net.httpserver.api.HeaderMap;
+import robaho.net.httpserver.api.HttpContext;
+import robaho.net.httpserver.api.HttpExchange;
+import robaho.net.httpserver.api.HttpPrincipal;
 
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -13,10 +13,10 @@ import java.net.URI;
 public class StubHttpExchange extends HttpExchange {
 
   @Override
-  public Headers getRequestHeaders() { return null; }
+  public HeaderMap getRequestHeaders() { return null; }
 
   @Override
-  public Headers getResponseHeaders() { return null; }
+  public HeaderMap getResponseHeaders() { return null; }
 
   @Override
   public URI getRequestURI() { return null; }
@@ -58,9 +58,6 @@ public class StubHttpExchange extends HttpExchange {
 
   @Override
   public void setAttribute(String name, Object value) {}
-
-  @Override
-  public void setStreams(InputStream i, OutputStream o) {}
 
   @Override
   public HttpPrincipal getPrincipal() { return null; }

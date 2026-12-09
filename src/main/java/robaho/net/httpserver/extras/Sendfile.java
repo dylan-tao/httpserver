@@ -1,6 +1,6 @@
 package robaho.net.httpserver.extras;
 
-import com.sun.net.httpserver.HttpExchange;
+import robaho.net.httpserver.api.HttpExchange;
 
 import java.io.IOException;
 import java.io.InputStream;

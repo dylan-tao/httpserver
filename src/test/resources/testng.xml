@@ -18,8 +18,6 @@
       <class name="ZeroLengthOutputStream"/>
       <class name="robaho.net.httpserver.HttpsConfiguratorTest"/>
       <class name="robaho.net.httpserver.PipeliningStallTest"/>
-      <class name="robaho.net.httpserver.LazyHeadersTest"/>
-      <class name="robaho.net.httpserver.LazyHeadersDetachRaceTest"/>
       <class name="robaho.net.httpserver.RequestHeadersTest"/>
       <class name="robaho.net.httpserver.SSLSessionTest"/>
       <class name="robaho.net.httpserver.extras.MultipartFormParserTest"/>
@@ -53,6 +51,7 @@
       <class name="robaho.net.httpserver.ConnectionCountConservationTest"/>
       <class name="robaho.net.httpserver.ContextListCacheTest"/>
       <class name="robaho.net.httpserver.Jdk25ParityTest"/>
+      <class name="robaho.net.httpserver.ServerRuntimeTest"/>
       <class name="robaho.net.httpserver.websockets.WebSocketHandshakeErrorTest"/>
       <class name="robaho.net.httpserver.websockets.WebSocketFrameValidationTest"/>
       <class name="robaho.net.httpserver.websockets.WebSocketInvalidCloseCodeTest"/>
@@ -68,7 +67,6 @@
       <class name="robaho.net.httpserver.websockets.WebSocketLifecycleHardeningTest"/>
       <class name="robaho.net.httpserver.websockets.TokenListConnectionUpgradeTest"/>
       <class name="robaho.net.httpserver.websockets.WebSocketDoubleCloseTest"/>
-      <class name="robaho.net.httpserver.OptimizedHeadersNullTest"/>
     </classes>
   </test>
 </suite>

@@ -1,6 +1,6 @@
 package robaho.net.httpserver.http2;
 
-import com.sun.net.httpserver.HttpServer;
+import robaho.net.httpserver.api.HttpServer;
 import org.testng.Assert;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeMethod;
@@ -74,7 +74,7 @@ public class SlowHandlerWindowGateTest {
     if (!"true".equals(System.getProperty("robaho.net.httpserver.http2OverNonSSL"))) {
       throw new org.testng.SkipException("robaho.net.httpserver.http2OverNonSSL is not enabled");
     }
-    server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server = robaho.net.httpserver.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext("/ok", ex -> {
       okRequests.incrementAndGet();
       ex.sendResponseHeaders(200, -1);

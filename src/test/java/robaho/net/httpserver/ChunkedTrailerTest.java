@@ -1,6 +1,6 @@
 package robaho.net.httpserver;
 
-import com.sun.net.httpserver.HttpServer;
+import robaho.net.httpserver.api.HttpServer;
 import org.testng.Assert;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeMethod;
@@ -16,8 +16,7 @@ import java.nio.charset.StandardCharsets;
  * HTTP/1.1 chunked request bodies with trailer field lines (RFC 9112 7.1.2):
  * the trailer must be consumed without desyncing the connection, and
  * malformed trailers must fail loudly rather than poison keep-alive. the
- * runnable suite had zero chunked coverage (the old chunked tests live in
- * test_mains, which surefire never runs).
+ * the runnable suite now pins these cases directly.
  */
 public class ChunkedTrailerTest {
 
@@ -25,7 +24,7 @@ public class ChunkedTrailerTest {
 
   @BeforeMethod
   void setUp() throws IOException {
-    server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server = robaho.net.httpserver.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
   }
 
   @AfterMethod

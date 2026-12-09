@@ -1,8 +1,8 @@
 package robaho.net.httpserver.http2;
 
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpsConfigurator;
-import com.sun.net.httpserver.HttpsServer;
+import robaho.net.httpserver.api.HttpExchange;
+import robaho.net.httpserver.api.HttpsConfigurator;
+import robaho.net.httpserver.api.HttpsServer;
 import jdk.test.lib.net.SimpleSSLContext;
 import org.testng.annotations.Test;
 
@@ -64,7 +64,7 @@ public class Http2AlpnTest {
   @Test
   public void testAlpnNegotiatesH2OverTls() throws Exception {
     SSLContext ctx = new SimpleSSLContext().get();
-    HttpsServer server = HttpsServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    HttpsServer server = robaho.net.httpserver.TestServers.createHttps(new InetSocketAddress("127.0.0.1", 0), 0);
     server.setHttpsConfigurator(new HttpsConfigurator(ctx));
     AtomicInteger h2Count = new AtomicInteger();
     server.createContext("/alpn", ex -> handle(ex, h2Count, new AtomicInteger()));
@@ -93,7 +93,7 @@ public class Http2AlpnTest {
   @Test
   public void testAlpnFallsBackToHttp1OverTls() throws Exception {
     SSLContext ctx = new SimpleSSLContext().get();
-    HttpsServer server = HttpsServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    HttpsServer server = robaho.net.httpserver.TestServers.createHttps(new InetSocketAddress("127.0.0.1", 0), 0);
     server.setHttpsConfigurator(new HttpsConfigurator(ctx));
     AtomicInteger h1Count = new AtomicInteger();
     server.createContext("/alpn", ex -> handle(ex, new AtomicInteger(), h1Count));
@@ -118,7 +118,7 @@ public class Http2AlpnTest {
   @Test
   public void testAlpnH2Multiplexing() throws Exception {
     SSLContext ctx = new SimpleSSLContext().get();
-    HttpsServer server = HttpsServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    HttpsServer server = robaho.net.httpserver.TestServers.createHttps(new InetSocketAddress("127.0.0.1", 0), 0);
     server.setHttpsConfigurator(new HttpsConfigurator(ctx));
     AtomicInteger h2Count = new AtomicInteger();
     server.createContext("/alpn", ex -> handle(ex, h2Count, new AtomicInteger()));

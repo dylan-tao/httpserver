@@ -33,8 +33,8 @@ package robaho.net.httpserver.websockets;
  * #L%
  */
 
-import com.sun.net.httpserver.HttpExchange;
-import robaho.net.httpserver.ServerConfig;
+import robaho.net.httpserver.api.HttpExchange;
+import robaho.net.httpserver.api.ServerConfig;
 
 import java.io.EOFException;
 import java.io.IOException;

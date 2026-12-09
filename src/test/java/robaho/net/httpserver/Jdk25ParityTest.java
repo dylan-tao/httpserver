@@ -1,10 +1,10 @@
 package robaho.net.httpserver;
 
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpServer;
-import com.sun.net.httpserver.HttpsConfigurator;
-import com.sun.net.httpserver.HttpsParameters;
-import com.sun.net.httpserver.HttpsServer;
+import robaho.net.httpserver.api.HttpExchange;
+import robaho.net.httpserver.api.HttpServer;
+import robaho.net.httpserver.api.HttpsConfigurator;
+import robaho.net.httpserver.api.HttpsParameters;
+import robaho.net.httpserver.api.HttpsServer;
 import jdk.test.lib.net.SimpleSSLContext;
 import org.testng.Assert;
 import org.testng.annotations.AfterMethod;
@@ -12,6 +12,7 @@ import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
 
 import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSocket;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -31,7 +32,7 @@ public class Jdk25ParityTest {
 
   @BeforeMethod
   void setUp() throws IOException {
-    server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server = robaho.net.httpserver.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
   }
 
   @AfterMethod
@@ -118,7 +119,7 @@ public class Jdk25ParityTest {
     server.createContext("/", new robaho.net.httpserver.extras.ProxyHandler() {
 
       @Override
-      protected boolean authorizeConnect(com.sun.net.httpserver.HttpExchange exchange) {
+      protected boolean authorizeConnect(robaho.net.httpserver.api.HttpExchange exchange) {
         return true; // the port validation is under test, not auth
       }
 
@@ -155,15 +156,15 @@ public class Jdk25ParityTest {
   public void atomicResponseHeadersOnRetry() throws Exception {
     server.createContext("/badlist", ex -> {
       ex.getResponseHeaders().set("X-Foo", "clean");
-      // bypasses Headers.set validation via the mutable value list
-      // (the "external modification" the JDK Headers comment names)
-      ex.getResponseHeaders().get("X-Foo").add("v\r\ninjected");
+      // the raw API rejects injection at mutation time; the clean value
+      // must remain and sendResponseHeaders must emit exactly one head
       try {
-        ex.sendResponseHeaders(200, 3);
-      } catch (Exception first) {
-        ex.getResponseHeaders().get("X-Foo").remove("v\r\ninjected");
-        ex.sendResponseHeaders(200, 3);
+        ex.getResponseHeaders().set("X-Foo", "v\r\ninjected");
+        Assert.fail("CRLF injection must be rejected");
+      } catch (IllegalArgumentException expected) {
+        // expected
       }
+      ex.sendResponseHeaders(200, 3);
       try (var os = ex.getResponseBody()) {
         os.write("ok!".getBytes());
       }
@@ -189,16 +190,17 @@ public class Jdk25ParityTest {
   }
 
   @Test
-  public void sslLegacyConfiguratorApplied() throws Exception {
+  public void sslConfiguratorApplied() throws Exception {
     SSLContext ctx = new SimpleSSLContext().get();
-    HttpsServer https = HttpsServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    HttpsServer https = robaho.net.httpserver.TestServers.createHttps(new InetSocketAddress("127.0.0.1", 0), 0);
     try {
       https.setHttpsConfigurator(new HttpsConfigurator(ctx) {
 
         @Override
         public void configure(HttpsParameters params) {
-          // legacy style: per-item setters, never setSSLParameters
-          params.setCipherSuites(new String[] {"TLS_AES_256_GCM_SHA384"});
+          SSLParameters ssl = new SSLParameters();
+          ssl.setCipherSuites(new String[] {"TLS_AES_256_GCM_SHA384"});
+          params.setSSLParameters(ssl);
         }
 
       });

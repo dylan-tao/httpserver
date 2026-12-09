@@ -1,8 +1,8 @@
 package robaho.net.httpserver.websockets;
 
-import com.sun.net.httpserver.HttpExchange;
+import robaho.net.httpserver.api.HttpExchange;
 import robaho.net.httpserver.AttributeKeys;
-import robaho.net.httpserver.ServerConfig;
+import robaho.net.httpserver.api.ServerConfig;
 
 import java.io.IOException;
 import java.util.concurrent.ExecutorService;
@@ -79,7 +79,7 @@ public abstract class BufferedWebSocket extends WebSocket {
     EXECUTOR_LOCK.lock();
     try {
       if (executor == null) {
-        executor = ServerConfig.virtualThreads()
+        executor = ServerConfig.defaults().virtualThreads()
             ? Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("buffered-ws-", 0).factory())
             : Executors.newCachedThreadPool();
       }
@@ -325,7 +325,7 @@ public abstract class BufferedWebSocket extends WebSocket {
     }
     var payload = frame.getBinaryPayload();
     int frameBytes = payload == null ? 0 : payload.length;
-    int cap = robaho.net.httpserver.ServerConfig.maxBufferedWebSocketBytes();
+    int cap = robaho.net.httpserver.api.ServerConfig.defaults().maxBufferedWebSocketBytes();
     if (cap != 0) {
       // bound the retained bytes, not just the frame count: a stalled
       // consumer with 1024 queued frames could otherwise pin

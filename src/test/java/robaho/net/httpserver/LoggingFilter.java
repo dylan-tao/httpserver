@@ -1,8 +1,8 @@
 package robaho.net.httpserver;
 
-import com.sun.net.httpserver.Filter;
-import com.sun.net.httpserver.HttpContext;
-import com.sun.net.httpserver.HttpExchange;
+import robaho.net.httpserver.api.Filter;
+import robaho.net.httpserver.api.HttpContext;
+import robaho.net.httpserver.api.HttpExchange;
 
 import java.io.IOException;
 import java.text.DateFormat;

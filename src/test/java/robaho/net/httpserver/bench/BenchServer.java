@@ -1,8 +1,8 @@
 package robaho.net.httpserver.bench;
 
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpHandler;
-import com.sun.net.httpserver.HttpServer;
+import robaho.net.httpserver.api.HttpExchange;
+import robaho.net.httpserver.api.HttpHandler;
+import robaho.net.httpserver.api.HttpServer;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -28,7 +28,7 @@ public class BenchServer {
           out.write(chunk); // 160 * 64KB = 10MB
       }
     }
-    HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 1024);
+    HttpServer server = robaho.net.httpserver.TestServers.create(new InetSocketAddress("127.0.0.1", port), 1024);
     server.createContext("/hello", ex -> {
       byte[] body = new byte[128];
       Arrays.fill(body, (byte) 'h');
@@ -51,7 +51,7 @@ public class BenchServer {
       }
     });
     server.createContext("/large64k", fixed(64 * 1024));
-    // h2 flush/frame counters for the B2 analysis (EnableStats on)
+    // h2 flush/frame probe (counters now collected by external tooling)
     server.createContext("/h2stats", ex -> {
       String body = "see /stats via server API or jconsole; this probe removed";
       ex.sendResponseHeaders(200, body.getBytes().length);
@@ -101,7 +101,7 @@ public class BenchServer {
     server.createContext("/sendfile", ex -> {
       try {
         Class<?> c = Class.forName("robaho.net.httpserver.extras.Sendfile");
-        Method m = c.getMethod("serve", com.sun.net.httpserver.HttpExchange.class, Path.class, String.class);
+        Method m = c.getMethod("serve", robaho.net.httpserver.api.HttpExchange.class, Path.class, String.class);
         m.invoke(null, ex, big, "application/octet-stream");
       } catch (ClassNotFoundException e) {
         // baseline build: fall back to the classic path

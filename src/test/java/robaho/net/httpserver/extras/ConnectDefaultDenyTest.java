@@ -1,6 +1,6 @@
 package robaho.net.httpserver.extras;
 
-import com.sun.net.httpserver.HttpServer;
+import robaho.net.httpserver.api.HttpServer;
 import org.testng.Assert;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeMethod;
@@ -23,7 +23,7 @@ public class ConnectDefaultDenyTest {
 
   @BeforeMethod
   void setUp() throws IOException {
-    proxy = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    proxy = robaho.net.httpserver.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
     // default authorizeConnect - no override
     proxy.createContext("/", new ProxyHandler());
     proxy.start();

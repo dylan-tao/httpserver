@@ -1,7 +1,7 @@
 package robaho.net.httpserver.http2;
 
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpServer;
+import robaho.net.httpserver.api.HttpExchange;
+import robaho.net.httpserver.api.HttpServer;
 import org.testng.Assert;
 import org.testng.SkipException;
 import org.testng.annotations.AfterMethod;
@@ -28,7 +28,7 @@ public class MultiFrameTrailerTest {
     if (!"true".equals(System.getProperty("robaho.net.httpserver.http2OverNonSSL"))) {
       throw new SkipException("robaho.net.httpserver.http2OverNonSSL is not enabled");
     }
-    server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server = robaho.net.httpserver.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext("/echo", MultiFrameTrailerTest::echo);
     server.createContext("/quickclose", MultiFrameTrailerTest::quickClose);
     server.start();

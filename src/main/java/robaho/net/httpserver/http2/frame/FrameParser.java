@@ -1,6 +1,6 @@
 package robaho.net.httpserver.http2.frame;
 
-import robaho.net.httpserver.ServerConfig;
+import robaho.net.httpserver.api.ServerConfig;
 import robaho.net.httpserver.http2.Http2ErrorCode;
 import robaho.net.httpserver.http2.Http2Exception;
 import robaho.net.httpserver.http2.internal.Http2Connection;
@@ -17,19 +17,24 @@ public class FrameParser {
    */
   public static BaseFrame deserialize(InputStream inputStream, byte[] headerScratch)
       throws Http2Exception, java.io.IOException {
+    return deserialize(inputStream, headerScratch, ServerConfig.defaults().http2MaxFrameSize());
+  }
+
+  public static BaseFrame deserialize(InputStream inputStream, byte[] headerScratch, int maxFrameSize)
+      throws Http2Exception, java.io.IOException {
 
     BaseFrame baseFrame;
 
     Http2Connection.readFully(inputStream, headerScratch);
     FrameHeader frameHeader = FrameHeader.parse(headerScratch);
 
-    if (frameHeader.length() > ServerConfig.http2MaxFrameSize()) {
+    if (frameHeader.length() > maxFrameSize) {
       // the raw header bytes ride the error: a length overrun means the
       // stream is misaligned, and WHAT the 9 bytes contain (frame bytes at
       // a wrong offset? body payload? unwritten buffer?) is the entire
       // diagnosis. an empty message hid this from the multishot-race hunt
       throw new Http2Exception(Http2ErrorCode.FRAME_SIZE_ERROR, "frame length " + frameHeader.length() + " exceeds "
-          + ServerConfig.http2MaxFrameSize() + "; header bytes " + java.util.HexFormat.of().formatHex(headerScratch));
+          + maxFrameSize + "; header bytes " + java.util.HexFormat.of().formatHex(headerScratch));
     }
 
     // DATA is the only frame type whose body is consumed and released via

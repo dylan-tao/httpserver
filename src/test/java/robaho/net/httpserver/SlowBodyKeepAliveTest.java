@@ -1,7 +1,7 @@
 package robaho.net.httpserver;
 
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpServer;
+import robaho.net.httpserver.api.HttpExchange;
+import robaho.net.httpserver.api.HttpServer;
 import org.testng.Assert;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeMethod;
@@ -26,7 +26,7 @@ public class SlowBodyKeepAliveTest {
 
   @BeforeMethod
   void setUp() throws IOException {
-    server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server = robaho.net.httpserver.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
     // the handler deliberately does NOT read the request body
     server.createContext("/slow", (HttpExchange exchange) -> {
       exchange.sendResponseHeaders(200, 2);

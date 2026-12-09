@@ -94,9 +94,8 @@
              once at class-init); varargs would copy on every call -->
         <exclude name="UseVarargs"/>
         <!-- cross-call dataflow PMD cannot model: the chunk state machine
-             (ChunkedInputStream.needToReadHeader) and the reflective
-             baseline capture (OptimizedHeaders) read/write across
-             method invocations -->
+             (ChunkedInputStream.needToReadHeader) and the HeaderMap slot
+             views read/write across method invocations -->
         <exclude name="UnusedAssignment"/>
     </rule>
 

@@ -29,10 +29,10 @@
  * @run testng/othervm HttpContextTest
  */
 
-import com.sun.net.httpserver.HttpContext;
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpHandler;
-import com.sun.net.httpserver.HttpServer;
+import robaho.net.httpserver.api.HttpContext;
+import robaho.net.httpserver.api.HttpExchange;
+import robaho.net.httpserver.api.HttpHandler;
+import robaho.net.httpserver.api.HttpServer;
 import org.testng.annotations.Test;
 
 import java.io.IOException;
@@ -46,7 +46,7 @@ public class HttpContextTest {
 
   @Test
   public static void test() throws IOException {
-    final var server = HttpServer.create(null, 0);
+    final var server = robaho.net.httpserver.TestServers.create(null, 0);
     final var path = "/foo/";
 
     assertThrows(IAE, () -> server.removeContext(path));
@@ -75,7 +75,7 @@ public class HttpContextTest {
    */
   @Test
   public static void testSubcontext() throws IOException {
-    final var server = HttpServer.create(null, 0);
+    final var server = robaho.net.httpserver.TestServers.create(null, 0);
     server.createContext("/foo/bar/");
     server.createContext("/foo/");
 

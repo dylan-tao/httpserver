@@ -1,9 +1,11 @@
 package robaho.net.httpserver;
 
-import com.sun.net.httpserver.Headers;
-import com.sun.net.httpserver.HttpContext;
-import com.sun.net.httpserver.HttpPrincipal;
-import com.sun.net.httpserver.HttpsExchange;
+import robaho.net.httpserver.api.HeaderMap;
+import robaho.net.httpserver.api.HttpContext;
+import robaho.net.httpserver.api.BodyMode;
+import robaho.net.httpserver.api.HttpPrincipal;
+import robaho.net.httpserver.api.HttpsExchange;
+import robaho.net.httpserver.api.Response;
 import robaho.net.httpserver.http2.internal.Http2Stream;
 
 import javax.net.ssl.SSLSession;
@@ -12,16 +14,17 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.URI;
+import java.util.function.UnaryOperator;
 
-class Http2ExchangeImpl extends HttpsExchange implements AuthFilter.PrincipalExchange {
+class Http2ExchangeImpl extends HttpsExchange {
 
-  private final Headers request;
+  private final HeaderMap request;
 
-  private final Headers response;
+  private final HeaderMap response;
 
   private final InputStream in;
 
-  private final OutputStream out;
+  private OutputStream out;
 
   private final URI uri;
 
@@ -35,7 +38,7 @@ class Http2ExchangeImpl extends HttpsExchange implements AuthFilter.PrincipalExc
 
   private int responseCode;
 
-  public Http2ExchangeImpl(Http2Stream stream, URI uri, String method, HttpContext ctx, Headers request, Headers response,
+  public Http2ExchangeImpl(Http2Stream stream, URI uri, String method, HttpContext ctx, HeaderMap request, HeaderMap response,
       InputStream in, OutputStream out) {
     this.request = request;
     this.response = response;
@@ -48,10 +51,10 @@ class Http2ExchangeImpl extends HttpsExchange implements AuthFilter.PrincipalExc
   }
 
   @Override
-  public Headers getRequestHeaders() { return request; }
+  public HeaderMap getRequestHeaders() { return request; }
 
   @Override
-  public Headers getResponseHeaders() { return response; }
+  public HeaderMap getResponseHeaders() { return response; }
 
   @Override
   public InputStream getRequestBody() { return in; }
@@ -82,10 +85,11 @@ class Http2ExchangeImpl extends HttpsExchange implements AuthFilter.PrincipalExc
       // garbage on a wedged connection. reset the stream instead
       throw new java.io.IOException("HTTP/2 does not support 101 Switching Protocols (use RFC 8441 extended CONNECT)");
     }
+    Response responseDescriptor = Response.of(rCode, responseLength, getRequestMethod(), getProtocol());
     // RFC 9110 8.6: a server MUST NOT send Content-Length with 1xx or
     // 204 (h1 suppresses it for the same codes; the body suppression
     // alone was only half the parity)
-    if (responseLength > 0 && rCode != 204 && rCode != 304 && (rCode < 100 || rCode >= 200)) {
+    if (responseDescriptor.bodyMode() == BodyMode.FIXED_LENGTH && !responseDescriptor.suppressesContentLength()) {
       response.set("Content-length", ExchangeImpl.contentLengthString(responseLength));
     }
     // 0: no body, no chunked encoding in h2; -1: no data will be sent,
@@ -110,7 +114,7 @@ class Http2ExchangeImpl extends HttpsExchange implements AuthFilter.PrincipalExc
     }
     // HEAD/204/304 parity: h1 discards the body and forces no
     // content-length for these; h2 sent raw DATA on a HEAD stream
-    boolean noBody = rCode == 204 || rCode == 304 || stream.isHeadRequest();
+    boolean noBody = responseDescriptor.suppressesBody() || stream.isHeadRequest();
     if (noBody) {
       responseLength = -1;
     }
@@ -146,8 +150,8 @@ class Http2ExchangeImpl extends HttpsExchange implements AuthFilter.PrincipalExc
   }
 
   @Override
-  public void setStreams(InputStream i, OutputStream o) {
-    throw new UnsupportedOperationException("Not implemented yet");
+  public void wrapResponseBody(UnaryOperator<OutputStream> wrapper) {
+    out = wrapper.apply(out);
   }
 
   @Override

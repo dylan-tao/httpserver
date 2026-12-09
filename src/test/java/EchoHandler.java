@@ -21,9 +21,9 @@
  * questions.
  */
 
-import com.sun.net.httpserver.Headers;
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpHandler;
+import robaho.net.httpserver.api.HeaderMap;
+import robaho.net.httpserver.api.HttpExchange;
+import robaho.net.httpserver.api.HttpHandler;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -39,7 +39,7 @@ public class EchoHandler implements HttpHandler {
     InputStream is = t.getRequestBody();
     OutputStream os = t.getResponseBody();
 
-    Headers map = t.getRequestHeaders();
+    HeaderMap map = t.getRequestHeaders();
 
     String fixedrequest = map.getFirst("Xfixed");
     // return the number of bytes received (no echo)

@@ -3,13 +3,56 @@
 All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
-## [3.0.0] - unreleased
+## [5.0.0] - unreleased
 
 A performance-focused major release: the h2 flow-control rewrite (parse-site
 stream credit), the allocation campaign (writev, HPACK interning, per-request
 scratch reuse, frame header pooling), and structural cleanup of the God class.
 
+### Removed
+- JDK-compatibility leftovers: `AccessController` wrapper, `jdk.httpserver.maxConnections`
+  property (renamed to `robaho.net.httpserver.maxConnections`), JDK logger names,
+  jtreg `@modules` metadata, the compile-only `test_mains` corpus, and the
+  built-in `/__stats` / `/__debug` endpoints with their `ServerStats` /
+  `Http2Stats` counter chains.
+- Public entry points now go through `ServerBuilder` only: `ServerFactory`,
+  `HttpServer.create(...)`, `HttpsServer.create(...)`, mutable
+  `HttpContext.getFilters()` and the `HttpsParameters` per-item setter/getter
+  family are gone.
+
+### Changed
+- `HeaderMap` is no longer a `Map`: hot paths use normalized direct accessors
+  (`getFirstNormalized`, `setNormalized`, `countNormalized`, `forEachRaw`);
+  `AbstractMap` views, `compute/merge/replace` and `Map.Entry` allocation are gone.
+- Request headers are ownership-swapped from the parse table into the exchange
+  instead of copied per request.
+- `Filter.Chain` allocates one cursor per exchange instead of one chain object
+  per filter invocation.
+- `ServerConfig` is immutable and per server; `ServerOptions.withConfig(...)`
+  binds a config to a `ServerBuilder`-created server. Hot h1/h2/timer paths read
+  the instance config instead of class-initialized static state.
+- Middleware registration moved to `ServerBuilder.middleware(path, filter)` and
+  `HttpContext.addFilter(filter)`; `ServerConfig` moved to the exported `api`
+  package, and `robaho.net.httpserver` is no longer exported by the module.
+- Authentication uses the sealed `AuthResult` (`Authenticated` / `Retry` /
+  `Rejected`) instead of the JDK `Authenticator.Result` family.
+- `java.logging` and `java.net.http` module dependencies are gone: JUL call sites
+  use `System.Logger`, and `ProxyHandler` forwards with raw sockets.
+- `verify-jre25.sh` now asserts no `requires`, `jdeps = java.base`, no SPI,
+  no `Main-Class`, and no deleted types before the jlink smoke test; CI runs
+  it as a dedicated `JRE25 decoupling gate`.
+- Hot request paths no longer allocate `List` views for header lookup:
+  `HeaderMap.containsTokenNormalized` / `forEachRawValue` back h1/h2 Connection,
+  Transfer-Encoding and Content-Length checks, `bodyWrappers` is lazy, and
+  low-level TRACE/DEBUG logs are `isLoggable`-gated.
+- h2 request headers decode straight into the validated `HeaderFieldList`
+  (no raw-list-plus-copy), trailers reuse the raw scratch, and the idle
+  sweeper keeps a bounded min-heap instead of sorting every candidate.
+
 ### Fixed
+- `ProxyHandler` re-frames chunked request bodies for the upstream, supports
+  HTTPS origins through a settable `sslSocketFactory()`, and documents that
+  upstream response trailers are not promoted into response headers.
 - h2 stream-window credit is released at the PARSE site (was: accumulated
   on the handler thread and flushed at half the initial window): a
   window-cycling client no longer pays a park/wake round trip per window
@@ -117,8 +160,9 @@ an API cleanup (see MIGRATION.md for the 1.x → 2.0 class renames).
   document their -D property, default and semantics); doclint tightened
   to missing,syntax,reference to keep it that way.
 - h2 responses now carry a `Date` header (h1/h2 parity, RFC 9110 6.5.1).
-- `jdk.httpserver.maxConnections` is the connection-limit property (JDK
-  compatible name); `clockTick` default is 10000ms.
+- `jdk.httpserver.maxConnections` was the 2.x connection-limit property
+  (JDK-compatible name); 5.0 uses `robaho.net.httpserver.maxConnections`.
+  `clockTick` default is 10000ms.
 - Pipelined HTTP/1.1 responses are coalesced: the flush is deferred until
   the request input drains (5× pipelined throughput, with a pre-read
   flush hook as the safety net).

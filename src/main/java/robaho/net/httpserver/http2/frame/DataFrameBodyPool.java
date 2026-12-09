@@ -1,6 +1,6 @@
 package robaho.net.httpserver.http2.frame;
 
-import robaho.net.httpserver.ServerConfig;
+import robaho.net.httpserver.api.ServerConfig;
 
 import java.util.concurrent.ArrayBlockingQueue;
 
@@ -34,7 +34,7 @@ public final class DataFrameBodyPool {
    * only full-size bodies are pooled: partial frames (the tail of a body)
    * would leave the pool with mostly-unusable short arrays
    */
-  private static final int BUCKET_SIZE = ServerConfig.http2MaxFrameSize();
+  private static final int BUCKET_SIZE = ServerConfig.defaults().http2MaxFrameSize();
 
   private static final ArrayBlockingQueue<byte[]> POOL =
       new ArrayBlockingQueue<>(Math.max(1, MAX_RETAINED_BYTES / BUCKET_SIZE));

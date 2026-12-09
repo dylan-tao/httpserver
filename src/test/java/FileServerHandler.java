@@ -21,9 +21,9 @@
  * questions.
  */
 
-import com.sun.net.httpserver.Headers;
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpHandler;
+import robaho.net.httpserver.api.HeaderMap;
+import robaho.net.httpserver.api.HttpExchange;
+import robaho.net.httpserver.api.HttpHandler;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -53,8 +53,8 @@ public class FileServerHandler implements HttpHandler {
   int invocation = 1;
 
   public void handle(HttpExchange t) throws IOException {
-    Headers map = t.getRequestHeaders();
-    Headers rmap = t.getResponseHeaders();
+    HeaderMap map = t.getRequestHeaders();
+    HeaderMap rmap = t.getResponseHeaders();
     URI uri = t.getRequestURI();
     String path = uri.getPath();
 
@@ -131,8 +131,8 @@ public class FileServerHandler implements HttpHandler {
   }
 
   void moved(HttpExchange t) throws IOException {
-    Headers req = t.getRequestHeaders();
-    Headers map = t.getResponseHeaders();
+    HeaderMap req = t.getRequestHeaders();
+    HeaderMap map = t.getResponseHeaders();
     URI uri = t.getRequestURI();
     String host = req.getFirst("Host");
     String location = "http://" + host + uri.getPath() + "/";

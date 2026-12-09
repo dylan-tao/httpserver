@@ -25,13 +25,15 @@
 
 package robaho.net.httpserver;
 
-import com.sun.net.httpserver.HttpContext;
-import com.sun.net.httpserver.HttpHandler;
-import com.sun.net.httpserver.HttpsConfigurator;
-import com.sun.net.httpserver.HttpsServer;
+import robaho.net.httpserver.api.HttpContext;
+import robaho.net.httpserver.api.HttpHandler;
+import robaho.net.httpserver.api.HttpsConfigurator;
+import robaho.net.httpserver.api.HttpsServer;
+import robaho.net.httpserver.api.ServerOptions;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.time.Duration;
 import java.util.concurrent.Executor;
 
 class HttpsServerImpl extends HttpsServer {
@@ -39,7 +41,11 @@ class HttpsServerImpl extends HttpsServer {
   final ServerImpl server;
 
   HttpsServerImpl(InetSocketAddress addr, int backlog) throws IOException {
-    server = new ServerImpl(this, "https", addr, backlog);
+    this(addr, backlog, ServerOptions.defaults());
+  }
+
+  HttpsServerImpl(InetSocketAddress addr, int backlog, ServerOptions options) throws IOException {
+    server = new ServerImpl(this, "https", addr, backlog, options);
   }
 
   @Override
@@ -71,6 +77,24 @@ class HttpsServerImpl extends HttpsServer {
   @Override
   public void stop(int delay) {
     server.stop(delay);
+  }
+
+  @Override
+  public void stop() {
+    server.stop();
+  }
+
+  @Override
+  public void stop(Duration delay) {
+    server.stop(delay);
+  }
+
+  @Override
+  public boolean isRunning() { return server.isRunning(); }
+
+  @Override
+  public void awaitTermination() throws InterruptedException {
+    server.awaitTermination();
   }
 
   @Override

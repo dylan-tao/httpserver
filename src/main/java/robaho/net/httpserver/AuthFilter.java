@@ -25,24 +25,24 @@
 
 package robaho.net.httpserver;
 
-import com.sun.net.httpserver.Authenticator;
-import com.sun.net.httpserver.Filter;
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpPrincipal;
+import robaho.net.httpserver.api.AuthResult;
+import robaho.net.httpserver.api.Authenticator;
+import robaho.net.httpserver.api.Filter;
+import robaho.net.httpserver.api.HttpExchange;
+import robaho.net.httpserver.api.HttpPrincipal;
+import robaho.net.httpserver.api.Middleware;
 
 import java.io.IOException;
-import java.security.Principal;
 
 /**
- * A {@link Filter} that authenticates every request through a JDK
- * {@link Authenticator} before the handler runs: on success the
- * authenticated {@link HttpPrincipal} is exposed via
- * {@code HttpExchange.getPrincipal()}; on failure the filter answers with
- * the authenticator's 401/403 result and the handler is never invoked.
- * Register it as a context filter:
- * {@code context.getFilters().add(new AuthFilter(authenticator))}.
+ * Project-owned middleware that authenticates every request through an
+ * {@link Authenticator} before the handler runs: on success the authenticated
+ * {@link HttpPrincipal} is exposed via {@code HttpExchange.getPrincipal()};
+ * on failure the middleware answers with the authenticator's 401/403 result
+ * and the handler is never invoked. It is installed internally by
+ * {@code HttpContext.setAuthenticator(...)}.
  */
-public class AuthFilter extends Filter {
+public class AuthFilter extends Middleware {
 
   // volatile: setAuthenticator runs on admin threads while request threads
   // read the field - without the happens-before edge an in-flight
@@ -75,12 +75,11 @@ public class AuthFilter extends Filter {
   @Override
   public void doFilter(HttpExchange t, Filter.Chain chain) throws IOException {
     if (authenticator != null) {
-      Authenticator.Result r = authenticator.authenticate(t);
-      if (r instanceof Authenticator.Success s) {
-        PrincipalExchange e = (PrincipalExchange) t;
-        e.setPrincipal(s.getPrincipal());
+      AuthResult r = authenticator.authenticate(t);
+      if (r instanceof AuthResult.Authenticated s) {
+        t.setPrincipal(s.principal());
         chain.doFilter(t);
-      } else if (r instanceof Authenticator.Retry ry) {
+      } else if (r instanceof AuthResult.Retry ry) {
         // the reply goes out IMMEDIATELY: consuming the request body
         // first (the JDK-inherited behavior) read the RAW socket
         // stream forever on upgrade/CONNECT requests (getRequestBody
@@ -90,21 +89,13 @@ public class AuthFilter extends Filter {
         // the framework's own bounded drain (64KB/1s) after the
         // response handles the leftover bytes, exactly as it does
         // for any handler that ignores the body
-        t.sendResponseHeaders(ry.getResponseCode(), -1);
-      } else if (r instanceof Authenticator.Failure f) {
-        t.sendResponseHeaders(f.getResponseCode(), -1);
+        t.sendResponseHeaders(ry.status(), -1);
+      } else if (r instanceof AuthResult.Rejected f) {
+        t.sendResponseHeaders(f.status(), -1);
       }
     } else {
       chain.doFilter(t);
     }
-  }
-
-  interface PrincipalExchange {
-
-    void setPrincipal(HttpPrincipal p);
-
-    Principal getPrincipal();
-
   }
 
 }

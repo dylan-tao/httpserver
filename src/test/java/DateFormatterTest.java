@@ -21,9 +21,9 @@
  * questions.
  */
 
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpHandler;
-import com.sun.net.httpserver.HttpServer;
+import robaho.net.httpserver.api.HttpExchange;
+import robaho.net.httpserver.api.HttpHandler;
+import robaho.net.httpserver.api.HttpServer;
 import jdk.test.lib.net.URIBuilder;
 import org.testng.annotations.AfterTest;
 import org.testng.annotations.BeforeTest;
@@ -51,7 +51,6 @@ import static org.testng.Assert.fail;
  * @test
  * @bug 8245307
  * @summary Test for DateFormatter in ExchangeImpl
- * @modules java.net.http
  * @library /test/lib
  * @build DateFormatterTest
  * @run testng/othervm DateFormatterTest
@@ -77,7 +76,7 @@ public class DateFormatterTest {
     String zone = "(GMT)";
     format = days + dayNo + month + hour + zone;
     pattern = Pattern.compile(format);
-    server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 10);
+    server = robaho.net.httpserver.TestServers.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 10);
     server.createContext("/server", new DateFormatHandler());
     server.setExecutor(Executors.newCachedThreadPool());
     httpURI = URIBuilder.newBuilder().host(server.getAddress().getAddress()).port(server.getAddress().getPort()).scheme("http")

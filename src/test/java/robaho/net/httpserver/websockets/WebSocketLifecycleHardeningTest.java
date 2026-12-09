@@ -1,6 +1,6 @@
 package robaho.net.httpserver.websockets;
 
-import com.sun.net.httpserver.HttpServer;
+import robaho.net.httpserver.api.HttpServer;
 import org.testng.Assert;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeMethod;
@@ -33,11 +33,11 @@ public class WebSocketLifecycleHardeningTest {
     // inherit a fired latch) - the same pattern as the sibling tests
     closeLatch = new CountDownLatch(1);
     closeInfo.set(null);
-    server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server = robaho.net.httpserver.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext("/ws", new WebSocketHandler() {
 
       @Override
-      protected WebSocket openWebSocket(com.sun.net.httpserver.HttpExchange exchange) {
+      protected WebSocket openWebSocket(robaho.net.httpserver.api.HttpExchange exchange) {
         WebSocket ws = new WebSocket(exchange) {
 
           @Override

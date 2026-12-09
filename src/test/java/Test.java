@@ -31,7 +31,7 @@ public class Test {
   static Logger logger;
 
   static void enableLogging() {
-    logger = Logger.getLogger("com.sun.net.httpserver");
+    logger = Logger.getLogger(Test.class.getName());
     Handler h = new ConsoleHandler();
     h.setLevel(Level.ALL);
     logger.setLevel(Level.ALL);

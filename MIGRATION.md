@@ -1,5 +1,10 @@
 # Migrating from 1.x to 2.0
 
+> 历史文档：本文记录 1.x → 2.0 的迁移。5.0 起 API 已完全自有化，
+> `com.sun.net.httpserver.*` 改为 `robaho.net.httpserver.api.*`，
+> `OptimizedHeaders` / `LazyRequestHeaders` 已删除并由单一 `HeaderMap` 取代；
+> 当前启动方式见 [README.md](README.md) 的 `ServerBuilder` / `ServerRuntime`。
+
 2.0 is a breaking release: the JDK-compatible `com.sun.net.httpserver`
 API surface is unchanged, but the robaho-specific classes were renamed
 for clarity, dead API was removed, and a few default behaviors changed.
@@ -19,7 +24,7 @@ HttpExchange, filters, authenticators) your code compiles unchanged.
 | `robaho.net.httpserver.http2.HTTP2Stream` | moved to `robaho.net.httpserver.http2.internal` (see below) |
 | `robaho.net.httpserver.http2.HTTP2ErrorCode` | `robaho.net.httpserver.http2.Http2ErrorCode` |
 | `robaho.net.httpserver.http2.HTTP2Exception` | `robaho.net.httpserver.http2.Http2Exception` |
-| `robaho.net.httpserver.http2.HTTP2Stats` | `robaho.net.httpserver.http2.Http2Stats` |
+| `robaho.net.httpserver.http2.HTTP2Stats` | `robaho.net.httpserver.http2.Http2Stats`（5.0 已删除） |
 | `robaho.net.httpserver.http2.Utils` | moved to `robaho.net.httpserver.http2.internal.BinaryCodec` (methods renamed: `convertToBinary` → `writeInt`, etc.) |
 | `robaho.net.httpserver.http2.frame.FrameSerializer` | `robaho.net.httpserver.http2.frame.FrameParser` |
 | `robaho.net.httpserver.http2.frame.GoawayFrame` | `robaho.net.httpserver.http2.frame.GoAwayFrame` |
@@ -57,8 +62,8 @@ package):
 | `robaho.net.httpserver.http2.Utils` (1.x) / `BinaryCodec` | `robaho.net.httpserver.http2.internal.BinaryCodec` |
 
 The HTTP/2 engine (connection, stream, codec) is not API: the exported
-`robaho.net.httpserver.http2` package now contains only `Http2Stats`,
-`Http2ErrorCode` and `Http2Exception`.
+`robaho.net.httpserver.http2` package contains `Http2ErrorCode` and
+`Http2Exception` (`Http2Stats` was removed in 5.0).
 
 ## Removed API members
 
@@ -114,8 +119,8 @@ module users:
 
 ## Configuration notes
 
-- The connection limit property is **`jdk.httpserver.maxConnections`**
-  (JDK-compatible name), not `robaho.net.httpserver.maxConnections`.
+- The 2.0 connection-limit property was **`jdk.httpserver.maxConnections`**;
+  5.0 uses `robaho.net.httpserver.maxConnections`.
 - `robaho.net.httpserver.clockTick` default is **10000ms** (10s), not
   100ms.
 - New in 2.0: `maxReqHeaderSize`, `maxRequestBodySize`,

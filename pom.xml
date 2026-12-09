@@ -6,11 +6,11 @@
 
     <groupId>io.github.robaho</groupId>
     <artifactId>httpserver</artifactId>
-    <version>3.0.0-SNAPSHOT</version>
+    <version>5.0.0-SNAPSHOT</version>
     <packaging>jar</packaging>
 
     <name>HttpServer</name>
-    <description>A zero dependency implementation of the JDK httpserver designed for Virtual Threads. Includes websocket and Http2 support.</description>
+    <description>A zero-dependency HTTP server with its own API, designed for virtual threads. Includes HTTP/1.1, HTTP/2 and WebSocket support.</description>
     <url>https://github.com/robaho/httpserver</url>
 
     <licenses>
@@ -157,10 +157,9 @@
                     </includes>
                     <!-- compact object headers (JEP 450, JDK 24+): the test JVM
                          runs with them so the code is exercised in that mode -->
-                    <argLine>--add-opens=jdk.httpserver/com.sun.net.httpserver=ALL-UNNAMED -XX:+UseCompactObjectHeaders</argLine>
+                    <argLine>-XX:+UseCompactObjectHeaders</argLine>
                     <systemPropertyVariables>
                         <java.util.logging.config.file>logging.properties</java.util.logging.config.file>
-                        <com.sun.net.httpserver.HttpServerProvider>robaho.net.httpserver.DefaultHttpServerProvider</com.sun.net.httpserver.HttpServerProvider>
                         <robaho.net.httpserver.http2OverSSL>true</robaho.net.httpserver.http2OverSSL>
                         <robaho.net.httpserver.http2OverNonSSL>true</robaho.net.httpserver.http2OverNonSSL>
                         <!-- opt-in request body cap, exercised by
@@ -226,9 +225,8 @@
                 </executions>
             </plugin>
 
-            <!-- additional test source roots (parity with the old gradle
-                 sourceSets): the standalone test_mains programs are compiled
-                 with the tests but only run via their main() methods -->
+            <!-- additional test source roots for test-only mains and the
+                 JDK-derived default-package regression tests -->
             <plugin>
                 <groupId>org.codehaus.mojo</groupId>
                 <artifactId>build-helper-maven-plugin</artifactId>
@@ -245,7 +243,6 @@
                                 <source>src/test/extras</source>
                                 <source>src/test/java_default/bugs</source>
                                 <source>src/test/java_default/HttpExchange</source>
-                                <source>src/test/test_mains</source>
                             </sources>
                         </configuration>
                     </execution>

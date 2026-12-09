@@ -25,9 +25,11 @@
 
 package robaho.net.httpserver;
 
-import com.sun.net.httpserver.Headers;
+import robaho.net.httpserver.api.ServerConfig;
+
+import robaho.net.httpserver.api.HeaderMap;
 import robaho.net.httpserver.internal.NoSyncBufferedInputStream;
-import robaho.net.httpserver.internal.OptimizedHeaders;
+import robaho.net.httpserver.api.HeaderMap;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -71,7 +73,7 @@ class Request {
   private final String protocol;
 
   Request(InputStream rawInputStream, OutputStream rawout) throws IOException {
-    this(rawInputStream, rawout, new ParseBuffers());
+    this(rawInputStream, rawout, new ParseBuffers(ServerConfig.defaults()));
   }
 
   Request(InputStream rawInputStream, OutputStream rawout, ParseBuffers buffers) throws IOException {
@@ -110,9 +112,15 @@ class Request {
    */
   static final class ParseBuffers {
 
-    OptimizedHeaders headerTable = new OptimizedHeaders(16);
+    final ServerConfig config;
+
+    HeaderMap headerTable = new HeaderMap(16);
 
     final BufferedBuilder[] builders = {new BufferedBuilder(64), new BufferedBuilder(32), new BufferedBuilder(128)};
+
+    ParseBuffers(ServerConfig config) {
+      this.config = config;
+    }
 
   }
 
@@ -145,7 +153,7 @@ class Request {
     while (true) {
       int len;
       try {
-        len = is.readLine(ServerConfig.getMaxReqLineSize());
+        len = is.readLine(buffers.config.maxReqLineSize());
       } catch (java.net.SocketException | java.io.EOFException e) {
         // the peer disconnected mid-line: not a protocol error. a
         // 400 attempt on the dead socket is log noise and pollutes
@@ -181,7 +189,7 @@ class Request {
     return requestLine;
   }
 
-  Headers hdrs = null;
+  HeaderMap hdrs = null;
 
   /**
    * a request with an extraordinary header count grows the table well
@@ -258,13 +266,24 @@ class Request {
 
   }
 
-  Headers headers() throws IOException {
+  /** hands the parsed table to the exchange and installs a fresh one for the next request */
+  HeaderMap detachHeaders() {
+    HeaderMap detached = hdrs;
+    if (detached == null) {
+      return new HeaderMap(16);
+    }
+    buffers.headerTable = new HeaderMap(16);
+    hdrs = null;
+    return detached;
+  }
+
+  HeaderMap headers() throws IOException {
     if (hdrs != null) {
       return hdrs;
     }
-    OptimizedHeaders table = buffers.headerTable;
+    HeaderMap table = buffers.headerTable;
     if (table.size() > HEADER_TABLE_RETAIN_LIMIT) {
-      table = new OptimizedHeaders(16);
+      table = new HeaderMap(16);
       buffers.headerTable = table;
     } else {
       table.clear();
@@ -277,7 +296,7 @@ class Request {
     key.reset();
     value.reset();
     int headerCount = 0;
-    int limit = ServerConfig.getMaxReqLineSize();
+    int limit = buffers.config.maxReqLineSize();
     // the raw line cap: key(limit) + ':' + value(limit) is the largest
     // line the per-builder checks accept. the old per-byte parser let
     // whitespace runs (obs-fold leading, post-colon) grow unbounded; the
@@ -287,7 +306,7 @@ class Request {
     // total header block budget (RFC 9113 SETTINGS_MAX_HEADER_LIST_SIZE
     // accounting): request line + every raw line + 32 per pair. without
     // it the per-line and count limits alone allow ~25MB per request
-    int budget = ServerConfig.getMaxReqHeaderSize();
+    int budget = buffers.config.maxReqHeaderSize();
     long consumed = (requestLine == null ? 0 : requestLine.length()) + 32L;
 
     while (true) {
@@ -415,9 +434,9 @@ class Request {
    * validating TCHAR (first char upper, rest lower), so the redundant
    * normalize scan in add() is skipped (addNormalized)
    */
-  private void addHeader(OptimizedHeaders table, BufferedBuilder key, BufferedBuilder value, int count) throws IOException {
-    if (count > ServerConfig.getMaxReqHeaders()) {
-      throw new IOException("too many request headers (limit " + ServerConfig.getMaxReqHeaders() + ")");
+  private void addHeader(HeaderMap table, BufferedBuilder key, BufferedBuilder value, int count) throws IOException {
+    if (count > buffers.config.maxReqHeaders()) {
+      throw new IOException("too many request headers (limit " + buffers.config.maxReqHeaders() + ")");
     }
     table.addNormalized(key.trimmed(), value.trimmed());
   }

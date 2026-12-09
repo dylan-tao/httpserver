@@ -4,14 +4,14 @@
 > This README is in Chinese; see [README.en.md](README.en.md) for English.
 
 
-零依赖的 JDK `com.sun.net.httpserver.HttpServer` [规范](https://docs.oracle.com/en/java/javase/21/docs/api/jdk.httpserver/com/sun/net/httpserver/package-summary.html)替代实现，专为 **JDK 25 + 虚拟线程** 设计。
+零依赖的自有 API HTTP 服务器，开发期使用 **JDK 25**、运行期只需 **JRE 25**；使用 JDK 25 的虚拟线程与 ScopedValue，但不依赖 `jdk.httpserver` 模块、JDK SPI 或 `--add-opens`。
 
 ## 特性
 
 - **HTTP/1.1**：完整实现，支持 keep-alive、pipelining、chunked、trailer
 - **HTTP/2**：[RFC 9113](https://www.rfc-editor.org/rfc/rfc9113.html) 合规（h2c + ALPN），含 HPACK Huffman 编解码、流控、多路复用
 - **WebSocket**：基于 nanohttpd 修改的 RFC 6455 实现
-- **代理**：[ProxyHandler](https://github.com/robaho/httpserver/blob/main/src/main/java/robaho/net/httpserver/extras/ProxyHandler.java) 支持 HTTP 转发与 CONNECT 隧道
+- **代理**：[ProxyHandler](https://github.com/robaho/httpserver/blob/main/src/main/java/robaho/net/httpserver/extras/ProxyHandler.java) 支持 HTTP 转发（含 chunked 请求体）、HTTPS 上游与 CONNECT 隧道；上游响应 trailer 不转发（服务端无 trailer 发射 API，缓冲会引入内存/延迟成本）
 - **虚拟线程原生**：默认执行器即虚拟线程，全链路无 monitor 锁（ReentrantLock/CAS），ScopedValue（JDK 25）
 - **零依赖**：仅 200KB jar，无任何第三方库
 
@@ -41,32 +41,56 @@
 
 ## 快速开始
 
-JDK 会自动使用 `robaho.net.httpserver.DefaultHttpServerProvider` 替代内置实现（jar 在 classpath/module path 上即可）。如有多个 provider，用系统属性指定：
+核心 jar 是**库**：没有 `main` 方法，也没有 `Main-Class`，不能直接 `java -jar` 启动。`main`、参数解析、配置加载和 handler 注册都属于上层应用。推荐用 `ServerBuilder` 初始化：
+
+```java
+import robaho.net.httpserver.api.ServerBuilder;
+import robaho.net.httpserver.api.ServerRuntime;
+
+ServerRuntime server = ServerBuilder.http()
+    .host("0.0.0.0")
+    .port(8000)
+    .context("/", exchange -> { /* 业务 handler */ })
+    .build();
+
+server.start();
+// ... 应用生命周期 ...
+server.stop(java.time.Duration.ofSeconds(2));
+server.awaitTermination();
+```
+
+`ServerRuntime` 暴露 `start()`、`stop()`、`stop(Duration)`、`awaitTermination()`、`isRunning()`、`address()`，并继承 `AutoCloseable`（`close()` 等价于立即 `stop()`）。`ServerBuilder` 是唯一的创建入口；需要独立调优时，`ServerOptions.withConfig(ServerConfig)` 可为单个 server 绑定不可变配置。
+
+### JRE25 运行验证
+
+核心 jar 不含 `main`，因此运行验证使用测试树里的 `Jre25Smoke`，并用 `jlink` 构造只含 `java.base` 的最小镜像：
 
 ```
--Dcom.sun.net.httpserver.HttpServerProvider=robaho.net.httpserver.DefaultHttpServerProvider
+MVN=/path/to/apache-maven-3.9.10/bin/mvn \
+JAVA_HOME="$(/usr/libexec/java_home -v 25)" \
+bash src/test/jre25/verify-jre25.sh
 ```
 
-也可以直接实例化：[DefaultHttpServerProvider.java](https://github.com/robaho/httpserver/blob/main/src/main/java/robaho/net/httpserver/DefaultHttpServerProvider.java#L33)
+脚本会先 `clean package`（清掉旧 target 中的历史 SPI 资源），检查 jar 中无 `META-INF/services`、无 `Main-Class`、无已删除类型，并显式断言 `module-info.java` 无 `requires`、`jdeps -s` 只输出 `java.base`；随后用最小 JRE25 镜像编译并运行 `Jre25Smoke`，验证真实请求与生命周期。该脚本已接入 CI（`JRE25 decoupling gate`）。
 
 ### 示例
 
 ```java
 import java.io.IOException;
 import java.io.OutputStream;
-import java.net.InetSocketAddress;
-import java.util.concurrent.Executors;
 
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpHandler;
-import com.sun.net.httpserver.HttpServer;
+import robaho.net.httpserver.api.HttpExchange;
+import robaho.net.httpserver.api.HttpHandler;
+import robaho.net.httpserver.api.ServerBuilder;
+import robaho.net.httpserver.api.ServerRuntime;
 
 public class Test {
     static void main(String[] args) throws Exception {
-        HttpServer server = HttpServer.create(new InetSocketAddress(8000), 0);
-        server.createContext("/", new MyHandler());
-        // 虚拟线程执行器（默认已是虚拟线程，可省略）
-        server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
+        ServerRuntime server = ServerBuilder.http()
+            .host("0.0.0.0")
+            .port(8000)
+            .context("/", new MyHandler())
+            .build();
         server.start();
     }
 
@@ -86,28 +110,29 @@ public class Test {
 
 ## API 总览
 
-模块名 `robaho.httpserver`（JPMS）。导出 4 个包；依赖 `java.logging`、`java.net.http`、`jdk.httpserver`（均传递），`java.management` 为静态可选（最小 jlink 镜像可省，仅影响启动时 JVM 特性探测）。完整契约见 javadoc jar。
+模块名 `robaho.httpserver`（JPMS）。导出 4 个包，只依赖 `java.base`；不依赖 `jdk.httpserver`、`JDK SPI` 或 `--add-opens`。完整契约见 javadoc jar。
 
 | 包 | 内容 |
 |---|---|
-| `robaho.net.httpserver` | 主 API：`AuthFilter`、`DefaultHttpServerProvider`（SPI，自动发现）、`HttpStatus`（状态码常量与文案） |
+| `robaho.net.httpserver.api` | 自有 API：`HttpServer`、`HttpsServer`、`ServerRuntime`、`ServerBuilder`、`ServerOptions`、`ServerConfig`、`HeaderMap`、`Response`、`Filter`/`Middleware`、认证与 exchange 类型 |
 | `robaho.net.httpserver.extras` | 工具：`Sendfile`（零拷贝）、`FormParser`、`MultipartFormParser`、`QueryParameters`、`ContentTypeCharset`、`ProxyHandler` |
 | `robaho.net.httpserver.websockets` | RFC 6455：`WebSocketHandler`、`WebSocket`、`BufferedWebSocket`、`WebSocketFrame`、`CloseFrame`、`CloseCode`、`OpCode`、`WebSocketException` |
-| `robaho.net.httpserver.http2` | h2 诊断：`Http2Stats`（全部计数器）、`Http2ErrorCode`（错误码枚举）、`Http2Exception` |
+| `robaho.net.httpserver.http2` | h2 类型：`Http2ErrorCode`（错误码枚举）、`Http2Exception` |
 
-实现类（`HttpConnection`、`Http2ExchangeImpl`、`HttpServerImpl`、`HttpsServerImpl` 等）与数据结构内部均在非导出包——2.0 起 API 面已收窄，`package-info` 声明各包契约。
+`robaho.net.httpserver` 与 `robaho.net.httpserver.internal` 均为非导出实现包；`HttpConnection`、`Http2ExchangeImpl`、`HttpServerImpl`、`HttpsServerImpl` 等实现类不构成 API。
 
 ### 认证（AuthFilter）
 
-与 JDK `Authenticator` 集成，作为 `Filter` 挂到 context 的系统过滤器链：
+自有 `Authenticator` 作为 middleware 挂到 context：
 
 ```java
-Authenticator auth = new MyBasicAuthenticator("realm");
-server.createContext("/api", handler).getFilters().add(new AuthFilter(auth));
-// 或替换：((AuthFilter) filter).setAuthenticator(newAuth);
+ServerBuilder.http()
+    .context("/api", handler)
+    .middleware("/api", new AuthFilter(new MyBasicAuthenticator("realm")))
+    .build();
 ```
 
-`AuthFilter` 实现了 `PrincipalExchange` 扩展接口：通过认证的 `HttpExchange` 可取出 `Principal`（避免再解析 Authorization 头）。认证失败时按 JDK 语义返回 `Authenticator` 的重试响应（如 401 + WWW-Authenticate）。
+`AuthFilter` 继承自有 `Middleware`：通过认证后直接把 `Principal` 设置到 exchange 上，业务 handler 可用 `getPrincipal()` 读取。认证失败时按自有 `Authenticator` 语义返回重试响应（如 401 + WWW-Authenticate）。
 
 ### 表单解析（extras）
 
@@ -134,11 +159,13 @@ String cs = ContentTypeCharset.charset(exchange.getRequestHeaders());
 
 ### 简单文件服务器
 
-用于基本测试（下载、echo、hello）：
+`SimpleFileServer` 的 `main` 只存在于测试源码树 `src/test/extras/`，用于基本测试（下载、echo、hello），不属于发布 jar 的 API：
 
 ```
 mvn -q compile test-compile exec:java -Dexec.mainClass=SimpleFileServer -Dexec.classpathScope=test
 ```
+
+真实应用应把自己的 `main` 放在应用层，用 `ServerBuilder` 初始化本库。
 
 ### 零拷贝文件响应（sendfile）
 
@@ -179,30 +206,13 @@ HttpContext c = server.createContext("/ws", h);
 
 工具类型：`WebSocketFrame.binary2Text/text2Binary`（UTF-8 编解码）、`CloseFrame`（关闭帧构造/解析）、`CloseCode`（RFC 6455 关闭码枚举，`find(int)` 反查）、`OpCode`（帧类型，`isControlFrame()`）。静态谓词 `WebSocketHandler.isWebsocketRequested(headers)` 供自定义升级路由复用握手检测。
 
-### h2 诊断类型
+### h2 公共类型
 
-`Http2Stats`（`/__stats` h2 段的数据源）暴露全部 `AtomicLong` 计数器：`activeStreams`、`totalStreams`、`bytesSent`、`framesSent`、`flushes`、`sslConnections`/`nonsslConnections` 等——按实例获取（`Http2Stats` 由服务器内部持有；`/__stats` 端点或 `EnableStats` 即为对外视图）。`Http2ErrorCode` 是全部 RFC 9113 错误码枚举（`getValue()`/`getEnum(int)`），`Http2Exception` 携带错误码抛给 handler 捕获。
+`Http2ErrorCode` 是全部 RFC 9113 错误码枚举（`getValue()`/`getEnum(int)`），`Http2Exception` 携带错误码抛给 handler 捕获。
 
 ## 日志
 
 使用 [Java System Logger](https://docs.oracle.com/en/java/javase/19/docs/api/java.base/java/lang/System.Logger.html)。
-
-## 服务器统计
-
-设置 `robaho.net.httpserver.EnableStats=true` 后，`/__stats` 端点返回实时统计：
-
-```shell
-$ curl http://localhost:8080/__stats
-Active Connections: 2049
-Requests Since: 2669256
-Requests/sec: 73719
-Total Handler Exceptions: 0
-...
-```
-
-"Since" 统计在每次拉取时重置，"Total" 统计累计。
-
----
 
 ## 全部可配置参数
 
@@ -216,14 +226,12 @@ Total Handler Exceptions: 0
 | `robaho.net.httpserver.nodelay` | boolean | `true` | **h1 连接**的 TCP_NODELAY。开启可防止 SSE/小响应的 Nagle+延迟确认 ~40ms 停顿；h1 无实测吞吐损失 |
 | `robaho.net.httpserver.http2Nodelay` | boolean | `false` | **h2 连接**的 TCP_NODELAY。默认关闭（Nagle 合并多路复用小帧写入，实测 NODELAY 开启会使 h2 多路复用吞吐 -8%）。h2 SSE 场景可设 `true` |
 | `robaho.net.httpserver.bufferSize` | int | `16384` | 连接级输入/输出缓冲大小（字节），同时用于 h2 流缓冲池和 multipart 预读。下限 512。影响每连接内存 ~2×bufferSize |
-| `jdk.httpserver.maxConnections` | int | `-1`（无限） | 最大并发连接数。超过时新连接直接关闭并计数。使用 JDK 兼容属性名（与 com.sun.net.httpserver 一致） |
+| `robaho.net.httpserver.maxConnections` | int | `-1`（无限） | 最大并发连接数。超过时新连接直接关闭 |
 | `robaho.net.httpserver.maxIdleConnections` | int | `200` | 最大空闲连接数。超过时清理器关闭最旧的空闲连接 |
 | `robaho.net.httpserver.idleInterval` | long | `30`（秒） | 连接空闲判定间隔。超过此时间无活动且不在请求中的连接被清理器关闭 |
 | `robaho.net.httpserver.clockTick` | long | `10000`（毫秒，10 秒） | 清理器运行周期 |
 | `robaho.net.httpserver.drainAmount` | long | `65536`（字节） | handler 未读完请求体时，连接复用前最多排空的字节数。超过则关闭连接（防走私）。排空等待上限 1 秒 |
 | `robaho.net.httpserver.maxReqTime` | long | `-1`（无限） | 请求处理最长允许时间（秒）。超时的请求中连接被清理器关闭 |
-| `robaho.net.httpserver.EnableStats` | boolean | `false` | 开启 `/__stats` 统计端点 |
-| `robaho.net.httpserver.EnableDebug` | boolean | `false` | 开启 `/__debug` 调试端点（连接/流明细） |
 
 ### 请求限制（防 DoS）
 

@@ -15,7 +15,6 @@ import java.util.HashMap;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
-import java.util.logging.Logger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -24,7 +23,7 @@ import java.util.regex.Pattern;
  */
 public class MultipartFormParser {
 
-  static final Logger logger = Logger.getLogger("robaho.net.httpserver.MultipartFormParser");
+  static final System.Logger logger = System.getLogger("robaho.net.httpserver.MultipartFormParser");
 
   // maximum size in bytes of a non-file form field - protection against memory exhaustion
   private static final int MAX_FIELD_SIZE = Integer.getInteger("robaho.net.httpserver.max_multipart_field_bytes", 1024 * 1024); // 0 == no limit
@@ -114,7 +113,7 @@ public class MultipartFormParser {
     // the configured connection buffer size: this wrap exists to amortize
     // the LeftOver lock across single-byte reads, so it follows the same
     // sizing knob as the connection buffers
-    is = new NoSyncBufferedInputStream(is, robaho.net.httpserver.ServerConfig.bufferSize());
+    is = new NoSyncBufferedInputStream(is, robaho.net.httpserver.api.ServerConfig.defaults().bufferSize());
     // every byte of the body - the preamble scan, part headers, and part
     // data - counts against the total cap (audit E4): the old accounting
     // covered only part DATA, so a boundary-less or header-heavy body
@@ -164,7 +163,7 @@ public class MultipartFormParser {
 
     List<String> headers = new LinkedList<>();
 
-    logger.finer(() -> "reading multipart form data with boundary '%s'".formatted(boundary));
+    logger.log(System.Logger.Level.DEBUG, () -> "reading multipart form data with boundary '%s'".formatted(boundary));
 
     // read until boundary found
     int matchCount = 2; // starting at 2 allows matching non-compliant senders. rfc says CRLF is part of
@@ -440,7 +439,7 @@ public class MultipartFormParser {
       if (parts.length < 2) {
         // malformed part header line without a colon: skip it rather
         // than failing the whole upload with an ArrayIndexOutOfBoundsException
-        logger.finer(() -> "ignoring malformed multipart part header '%s'".formatted(header));
+        logger.log(System.Logger.Level.DEBUG, () -> "ignoring malformed multipart part header '%s'".formatted(header));
         continue;
       }
       if ("content-disposition".equalsIgnoreCase(parts[0])) {

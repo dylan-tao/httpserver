@@ -1,7 +1,7 @@
 package robaho.net.httpserver.extras;
 
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpServer;
+import robaho.net.httpserver.api.HttpExchange;
+import robaho.net.httpserver.api.HttpServer;
 import org.testng.Assert;
 import org.testng.annotations.Test;
 import robaho.net.httpserver.extras.ProxyHandler.HostPort;
@@ -46,7 +46,7 @@ public class ConnectTunnelTest {
         }
       });
 
-      HttpServer proxy = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+      HttpServer proxy = robaho.net.httpserver.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
       proxy.createContext("/", new ProxyHandler(new HostPort("127.0.0.1", upstream.getLocalPort(), "http")) {
 
         @Override
@@ -122,7 +122,7 @@ public class ConnectTunnelTest {
         }
       });
 
-      HttpServer proxy = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+      HttpServer proxy = robaho.net.httpserver.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
       proxy.createContext("/", new ProxyHandler(new HostPort("127.0.0.1", upstream.getLocalPort(), "http")) {
 
         @Override

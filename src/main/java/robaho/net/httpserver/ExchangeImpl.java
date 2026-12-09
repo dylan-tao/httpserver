@@ -25,8 +25,8 @@
 
 package robaho.net.httpserver;
 
-import com.sun.net.httpserver.Headers;
-import com.sun.net.httpserver.HttpPrincipal;
+import robaho.net.httpserver.api.HeaderMap;
+import robaho.net.httpserver.api.HttpPrincipal;
 
 import javax.net.ssl.SSLSession;
 import java.io.IOException;
@@ -39,15 +39,20 @@ import java.net.StandardSocketOptions;
 import java.net.URI;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.UnaryOperator;
 
-class ExchangeImpl {
+import robaho.net.httpserver.api.HttpsExchange;
+import robaho.net.httpserver.api.Response;
 
-  Headers reqHdrs;
+class ExchangeImpl extends HttpsExchange {
 
-  Headers rspHdrs;
+  HeaderMap reqHdrs;
+
+  HeaderMap rspHdrs;
 
   Request req;
 
@@ -58,8 +63,6 @@ class ExchangeImpl {
   HttpConnection connection;
 
   long reqContentLen;
-
-  long rspContentLen;
 
   /* raw streams which access the socket directly */
   InputStream ris;
@@ -108,33 +111,20 @@ class ExchangeImpl {
 
   int rcode = -1;
 
+  private List<UnaryOperator<OutputStream>> bodyWrappers;
+
   HttpPrincipal principal;
 
   boolean connectionUpgraded = false;
 
   ExchangeImpl(String m, URI u, Request req, long len, HttpConnection connection) throws IOException {
     this.req = req;
-    // a mutable view over the parse table, materializing on first Map
-    // access: most handlers never read request headers, so the eager
-    // per-request copy (HashMap + Node + ArrayList per header, ~28% of
-    // the benchmark allocation profile) is skipped entirely for them.
-    // the view force-materializes when the table is cleared for the
-    // next request (same connection thread, after this handler
-    // returns), so a retained reference always sees a snapshot
-    // (LazyRequestHeaders)
-    if (req.headers() instanceof robaho.net.httpserver.internal.OptimizedHeaders optimized) {
-      this.reqHdrs = new robaho.net.httpserver.internal.LazyRequestHeaders(optimized);
-    } else {
-      this.reqHdrs = new Headers();
-      reqHdrs.putAll(req.headers());
-    }
-    // OpenAddressMap-backed: no HashMap table/Node/LinkedList per header
-    // on the response path (the JDK Headers allocation that showed up at
-    // ~20% of profile pressure). OptimizedHeaders extends Headers, so
-    // the reflective test contract (HeadersTest swapping the parent
-    // 'map' field) keeps working - writeHeaders merges any swapped
-    // entries out before encoding
-    this.rspHdrs = new robaho.net.httpserver.internal.OptimizedHeaders(16);
+    // ownership swap: the parse table becomes request-owned and the
+    // connection installs a fresh table for the next request. no per-request
+    // header copy, retained references stay valid
+    this.reqHdrs = req.detachHeaders();
+    // OpenAddressMap-backed response headers: one flat representation
+    this.rspHdrs = new HeaderMap(16);
     this.method = m;
     this.uri = u;
     this.connection = connection;
@@ -144,27 +134,26 @@ class ExchangeImpl {
     this.ris = req.inputStream();
   }
 
-  public Headers getRequestHeaders() {
-    if (reqHdrs instanceof robaho.net.httpserver.internal.LazyRequestHeaders lazy) {
-      // from here the view may be retained past response completion:
-      // the parse table's clear() must snapshot it before reuse
-      lazy.markExposed();
-    }
-    return reqHdrs;
-  }
+  @Override
+  public HeaderMap getRequestHeaders() { return reqHdrs; }
 
-  public Headers getResponseHeaders() { return rspHdrs; }
+  @Override
+  public HeaderMap getResponseHeaders() { return rspHdrs; }
 
+  @Override
   public URI getRequestURI() { return uri; }
 
+  @Override
   public String getRequestMethod() { return method; }
 
+  @Override
   public HttpContextImpl getHttpContext() { return connection.getHttpContext(); }
 
   private boolean isHeadRequest() { return HEAD.equals(getRequestMethod()); }
 
   private boolean isConnectRequest() { return CONNECT.equals(getRequestMethod()); }
 
+  @Override
   public void close() {
     if (closed) {
       return;
@@ -197,6 +186,7 @@ class ExchangeImpl {
     }
   }
 
+  @Override
   public InputStream getRequestBody() {
     if (connectionUpgraded && uis != null && uis != ris) {
       // the 101 just switched the connection to a tunnel: the framed
@@ -247,8 +237,10 @@ class ExchangeImpl {
     }
   }
 
+  @Override
   public int getResponseCode() { return rcode; }
 
+  @Override
   public OutputStream getResponseBody() {
     /*
      * TODO. Change spec to remove restriction below. Filters
@@ -276,11 +268,15 @@ class ExchangeImpl {
 
   // hard-coded formatting for Date header, rather than using slower DateFormatter
 
+  @Override
   public void sendResponseHeaders(int rCode, long contentLen) throws IOException {
     final Logger logger = getServerImpl().getLogger();
     if (sentHeaders) {
       throw new IOException("headers already sent");
     }
+    Response response = Response.of(rCode, contentLen, getRequestMethod(), getProtocol());
+    rCode = response.status();
+    contentLen = response.contentLength();
     this.rcode = rCode;
     PlaceholderOutputStream o = getPlaceholderResponseBody();
     // the status line is written as part of writeHeaders' single buffer:
@@ -297,7 +293,7 @@ class ExchangeImpl {
     boolean flush = false;
 
     /* check for response type that is not allowed to send a body */
-    var informational = rCode >= 100 && rCode < 200;
+    var informational = response.isInformational();
 
     if (informational) {
       if (rCode == 101) {
@@ -344,12 +340,12 @@ class ExchangeImpl {
       }
       noContentToSend = true;
       contentLen = 0;
-      o.setWrappedStream(new FixedLengthOutputStream(this, ros, contentLen));
+      bindResponseBody(o, new FixedLengthOutputStream(this, ros, contentLen));
     } else if (informational && !connectionUpgraded) {
       // don't want to set the stream for 1xx responses, except 101, the handler must call sendResponseHeaders again with the final code
       flush = true;
     } else if (connectionUpgraded || isConnectRequest()) {
-      o.setWrappedStream(ros);
+      bindResponseBody(o, ros);
       close = true;
       flush = true;
       // the raw streams now belong to the upgrade/tunnel code: reads
@@ -359,11 +355,11 @@ class ExchangeImpl {
     } else { /* standard response with possible response data */
       if (contentLen == 0) {
         if (http10) {
-          o.setWrappedStream(new UndefinedLengthOutputStream(this, ros));
+          bindResponseBody(o, new UndefinedLengthOutputStream(this, ros));
           close = true;
         } else {
           rspHdrs.set("Transfer-encoding", "chunked");
-          o.setWrappedStream(new ChunkedOutputStream(this, ros));
+          bindResponseBody(o, new ChunkedOutputStream(this, ros));
         }
       } else {
         if (contentLen == -1) {
@@ -377,9 +373,9 @@ class ExchangeImpl {
         // library-managed file transfer (kernel zero-copy on plain h1)
         SendfileResponse sendfile = SendfileResponse.create(this, ros, contentLen);
         if (sendfile != null) {
-          o.setWrappedStream(sendfile);
+          bindResponseBody(o, sendfile);
         } else {
-          o.setWrappedStream(new FixedLengthOutputStream(this, ros, contentLen));
+          bindResponseBody(o, new FixedLengthOutputStream(this, ros, contentLen));
         }
       }
     }
@@ -388,17 +384,9 @@ class ExchangeImpl {
     // closed after the exchange by supplying Connection: close
     // to the response header. Nothing to do if the exchange is
     // already set up to be closed.
-    if (!close) {
-      List<String> values = rspHdrs.get("Connection");
-      if (values != null) {
-        for (var val : values) {
-          if (val.equalsIgnoreCase("close")) {
-            logger.log(Level.DEBUG, "Connection: close requested by handler");
-            close = true;
-            break;
-          }
-        }
-      }
+    if (!close && rspHdrs.containsTokenNormalized("Connection", "close")) {
+      logger.log(Level.DEBUG, "Connection: close requested by handler");
+      close = true;
     }
     if (close) {
       // every path that lands here (client "Connection: close",
@@ -410,7 +398,6 @@ class ExchangeImpl {
     }
 
     writeHeaders(statusLineBytes(rCode), rspHdrs, ros);
-    this.rspContentLen = contentLen;
     sentHeaders = !informational;
     if (logger.isLoggable(Level.TRACE)) {
       logger.log(Level.TRACE,
@@ -504,15 +491,7 @@ class ExchangeImpl {
     return pos;
   }
 
-  void writeHeaders(byte[] statusLine, Headers map, OutputStream os) throws IOException {
-    // the reflective HeadersTest contract: entries swapped into the
-    // PARENT map field (impossible via any API) merge out here, after
-    // handlers ran, so the NPE/null validation they expect is produced.
-    // no-op on production JVMs (reflective access denied: the check is
-    // behind a static final null and JIT-derived to nothing)
-    if (map instanceof robaho.net.httpserver.internal.OptimizedHeaders optimized) {
-      optimized.mergeReflectivelySwappedEntries();
-    }
+  void writeHeaders(byte[] statusLine, HeaderMap map, OutputStream os) throws IOException {
     // assemble the status line and the whole head into ONE buffer and
     // write it once: the old per-header 4-write pattern cost ~18 virtual
     // calls and ~9 byte[] allocations per response. ISO-8859-1 encodes
@@ -534,28 +513,16 @@ class ExchangeImpl {
     int pos = 0;
     System.arraycopy(statusLine, 0, buf, pos, statusLine.length);
     pos += statusLine.length;
-    if (map instanceof robaho.net.httpserver.internal.OptimizedHeaders optimized) {
-      // fast path: raw slot scan of the parallel arrays, no entrySet
-      // wrappers and no lambda captures. values were validated by
-      // getTotal's validation pass
-      for (int slot = optimized.nextEntry(0); slot >= 0; slot = optimized.nextEntry(slot + 1)) {
-        String key = optimized.keyAt(slot);
-        Object raw = optimized.rawValueAt(slot);
-        if (raw instanceof String single) {
-          pos = writeHeaderLine(buf, pos, key, single);
-        } else if (raw instanceof List<?> list) {
-          // indexed loop: an enhanced-for would allocate an
-          // Iterator per multi-valued header per response pass
-          for (int li = 0; li < list.size(); li++) {
-            pos = writeHeaderLine(buf, pos, key, (String) list.get(li));
-          }
-        }
-      }
-    } else {
-      for (Map.Entry<String, List<String>> entry : map.entrySet()) {
-        String key = entry.getKey();
-        for (String val : entry.getValue()) {
-          pos = writeHeaderLine(buf, pos, key, val);
+    // raw slot scan of the parallel arrays: no entrySet wrappers and no
+    // lambda captures. values were validated by getTotal's pass
+    for (int slot = map.nextEntry(0); slot >= 0; slot = map.nextEntry(slot + 1)) {
+      String key = map.keyAt(slot);
+      Object raw = map.rawValueAt(slot);
+      if (raw instanceof String single) {
+        pos = writeHeaderLine(buf, pos, key, single);
+      } else if (raw instanceof List<?> list) {
+        for (int li = 0; li < list.size(); li++) {
+          pos = writeHeaderLine(buf, pos, key, (String) list.get(li));
         }
       }
     }
@@ -596,40 +563,20 @@ class ExchangeImpl {
     return pos;
   }
 
-  private static int getTotal(byte[] statusLine, Headers map) throws IOException {
+  private static int getTotal(byte[] statusLine, HeaderMap map) throws IOException {
     int total = statusLine.length + 2; // trailing CRLF
-    if (map instanceof robaho.net.httpserver.internal.OptimizedHeaders optimized) {
-      // fast path: raw slot scan of the parallel arrays, no entrySet
-      // wrappers (SimpleEntry + ArrayList per header), no lambda
-      // captures. an indexed loop can throw the checked IOException
-      // directly, so validation and sizing share ONE pass instead of
-      // a separate collector pass
-      for (int slot = optimized.nextEntry(0); slot >= 0; slot = optimized.nextEntry(slot + 1)) {
-        String key = optimized.keyAt(slot);
-        Object raw = optimized.rawValueAt(slot);
-        if (raw instanceof String single) {
-          total += checkedLineLen(key, single);
-        } else if (raw instanceof List<?> list) {
-          for (int li = 0; li < list.size(); li++) {
-            total += checkedLineLen(key, (String) list.get(li));
-          }
-        } else {
-          // the NULL_VALUE marker: a null stored through the lenient
-          // mutation paths (or merged from a reflectively swapped map
-          // carrying [null]) - illegal as a response header value
-          throw new IOException("illegal response header value for " + key);
+    // raw slot scan: validation and sizing share ONE pass
+    for (int slot = map.nextEntry(0); slot >= 0; slot = map.nextEntry(slot + 1)) {
+      String key = map.keyAt(slot);
+      Object raw = map.rawValueAt(slot);
+      if (raw instanceof String single) {
+        total += checkedLineLen(key, single);
+      } else if (raw instanceof List<?> list) {
+        for (int li = 0; li < list.size(); li++) {
+          total += checkedLineLen(key, (String) list.get(li));
         }
-      }
-      return total;
-    }
-    for (Map.Entry<String, List<String>> entry : map.entrySet()) {
-      String key = entry.getKey();
-      for (String val : entry.getValue()) {
-        // the same per-line shape the optimized pass sizes: the old
-        // fallback counted only the value length and would have
-        // under-sized (then overflowed) the head buffer if a
-        // non-OptimizedHeaders map ever reached it
-        total += checkedLineLen(key, val);
+      } else {
+        throw new IOException("illegal response header value for " + key);
       }
     }
     return total;
@@ -647,14 +594,19 @@ class ExchangeImpl {
     return key.length() + 2 + val.length() + 2;
   }
 
+  @Override
   public InetSocketAddress getRemoteAddress() { return connection.getRemoteAddress(); }
 
+  @Override
   public InetSocketAddress getLocalAddress() { return connection.getLocalAddress(); }
 
+  @Override
   public String getProtocol() { return req.protocol(); }
 
+  @Override
   public SSLSession getSSLSession() { return connection.getSSLSession(); }
 
+  @Override
   public Object getAttribute(String name) {
     if (name == null) {
       throw new NullPointerException("null name parameter");
@@ -672,6 +624,7 @@ class ExchangeImpl {
     return attributes.get(name);
   }
 
+  @Override
   public void setAttribute(String name, Object value) {
     if (name == null) {
       throw new NullPointerException("null name parameter");
@@ -690,14 +643,26 @@ class ExchangeImpl {
     }
   }
 
-  public void setStreams(InputStream i, OutputStream o) {
-    assert uis != null;
-    if (i != null) {
-      uis = i;
+  @Override
+  public void wrapResponseBody(UnaryOperator<OutputStream> wrapper) {
+    Objects.requireNonNull(wrapper, "null wrapper");
+    if (sentHeaders) {
+      uos = wrapper.apply(uos);
+    } else {
+      if (bodyWrappers == null) {
+        bodyWrappers = new ArrayList<>(1);
+      }
+      bodyWrappers.add(wrapper);
     }
-    if (o != null) {
-      uos = o;
+  }
+
+  private void bindResponseBody(PlaceholderOutputStream placeholder, OutputStream stream) {
+    if (bodyWrappers != null) {
+      for (UnaryOperator<OutputStream> wrapper : bodyWrappers) {
+        stream = wrapper.apply(stream);
+      }
     }
+    placeholder.setWrappedStream(stream);
   }
 
   /**
@@ -707,9 +672,11 @@ class ExchangeImpl {
 
   ServerImpl getServerImpl() { return getHttpContext().getServerImpl(); }
 
+  @Override
   public HttpPrincipal getPrincipal() { return principal; }
 
-  void setPrincipal(HttpPrincipal principal) { this.principal = principal; }
+  @Override
+  public void setPrincipal(HttpPrincipal principal) { this.principal = principal; }
 
 }
 

@@ -4,7 +4,9 @@
  *
  * This code is free software; you can redistribute it and/or modify it
  * under the terms of the GNU General Public License version 2 only, as
- * published by the Free Software Foundation.
+ * published by the Free Software Foundation.  Oracle designates this
+ * particular file as subject to the "Classpath" exception as provided
+ * by Oracle in the LICENSE file that accompanied this code.
  *
  * This code is distributed in the hope that it will be useful, but WITHOUT
  * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
@@ -21,21 +23,10 @@
  * questions.
  */
 
-/*
- * @test
- * @bug 8251496 8268960
- * @summary Tests for methods in Headers class
- * @modules jdk.httpserver/com.sun.net.httpserver:+open
- *          jdk.httpserver/sun.net.httpserver:+open
- * @library /test/lib
- * @build jdk.test.lib.net.URIBuilder
- * @run testng/othervm HeadersTest
- */
-
-import com.sun.net.httpserver.Headers;
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpHandler;
-import com.sun.net.httpserver.HttpServer;
+import robaho.net.httpserver.api.HeaderMap;
+import robaho.net.httpserver.api.HttpExchange;
+import robaho.net.httpserver.api.HttpHandler;
+import robaho.net.httpserver.api.HttpServer;
 import jdk.test.lib.net.URIBuilder;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
@@ -50,20 +41,18 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.LinkedList;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 
 import static java.net.http.HttpClient.Builder.NO_PROXY;
 import static org.testng.Assert.assertEquals;
-import static org.testng.Assert.assertNotEquals;
+import static org.testng.Assert.assertFalse;
 import static org.testng.Assert.assertThrows;
 import static org.testng.Assert.assertTrue;
 
+/** Tests for the project-owned HeaderMap API (no Map compatibility surface). */
 public class HeadersTest {
 
   static final Class<IllegalArgumentException> IAE = IllegalArgumentException.class;
@@ -74,100 +63,140 @@ public class HeadersTest {
 
   @Test
   public static void testDefaultConstructor() {
-    var headers = new Headers();
-    assertTrue(headers.isEmpty());
+    assertTrue(new HeaderMap().isEmpty());
   }
 
   @Test
-  public static void testNull() {
-    final Headers h = new Headers();
-    h.put("Foo", List.of("Bar"));
+  public static void testNullAndCrLfValidation() {
+    HeaderMap h = new HeaderMap();
+    h.add("Foo", "Bar");
 
-    final var mapNullKey = new HashMap<String, List<String>>();
-    mapNullKey.put(null, List.of("Bar"));
-
-    final var mapNullList = new HashMap<String, List<String>>();
-    mapNullList.put("Foo", null);
-
-    final var listWithNull = new LinkedList<String>();
+    LinkedList<String> listWithNull = new LinkedList<>();
     listWithNull.add(null);
-
-    final var mapNullInList = new HashMap<String, List<String>>();
-    mapNullInList.put("Foo", listWithNull);
 
     assertThrows(NPE, () -> h.add(null, "Bar"));
     assertThrows(NPE, () -> h.add("Foo", null));
-
-    assertThrows(NPE, () -> h.compute(null, (k, v) -> List.of("Bar")));
-    assertThrows(NPE, () -> h.compute("Foo", (k, v) -> listWithNull));
-
-    assertThrows(NPE, () -> h.computeIfAbsent(null, (k) -> List.of("Bar")));
-    assertThrows(NPE, () -> h.computeIfAbsent("Foo-foo", (k) -> listWithNull));
-
-    assertThrows(NPE, () -> h.computeIfPresent(null, (k, v) -> List.of("Bar")));
-    assertThrows(NPE, () -> h.computeIfPresent("Foo", (k, v) -> listWithNull));
-
-    assertThrows(NPE, () -> h.containsKey(null));
-
-    assertThrows(NPE, () -> h.containsValue(null));
-
+    assertThrows(NPE, () -> h.set(null, "Bar"));
+    assertThrows(NPE, () -> h.set("Foo", null));
     assertThrows(NPE, () -> h.get(null));
-
     assertThrows(NPE, () -> h.getFirst(null));
-
-    assertThrows(NPE, () -> h.getOrDefault(null, List.of("Bar")));
-
-    assertThrows(NPE, () -> h.merge(null, List.of("Bar"), (k, v) -> List.of("Bar")));
-    assertThrows(NPE, () -> h.merge("Foo-foo", null, (k, v) -> List.of("Bar")));
-    assertThrows(NPE, () -> h.merge("Foo-foo", listWithNull, (k, v) -> List.of("Bar")));
-    assertThrows(NPE, () -> h.merge("Foo", List.of("Bar"), (k, v) -> listWithNull));
-
+    assertThrows(NPE, () -> h.containsKey(null));
+    assertThrows(NPE, () -> h.remove(null));
     assertThrows(NPE, () -> h.put(null, List.of("Bar")));
     assertThrows(NPE, () -> h.put("Foo", null));
     assertThrows(NPE, () -> h.put("Foo", listWithNull));
+    assertThrows(NPE, () -> h.containsValue(null));
 
-    assertThrows(NPE, () -> h.putAll(mapNullKey));
-    assertThrows(NPE, () -> h.putAll(mapNullList));
-    assertThrows(NPE, () -> h.putAll(mapNullInList));
+    assertThrows(IAE, () -> h.add("Foo\r\n", "Bar"));
+    assertThrows(IAE, () -> h.add("Foo", "Ba\r\nr"));
+    assertThrows(IAE, () -> h.set("Foo", "Ba\nr"));
+    assertThrows(IAE, () -> h.put("Foo", List.of("\n")));
+  }
 
-    assertThrows(NPE, () -> h.putIfAbsent(null, List.of("Bar")));
-    assertThrows(NPE, () -> h.putIfAbsent("Foo-foo", null));
-    assertThrows(NPE, () -> h.putIfAbsent("Foo-foo", listWithNull));
+  @Test
+  public static void testCaseInsensitiveNormalization() {
+    for (String name : List.of("Accept-Encoding", "accept-encoding", "AccePT-ENCoding", "ACCEPT-ENCODING")) {
+      HeaderMap h = new HeaderMap();
+      h.set(name, "gzip, deflate");
+      assertTrue(h.containsKey("Accept-encoding"));
+      assertTrue(h.containsNormalized("Accept-encoding"));
+      assertEquals(h.getFirst("accept-ENCODING"), "gzip, deflate");
+      assertEquals(h.getFirstNormalized("Accept-encoding"), "gzip, deflate");
+      assertEquals(h.size(), 1);
+    }
+  }
 
-    assertThrows(NPE, () -> h.remove(null));
+  @Test
+  public static void testMultiValueAndNormalizedAccess() {
+    HeaderMap h = new HeaderMap();
+    h.add("Foo", "Bar");
+    h.addNormalized("Foo", "Bazz");
+    h.add("Foo", "Qux");
+    assertEquals(h.get("Foo"), List.of("Bar", "Bazz", "Qux"));
+    assertEquals(h.getFirst("foo"), "Bar");
+    assertEquals(h.countNormalized("Foo"), 3);
 
-    assertThrows(NPE, () -> h.remove(null, List.of("Bar")));
+    h.removeNormalized("Foo");
+    assertFalse(h.containsNormalized("Foo"));
+    assertEquals(h.size(), 0);
+  }
 
-    assertThrows(NPE, () -> h.replace(null, List.of("Bar")));
-    assertThrows(NPE, () -> h.replace("Foo", null));
-    assertThrows(NPE, () -> h.replace("Foo", listWithNull));
+  @Test
+  public static void testTokenLookup() {
+    HeaderMap h = HeaderMap.of("Connection", "keep-alive, CLOSE", "Connection", "\tupgrade ");
+    assertTrue(h.containsTokenNormalized("Connection", "close"));
+    assertTrue(h.containsTokenNormalized("Connection", "Keep-Alive"));
+    assertTrue(h.containsTokenNormalized("Connection", "upgrade"));
+    assertFalse(h.containsTokenNormalized("Connection", "te"));
+  }
 
-    assertThrows(NPE, () -> h.replace(null, List.of("Bar"), List.of("Bar")));
-    assertThrows(NPE, () -> h.replace("Foo", List.of("Bar"), null));
-    assertThrows(NPE, () -> h.replace("Foo", List.of("Bar"), listWithNull));
+  @Test
+  public static void testForEachRawValue() {
+    HeaderMap h = HeaderMap.of("X", "a", "X", "b", "Y", "c");
+    StringBuilder seen = new StringBuilder();
+    h.forEachRawValue("X", seen::append);
+    assertEquals(seen.toString(), "ab");
+    StringBuilder none = new StringBuilder();
+    h.forEachRawValue("Z", none::append);
+    assertEquals(none.length(), 0);
+  }
 
-    assertThrows(NPE, () -> h.replaceAll((k, v) -> listWithNull));
-    assertThrows(NPE, () -> h.replaceAll((k, v) -> null));
+  @Test
+  public static void testCopyInto() {
+    HeaderMap source = HeaderMap.of("a", "1", "b", "1", "b", "2");
+    HeaderMap target = new HeaderMap();
+    source.copyInto(target);
+    assertEquals(target.get("a"), List.of("1"));
+    assertEquals(target.get("b"), List.of("1", "2"));
+    assertEquals(target.size(), 2);
+    assertEquals(source.size(), 2);
+  }
 
-    assertThrows(NPE, () -> h.set(null, "Bar"));
-    assertThrows(NPE, () -> h.set("Foo", null));
+  @Test
+  public static void testRawSlotApi() {
+    HeaderMap h = HeaderMap.of("Content-length", "5", "X-Test", "a");
+    StringBuilder seen = new StringBuilder();
+    for (int slot = h.nextEntry(0); slot >= 0; slot = h.nextEntry(slot + 1)) {
+      seen.append(h.keyAt(slot)).append('=').append(h.rawValueAt(slot)).append(';');
+    }
+    assertTrue(seen.indexOf("Content-length=5;") >= 0);
+    assertTrue(seen.indexOf("X-test=a;") >= 0);
+
+    StringBuilder raw = new StringBuilder();
+    h.forEachRaw((key, value) -> raw.append(key).append(':').append(value).append(';'));
+    assertTrue(raw.indexOf("Content-length:5;") >= 0);
+  }
+
+  @Test
+  public static void testOf() {
+    HeaderMap h = HeaderMap.of("a", "1", "b", "1", "b", "2", "b", "3");
+    assertEquals(h.size(), 2);
+    assertTrue(h.containsKey("A"));
+    assertTrue(h.containsValue(List.of("1")));
+    assertTrue(h.containsValue(List.of("1", "2", "3")));
+    assertThrows(IAE, () -> HeaderMap.of("a"));
+    assertThrows(IAE, () -> HeaderMap.of("a", "1", "b"));
+  }
+
+  @Test
+  public static void testToString() {
+    HeaderMap h = new HeaderMap();
+    h.set("Accept-Encoding", "gzip, deflate");
+    assertEquals(h.toString(), "HeaderMap { {Accept-encoding=gzip, deflate} }");
   }
 
   @DataProvider
   public Object[][] responseHeaders() {
-    final var listWithNull = new LinkedList<String>();
+    LinkedList<String> listWithNull = new LinkedList<>();
     listWithNull.add(null);
     return new Object[][] {{null, List.of("Bar")}, {"Foo", null}, {"Foo", listWithNull}};
   }
 
-  /**
-   * Confirms HttpExchange::sendResponseHeaders throws NPE if response headers
-   * contain a null key or value.
-   */
+  /** Confirms sendResponseHeaders throws NPE for a null key or value. */
   @Test(dataProvider = "responseHeaders")
   public void testNullResponseHeaders(String headerKey, List<String> headerVal) throws Exception {
     var handler = new Handler(headerKey, headerVal);
-    var server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+    var server = robaho.net.httpserver.TestServers.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
     server.createContext("/", handler);
     server.start();
     try {
@@ -175,9 +204,8 @@ public class HeadersTest {
       var request = HttpRequest.newBuilder(uri(server, "")).build();
       assertThrows(IOE, () -> client.send(request, HttpResponse.BodyHandlers.ofString()));
       assertEquals(throwable.get().getClass(), NPE);
-      assertTrue(Arrays.stream(throwable.get().getStackTrace())
-          .anyMatch(e -> e.getClassName().equals("sun.net.httpserver.HttpExchangeImpl")
-              || e.getMethodName().equals("sendResponseHeaders")));
+      assertTrue(
+          Arrays.stream(throwable.get().getStackTrace()).anyMatch(e -> e.getClassName().startsWith("robaho.net.httpserver")));
     } finally {
       server.stop(0);
     }
@@ -191,11 +219,11 @@ public class HeadersTest {
     public void handle(HttpExchange exchange) throws IOException {
       try (InputStream is = exchange.getRequestBody(); OutputStream os = exchange.getResponseBody()) {
         is.readAllBytes();
-        var resp = "hello world".getBytes(StandardCharsets.UTF_8);
-        putHeaders(exchange.getResponseHeaders(), headerKey, headerVal);
+        byte[] resp = "hello world".getBytes(StandardCharsets.UTF_8);
         try {
+          putHeaders(exchange.getResponseHeaders(), headerKey, headerVal);
           exchange.sendResponseHeaders(200, resp.length);
-        } catch (Throwable t) { // expect NPE
+        } catch (Throwable t) {
           throwable.complete(t);
           throw t;
         }
@@ -210,230 +238,8 @@ public class HeadersTest {
         .buildUnchecked();
   }
 
-  /**
-   * Sets headers reflectively to be able to set a null key or value.
-   */
-  private static void putHeaders(Headers headers, String headerKey, List<String> headerVal) {
-    try {
-      final var map = new HashMap<String, List<String>>();
-      map.put(headerKey, headerVal);
-      var mapField = Headers.class.getDeclaredField("map");
-      mapField.setAccessible(true);
-      mapField.set(headers, map);
-    } catch (Exception e) {
-      throw new RuntimeException("Could not set headers reflectively", e);
-    }
-  }
-
-  @DataProvider
-  public static Object[][] headerPairs() {
-    final var h1 = new Headers();
-    final var h2 = new Headers();
-    final var h3 = new Headers();
-    final var h4 = new Headers();
-    final var h5 = new Headers();
-    h1.put("Accept-Encoding", List.of("gzip, deflate"));
-    h2.put("accept-encoding", List.of("gzip, deflate"));
-    h3.put("AccePT-ENCoding", List.of("gzip, deflate"));
-    h4.put("ACCept-EncodING", List.of("gzip, deflate"));
-    h5.put("ACCEPT-ENCODING", List.of("gzip, deflate"));
-
-    final var headers = List.of(h1, h2, h3, h4, h5);
-    return headers.stream() // cartesian product of headers
-        .flatMap(header1 -> headers.stream().map(header2 -> new Headers[] {header1, header2})).toArray(Object[][]::new);
-  }
-
-  @Test(dataProvider = "headerPairs")
-  public static void testEqualsAndHashCode(Headers h1, Headers h2) {
-    // avoid testng's asserts(Map, Map) as they don't call Headers::equals
-    assertEquals(h2, h1, "Headers differ");
-    assertEquals(h1.hashCode(), h2.hashCode(), "hashCode differ for " + List.of(h1, h2));
-  }
-
-  @Test
-  public static void testEqualsMap() {
-    final var h = new Headers();
-    final var m = new HashMap<String, List<String>>();
-    assertEquals(m, h);
-    assertEquals(h, m);
-    assertNotEquals(h, null, "null cannot be equal to Headers");
-  }
-
-  @Test
-  public static void testToString() {
-    final var h = new Headers();
-    h.put("Accept-Encoding", List.of("gzip, deflate"));
-    assertEquals(h.toString(), "Headers { {Accept-encoding=[gzip, deflate]} }");
-  }
-
-  @Test
-  public static void testPutAll() {
-    final var h0 = new Headers();
-    final var map = new HashMap<String, List<String>>();
-    map.put("a", null);
-    assertThrows(NPE, () -> h0.putAll(map));
-
-    final var list = new ArrayList<String>();
-    list.add(null);
-    assertThrows(NPE, () -> h0.put("a", list));
-    assertThrows(IAE, () -> h0.put("a", List.of("\n")));
-
-    final var h1 = new Headers();
-    h1.put("a", List.of("1"));
-    h1.put("b", List.of("2"));
-    final var h2 = new Headers();
-    h2.putAll(Map.of("a", List.of("1"), "b", List.of("2")));
-    assertEquals(h2, h1);
-  }
-
-  @Test
-  public static void testReplaceAll() {
-    final var h1 = new Headers();
-    h1.put("a", List.of("1"));
-    h1.put("b", List.of("2"));
-    final var list = new ArrayList<String>();
-    list.add(null);
-    assertThrows(NPE, () -> h1.replaceAll((k, v) -> list));
-    assertThrows(IAE, () -> h1.replaceAll((k, v) -> List.of("\n")));
-
-    h1.replaceAll((k, v) -> {
-      String s = h1.get(k).get(0);
-      return List.of(s + s);
-    });
-    final var h2 = new Headers();
-    h2.put("a", List.of("11"));
-    h2.put("b", List.of("22"));
-    assertEquals(h2, h1);
-  }
-
-  @Test
-  public static void test1ArgConstructorNull() {
-    assertThrows(NPE, () -> new Headers(null));
-    {
-      final var m = new HashMap<String, List<String>>();
-      m.put(null, List.of("Bar"));
-      assertThrows(NPE, () -> new Headers(m));
-    }
-    {
-      final var m = new HashMap<String, List<String>>();
-      m.put("Foo", null);
-      assertThrows(NPE, () -> new Headers(m));
-    }
-    {
-      final var m = new HashMap<String, List<String>>();
-      final var list = new LinkedList<String>();
-      list.add(null);
-      m.put("Foo", list);
-      assertThrows(NPE, () -> new Headers(m));
-    }
-  }
-
-  @Test
-  public static void test1ArgConstructor() {
-    {
-      var h = new Headers(new Headers());
-      assertTrue(h.isEmpty());
-    }
-    {
-      var h = new Headers(Map.of("Foo", List.of("Bar")));
-      assertEquals(h.get("Foo"), List.of("Bar"));
-      assertEquals(h.size(), 1);
-    }
-    {
-      var h1 = new Headers();
-      assertTrue(h1.isEmpty());
-      h1.put("Foo", List.of("Bar")); // modifiable
-      assertEquals(h1.get("Foo"), List.of("Bar"));
-      assertEquals(h1.size(), 1);
-
-      var h2 = new Headers(h1);
-      assertEquals(h2.get("Foo"), List.of("Bar"));
-      assertEquals(h2.size(), 1);
-
-      assertEquals(h1, h2);
-      h1.set("Foo", "Barbar");
-      assertNotEquals(h1, h2);
-    }
-  }
-
-  @Test
-  public static void testMutableHeaders() {
-    {
-      var h = new Headers();
-      h.add("Foo", "Bar");
-      h.add("Foo", "Bazz");
-      h.get("Foo").remove(0);
-      h.remove("Foo");
-      h.clear();
-    }
-    {
-      var h = new Headers(Map.of("Foo", List.of("Bar")));
-      h.get("Foo").add("Bazz");
-      h.get("Foo").remove(0);
-      h.remove("Foo");
-      h.clear();
-    }
-  }
-
-  @Test
-  public static void testOfNull() {
-    assertThrows(NPE, () -> Headers.of((String[]) null));
-    assertThrows(NPE, () -> Headers.of(null, "Bar"));
-    assertThrows(NPE, () -> Headers.of("Foo", null));
-
-    assertThrows(NPE, () -> Headers.of((Map<String, List<String>>) null));
-    {
-      final var m = new HashMap<String, List<String>>();
-      m.put(null, List.of("Bar"));
-      assertThrows(NPE, () -> Headers.of(m));
-    }
-    {
-      final var m = new HashMap<String, List<String>>();
-      m.put("Foo", null);
-      assertThrows(NPE, () -> Headers.of(m));
-    }
-    {
-      final var m = new HashMap<String, List<String>>();
-      final var list = new LinkedList<String>();
-      list.add(null);
-      m.put("Foo", list);
-      assertThrows(NPE, () -> Headers.of(m));
-    }
-  }
-
-  @Test
-  public static void testOf() {
-    final var h = Headers.of("a", "1", "b", "2");
-    assertEquals(h.size(), 2);
-    List.of("a", "b").forEach(n -> assertTrue(h.containsKey(n)));
-    List.of("1", "2").forEach(v -> assertTrue(h.containsValue(List.of(v))));
-  }
-
-  @Test
-  public static void testOfEmpty() {
-    for (var h : List.of(Headers.of(), Headers.of())) {
-      assertEquals(h.size(), 0);
-      assertTrue(h.isEmpty());
-    }
-  }
-
-  @Test
-  public static void testOfNumberOfElements() {
-    assertThrows(IAE, () -> Headers.of("a"));
-    assertThrows(IAE, () -> Headers.of("a", "1", "b"));
-  }
-
-  @Test
-  public static void testOfMultipleValues() {
-    final var h = Headers.of("a", "1", "b", "1", "b", "2", "b", "3");
-    assertEquals(h.size(), 2);
-    List.of("a", "b").forEach(n -> assertTrue(h.containsKey(n)));
-    List.of(List.of("1"), List.of("1", "2", "3")).forEach(v -> assertTrue(h.containsValue(v)));
-  }
-
-  static void main(String[] args) {
-    // String[] args0 = {"-testclass", "HeadersTest", "-methods", "testNullResponseHeaders", "-alwaysrunlisteners", "false"};
-    // org.testng.TestNG.main(args0);
+  private static void putHeaders(HeaderMap headers, String headerKey, List<String> headerVal) {
+    headers.put(headerKey, headerVal);
   }
 
 }

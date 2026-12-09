@@ -1,5 +1,7 @@
 package robaho.net.httpserver;
 
+import robaho.net.httpserver.api.ServerConfig;
+
 import java.io.IOException;
 import java.lang.System.Logger.Level;
 import java.net.Socket;
@@ -102,7 +104,6 @@ class Dispatcher implements Runnable {
     if (server.logger().isLoggable(Level.TRACE)) {
       server.logger().log(Level.TRACE, "accepted connection: " + s.toString());
     }
-    server.stats().connectionCount.incrementAndGet();
     // ATOMIC reservation against the connection limit (audit W4): the old
     // check-then-increment window straddled the TLS handshake - a burst of
     // concurrent handshakes all passed the limit check before any of them
@@ -116,11 +117,11 @@ class Dispatcher implements Runnable {
     // the count drifted one lower per closed connection on every default
     // deployment
     int reserved = server.connectionCount().incrementAndGet();
-    if (ServerImpl.MAX_CONNECTIONS > 0 && reserved > ServerImpl.MAX_CONNECTIONS) {
+    int maxConnections = server.config().maxConnections();
+    if (maxConnections > 0 && reserved > maxConnections) {
       // we've hit max limit of current open connections, so we go
       // ahead and close this connection without processing it
       server.connectionCount().decrementAndGet();
-      server.stats().maxConnectionsExceededCount.incrementAndGet();
       server.logger().log(Level.WARNING, "closing accepted connection due to too many connections");
       try {
         s.close();
@@ -132,7 +133,7 @@ class Dispatcher implements Runnable {
     boolean registered = false;
     try {
 
-      if (ServerConfig.noDelay()) {
+      if (server.config().noDelay()) {
         s.setTcpNoDelay(true);
       }
 
@@ -150,8 +151,9 @@ class Dispatcher implements Runnable {
         SSLSocket sslSocket = (SSLSocket) ssf.createSocket(s, null, true);
         SSLConfigurator.configure(sslSocket, server.httpsConfig());
 
+        boolean http2OverSSL = server.config().http2OverSSL();
         sslSocket.setHandshakeApplicationProtocolSelector((_sslSocket, protocols) -> {
-          if (protocols.contains("h2") && ServerConfig.http2OverSSL()) {
+          if (protocols.contains("h2") && http2OverSSL) {
             return "h2";
           }
           if (protocols.contains("http/1.1")) {
@@ -171,7 +173,7 @@ class Dispatcher implements Runnable {
         // the handshake is bounded so a stalled client cannot hold the connection thread indefinitely
         // clamp before the int cast: a huge configured timeout
         // overflowed to negative and made every https accept throw
-        sslSocket.setSoTimeout((int) Math.min(Math.max(ServerConfig.getSslHandshakeTimeoutMillis(), 1), Integer.MAX_VALUE));
+        sslSocket.setSoTimeout((int) Math.min(Math.max(server.config().sslHandshakeTimeoutMillis(), 1), Integer.MAX_VALUE));
         try {
           // getSession() SWALLOWS IOExceptions and returns a dummy
           // invalid session on handshake failure (the JDK closes the
@@ -194,14 +196,14 @@ class Dispatcher implements Runnable {
           server.logger().log(Level.DEBUG, () -> "http2 connection " + sslSocket);
           http2 = true;
           // protocol-specific TCP_NODELAY (see ServerConfig.http2NoDelay)
-          sslSocket.setTcpNoDelay(ServerConfig.http2NoDelay());
+          sslSocket.setTcpNoDelay(server.config().http2NoDelay());
         } else {
           server.logger().log(Level.DEBUG, () -> "http/1.1 connection " + sslSocket);
         }
         s = sslSocket;
       }
 
-      HttpConnection c = new HttpConnection(s);
+      HttpConnection c = new HttpConnection(s, server.config());
       try {
         server.allConnections().add(c);
         // the reservation now belongs to the connection: its close path
@@ -230,7 +232,6 @@ class Dispatcher implements Runnable {
         }
       } catch (Throwable t) {
         server.logger().log(Level.WARNING, "Dispatcher Exception", t);
-        server.stats().handleExceptionCount.incrementAndGet();
         server.closeConnection(c);
       }
     } finally {

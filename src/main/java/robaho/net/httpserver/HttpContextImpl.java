@@ -25,20 +25,20 @@
 
 package robaho.net.httpserver;
 
-import com.sun.net.httpserver.Authenticator;
-import com.sun.net.httpserver.Filter;
-import com.sun.net.httpserver.HttpContext;
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpHandler;
-import com.sun.net.httpserver.HttpServer;
+import robaho.net.httpserver.api.Authenticator;
+import robaho.net.httpserver.api.Filter;
+import robaho.net.httpserver.api.HttpContext;
+import robaho.net.httpserver.api.HttpExchange;
+import robaho.net.httpserver.api.HttpHandler;
+import robaho.net.httpserver.api.HttpServer;
 
 import java.io.IOException;
 import java.lang.System.Logger;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * HttpContext represents a mapping between a protocol (http or https) together
@@ -62,131 +62,66 @@ class HttpContextImpl extends HttpContext {
 
   private final Map<String, Object> attributes = new ConcurrentHashMap<>();
 
-  /* system filters, not visible to applications */
-  private final List<Filter> sfilters = new CopyOnWriteArrayList<>();
+  /* system middleware, not visible to applications */
+  private final List<Filter> sfilters;
 
-  /* user filters, set by applications */
-  private final List<Filter> ufilters = new CopyOnWriteArrayList<>();
+  /* user middleware, set by applications */
+  private final List<Filter> ufilters = new ArrayList<>();
 
   private Authenticator authenticator;
 
-  private HttpHandler handler;
+  private volatile HttpHandler handler;
+
+  /** cached chain over the current snapshot */
+  private volatile Filter.Chain pipelineChain;
+
+  private volatile HttpHandler pipelineHandler;
 
   /**
-   * cached tail of the filter chain (see {@link #getChainTail()}):
-   * runs the system filters and then this context's handler
-   */
-  private volatile HttpHandler chainTail;
-
-  private volatile HttpHandler chainTailHandler;
-
-  /**
-   * cached complete chain for the (common) no-user-filters case: a Chain
-   * over an IMMUTABLE empty list never advances its iterator, so it is
-   * stateless and safely shared across concurrent exchanges. keyed on the
-   * cached tail (which is rebuilt when the handler changes)
-   */
-  private volatile Filter.Chain cachedEmptyUserChain;
-
-  private volatile HttpHandler cachedEmptyUserChainTail;
-
-  /**
-   * the cached per-request chain tail: invokes the (structurally fixed)
-   * system filters and then the context handler. the system filter list
-   * only ever gains the constructor's AuthFilter, so with a single system
-   * filter no iteration state is needed - and the empty-list
-   * {@code Filter$Chain} handed to it as its continuation NEVER advances
-   * its iterator, making it stateless and safely shared across concurrent
-   * exchanges. invalidated when the handler changes (setHandler's
-   * one-shot null-to-non-null transition is the only mutation).
-   */
-  HttpHandler getChainTail() {
-    HttpHandler h = handler;
-    HttpHandler tail = chainTail;
-    if (tail != null && chainTailHandler == h) {
-      return tail;
-    }
-    return buildChainTail(h);
-  }
-
-  private synchronized HttpHandler buildChainTail(HttpHandler h) {
-    if (chainTail != null && chainTailHandler == h) {
-      return chainTail;
-    }
-    List<Filter> sf = sfilters;
-    HttpHandler tail;
-    if (sf.size() == 1) {
-      // the end-of-system chain: empty list, so its iterator is never
-      // advanced - doFilter always falls straight through to the handler
-      Filter.Chain end = new Filter.Chain(List.of(), h);
-      tail = new SystemFilterTail(sf.get(0), end);
-    } else if (sf.isEmpty()) {
-      tail = h;
-    } else {
-      // more than one system filter would need per-exchange iteration
-      // state: no cache (unreachable today - only the constructor adds)
-      return null;
-    }
-    chainTail = tail;
-    chainTailHandler = h;
-    return tail;
-  }
-
-  /**
-   * runs one fixed system filter and continues into the (stateless,
-   * cached) end chain - the cached form of the per-request system chain
-   */
-  private record SystemFilterTail(Filter filter, Filter.Chain end) implements HttpHandler {
-
-    @Override
-    public void handle(HttpExchange exchange) throws IOException {
-      filter.doFilter(exchange, end);
-    }
-
-  }
-
-  /**
-   * the full filter chain for an exchange. the common case - no user
-   * filters - returns a CACHED chain: a {@code Filter$Chain} over an
-   * immutable empty list never advances its iterator, so a single
-   * instance serves every concurrent exchange (the old path allocated a
-   * Chain, a LinkHandler, a system Chain and two COW iterators per
-   * request). when user filters exist, only a thin per-exchange user
-   * Chain is built over the cached system tail - its iterator is
-   * per-request state by necessity. rebuilt whenever the user filter
-   * count changes (filters may be added at runtime via getFilters()),
-   * which invalidates the cached empty-chain case, and when the handler
-   * changes.
+   * Configuration-time immutable middleware pipeline. The snapshot is
+   * rebuilt only when the handler or the user middleware list changes;
+   * concurrent exchanges share one chain instance.
    */
   Filter.Chain getFilterChain() {
-    HttpHandler tail = getChainTail();
-    if (tail == null) {
-      return null; // nonstandard system list: caller uses the fallback
+    HttpHandler h = handler;
+    Filter.Chain cached = pipelineChain;
+    if (cached != null && pipelineHandler == h) {
+      return cached;
     }
-    List<Filter> uf = ufilters;
-    if (uf.isEmpty()) {
-      Filter.Chain cached = cachedEmptyUserChain;
-      if (cached != null && cachedEmptyUserChainTail == tail) {
-        return cached;
-      }
-      return buildEmptyUserChain(tail);
-    }
-    // user filters present: per-exchange chain over the live list (so
-    // runtime additions are picked up), with the cached system tail
-    return new Filter.Chain(uf, tail);
+    return rebuildPipeline(h);
   }
 
-  private synchronized Filter.Chain buildEmptyUserChain(HttpHandler tail) {
-    if (cachedEmptyUserChain != null && cachedEmptyUserChainTail == tail && ufilters.isEmpty()) {
-      return cachedEmptyUserChain;
+  private synchronized Filter.Chain rebuildPipeline(HttpHandler h) {
+    Filter.Chain cached = pipelineChain;
+    if (cached != null && pipelineHandler == h) {
+      return cached;
     }
-    if (!ufilters.isEmpty()) {
-      return new Filter.Chain(ufilters, tail);
+    Filter[] snapshot = new Filter[sfilters.size() + ufilters.size()];
+    int index = 0;
+    for (Filter filter : sfilters) {
+      snapshot[index++] = filter;
     }
-    Filter.Chain chain = new Filter.Chain(List.of(), tail);
-    cachedEmptyUserChain = chain;
-    cachedEmptyUserChainTail = tail;
+    for (Filter filter : ufilters) {
+      snapshot[index++] = filter;
+    }
+    Filter.Chain chain = new Filter.Chain(snapshot, h);
+    pipelineChain = chain;
+    pipelineHandler = h;
     return chain;
+  }
+
+  private void invalidatePipeline() {
+    pipelineChain = null;
+  }
+
+  /** Appends user middleware and invalidates the cached pipeline. */
+  @Override
+  public synchronized void addFilter(Filter filter) {
+    if (filter == null) {
+      throw new NullPointerException("null filter");
+    }
+    ufilters.add(filter);
+    invalidatePipeline();
   }
 
   /**
@@ -204,7 +139,7 @@ class HttpContextImpl extends HttpContext {
     this.handler = cb;
     this.server = server;
     authfilter = new AuthFilter(null);
-    sfilters.add(authfilter);
+    sfilters = List.of(authfilter);
   }
 
   /**
@@ -223,6 +158,7 @@ class HttpContextImpl extends HttpContext {
       throw new IllegalArgumentException("handler already set");
     }
     handler = h;
+    invalidatePipeline();
   }
 
   /**
@@ -257,11 +193,6 @@ class HttpContextImpl extends HttpContext {
    */
   @Override
   public Map<String, Object> getAttributes() { return attributes; }
-
-  @Override
-  public List<Filter> getFilters() { return ufilters; }
-
-  List<Filter> getSystemFilters() { return sfilters; }
 
   @Override
   public Authenticator setAuthenticator(Authenticator auth) {

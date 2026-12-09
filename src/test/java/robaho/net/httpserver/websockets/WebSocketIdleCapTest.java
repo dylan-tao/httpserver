@@ -1,6 +1,6 @@
 package robaho.net.httpserver.websockets;
 
-import com.sun.net.httpserver.HttpServer;
+import robaho.net.httpserver.api.HttpServer;
 import org.testng.Assert;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeMethod;
@@ -50,7 +50,7 @@ public class WebSocketIdleCapTest {
 
   @BeforeMethod
   void setUp() throws IOException {
-    server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server = robaho.net.httpserver.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext("/ws", new EchoWebSocketHandler());
     server.createContext("/filler", ex -> {
       // plain keep-alive response: the connection parks after this

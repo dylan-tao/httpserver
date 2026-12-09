@@ -31,7 +31,7 @@
  */
 
 
-import com.sun.net.httpserver.BasicAuthenticator;
+import robaho.net.httpserver.api.BasicAuthenticator;
 import org.testng.annotations.Test;
 
 import java.nio.charset.Charset;

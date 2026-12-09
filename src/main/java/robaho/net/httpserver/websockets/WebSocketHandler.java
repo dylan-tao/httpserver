@@ -1,8 +1,8 @@
 package robaho.net.httpserver.websockets;
 
-import com.sun.net.httpserver.Headers;
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpHandler;
+import robaho.net.httpserver.api.HeaderMap;
+import robaho.net.httpserver.api.HttpExchange;
+import robaho.net.httpserver.api.HttpHandler;
 import robaho.net.httpserver.HttpStatus;
 
 import java.io.IOException;
@@ -12,7 +12,7 @@ public abstract class WebSocketHandler implements HttpHandler {
 
   @Override
   public void handle(HttpExchange exchange) throws IOException {
-    Headers headers = exchange.getRequestHeaders();
+    HeaderMap headers = exchange.getRequestHeaders();
 
     // the handshake must be a GET request (RFC 6455 4.2.1). a null method
     // (e.g. from a stubbed exchange) is not rejected.
@@ -104,15 +104,20 @@ public abstract class WebSocketHandler implements HttpHandler {
     return null;
   }
 
-  public static boolean isWebsocketRequested(Headers headers) {
+  public static boolean isWebsocketRequested(HeaderMap headers) {
     // the Connection header is a comma separated token list: "X-UpgradeFoo"
     // must not match an "Upgrade" token
-    var values = headers.get(WebSocketHandshake.HEADER_CONNECTION);
-    if (values == null) {
+    String connection = headers.getFirst(WebSocketHandshake.HEADER_CONNECTION);
+    if (connection == null) {
       return false;
     }
-    boolean connectionUpgrade = values.stream().flatMap(v -> java.util.Arrays.stream(v.split(","))).map(String::trim)
-        .anyMatch(s -> WebSocketHandshake.HEADER_CONNECTION_VALUE.equalsIgnoreCase(s));
+    boolean connectionUpgrade = false;
+    for (String token : connection.split(",")) {
+      if (WebSocketHandshake.HEADER_CONNECTION_VALUE.equalsIgnoreCase(token.trim())) {
+        connectionUpgrade = true;
+        break;
+      }
+    }
     if (!connectionUpgrade) {
       return false;
     }

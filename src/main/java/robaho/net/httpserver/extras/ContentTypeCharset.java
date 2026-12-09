@@ -1,6 +1,6 @@
 package robaho.net.httpserver.extras;
 
-import com.sun.net.httpserver.Headers;
+import robaho.net.httpserver.api.HeaderMap;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -20,24 +20,20 @@ public class ContentTypeCharset {
    *         (the charset is a Content-Type parameter - Content-Encoding
    *         describes the compression, e.g. gzip, and never carries a charset)
    */
-  public static String charset(Headers headers) {
-    List<String> values = headers.get("Content-type");
-    if (values == null) {
+  public static String charset(HeaderMap headers) {
+    String value = headers.getFirst("Content-type");
+    if (value == null) {
       return DEFAULT_CHARSET;
     }
-    for (String value : values) {
-      for (String part : value.split(";")) {
-        String parameter = part.trim();
-        if (parameter.regionMatches(true, 0, "charset=", 0, "charset=".length())) {
-          String charset = parameter.substring("charset=".length()).trim();
-          // a quoted value (RFC 2045 legal) was returned WITH the
-          // quotes: Charset.forName("\"utf-8\"") throws
-          if (charset.length() >= 2 && charset.startsWith("\"") && charset.endsWith("\"")) {
-            charset = charset.substring(1, charset.length() - 1);
-          }
-          if (!charset.isEmpty()) {
-            return charset;
-          }
+    for (String part : value.split(";")) {
+      String parameter = part.trim();
+      if (parameter.regionMatches(true, 0, "charset=", 0, "charset=".length())) {
+        String charset = parameter.substring("charset=".length()).trim();
+        if (charset.length() >= 2 && charset.startsWith("\"") && charset.endsWith("\"")) {
+          charset = charset.substring(1, charset.length() - 1);
+        }
+        if (!charset.isEmpty()) {
+          return charset;
         }
       }
     }

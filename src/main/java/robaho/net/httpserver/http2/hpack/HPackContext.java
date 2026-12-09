@@ -1,6 +1,6 @@
 package robaho.net.httpserver.http2.hpack;
 
-import com.sun.net.httpserver.Headers;
+import robaho.net.httpserver.api.HeaderMap;
 import robaho.net.httpserver.http2.Http2ErrorCode;
 import robaho.net.httpserver.http2.Http2Exception;
 import robaho.net.httpserver.http2.frame.FrameFlag;
@@ -11,7 +11,6 @@ import robaho.net.httpserver.internal.OpenAddressMap;
 
 import java.io.IOException;
 import java.util.ArrayDeque;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -92,20 +91,49 @@ public class HPackContext {
     }
   }
 
-  public List<Http2HeaderField> decodeFieldSegments(byte[] buffer) throws Http2Exception {
-    List<Http2HeaderField> headers = new ArrayList<>(8);
-    decodeInto(buffer, headers);
-    return headers;
+  private interface HeaderSink {
+
+    void add(Http2HeaderField field) throws Http2Exception;
+
+    boolean isEmpty();
+
+  }
+
+  /** Decodes into a caller-owned list, cleared before use. */
+  public void decodeInto(byte[] buffer, List<Http2HeaderField> headers) throws Http2Exception {
+    headers.clear();
+    decodeInto(buffer, new HeaderSink() {
+
+      @Override
+      public void add(Http2HeaderField field) {
+        headers.add(field);
+      }
+
+      @Override
+      public boolean isEmpty() { return headers.isEmpty(); }
+
+    });
   }
 
   /**
-   * decode straight into the caller's list (cleared first): the h2 read
-   * path's lists are reader-thread-confined, so decoding appends into the
-   * recycled HeaderFieldList directly instead of allocating an
-   * intermediate list that addAll then copies field by field
+   * Decodes directly into a validated {@link HeaderFieldList}. The caller must
+   * {@code reset()} it first; this avoids the raw-list-plus-copy shape.
    */
-  public void decodeInto(byte[] buffer, List<Http2HeaderField> headers) throws Http2Exception {
-    headers.clear();
+  public void decodeInto(byte[] buffer, HeaderFieldList headers) throws Http2Exception {
+    decodeInto(buffer, new HeaderSink() {
+
+      @Override
+      public void add(Http2HeaderField field) throws Http2Exception {
+        headers.addHeaderField(field);
+      }
+
+      @Override
+      public boolean isEmpty() { return headers.size() == 0; }
+
+    });
+  }
+
+  private void decodeInto(byte[] buffer, HeaderSink sink) throws Http2Exception {
     int index = 0;
 
     try {
@@ -123,10 +151,10 @@ public class HPackContext {
         } else if ((buffer[index] & 0xF0) == 0x10) {
           // Literal Header Field never Indexed
           // never-indexed and without-indexing decode identically: the 4-bit
-          // prefix distinction was consumed by decodeFieldSegments
+          // prefix distinction was consumed by decodeInto
           index = decodeLiteralFieldWithoutIndexing(buffer, index, headerField);
         } else if ((buffer[index] & 0xE0) == 0x20) {
-          if (!headers.isEmpty()) {
+          if (!sink.isEmpty()) {
             throw new Http2Exception(Http2ErrorCode.COMPRESSION_ERROR,
                 "Dynamic table size update must occur at beginning of block");
           }
@@ -135,7 +163,7 @@ public class HPackContext {
         } else {
           throw new Http2Exception(Http2ErrorCode.COMPRESSION_ERROR, "Invalid header field representation " + buffer[index]);
         }
-        headers.add(headerField);
+        sink.add(headerField);
       }
     } catch (Http2Exception e) {
       throw e;
@@ -345,7 +373,7 @@ public class HPackContext {
    * negotiation, and never-indexed handling for set-cookie. the decoder
    * side (dynamic table + huffman decode) is already complete.
    */
-  public static EncodedHeaderBlock encodeHeaderBlock(Headers headers) throws IOException {
+  public static EncodedHeaderBlock encodeHeaderBlock(HeaderMap headers) throws IOException {
     return encodeHeaderBlock(headers, null);
   }
 
@@ -357,7 +385,7 @@ public class HPackContext {
    * the pooled block retains the peak capacity this connection encoded,
    * so steady-state responses (same shape) stop allocating entirely
    */
-  public static EncodedHeaderBlock encodeHeaderBlock(Headers headers, EncodedHeaderBlock scratch) throws IOException {
+  public static EncodedHeaderBlock encodeHeaderBlock(HeaderMap headers, EncodedHeaderBlock scratch) throws IOException {
     // ':status' is required and the only allowed outbound pseudo header.
     // checked BEFORE borrowing the scratch (audit W11/M5): a throw after a
     // successful tryBorrow() never released it, permanently locking the
@@ -386,44 +414,26 @@ public class HPackContext {
   }
 
   /** the append loop shared by the failure-safe wrapper (see above) */
-  private static void encodeInto(EncodedHeaderBlock fields, String status, Headers headers) throws IOException {
+  private static void encodeInto(EncodedHeaderBlock fields, String status, HeaderMap headers) throws IOException {
     fields.reset();
     fields.appendField(":status", status);
 
     // raw iteration when possible: forEach() wraps every single-valued
     // header in a mutable ArrayList (its contract), which is pure
     // allocation on the encoder's read-only path
-    if (headers instanceof robaho.net.httpserver.internal.OptimizedHeaders optimized) {
-      optimized.forEachRaw((name, v) -> {
-        if (name.charAt(0) == ':') {
-          return;
+    headers.forEachRaw((name, v) -> {
+      if (name.charAt(0) == ':') {
+        return;
+      }
+      String lower = Http2HeaderField.lowercase(name);
+      if (v instanceof String single) {
+        fields.appendField(lower, single);
+      } else if (v instanceof List<?> values) {
+        for (int vi = 0; vi < values.size(); vi++) {
+          fields.appendField(lower, (String) values.get(vi));
         }
-        String lower = Http2HeaderField.lowercase(name);
-        if (v instanceof String single) {
-          fields.appendField(lower, single);
-        } else if (v instanceof List<?> values) {
-          for (int vi = 0; vi < values.size(); vi++) {
-            fields.appendField(lower, (String) values.get(vi));
-          }
-        }
-        // v == OptimizedHeaders' NULL_VALUE marker (a single null
-        // header value): skipped - a null cannot be encoded, and
-        // failing loudly here would tear down the whole connection
-        // over one malformed header. the h1 write path reports null
-        // response header values as an error instead; h2 encoders
-        // only ever see them via direct map manipulation
-      });
-    } else {
-      headers.forEach((name, values) -> {
-        if (name.charAt(0) == ':') {
-          return;
-        }
-        String lower = Http2HeaderField.lowercase(name);
-        for (String value : values) {
-          fields.appendField(lower, value);
-        }
-      });
-    }
+      }
+    });
   }
 
   /**
@@ -548,7 +558,7 @@ public class HPackContext {
      * the connection output stream: per frame the 9-byte header goes
      * through the caller's scratch and the fragment is a direct slice.
      * the frame-split and flag logic is byte-identical to the old
-     * encodeHeaderBlockFrames. returns the frame count for stats.
+     * encodeHeaderBlockFrames. returns the frame count for the caller.
      * MUST run under the connection lock
      */
     public int writeFrames(java.io.OutputStream os, byte[] frameHeaderScratch, int streamId, boolean endStream,
