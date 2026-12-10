@@ -13,6 +13,24 @@ import time
 from urllib.parse import urlsplit
 
 
+def jstat_sample(pid):
+    out = subprocess.check_output(
+        ["jstat", "-gc", str(pid)], text=True
+    ).strip().splitlines()
+    cols = out[-1].split()
+    if len(cols) < 16:
+        return None
+    s0c, s1c, s0u, s1u, ec, eu, oc, ou = (float(x) for x in cols[:8])
+    return (
+        (s0u + s1u + eu + ou) / 1024.0,
+        (s0c + s1c + ec + oc) / 1024.0,
+        float(cols[12]),
+        float(cols[13]),
+        float(cols[14]),
+        float(cols[15]),
+    )
+
+
 def sample_process(pid, stop, samples):
     while not stop.is_set():
         try:
@@ -20,7 +38,10 @@ def sample_process(pid, stop, samples):
                 ["ps", "-o", "rss=,%cpu=", "-p", str(pid)], text=True
             ).strip()
             rss_kb, cpu = out.split()
-            samples.append((float(rss_kb) / 1024.0, float(cpu)))
+            heap = jstat_sample(pid)
+            if heap is None:
+                heap = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+            samples.append((float(rss_kb) / 1024.0, float(cpu), *heap))
         except Exception:
             pass
         stop.wait(1.0)
@@ -126,6 +147,11 @@ def main():
     all_lat = [x for r in results for x in r[2]]
     rss = round(sum(s[0] for s in samples) / len(samples), 2) if samples else None
     cpu = round(sum(s[1] for s in samples) / len(samples), 2) if samples else None
+    heap_used = round(sum(s[2] for s in samples) / len(samples), 2) if samples else None
+    heap_committed = round(sum(s[3] for s in samples) / len(samples), 2) if samples else None
+    ygc_delta = int(samples[-1][4] - samples[0][4]) if len(samples) > 1 else 0
+    fgc_delta = int(samples[-1][6] - samples[0][6]) if len(samples) > 1 else 0
+    gc_time_delta = round((samples[-1][5] + samples[-1][7]) - (samples[0][5] + samples[0][7]), 3) if len(samples) > 1 else 0.0
     print(json.dumps({
         "label": args.label,
         "url": args.url,
@@ -139,6 +165,11 @@ def main():
         "p99_ms": percentile(all_lat, 0.99),
         "avg_rss_mb": rss,
         "avg_cpu_pct": cpu,
+        "avg_heap_used_mb": heap_used,
+        "avg_heap_committed_mb": heap_committed,
+        "ygc_delta": ygc_delta,
+        "fgc_delta": fgc_delta,
+        "gc_time_delta_s": gc_time_delta,
     }, sort_keys=True))
 
 

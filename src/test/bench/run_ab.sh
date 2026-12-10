@@ -2,11 +2,16 @@
 # run_ab.sh <label-a> <classes-a> <label-b> <classes-b> [seconds] [concurrency]
 #
 # Sequential A/B of two builds (each argument is a project root containing
-# target/classes and target/test-classes). For each build the same benchmark
-# server and workload run twice (/hello and /bulk64k) through perf_probe.py,
-# which reports QPS, latency, RSS and CPU. Results land in target/bench-ab/.
+# target/classes). For each build the same benchmark server and workload run
+# twice (/hello and /bulk64k) through perf_probe.py, which reports QPS,
+# latency, RSS, heap and GC. Results land in target/bench-ab/.
 #
-# env: JAVA_HOME (JDK 25), BENCH_PORT (default 18083).
+# env:
+#   BENCH_PORT, JAVA_HOME (JDK 25)
+#   A_SERVER_CLASS / B_SERVER_CLASS (default com.beeico.httpserver.bench.BenchServer)
+#   A_MARKER / B_MARKER (default com/beeico/httpserver/ServerImpl.class)
+#   A_TEST_CLASSES / B_TEST_CLASSES (extra classpath entries, optional)
+#   A_JVM_ARGS / B_JVM_ARGS (space-separated -D flags)
 set -o pipefail
 DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$DIR/../../.." && pwd)"
@@ -21,6 +26,14 @@ export JAVA_HOME="${JAVA_HOME:-$(/usr/libexec/java_home -v 25 2>/dev/null)}"
 J="$JAVA_HOME/bin/java"; [ -x "$J" ] || J=java
 PID=""
 
+DEFAULT_JVM_ARGS="-Dcom.beeico.httpserver.http2OverNonSSL=true -Dcom.beeico.httpserver.maxRequestBodySize=1048576"
+SERVER_A="${A_SERVER_CLASS:-com.beeico.httpserver.bench.BenchServer}"
+SERVER_B="${B_SERVER_CLASS:-com.beeico.httpserver.bench.BenchServer}"
+MARKER_A="${A_MARKER:-com/beeico/httpserver/ServerImpl.class}"
+MARKER_B="${B_MARKER:-com/beeico/httpserver/ServerImpl.class}"
+ARGS_A="${A_JVM_ARGS:-$DEFAULT_JVM_ARGS}"
+ARGS_B="${B_JVM_ARGS:-$DEFAULT_JVM_ARGS}"
+
 cleanup() {
   if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null; then
     curl -s -m 2 "http://127.0.0.1:$PORT/__shutdown" >/dev/null 2>&1
@@ -32,22 +45,26 @@ cleanup() {
 trap cleanup EXIT
 
 run_variant() {
-  local label="$1" classes="$2" path="$3"
+  local label="$1" classes="$2" path="$3" server="$4" marker="$5"
+  local test_classes="$6" jvm_args="$7"
   local pname="${path#/}"
-  local test_classes="$classes/target/test-classes"
-  [ -d "$test_classes" ] || test_classes="$ROOT/target/test-classes"
   local log="$OUT/$label.$pname.server.log"
   local url="http://127.0.0.1:$PORT/$path"
 
-  if [ ! -f "$classes/target/classes/com/beeico/httpserver/ServerImpl.class" ]; then
-    echo "missing classes under $classes" >&2
+  if [ ! -f "$classes/target/classes/$marker" ]; then
+    echo "missing marker $marker under $classes" >&2
     return 1
   fi
 
-  ( cd "$classes" && exec "$J" -Dcom.beeico.httpserver.http2OverNonSSL=true \
-      -Dcom.beeico.httpserver.maxRequestBodySize=1048576 \
-      -cp "$classes/target/classes:$test_classes" \
-      com.beeico.httpserver.bench.BenchServer "$PORT" ) > "$log" 2>&1 &
+  local cp="$classes/target/classes"
+  if [ -n "$test_classes" ] && [ -d "$test_classes" ]; then
+    cp="$cp:$test_classes"
+  fi
+
+  local -a extra_args
+  read -r -a extra_args <<< "$jvm_args"
+
+  ( cd "$classes" && exec "$J" "${extra_args[@]}" -cp "$cp" "$server" "$PORT" ) > "$log" 2>&1 &
   PID=$!
 
   local ready=0
@@ -63,6 +80,10 @@ run_variant() {
     return 1
   fi
 
+  sleep 3
+  python3 "$DIR/metrics_snapshot.py" --pid "$PID" --label "$label.$pname.idle" \
+    | tee "$OUT/$label.$pname.idle.json"
+
   python3 "$DIR/perf_probe.py" --url "$url" --seconds "$SECS" --warmup 3 \
     --concurrency "$CONCURRENCY" --pid "$PID" --label "$label.$pname" \
     | tee "$OUT/$label.$pname.json"
@@ -72,6 +93,6 @@ run_variant() {
 }
 
 for path in hello bulk64k; do
-  run_variant "$1" "$2" "$path" || exit 1
-  run_variant "$3" "$4" "$path" || exit 1
+  run_variant "$1" "$2" "$path" "$SERVER_A" "$MARKER_A" "${A_TEST_CLASSES:-}" "${ARGS_A}" || exit 1
+  run_variant "$3" "$4" "$path" "$SERVER_B" "$MARKER_B" "${B_TEST_CLASSES:-}" "${ARGS_B}" || exit 1
 done
