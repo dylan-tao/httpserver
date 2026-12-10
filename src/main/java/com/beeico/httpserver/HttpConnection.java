@@ -50,8 +50,13 @@ class HttpConnection implements com.beeico.httpserver.internal.Http2ConnectionHa
 
   private static final Logger logger = System.getLogger("com.beeico.httpserver");
 
-  /** per-owner-thread drain scratch: close paths never share the same byte[] */
-  private static final ThreadLocal<byte[]> DRAIN_SCRATCH = ThreadLocal.withInitial(() -> new byte[8192]);
+  /**
+   * connection-owned lingering-close scratch. the drain runs on the
+   * connection's own VT only, so a field is enough - and unlike a VT
+   * ThreadLocal it can be sized to the bytes actually pending, avoiding
+   * an 8KB allocation when only a few bytes need consuming.
+   */
+  private byte[] drainBuffer;
 
   HttpContextImpl context;
 
@@ -89,6 +94,17 @@ class HttpConnection implements com.beeico.httpserver.internal.Http2ConnectionHa
 
   private static final int RESPONSE_HEADER_HINT_MAX = 128;
 
+  /**
+   * capacity hint for the next request header table. a browser-shaped
+   * request (15+ fields) would otherwise allocate 16 then resize to 32
+   * on every keep-alive connection. bounded like the response side.
+   */
+  private int requestHeaderCapacityHint = 16;
+
+  private static final int REQUEST_HEADER_HINT_MIN = 16;
+
+  private static final int REQUEST_HEADER_HINT_MAX = 128;
+
   /** single-use-per-response wrapper, reset and reused on the same connection VT */
   private PlaceholderOutputStream placeholderOutputStream;
 
@@ -124,6 +140,20 @@ class HttpConnection implements com.beeico.httpserver.internal.Http2ConnectionHa
       want <<= 1;
     }
     responseHeaderCapacityHint = Math.min(want, RESPONSE_HEADER_HINT_MAX);
+  }
+
+  /** initial capacity for a request header table on this connection */
+  int nextRequestHeaderCapacity() {
+    return requestHeaderCapacityHint;
+  }
+
+  /** called after a request's header table is detached for the exchange */
+  void observeRequestHeaderCount(int count) {
+    int want = REQUEST_HEADER_HINT_MIN;
+    while (want < count + 4 && want < REQUEST_HEADER_HINT_MAX) {
+      want <<= 1;
+    }
+    requestHeaderCapacityHint = Math.min(want, REQUEST_HEADER_HINT_MAX);
   }
 
   /**
@@ -337,6 +367,21 @@ class HttpConnection implements com.beeico.httpserver.internal.Http2ConnectionHa
   }
 
   /**
+   * scratch for the RST-prevention drain in close(). SSL cannot trust
+   * available(), so it uses the full 8KB; plain sockets use the pending
+   * byte count, clamped to [512, 8192]. called only by the owning thread.
+   */
+  private byte[] drainScratch(int pending) {
+    int want = Math.min(8192, Math.max(512, pending));
+    byte[] b = drainBuffer;
+    if (b == null || b.length < want) {
+      b = new byte[want];
+      drainBuffer = b;
+    }
+    return b;
+  }
+
+  /**
    * true when a partially received (unterminated) request or header line is
    * pending: in-flight parse work for stop(delay)'s busy check only, NOT the
    * idle cleaner's - a slowloris partial line must stay reclaimable by the
@@ -359,7 +404,7 @@ class HttpConnection implements com.beeico.httpserver.internal.Http2ConnectionHa
   Request.ParseBuffers parseBuffers() {
     var b = parseBuffers;
     if (b == null) {
-      b = new Request.ParseBuffers();
+      b = new Request.ParseBuffers(requestHeaderCapacityHint);
       parseBuffers = b;
     }
     return b;
@@ -578,14 +623,22 @@ class HttpConnection implements com.beeico.httpserver.internal.Http2ConnectionHa
         // there is nothing the drain protects. skipping avoids the
         // up-to-250ms wait on every close-mode connection (bench and
         // health-check churn), including the SSL always-drain branch
-        if (owningThread && !peerDoneSending && (ssl || socket.getInputStream().available() > 0)) {
-          long drainDeadline = System.currentTimeMillis() + 250;
-          socket.setSoTimeout(50);
-          var raw = socket.getInputStream();
-          byte[] scratch = DRAIN_SCRATCH.get();
-          while (raw.read(scratch) != -1) {
-            if (System.currentTimeMillis() >= drainDeadline) {
-              break;
+        if (owningThread && !peerDoneSending) {
+          int pending = ssl ? 8192 : socket.getInputStream().available();
+          if (ssl || pending > 0) {
+            long drainDeadline = System.currentTimeMillis() + 250;
+            socket.setSoTimeout(50);
+            var raw = socket.getInputStream();
+            byte[] scratch = drainScratch(pending);
+            try {
+              while (raw.read(scratch) != -1) {
+                if (System.currentTimeMillis() >= drainDeadline) {
+                  break;
+                }
+              }
+            } finally {
+              // the connection is closing; do not pin the scratch array
+              drainBuffer = null;
             }
           }
         }

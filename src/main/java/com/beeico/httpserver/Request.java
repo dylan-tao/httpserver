@@ -83,6 +83,13 @@ class Request {
     this.buffers = buffers;
 
     requestLine = readRequestLine();
+    // nginx-style boundary: the request line is charged to the header block
+    // budget, but an over-long request line is a 414, not a 431. readLine's
+    // own 64KB cap already produces 414; this catches the 8KB..64KB range
+    int headerBudget = ServerConfig.maxReqHeaderSize();
+    if (headerBudget > 0 && requestLine.length() + 2L > headerBudget) {
+      throw new RequestLineTooLongException("request line too long (limit " + headerBudget + " bytes)");
+    }
     int lastSpace = requestLine.lastIndexOf(' ');
     if (lastSpace < 0) {
       protocol = "";
@@ -109,7 +116,10 @@ class Request {
    */
   static final class ParseBuffers {
 
-    HeaderMap headerTable = new HeaderMap(16);
+    /** sized from the previous request on this connection, clamped by HttpConnection */
+    final int headerTableCapacityHint;
+
+    HeaderMap headerTable;
 
     /**
      * opt-in recycled request header table: only set when the exchange
@@ -119,6 +129,15 @@ class Request {
     HeaderMap pooledHeaderTable;
 
     final BufferedBuilder[] builders = {new BufferedBuilder(64), new BufferedBuilder(32), new BufferedBuilder(128)};
+
+    ParseBuffers() {
+      this(16);
+    }
+
+    ParseBuffers(int capacityHint) {
+      this.headerTableCapacityHint = capacityHint;
+      this.headerTable = new HeaderMap(capacityHint);
+    }
 
   }
 
@@ -226,6 +245,10 @@ class Request {
   static final class RequestLineTooLongException extends IOException {
 
     private static final long serialVersionUID = 1L;
+
+    RequestLineTooLongException(String message) {
+      super(message);
+    }
 
     RequestLineTooLongException(String message, Throwable cause) {
       super(message, cause);
@@ -351,14 +374,14 @@ class Request {
   HeaderMap detachHeaders() {
     HeaderMap detached = hdrs;
     if (detached == null) {
-      return new HeaderMap(16);
+      return new HeaderMap(buffers.headerTableCapacityHint);
     }
     HeaderMap next = null;
     if (ServerConfig.poolRequestHeaders() && buffers.pooledHeaderTable != null) {
       next = buffers.pooledHeaderTable;
       buffers.pooledHeaderTable = null;
     }
-    buffers.headerTable = next != null ? next : new HeaderMap(16);
+    buffers.headerTable = next != null ? next : new HeaderMap(buffers.headerTableCapacityHint);
     hdrs = null;
     return detached;
   }
@@ -378,7 +401,7 @@ class Request {
     }
     HeaderMap table = buffers.headerTable;
     if (table.size() > HEADER_TABLE_RETAIN_LIMIT) {
-      table = new HeaderMap(16);
+      table = new HeaderMap(buffers.headerTableCapacityHint);
       buffers.headerTable = table;
     } else {
       table.clear();

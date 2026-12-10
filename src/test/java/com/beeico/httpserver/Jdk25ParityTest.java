@@ -152,6 +152,49 @@ public class Jdk25ParityTest {
   }
 
   @Test
+  public void requestLineOverHeaderBudgetIs414() throws Exception {
+    server.createContext("/", ex -> respond(ex, "ok"));
+    server.start();
+    // 9KB request line: over the 8KB header budget but below the 64KB
+    // readLine hard cap, so it used to be classified as 431
+    StringBuilder sb = new StringBuilder("GET /");
+    for (int i = 0; i < 9000; i++) {
+      sb.append('x');
+    }
+    sb.append(" HTTP/1.1\r\nHost: b\r\nConnection: close\r\n\r\n");
+    byte[] r = rawExchange(sb.toString().getBytes());
+    Assert.assertTrue(statusLine(r).startsWith("HTTP/1.1 414"), "expected 414, got: " + statusLine(r));
+  }
+
+  @Test
+  public void alternatingUrisBeyondMemoSizeStayCorrect() throws Exception {
+    for (int i = 0; i < 10; i++) {
+      final int n = i;
+      server.createContext("/u" + i, ex -> respond(ex, "ok" + n));
+    }
+    server.start();
+    // 30 pipelined requests over 10 distinct targets: exercise all 8 URI
+    // memo slots plus LRU eviction on one keep-alive connection
+    StringBuilder sb = new StringBuilder();
+    for (int round = 0; round < 3; round++) {
+      for (int i = 0; i < 10; i++) {
+        boolean last = round == 2 && i == 9;
+        sb.append("GET /u").append(i).append(" HTTP/1.1\r\nHost: b\r\nConnection: ").append(last ? "close" : "keep-alive")
+            .append("\r\n\r\n");
+      }
+    }
+    byte[] r = rawExchange(sb.toString().getBytes());
+    String text = new String(r);
+    int responses = 0;
+    int idx = 0;
+    while ((idx = text.indexOf("HTTP/1.1 200", idx)) >= 0) {
+      responses++;
+      idx += "HTTP/1.1 200".length();
+    }
+    Assert.assertEquals(responses, 30, "expected 30 pipelined 200 responses, got " + responses + " in: " + text);
+  }
+
+  @Test
   public void atomicResponseHeadersOnRetry() throws Exception {
     server.createContext("/badlist", ex -> {
       ex.getResponseHeaders().set("X-Foo", "clean");

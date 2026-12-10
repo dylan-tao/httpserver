@@ -22,14 +22,53 @@ class Http1ConnectionHandler implements Runnable {
   final HttpConnection connection;
 
   /**
-   * one-entry URI memo for the request line's URI string: keep-alive
-   * clients repeat the same target, and URI's parse (JFR: 25MB/30k
-   * requests on the h1 side) is skipped on a hit. one immutable record
-   * behind a single volatile reference: the two fields can never tear
+   * bounded per-connection URI memo. keep-alive clients repeat a small
+   * set of targets, and URI's parse (JFR: 25MB/30k requests on the h1
+   * side) is skipped on a hit. arrays + regionMatches avoid hashing and
+   * allocation; 8 slots cover alternating endpoint workloads that a
+   * one-entry memo would miss on every request.
    */
-  private volatile UriMemo uriMemo;
+  private static final int URI_MEMO_SIZE = 8;
 
-  private record UriMemo(String uriStr, URI uri) {}
+  private final String[] uriStrings = new String[URI_MEMO_SIZE];
+
+  private final URI[] uriUris = new URI[URI_MEMO_SIZE];
+
+  private final long[] uriStamps = new long[URI_MEMO_SIZE];
+
+  private long uriClock;
+
+  /** cached URI for this exact request-line slice, or null on a miss */
+  private URI cachedUri(String requestLine, int start, int end) {
+    int len = end - start;
+    for (int i = 0; i < URI_MEMO_SIZE; i++) {
+      String cached = uriStrings[i];
+      if (cached != null && cached.length() == len && requestLine.regionMatches(start, cached, 0, len)) {
+        uriStamps[i] = ++uriClock;
+        return uriUris[i];
+      }
+    }
+    return null;
+  }
+
+  /** insert a freshly parsed URI, replacing the least recently used slot */
+  private void rememberUri(String uriStr, URI uri) {
+    int slot = 0;
+    long oldest = Long.MAX_VALUE;
+    for (int i = 0; i < URI_MEMO_SIZE; i++) {
+      if (uriStrings[i] == null) {
+        slot = i;
+        break;
+      }
+      if (uriStamps[i] < oldest) {
+        oldest = uriStamps[i];
+        slot = i;
+      }
+    }
+    uriStrings[slot] = uriStr;
+    uriUris[slot] = uri;
+    uriStamps[slot] = ++uriClock;
+  }
 
   private static final String[] COMMON_METHODS = {"GET", "POST", "HEAD", "PUT", "DELETE", "PATCH", "OPTIONS"};
 
@@ -233,18 +272,15 @@ class Http1ConnectionHandler implements Runnable {
     if (space - start >= 2 && requestLine.charAt(start) == '/' && requestLine.charAt(start + 1) == '/') {
       throw new RequestRejectedException(HttpStatus.HTTP_BAD_REQUEST, requestLine, "Bad request URI");
     }
-    URI uri;
-    UriMemo m = uriMemo;
-    if (m != null && m.uriStr().length() == space - start && requestLine.regionMatches(start, m.uriStr(), 0, space - start)) {
-      uri = m.uri();
-    } else {
+    URI uri = cachedUri(requestLine, start, space);
+    if (uri == null) {
       String uriStr = requestLine.substring(start, space);
       try {
         uri = new URI(uriStr);
       } catch (URISyntaxException e3) {
         throw new RequestRejectedException(HttpStatus.HTTP_BAD_REQUEST, requestLine, "URISyntaxException thrown", e3);
       }
-      uriMemo = new UriMemo(uriStr, uri);
+      rememberUri(uriStr, uri);
     }
     // req.protocol() already cached the same substring at Request
     // construction (lastIndexOf(' ')+1): substringing it again here
@@ -263,6 +299,9 @@ class Http1ConnectionHandler implements Runnable {
           : HttpStatus.HTTP_BAD_REQUEST;
       throw new RequestRejectedException(code, requestLine, "Malformed header line", e);
     }
+    // size the next request's header table from this one, so a
+    // browser-shaped 15-20 field request does not resize 16 -> 32 again
+    connection.observeRequestHeaderCount(headers.size());
 
     long clen = resolveBodyLength(requestLine, headers);
 
