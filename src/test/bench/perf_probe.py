@@ -6,6 +6,7 @@ import concurrent.futures
 import http.client
 import json
 import os
+import ssl
 import statistics
 import subprocess
 import threading
@@ -31,6 +32,16 @@ def jstat_sample(pid):
     )
 
 
+def fd_count(pid):
+    try:
+        out = subprocess.check_output(
+            ["lsof", "-p", str(pid), "-Fn"], text=True, stderr=subprocess.DEVNULL
+        )
+        return sum(1 for line in out.splitlines() if line.startswith("f"))
+    except Exception:
+        return 0
+
+
 def sample_process(pid, stop, samples):
     while not stop.is_set():
         try:
@@ -41,7 +52,7 @@ def sample_process(pid, stop, samples):
             heap = jstat_sample(pid)
             if heap is None:
                 heap = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
-            samples.append((float(rss_kb) / 1024.0, float(cpu), *heap))
+            samples.append((float(rss_kb) / 1024.0, float(cpu), *heap, fd_count(pid)))
         except Exception:
             pass
         stop.wait(1.0)
@@ -59,19 +70,30 @@ def request_once(conn, method, path, headers):
     return resp.status
 
 
-def worker(url, seconds, warmup, results, stop, headers):
+def make_connection(parts, insecure):
+    host = parts.hostname
+    port = parts.port or (443 if parts.scheme == "https" else 80)
+    if parts.scheme == "https":
+        context = ssl._create_unverified_context() if insecure else None
+        return http.client.HTTPSConnection(host, port, timeout=10, context=context)
+    return http.client.HTTPConnection(host, port, timeout=10)
+
+
+def worker(url, seconds, warmup, results, stop, headers, paths, insecure):
     parts = urlsplit(url)
-    host, port = parts.hostname, parts.port or 80
-    path = parts.path or "/"
+    default_path = parts.path or "/"
     if parts.query:
-        path += "?" + parts.query
-    conn = http.client.HTTPConnection(host, port, timeout=10)
+        default_path += "?" + parts.query
+    conn = make_connection(parts, insecure)
     deadline = time.perf_counter() + warmup + seconds
     warmup_end = time.perf_counter() + warmup
     ok = 0
     errors = 0
     latencies = []
+    index = 0
     while time.perf_counter() < deadline:
+        path = paths[index % len(paths)] if paths else default_path
+        index += 1
         t0 = time.perf_counter()
         try:
             status = request_once(conn, "GET", path, headers)
@@ -88,7 +110,7 @@ def worker(url, seconds, warmup, results, stop, headers):
                 conn.close()
             except Exception:
                 pass
-            conn = http.client.HTTPConnection(host, port, timeout=10)
+            conn = make_connection(parts, insecure)
     try:
         conn.close()
     except Exception:
@@ -113,12 +135,15 @@ def main():
     ap.add_argument("--pid", type=int, default=0)
     ap.add_argument("--label", default="probe")
     ap.add_argument("--header", action="append", default=[], metavar="K:V")
+    ap.add_argument("--paths", default="", help="comma separated paths, cycled per request")
+    ap.add_argument("--insecure", action="store_true", help="skip TLS certificate verification")
     args = ap.parse_args()
 
     headers = {}
     for item in args.header:
         key, value = item.split(":", 1)
         headers[key.strip()] = value.strip()
+    paths = [p.strip() for p in args.paths.split(",") if p.strip()]
 
     results = []
     samples = []
@@ -132,7 +157,8 @@ def main():
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.concurrency) as pool:
         futures = [
-            pool.submit(worker, args.url, args.seconds, args.warmup, results, stop, headers)
+            pool.submit(worker, args.url, args.seconds, args.warmup, results, stop,
+                        headers, paths, args.insecure)
             for _ in range(args.concurrency)
         ]
         for f in futures:
@@ -152,6 +178,8 @@ def main():
     ygc_delta = int(samples[-1][4] - samples[0][4]) if len(samples) > 1 else 0
     fgc_delta = int(samples[-1][6] - samples[0][6]) if len(samples) > 1 else 0
     gc_time_delta = round((samples[-1][5] + samples[-1][7]) - (samples[0][5] + samples[0][7]), 3) if len(samples) > 1 else 0.0
+    fd_avg = round(sum(s[8] for s in samples) / len(samples), 1) if samples else None
+    fd_max = max(s[8] for s in samples) if samples else None
     print(json.dumps({
         "label": args.label,
         "url": args.url,
@@ -170,6 +198,8 @@ def main():
         "ygc_delta": ygc_delta,
         "fgc_delta": fgc_delta,
         "gc_time_delta_s": gc_time_delta,
+        "avg_fd": fd_avg,
+        "max_fd": fd_max,
     }, sort_keys=True))
 
 

@@ -117,7 +117,10 @@ class Request {
   static final class ParseBuffers {
 
     /** sized from the previous request on this connection, clamped by HttpConnection */
-    final int headerTableCapacityHint;
+    int headerTableCapacityHint;
+
+    /** last request line on this keep-alive connection, reused while byte-identical */
+    String memoRequestLine;
 
     HeaderMap headerTable;
 
@@ -137,6 +140,15 @@ class Request {
     ParseBuffers(int capacityHint) {
       this.headerTableCapacityHint = capacityHint;
       this.headerTable = new HeaderMap(capacityHint);
+    }
+
+    /**
+     * refresh the hint learned from the previous request before the next
+     * table is detached. the connection owns the learning; ParseBuffers is
+     * the long-lived snapshot that hands capacity to each new HeaderMap.
+     */
+    void updateCapacityHint(int hint) {
+      this.headerTableCapacityHint = hint;
     }
 
   }
@@ -196,8 +208,18 @@ class Request {
         len--;
       }
       if (len > 0) {
+        // keep-alive connections repeat the same request line thousands of
+        // times. compare the raw slice before paying for a builder copy +
+        // String allocation; the memo is per-connection so no cross-thread
+        // or lifecycle exposure.
+        String memo = buffers.memoRequestLine;
+        if (memo != null && memo.length() == len && regionMatchesIso(memo, raw, off, len)) {
+          return memo;
+        }
         bb.appendBytes(raw, off, len);
-        return bb.trimmed();
+        String line = bb.trimmed();
+        buffers.memoRequestLine = line;
+        return line;
       }
       // empty line: skip it (RFC 9112 3), but bound the count - an
       // unbounded skip lets a peer hold the connection with blank
@@ -206,6 +228,16 @@ class Request {
         throw new IOException("too many leading empty lines");
       }
     }
+  }
+
+  /** true when the ISO_8859_1 String equals raw[off .. off+len) */
+  private static boolean regionMatchesIso(String s, byte[] raw, int off, int len) {
+    for (int i = 0; i < len; i++) {
+      if (s.charAt(i) != (raw[off + i] & 0xFF)) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /**
@@ -256,16 +288,32 @@ class Request {
 
   }
 
-  /** normalized common names: the parser already emits this exact shape */
-  private static final String[] COMMON_HEADER_NAMES =
-      {"Host", "Content-length", "Connection", "Transfer-encoding", "User-agent", "Accept", "Accept-encoding", "Cache-control",
-          "Cookie", "Set-cookie", "Content-type", "Authorization", "Upgrade", "Sec-websocket-key", "Origin", "Referer"};
+  /** normalized common names: the parser already emits this exact shape (first char upper, rest lower) */
+  private static final String[] COMMON_HEADER_NAMES = {"Host", "Content-length", "Connection", "Transfer-encoding",
+      "User-agent", "Accept", "Accept-encoding", "Cache-control", "Cookie", "Set-cookie", "Content-type", "Authorization",
+      "Upgrade", "Sec-websocket-key", "Origin", "Referer", "Accept-language", "Sec-fetch-dest", "Sec-fetch-mode",
+      "Sec-fetch-site", "Sec-fetch-user", "Upgrade-insecure-requests", "X-requested-with", "X-forwarded-for", "Dnt", "Pragma",
+      "Range", "If-none-match", "If-modified-since"};
+
+  /**
+   * common field values that repeat verbatim across browser requests.
+   * only short, high-frequency literals belong here; long or unique values
+   * (Cookie, User-Agent, Referer) cost more to compare than to construct.
+   */
+  private static final String[] COMMON_HEADER_VALUES =
+      {"gzip, deflate, br", "gzip, deflate", "keep-alive", "close", "max-age=0", "no-cache", "text/html", "application/json",
+          "document", "navigate", "none", "same-origin", "empty", "cors", "XMLHttpRequest", "1", "?1", "true"};
 
   private static final byte[][] COMMON_HEADER_NAME_BYTES = new byte[COMMON_HEADER_NAMES.length][];
+
+  private static final byte[][] COMMON_HEADER_VALUE_BYTES = new byte[COMMON_HEADER_VALUES.length][];
 
   static {
     for (int i = 0; i < COMMON_HEADER_NAMES.length; i++) {
       COMMON_HEADER_NAME_BYTES[i] = COMMON_HEADER_NAMES[i].getBytes(StandardCharsets.ISO_8859_1);
+    }
+    for (int i = 0; i < COMMON_HEADER_VALUES.length; i++) {
+      COMMON_HEADER_VALUE_BYTES[i] = COMMON_HEADER_VALUES[i].getBytes(StandardCharsets.ISO_8859_1);
     }
   }
 
@@ -333,6 +381,33 @@ class Request {
         end = start;
       }
       return new String(buffer, start, end - start, StandardCharsets.ISO_8859_1);
+    }
+
+    /**
+     * field-value path: same OWS trimming as trimmed(), but first tries the
+     * short literal table so repeated values on every browser request reuse
+     * one immutable String instead of allocating a copy each time. long or
+     * unique values (Cookie, User-Agent, Referer) are never in the table.
+     */
+    String trimmedValue() {
+      int start = 0;
+      while (start < count && buffer[start] == ' ')
+        start++;
+      int end = count;
+      while (end > 0 && (buffer[end - 1] == ' ' || buffer[end - 1] == '\t'))
+        end--;
+      count = 0;
+      if (end < start) {
+        end = start;
+      }
+      int len = end - start;
+      for (int i = 0; i < COMMON_HEADER_VALUES.length; i++) {
+        byte[] candidate = COMMON_HEADER_VALUE_BYTES[i];
+        if (candidate.length == len && matches(candidate, start, len)) {
+          return COMMON_HEADER_VALUES[i];
+        }
+      }
+      return new String(buffer, start, len, StandardCharsets.ISO_8859_1);
     }
 
     /** header-name fast path: intern common names before constructing a String */
@@ -563,7 +638,7 @@ class Request {
     if (count > ServerConfig.maxReqHeaders()) {
       throw new IOException("too many request headers (limit " + ServerConfig.maxReqHeaders() + ")");
     }
-    table.addNormalized(key.trimmedHeaderName(), value.trimmed());
+    table.addNormalized(key.trimmedHeaderName(), value.trimmedValue());
   }
 
 }

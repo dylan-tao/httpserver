@@ -135,8 +135,9 @@ class HttpConnection implements com.beeico.httpserver.internal.Http2ConnectionHa
 
   /** called after a response is finished with its final header count */
   void observeResponseHeaderCount(int count) {
+    int needed = Math.min(count * 2 + 4, RESPONSE_HEADER_HINT_MAX);
     int want = RESPONSE_HEADER_HINT_MIN;
-    while (want < count + 4 && want < RESPONSE_HEADER_HINT_MAX) {
+    while (want < needed && want < RESPONSE_HEADER_HINT_MAX) {
       want <<= 1;
     }
     responseHeaderCapacityHint = Math.min(want, RESPONSE_HEADER_HINT_MAX);
@@ -149,11 +150,21 @@ class HttpConnection implements com.beeico.httpserver.internal.Http2ConnectionHa
 
   /** called after a request's header table is detached for the exchange */
   void observeRequestHeaderCount(int count) {
+    // HeaderMapTable resizes when used >= capacity/2, so the table needs
+    // ~2x the observed field count to hold the same load without resizing.
+    int needed = Math.min(count * 2 + 4, REQUEST_HEADER_HINT_MAX);
     int want = REQUEST_HEADER_HINT_MIN;
-    while (want < count + 4 && want < REQUEST_HEADER_HINT_MAX) {
+    while (want < needed && want < REQUEST_HEADER_HINT_MAX) {
       want <<= 1;
     }
     requestHeaderCapacityHint = Math.min(want, REQUEST_HEADER_HINT_MAX);
+    // push the learned capacity into the long-lived parse buffers before
+    // detachHeaders() builds the next table from them. otherwise the hint
+    // is learned but never used and every keep-alive request resizes 16->32.
+    var b = parseBuffers;
+    if (b != null) {
+      b.updateCapacityHint(requestHeaderCapacityHint);
+    }
   }
 
   /**
