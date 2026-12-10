@@ -14,9 +14,10 @@ number in the commit messages was produced (and re-producible) with these.
 | `regress_boundary.py` | 46-case boundary suite (the repo's 38-case `src/test/python/edge_boundary_suite.py` plus the sendfile-specific cases: HEAD, keep-alive reuse, mixed zero-copy/classic, h2 fallback). single-round runner: `BENCH_PORT=18080 python3 regress_boundary.py <round-no>` (round no is the sampling seed) |
 | `regressN.sh` | N-round boundary regression: per round, 5 sendfile cases + 4 sampled boundary cases + 10 parallel checksum-verified downloads + h2 upload/seq + health gate. exits nonzero on any failure |
 | `final6.sh` | N-round full scenario sweep for A/B comparisons (h1 hello/bulk/file/sendfile + h2 upload/download/seq/mux8), mean±stdev from the N rounds |
-| `run_jfr.sh` | versioned allocation-profile driver: starts `BenchServer`, warms up, records `jdk.ObjectAllocationSample` under keep-alive load, writes `target/bench-jfr/<label>.jfr`, prints the hotspot table |
+| `run_jfr.sh` | versioned allocation-profile driver: starts `BenchServer`, warms up, records `jdk.ObjectAllocationSample` under h1 keep-alive load, writes `target/bench-jfr/<label>.jfr`, prints the hotspot table |
+| `run_jfr_h2.sh` | same allocation profile under h2c load using `H2Bench` (`seq`, `mux8`, `upload256k`, `download64k`, `download1m`, or `all`) |
 | `analyze_jfr.py` | aggregates JFR allocation-sample weights by allocation site and by allocated class |
-| `run_ab.sh` | sequential A/B of two build roots using `perf_probe.py` (QPS, p50/p95/p99, RSS, CPU) for `/hello` and `/bulk64k`, writes `target/bench-ab/` |
+| `run_ab.sh` | sequential A/B of two build roots using `perf_probe.py` (QPS, p50/p95/p99, RSS, CPU, heap, GC) for `/hello` and `/bulk64k`, writes `target/bench-ab/` |
 
 ## usage
 
@@ -41,13 +42,17 @@ src/test/bench/final6.sh v30 target/classes 6
 # 5. allocation profile after a fix (10s /hello load, top 25 sites)
 src/test/bench/run_jfr.sh postfix 10 hello
 
+# 5b. allocation profile under h2c load (20k seq + 20k mux8 requests)
+src/test/bench/run_jfr_h2.sh v14-h2 20000 all
+
 # 6. replay an A/B between two project roots (each needs target/classes)
 src/test/bench/run_ab.sh base /path/to/base current . 10 16
 ```
 
-`run_jfr.sh` and `run_ab.sh` create their own output directories under
-`target/`, stop the server through `/__shutdown`, and use the JDK 25
-`jcmd`/`jfr` binaries from `$JAVA_HOME`. They never call `pkill`.
+`run_jfr.sh`, `run_jfr_h2.sh` and `run_ab.sh` create their own output
+directories under `target/`, stop the server through `/__shutdown`, and
+use the JDK 25 `jcmd`/`jfr` binaries from `$JAVA_HOME`. They never call
+`pkill`.
 
 The regression's `/sendfile` checksum expects the deterministic 10MB payload
 the BenchServer generates (SHA-256 `462a12a8…`, freshly generated into `java.io.tmpdir` on first start — delete a stale `benchserver-payload10m.bin` there if it predates this harness); a mismatch is reported as

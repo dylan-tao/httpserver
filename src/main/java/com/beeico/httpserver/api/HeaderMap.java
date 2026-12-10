@@ -6,23 +6,23 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
-import com.beeico.httpserver.internal.OpenAddressMap;
+import com.beeico.httpserver.internal.HeaderMapTable;
 
 /**
- * Case-insensitive, multi-value HTTP header map backed by a single
- * {@link OpenAddressMap}. Hot paths use the normalized direct accessors;
+ * Case-insensitive, multi-value HTTP header map backed by a specialized
+ * flat String-key table. Hot paths use the normalized direct accessors;
  * the {@code List} view methods are conveniences for non-hot callers.
  */
 public final class HeaderMap {
 
-  private final OpenAddressMap<String, Object> map;
+  private final HeaderMapTable map;
 
   public HeaderMap() {
     this(16);
   }
 
   public HeaderMap(int capacity) {
-    map = new OpenAddressMap<>(capacity);
+    map = new HeaderMapTable(capacity);
   }
 
   public HeaderMap(Map<String, List<String>> source) {

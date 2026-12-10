@@ -35,6 +35,9 @@ public class Http2Stream {
 
   private final int streamId;
 
+  /** boxed once per stream for the CHM registry remove in close() */
+  private final Integer registryKey;
+
   // needs to be accessible for connection to adjust based on SettingsFrame
   final AtomicLong sendWindow = new AtomicLong(SettingParameter.INITIAL_WINDOW_SIZE);
 
@@ -107,7 +110,12 @@ public class Http2Stream {
   // set when the peer sent RST_STREAM: no further frames may be sent for this stream
   private volatile boolean rstReceived = false;
 
-  private final AtomicBoolean handlingRequest = new AtomicBoolean(false);
+  /**
+   * one-shot guard for the reader thread only: performRequest() is called
+   * from the connection reader as it completes a HEADERS block, so a
+   * plain boolean is enough - no need for an AtomicBoolean per stream.
+   */
+  private boolean handlingRequest;
 
   /**
    * the handler thread currently blocked writing (flow control); woken
@@ -134,6 +142,7 @@ public class Http2Stream {
   public Http2Stream(int streamId, Http2Connection connection, HeaderMap requestHeaders, Http2Connection.StreamHandler handler)
       throws IOException {
     this.streamId = streamId;
+    this.registryKey = Integer.valueOf(streamId);
     this.connection = connection;
     this.logger = connection.logger;
     this.requestHeaders = requestHeaders;
@@ -228,7 +237,7 @@ public class Http2Stream {
     // remove() returns the removed stream (null when already removed):
     // the first closer wins, later closes return - same guard the old
     // null-tombstone put provided
-    if (connection.http2Streams.remove(streamId) == null) {
+    if (connection.http2Streams.remove(registryKey) == null) {
       return;
     }
     // this stream's DataIn backlog just left the connection total: when
@@ -652,9 +661,10 @@ public class Http2Stream {
   }
 
   private void performRequest() throws IOException, Http2Exception {
-    if (!handlingRequest.compareAndSet(false, true)) {
+    if (handlingRequest) {
       throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, "already received headers for stream " + streamId);
     }
+    handlingRequest = true;
     connection.httpConnection.incrementRequestCount();
     connection.requestsInProgress.incrementAndGet();
 

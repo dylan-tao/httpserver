@@ -60,6 +60,28 @@ public class Http2Connection {
       new java.util.concurrent.ConcurrentHashMap<>(16);
 
   /**
+   * small ring of boxed stream ids for registry lookups. CHM needs an
+   * Integer key, and a fresh box per frame became garbage once stream ids
+   * passed the Integer cache. the ring is reader-thread-confined, and
+   * reusing an Integer object is safe because CHM compares by equals.
+   */
+  private final Integer[] recentStreamIdBoxes = new Integer[16];
+
+  private int recentStreamIdBoxCursor;
+
+  private Integer boxStreamIdForRegistry(int streamId) {
+    for (Integer boxed : recentStreamIdBoxes) {
+      if (boxed != null && boxed == streamId) {
+        return boxed;
+      }
+    }
+    Integer boxed = streamId;
+    recentStreamIdBoxes[recentStreamIdBoxCursor] = boxed;
+    recentStreamIdBoxCursor = (recentStreamIdBoxCursor + 1) & (recentStreamIdBoxes.length - 1);
+    return boxed;
+  }
+
+  /**
    * header block assembly state - touched only by the reader thread. a
    * HEADERS block may span HEADERS + CONTINUATION frames; while it is
    * incomplete no other frame type is legal on the connection (RFC 7540 6.2)
@@ -500,10 +522,10 @@ public class Http2Connection {
       BaseFrame frame = FrameParser.deserialize(inputStream, headerScratch, ServerConfig.http2MaxFrameSize());
 
       int streamId = frame.getHeader().streamIdentifier();
-      // box once per frame: every registry get/put below autoboxes the
-      // id, and stream ids grow past the Integer cache within the first
-      // 64 requests on a connection
-      Integer boxedStreamId = streamId;
+      // reuse a boxed id from the reader-owned ring: every registry
+      // get/put below needs an Integer, and re-boxing on every frame
+      // became garbage once ids passed the Integer cache
+      Integer boxedStreamId = boxStreamIdForRegistry(streamId);
       if (streamId != 0 && streamId % 2 == 0) {
         throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR,
             "invalid stream id " + streamId + " on type " + frame.getHeader().type());
