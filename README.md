@@ -11,7 +11,7 @@
 - **HTTP/1.1**：完整实现，支持 keep-alive、pipelining、chunked、trailer
 - **HTTP/2**：[RFC 9113](https://www.rfc-editor.org/rfc/rfc9113.html) 合规（h2c + ALPN），含 HPACK Huffman 编解码、流控、多路复用
 - **WebSocket**：基于 nanohttpd 修改的 RFC 6455 实现
-- **代理**：[ProxyHandler](https://github.com/robaho/httpserver/blob/main/src/main/java/robaho/net/httpserver/extras/ProxyHandler.java) 支持 HTTP 转发（含 chunked 请求体）、HTTPS 上游与 CONNECT 隧道；上游响应 trailer 不转发（服务端无 trailer 发射 API，缓冲会引入内存/延迟成本）
+- **代理**：[ProxyHandler](https://github.com/robaho/httpserver/blob/main/src/main/java/com/beeico/httpserver/extras/ProxyHandler.java) 支持 HTTP 转发（含 chunked 请求体）、HTTPS 上游与 CONNECT 隧道；上游响应 trailer 不转发（服务端无 trailer 发射 API，缓冲会引入内存/延迟成本）
 - **虚拟线程原生**：默认执行器即虚拟线程，全链路无 monitor 锁（ReentrantLock/CAS），ScopedValue（JDK 25）
 - **零依赖**：仅 200KB jar，无任何第三方库
 
@@ -37,6 +37,8 @@
 </dependency>
 ```
 
+坐标沿用历史 `groupId` `io.github.robaho` 与上游仓库地址；包名/模块名/系统属性前缀已改为 `com.beeico.httpserver`，两者有意分离，现有下游依赖无需只因包名重命名而改坐标。
+
 **要求 JDK 25+**。
 
 ## 快速开始
@@ -44,8 +46,8 @@
 核心 jar 是**库**：没有 `main` 方法，也没有 `Main-Class`，不能直接 `java -jar` 启动。`main`、参数解析、配置加载和 handler 注册都属于上层应用。推荐用 `ServerBuilder` 初始化：
 
 ```java
-import robaho.net.httpserver.api.ServerBuilder;
-import robaho.net.httpserver.api.ServerRuntime;
+import com.beeico.httpserver.api.ServerBuilder;
+import com.beeico.httpserver.api.ServerRuntime;
 
 ServerRuntime server = ServerBuilder.http()
     .host("0.0.0.0")
@@ -59,7 +61,7 @@ server.stop(java.time.Duration.ofSeconds(2));
 server.awaitTermination();
 ```
 
-`ServerRuntime` 暴露 `start()`、`stop()`、`stop(Duration)`、`awaitTermination()`、`isRunning()`、`address()`，并继承 `AutoCloseable`（`close()` 等价于立即 `stop()`）。`ServerBuilder` 是唯一的创建入口；需要独立调优时，`ServerOptions.withConfig(ServerConfig)` 可为单个 server 绑定不可变配置。
+`ServerRuntime` 暴露 `start()`、`stop()`、`stop(Duration)`、`awaitTermination()`、`isRunning()`、`address()`，并继承 `AutoCloseable`（`close()` 等价于立即 `stop()`）。`ServerBuilder` 是唯一的创建入口；`ServerOptions` 只控制生命周期，传输/协议调优通过进程级 `-Dcom.beeico.httpserver.*` 系统属性完成，同一 JVM 内所有 server 共享该配置；需要隔离调优时请启动多个 JVM 实例。
 
 ### JRE25 运行验证
 
@@ -79,10 +81,10 @@ bash src/test/jre25/verify-jre25.sh
 import java.io.IOException;
 import java.io.OutputStream;
 
-import robaho.net.httpserver.api.HttpExchange;
-import robaho.net.httpserver.api.HttpHandler;
-import robaho.net.httpserver.api.ServerBuilder;
-import robaho.net.httpserver.api.ServerRuntime;
+import com.beeico.httpserver.api.HttpExchange;
+import com.beeico.httpserver.api.HttpHandler;
+import com.beeico.httpserver.api.ServerBuilder;
+import com.beeico.httpserver.api.ServerRuntime;
 
 public class Test {
     static void main(String[] args) throws Exception {
@@ -110,16 +112,16 @@ public class Test {
 
 ## API 总览
 
-模块名 `robaho.httpserver`（JPMS）。导出 4 个包，只依赖 `java.base`；不依赖 `jdk.httpserver`、`JDK SPI` 或 `--add-opens`。完整契约见 javadoc jar。
+模块名 `com.beeico.httpserver`（JPMS）。导出 4 个包，只依赖 `java.base`；不依赖 `jdk.httpserver`、`JDK SPI` 或 `--add-opens`。完整契约见 javadoc jar。
 
 | 包 | 内容 |
 |---|---|
-| `robaho.net.httpserver.api` | 自有 API：`HttpServer`、`HttpsServer`、`ServerRuntime`、`ServerBuilder`、`ServerOptions`、`ServerConfig`、`HeaderMap`、`Response`、`Filter`/`Middleware`、认证与 exchange 类型 |
-| `robaho.net.httpserver.extras` | 工具：`Sendfile`（零拷贝）、`FormParser`、`MultipartFormParser`、`QueryParameters`、`ContentTypeCharset`、`ProxyHandler` |
-| `robaho.net.httpserver.websockets` | RFC 6455：`WebSocketHandler`、`WebSocket`、`BufferedWebSocket`、`WebSocketFrame`、`CloseFrame`、`CloseCode`、`OpCode`、`WebSocketException` |
-| `robaho.net.httpserver.http2` | h2 类型：`Http2ErrorCode`（错误码枚举）、`Http2Exception` |
+| `com.beeico.httpserver.api` | 自有 API：`HttpServer`、`HttpsServer`、`ServerRuntime`、`ServerBuilder`、`ServerOptions`、`ServerConfig`、`HeaderMap`、`Response`、`Filter`/`Middleware`、认证与 exchange 类型 |
+| `com.beeico.httpserver.extras` | 工具：`Sendfile`（零拷贝）、`FormParser`、`MultipartFormParser`、`QueryParameters`、`ContentTypeCharset`、`ProxyHandler` |
+| `com.beeico.httpserver.websockets` | RFC 6455：`WebSocketHandler`、`WebSocket`、`BufferedWebSocket`、`WebSocketFrame`、`CloseFrame`、`CloseCode`、`OpCode`、`WebSocketException` |
+| `com.beeico.httpserver.http2` | h2 类型：`Http2ErrorCode`（错误码枚举）、`Http2Exception` |
 
-`robaho.net.httpserver` 与 `robaho.net.httpserver.internal` 均为非导出实现包；`HttpConnection`、`Http2ExchangeImpl`、`HttpServerImpl`、`HttpsServerImpl` 等实现类不构成 API。
+`com.beeico.httpserver` 与 `com.beeico.httpserver.internal` 均为非导出实现包；`HttpConnection`、`Http2ExchangeImpl`、`HttpServerImpl`、`HttpsServerImpl` 等实现类不构成 API。
 
 ### 认证（AuthFilter）
 
@@ -189,7 +191,7 @@ HttpHandler h = new EchoWebSocketHandler();
 HttpContext c = server.createContext("/ws", h);
 ```
 
-更多示例见 [websocket 测试目录](https://github.com/robaho/httpserver/tree/main/src/test/java/robaho/net/httpserver/websockets)。底层 API 来自 [nanohttpd](https://github.com/NanoHttpd/nanohttpd)。
+更多示例见 [websocket 测试目录](https://github.com/robaho/httpserver/tree/main/src/test/java/com/beeico/httpserver/websockets)。底层 API 来自 [nanohttpd](https://github.com/NanoHttpd/nanohttpd)。
 
 ### 回调契约（WebSocket）
 
@@ -222,62 +224,65 @@ HttpContext c = server.createContext("/ws", h);
 
 | 属性 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
-| `robaho.net.httpserver.virtualThreads` | boolean | `true` | 连接处理是否使用虚拟线程。`false` 回退到平台线程池（cachedThreadPool）。同时控制 BufferedWebSocket 的 drain 线程 |
-| `robaho.net.httpserver.nodelay` | boolean | `true` | **h1 连接**的 TCP_NODELAY。开启可防止 SSE/小响应的 Nagle+延迟确认 ~40ms 停顿；h1 无实测吞吐损失 |
-| `robaho.net.httpserver.http2Nodelay` | boolean | `false` | **h2 连接**的 TCP_NODELAY。默认关闭（Nagle 合并多路复用小帧写入，实测 NODELAY 开启会使 h2 多路复用吞吐 -8%）。h2 SSE 场景可设 `true` |
-| `robaho.net.httpserver.bufferSize` | int | `16384` | 连接级输入/输出缓冲大小（字节），同时用于 h2 流缓冲池和 multipart 预读。下限 512。影响每连接内存 ~2×bufferSize |
-| `robaho.net.httpserver.maxConnections` | int | `-1`（无限） | 最大并发连接数。超过时新连接直接关闭 |
-| `robaho.net.httpserver.maxIdleConnections` | int | `200` | 最大空闲连接数。超过时清理器关闭最旧的空闲连接 |
-| `robaho.net.httpserver.idleInterval` | long | `30`（秒） | 连接空闲判定间隔。超过此时间无活动且不在请求中的连接被清理器关闭 |
-| `robaho.net.httpserver.clockTick` | long | `10000`（毫秒，10 秒） | 清理器运行周期 |
-| `robaho.net.httpserver.drainAmount` | long | `65536`（字节） | handler 未读完请求体时，连接复用前最多排空的字节数。超过则关闭连接（防走私）。排空等待上限 1 秒 |
-| `robaho.net.httpserver.maxReqTime` | long | `-1`（无限） | 请求处理最长允许时间（秒）。超时的请求中连接被清理器关闭 |
+| `com.beeico.httpserver.virtualThreads` | boolean | `true` | 连接处理是否使用虚拟线程。`false` 回退到平台线程池（cachedThreadPool）。同时控制 BufferedWebSocket 的 drain 线程 |
+| `com.beeico.httpserver.nodelay` | boolean | `true` | **h1 连接**的 TCP_NODELAY。开启可防止 SSE/小响应的 Nagle+延迟确认 ~40ms 停顿；h1 无实测吞吐损失 |
+| `com.beeico.httpserver.http2Nodelay` | boolean | `false` | **h2 连接**的 TCP_NODELAY。默认关闭（Nagle 合并多路复用小帧写入，实测 NODELAY 开启会使 h2 多路复用吞吐 -8%）。h2 SSE 场景可设 `true` |
+| `com.beeico.httpserver.bufferSize` | int | `16384` | 连接级输入/输出缓冲大小（字节），同时用于 h2 流缓冲池和 multipart 预读。下限 512。影响每连接内存 ~2×bufferSize |
+| `com.beeico.httpserver.maxConnections` | int | `-1`（无限） | 最大并发连接数。超过时新连接直接关闭 |
+| `com.beeico.httpserver.maxIdleConnections` | int | `200` | 最大空闲连接数。超过时清理器关闭最旧的空闲连接 |
+| `com.beeico.httpserver.idleInterval` | long | `30`（秒） | 连接空闲判定间隔。超过此时间无活动且不在请求中的连接被清理器关闭 |
+| `com.beeico.httpserver.clockTick` | long | `10000`（毫秒，10 秒） | 清理器运行周期 |
+| `com.beeico.httpserver.drainAmount` | long | `65536`（字节） | handler 未读完请求体时，连接复用前最多排空的字节数。超过则关闭连接（防走私）。排空等待上限 1 秒 |
+| `com.beeico.httpserver.maxReqTime` | long | `-1`（无限） | 请求处理最长允许时间（秒）。超时的请求中连接被清理器关闭 |
 
 ### 请求限制（防 DoS）
 
 | 属性 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
-| `robaho.net.httpserver.maxReqLineSize` | int | `65536`（64KB） | 请求行或单个头行的最大字节数。超过返回 400 |
-| `robaho.net.httpserver.maxReqHeaders` | int | `200` | 请求头最大数量。超过返回 400 |
-| `robaho.net.httpserver.maxReqHeaderSize` | int | `389120`（380KB） | 请求头总字节数上限（请求行 + 全部头 + 空行累计）。超过返回 431。`0` 为不限 |
-| `robaho.net.httpserver.maxRequestBodySize` | long | `-1`（无限） | 请求体最大字节数。超过时连接被关闭（防超大 body 占用内存）。`0` 或负数为不限 |
+| `com.beeico.httpserver.maxReqLineSize` | int | `65536`（64KB） | 请求行最大字节数。超过返回 414；单个头行超过返回 431 |
+| `com.beeico.httpserver.maxReqHeaders` | int | `200` | 请求头最大数量。超过返回 400 |
+| `com.beeico.httpserver.maxReqHeaderSize` | int | `8192`（8KB） | 请求头总字节数上限（请求行 + 全部头 + 空行累计）。默认对齐 Tomcat/Jetty/Netty，覆盖 15–20 个浏览器头。`0` 为不限；超过返回 431 |
+| `com.beeico.httpserver.maxRequestBodySize` | long | `-1`（无限） | 请求体最大字节数。超过时连接被关闭（防超大 body 占用内存）。`0` 或负数为不限 |
+| `com.beeico.httpserver.poolRequestHeaders` | boolean | `false` | opt-in：连接级复用请求头表。仅当应用承诺在 exchange 关闭后不保留 `getRequestHeaders()` 返回的对象时启用；默认关闭以保证 JDK HttpExchange 语义 |
 
 ### SSL
 
 | 属性 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
-| `robaho.net.httpserver.sslHandshakeTimeout` | long | `30`（秒） | SSL 握手超时。超时的连接被关闭，防止恶意客户端永久占用线程 |
+| `com.beeico.httpserver.sslHandshakeTimeout` | long | `30`（秒） | SSL 握手超时。超时的连接被关闭，防止恶意客户端永久占用线程 |
 
 ### HTTP/2
 
 | 属性 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
-| `robaho.net.httpserver.http2OverSSL` | boolean | `false` | 通过 SSL/ALPN 协商启用 HTTP/2 |
-| `robaho.net.httpserver.http2OverNonSSL` | boolean | `false` | 在非 SSL 连接上启用 HTTP/2（需客户端 prior-knowledge，即直接发送 h2 preface）。RFC 9113 已弃用 upgrade 机制故不支持 |
-| `robaho.net.httpserver.http2MaxFrameSize` | int | `16384` | 本端通告的 SETTINGS_MAX_FRAME_SIZE（字节）。出站帧按对端通告值拆分 |
-| `robaho.net.httpserver.http2InitialWindowSize` | int | `65535` | 流级流控初始窗口大小（字节）。影响单流上传吞吐 |
-| `robaho.net.httpserver.http2ConnectionWindowSize` | int | `65535` | 连接级流控窗口大小（字节） |
-| `robaho.net.httpserver.http2AutoTuneMaxWindow` | int | `524288`（512KB） | 接收窗口自动调优上限（字节）。持续发送的连接/流按活跃度倍增其通告窗口直至该上限（空闲对端维持配置窗口）；流级增长信用随 handler 消费释放，慢 handler 不放大窗口。`0` 禁用（窗口固定为配置值） |
-| `robaho.net.httpserver.http2MaxConcurrentStreams` | int | `100` | 每连接最大并发流数。超过时新流收 REFUSED_STREAM（客户端可重试）。`-1` 为无限。100 对齐浏览器行为 |
-| `robaho.net.httpserver.http2MaxHeaderBlockSize` | int | `131072`（128KB） | 单个头块（HEADERS+CONTINUATION 累计）最大字节数。超过返回 ENHANCE_YOUR_CALM（防 CONTINUATION 洪水） |
-| `robaho.net.httpserver.http2DisableFlushDelay` | boolean | `false` | 每帧写后立即 flush（低延迟模式）。默认 false（批量冲刷，吞吐更高）。SSE 场景建议 `true` |
-| `robaho.net.httpserver.http2PingIntervalMillis` | long | `5000`（毫秒） | 空闲 h2 连接的 keepalive PING 间隔（同时是死连接探测：PING 失败即关闭连接）。`<= 0` 禁用（死连接由空闲清理器兜底，行为同 h1）。原默认 1000，因空闲唤醒成本改为 5000（旧行为可显式配置恢复） |
+| `com.beeico.httpserver.http2OverSSL` | boolean | `false` | 通过 SSL/ALPN 协商启用 HTTP/2 |
+| `com.beeico.httpserver.http2OverNonSSL` | boolean | `false` | 在非 SSL 连接上启用 HTTP/2（需客户端 prior-knowledge，即直接发送 h2 preface）。RFC 9113 已弃用 upgrade 机制故不支持 |
+| `com.beeico.httpserver.http2MaxFrameSize` | int | `16384` | 本端通告的 SETTINGS_MAX_FRAME_SIZE（字节）。出站帧按对端通告值拆分 |
+| `com.beeico.httpserver.http2InitialWindowSize` | int | `65535` | 流级流控初始窗口大小（字节）。影响单流上传吞吐 |
+| `com.beeico.httpserver.http2ConnectionWindowSize` | int | `65535` | 连接级流控窗口大小（字节） |
+| `com.beeico.httpserver.http2AutoTuneMaxWindow` | int | `524288`（512KB） | 接收窗口自动调优上限（字节）。持续发送的连接/流按活跃度倍增其通告窗口直至该上限（空闲对端维持配置窗口）；流级增长信用随 handler 消费释放，慢 handler 不放大窗口。`0` 禁用（窗口固定为配置值） |
+| `com.beeico.httpserver.http2MaxConcurrentStreams` | int | `100` | 每连接最大并发流数。超过时新流收 REFUSED_STREAM（客户端可重试）。`-1` 为无限。100 对齐浏览器行为 |
+| `com.beeico.httpserver.http2MaxHeaderBlockSize` | int | `131072`（128KB） | 单个头块（HEADERS+CONTINUATION 累计）最大字节数。超过返回 ENHANCE_YOUR_CALM（防 CONTINUATION 洪水） |
+| `com.beeico.httpserver.http2HeaderTableSize` | int | `4096` | 本端通告的 SETTINGS_HEADER_TABLE_SIZE（对端 HPACK 动态表大小）。增大可降低头压缩率开销但增加对端内存 |
+| `com.beeico.httpserver.http2MaxHeaderListSize` | int | `65536`（64KB） | 本端通告的 SETTINGS_MAX_HEADER_LIST_SIZE（对端允许发送的头列表上限） |
+| `com.beeico.httpserver.http2DisableFlushDelay` | boolean | `false` | 每帧写后立即 flush（低延迟模式）。默认 false（批量冲刷，吞吐更高）。SSE 场景建议 `true` |
+| `com.beeico.httpserver.http2PingIntervalMillis` | long | `5000`（毫秒） | 空闲 h2 连接的 keepalive PING 间隔（同时是死连接探测：PING 失败即关闭连接）。`<= 0` 禁用（死连接由空闲清理器兜底，行为同 h1）。原默认 1000，因空闲唤醒成本改为 5000（旧行为可显式配置恢复） |
 
 ### WebSocket
 
 | 属性 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
-| `robaho.net.httpserver.maxWebSocketFrameSize` | int | `4194304`（4MB） | 单帧最大字节数。超过时以 1009（MessageTooBig）关闭 |
-| `robaho.net.httpserver.maxWebSocketMessageSize` | int | `4194304`（4MB） | 分片聚合后的消息最大字节数。超过时以 1009 关闭 |
-| `robaho.net.httpserver.maxBufferedWebSocketBytes` | int | `16777216`（16MB） | BufferedWebSocket 待发送队列的字节上限。消费端停滞时超过此值抛异常。`0` 为不限 |
+| `com.beeico.httpserver.maxWebSocketFrameSize` | int | `4194304`（4MB） | 单帧最大字节数。超过时以 1009（MessageTooBig）关闭 |
+| `com.beeico.httpserver.maxWebSocketMessageSize` | int | `4194304`（4MB） | 分片聚合后的消息最大字节数。超过时以 1009 关闭 |
+| `com.beeico.httpserver.maxBufferedWebSocketBytes` | int | `16777216`（16MB） | BufferedWebSocket 待发送队列的字节上限。消费端停滞时超过此值抛异常。`0` 为不限 |
 
 ### 表单解析（extras）
 
 | 属性 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
-| `robaho.net.httpserver.max_form_bytes` | int | `10485760`（10MB） | url-encoded 表单请求体最大字节数。超过抛 IOException。`0` 为不限 |
-| `robaho.net.httpserver.max_form_params` | int | `1000` | url-encoded 表单最大参数个数。超过抛异常（防哈希碰撞 DoS）。`0` 为不限 |
-| `robaho.net.httpserver.max_multipart_field_bytes` | int | `1048576`（1MB） | multipart 非文件字段最大字节数。超过抛异常。`0` 为不限 |
+| `com.beeico.httpserver.max_form_bytes` | int | `10485760`（10MB） | url-encoded 表单请求体最大字节数。超过抛 IOException。`0` 为不限 |
+| `com.beeico.httpserver.max_form_params` | int | `1000` | url-encoded 表单最大参数个数。超过抛异常（防哈希碰撞 DoS）。`0` 为不限 |
+| `com.beeico.httpserver.max_multipart_field_bytes` | int | `1048576`（1MB） | multipart 非文件字段最大字节数。超过抛异常。`0` 为不限 |
 
 ---
 
@@ -286,8 +291,8 @@ HttpContext c = server.createContext("/ws", h);
 | 场景 | 推荐配置 |
 |---|---|
 | 高吞吐 h2 多路复用 | 默认即可（http2Nodelay=false） |
-| h2 SSE / 低延迟 | `-Drobaho.net.httpserver.http2Nodelay=true -Drobaho.net.httpserver.http2DisableFlushDelay=true` |
-| h2 通用吞吐（推荐起点） | `-Drobaho.net.httpserver.http2InitialWindowSize=131072 -Drobaho.net.httpserver.http2ConnectionWindowSize=131072`（128KB：默认 64KB 的一半窗口往返，流级缓冲增量约 +64KB/流，内存与吞吐的平衡点；更大上传场景再上调） |
+| h2 SSE / 低延迟 | `-Dcom.beeico.httpserver.http2Nodelay=true -Dcom.beeico.httpserver.http2DisableFlushDelay=true` |
+| h2 通用吞吐（推荐起点） | `-Dcom.beeico.httpserver.http2InitialWindowSize=131072 -Dcom.beeico.httpserver.http2ConnectionWindowSize=131072`（128KB：默认 64KB 的一半窗口往返，流级缓冲增量约 +64KB/流，内存与吞吐的平衡点；更大上传场景再上调） |
 | 内存受限（容器/多实例） | `-XX:+UseCompactObjectHeaders` + G1（默认） |
 | 延迟敏感（P99 SLA） | `-XX:+UseZGC -XX:+ZGenerational` |
 | 吞吐优先、内存充裕 | `-XX:+UseZGC -XX:+ZGenerational`（不设 Xmx，自适应堆） |

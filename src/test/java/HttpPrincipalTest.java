@@ -22,16 +22,12 @@
  */
 
 /*
- * @test
- * @bug 8251496
- * @summary Tests for methods in HttpPrincipal
- * @run testng/othervm HttpPrincipalTest
  */
 
 import static org.testng.Assert.assertEquals;
 
 import org.testng.annotations.Test;
-import robaho.net.httpserver.api.HttpPrincipal;
+import com.beeico.httpserver.api.HttpPrincipal;
 
 public class HttpPrincipalTest {
 

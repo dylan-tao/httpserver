@@ -1,0 +1,546 @@
+/*
+ * Copyright (c) 2005, 2023, Oracle and/or its affiliates. All rights reserved.
+ * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
+ *
+ * This code is free software; you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License version 2 only, as
+ * published by the Free Software Foundation.  Oracle designates this
+ * particular file as subject to the "Classpath" exception as provided
+ * by Oracle in the LICENSE file that accompanied this code.
+ *
+ * This code is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License
+ * version 2 for more details (a copy is included in the LICENSE file that
+ * accompanied this code).
+ *
+ * You should have received a copy of the GNU General Public License version
+ * 2 along with this work; if not, write to the Free Software Foundation,
+ * Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301 USA.
+ *
+ * Please contact Oracle, 500 Oracle Parkway, Redwood Shores, CA 94065 USA
+ * or visit www.oracle.com if you need additional information or have any
+ * questions.
+ */
+
+package com.beeico.httpserver;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import com.beeico.httpserver.api.HeaderMap;
+import com.beeico.httpserver.api.ServerConfig;
+import com.beeico.httpserver.internal.NoSyncBufferedInputStream;
+
+/**
+ */
+class Request {
+
+  static final char CR = 13;
+
+  static final char LF = 10;
+
+  /** RFC 7230 tchar: the only bytes legal in a header field name */
+  private static final boolean[] TCHAR = new boolean[128];
+  static {
+    for (char c = '0'; c <= '9'; c++)
+      TCHAR[c] = true;
+    for (char c = 'a'; c <= 'z'; c++)
+      TCHAR[c] = true;
+    for (char c = 'A'; c <= 'Z'; c++)
+      TCHAR[c] = true;
+    for (char c : "!#$%&'*+-.^_`|~".toCharArray())
+      TCHAR[c] = true;
+  }
+
+  private static final byte[] SP = {' '};
+
+  private final NoSyncBufferedInputStream is;
+
+  private final OutputStream os;
+
+  private final String requestLine;
+
+  /**
+   * the protocol token of the request line, cached to avoid a substring
+   * allocation on every getProtocol() call
+   */
+  private final String protocol;
+
+  Request(InputStream rawInputStream, OutputStream rawout) throws IOException {
+    this(rawInputStream, rawout, new ParseBuffers());
+  }
+
+  Request(InputStream rawInputStream, OutputStream rawout, ParseBuffers buffers) throws IOException {
+    // the bulk line reader needs the internal buffer access; production
+    // always passes the connection's NoSyncBufferedInputStream, other
+    // callers (unit tests) get wrapped
+    this.is =
+        rawInputStream instanceof NoSyncBufferedInputStream buffered ? buffered : new NoSyncBufferedInputStream(rawInputStream);
+    this.os = rawout;
+    this.buffers = buffers;
+
+    requestLine = readRequestLine();
+    int lastSpace = requestLine.lastIndexOf(' ');
+    if (lastSpace < 0) {
+      protocol = "";
+    } else {
+      int start = lastSpace + 1;
+      int len = requestLine.length() - start;
+      if (len == 8 && requestLine.regionMatches(start, "HTTP/1.1", 0, 8)) {
+        protocol = "HTTP/1.1";
+      } else if (len == 8 && requestLine.regionMatches(start, "HTTP/1.0", 0, 8)) {
+        protocol = "HTTP/1.0";
+      } else {
+        protocol = requestLine.substring(start);
+      }
+    }
+  }
+
+  /**
+   * per-connection parse state (moved from the static ThreadLocals, audit
+   * 3.3): the h1 model is one VT per connection, so the ThreadLocal gave
+   * each connection its own set anyway - but pinned on the parked VT, the
+   * idle cleaner could never reclaim it (~430B per idle connection, 100k
+   * connections = 43MB). as a connection field the cleaner's shrink
+   * nullability applies, and the next request re-creates it on demand
+   */
+  static final class ParseBuffers {
+
+    HeaderMap headerTable = new HeaderMap(16);
+
+    /**
+     * opt-in recycled request header table: only set when the exchange
+     * closes with a table that user code is contractually not retaining.
+     * kept here (connection-owned) so the next request can take it back.
+     */
+    HeaderMap pooledHeaderTable;
+
+    final BufferedBuilder[] builders = {new BufferedBuilder(64), new BufferedBuilder(32), new BufferedBuilder(128)};
+
+  }
+
+  private final ParseBuffers buffers;
+
+  public InputStream inputStream() {
+    return is;
+  }
+
+  public OutputStream outputStream() {
+    return os;
+  }
+
+  /** the protocol token from the request line, e.g. "HTTP/1.1" */
+  public String protocol() {
+    return protocol;
+  }
+
+  /**
+   * read the request line, skipping leading empty lines (RFC 9112 3 allows
+   * at least one). the request-line CR rule (preserving the old per-byte
+   * reader's quirk): a trailing CR run of EXACTLY one is the CRLF
+   * terminator and is stripped; a run of two or more is all content (the LF
+   * then terminated the line bare); interior CRs are content.
+   */
+  private String readRequestLine() throws IOException {
+    final BufferedBuilder bb = buffers.builders[0];
+    bb.reset();
+    int emptyLines = 0;
+    while (true) {
+      int len;
+      try {
+        len = is.readLine(ServerConfig.maxReqLineSize());
+      } catch (RequestLineTooLongException e) {
+        throw e;
+      } catch (IOException e) {
+        if (e.getMessage() != null && e.getMessage().startsWith("line too long (limit ")) {
+          // readLine's maxLen failure on the request line: 414, not 400
+          throw new RequestLineTooLongException(e.getMessage(), e);
+        }
+        // the peer disconnected mid-line: not a protocol error. a
+        // 400 attempt on the dead socket is log noise and pollutes
+        // the reply-error stats - close silently, like EOF
+        if (e instanceof java.net.SocketException || e instanceof java.io.EOFException) {
+          return "";
+        }
+        throw e;
+      }
+      if (len < 0) {
+        // EOF: the old reader cleared its builder and returned ""
+        return "";
+      }
+      byte[] raw = is.lineBuffer();
+      int off = is.lineBufferOffset();
+      if (len > 0 && raw[off + len - 1] == CR && (len == 1 || raw[off + len - 2] != CR)) {
+        len--;
+      }
+      if (len > 0) {
+        bb.appendBytes(raw, off, len);
+        return bb.trimmed();
+      }
+      // empty line: skip it (RFC 9112 3), but bound the count - an
+      // unbounded skip lets a peer hold the connection with blank
+      // lines for as long as the idle timeout allows
+      if (++emptyLines > 4) {
+        throw new IOException("too many leading empty lines");
+      }
+    }
+  }
+
+  /**
+   * @return the request line or the empty string if not found
+   */
+  public String requestLine() {
+    return requestLine;
+  }
+
+  HeaderMap hdrs = null;
+
+  /**
+   * a request with an extraordinary header count grows the table well
+   * past the common size; do not pin that capacity for the connection's
+   * lifetime (the same policy the parse builders apply)
+   */
+  private static final int HEADER_TABLE_RETAIN_LIMIT = 64;
+
+  /**
+   * cumulative raw header block beyond which the 2KB read buffer is grown
+   * to hold the rest of a browser-sized header block in one read
+   */
+  private static final int HEADER_BLOCK_GROW_THRESHOLD = 2048;
+
+  /** header block exceeds ServerConfig.maxReqHeaderSize(): reply 431 */
+  static final class HeaderTooLargeException extends IOException {
+
+    private static final long serialVersionUID = 1L;
+
+    HeaderTooLargeException(String message) {
+      super(message);
+    }
+
+  }
+
+  /** request line exceeds ServerConfig.maxReqLineSize(): reply 414 */
+  static final class RequestLineTooLongException extends IOException {
+
+    private static final long serialVersionUID = 1L;
+
+    RequestLineTooLongException(String message, Throwable cause) {
+      super(message, cause);
+    }
+
+  }
+
+  /** normalized common names: the parser already emits this exact shape */
+  private static final String[] COMMON_HEADER_NAMES =
+      {"Host", "Content-length", "Connection", "Transfer-encoding", "User-agent", "Accept", "Accept-encoding", "Cache-control",
+          "Cookie", "Set-cookie", "Content-type", "Authorization", "Upgrade", "Sec-websocket-key", "Origin", "Referer"};
+
+  private static final byte[][] COMMON_HEADER_NAME_BYTES = new byte[COMMON_HEADER_NAMES.length][];
+
+  static {
+    for (int i = 0; i < COMMON_HEADER_NAMES.length; i++) {
+      COMMON_HEADER_NAME_BYTES[i] = COMMON_HEADER_NAMES[i].getBytes(StandardCharsets.ISO_8859_1);
+    }
+  }
+
+  private static final class BufferedBuilder {
+
+    private byte[] buffer;
+
+    private int capacity;
+
+    private int count;
+
+    BufferedBuilder(int capacity) {
+      buffer = new byte[capacity];
+      this.capacity = capacity;
+    }
+
+    boolean isEmpty() { return count == 0; }
+
+    void append(char c) {
+      if (count == capacity) {
+        capacity *= 2;
+        buffer = Arrays.copyOf(buffer, capacity);
+      }
+      buffer[count++] = (byte) c;
+    }
+
+    void appendBytes(byte[] src, int off, int len) {
+      if (count + len > capacity) {
+        capacity = Math.max(capacity * 2, count + len);
+        buffer = Arrays.copyOf(buffer, capacity);
+      }
+      System.arraycopy(src, off, buffer, count, len);
+      count += len;
+    }
+
+    /**
+     * clear the content for reuse; a builder grown by one huge line is
+     * shrunk back instead of pinning that capacity for the connection's
+     * lifetime (the same policy the input stream applies to lineBuf)
+     */
+    void reset() {
+      count = 0;
+      if (buffer.length > 8192) {
+        buffer = new byte[256];
+        capacity = 256;
+      }
+    }
+
+    public String trimmed() {
+      int start = 0;
+      while (start < count && buffer[start] == ' ')
+        start++;
+      int end = count;
+      // RFC 9110 5.5: a field value excludes leading AND trailing
+      // whitespace, and OWS is SP or HTAB - stripping only SP let a
+      // trailing tab leak into every consumer ("Content-Length: 5\t"
+      // was rejected as non-digits, "Connection: close\t" ignored)
+      while (end > 0 && (buffer[end - 1] == ' ' || buffer[end - 1] == '\t'))
+        end--;
+      count = 0;
+      // an all-spaces line is reachable on the REQUEST line (the
+      // skip-empty-lines loop checks raw emptiness): without the clamp
+      // end-start goes negative and String construction throws
+      if (end < start) {
+        end = start;
+      }
+      return new String(buffer, start, end - start, StandardCharsets.ISO_8859_1);
+    }
+
+    /** header-name fast path: intern common names before constructing a String */
+    String trimmedHeaderName() {
+      int start = 0;
+      while (start < count && buffer[start] == ' ') {
+        start++;
+      }
+      int end = count;
+      while (end > 0 && (buffer[end - 1] == ' ' || buffer[end - 1] == '\t')) {
+        end--;
+      }
+      if (end < start) {
+        end = start;
+      }
+      int len = end - start;
+      count = 0;
+      for (int i = 0; i < COMMON_HEADER_NAMES.length; i++) {
+        byte[] candidate = COMMON_HEADER_NAME_BYTES[i];
+        if (candidate.length == len && matches(candidate, start, len)) {
+          return COMMON_HEADER_NAMES[i];
+        }
+      }
+      return new String(buffer, start, len, StandardCharsets.ISO_8859_1);
+    }
+
+    private boolean matches(byte[] candidate, int start, int len) {
+      for (int i = 0; i < len; i++) {
+        if (candidate[i] != buffer[start + i]) {
+          return false;
+        }
+      }
+      return true;
+    }
+
+  }
+
+  /** hands the parsed table to the exchange and installs a fresh one for the next request */
+  HeaderMap detachHeaders() {
+    HeaderMap detached = hdrs;
+    if (detached == null) {
+      return new HeaderMap(16);
+    }
+    HeaderMap next = null;
+    if (ServerConfig.poolRequestHeaders() && buffers.pooledHeaderTable != null) {
+      next = buffers.pooledHeaderTable;
+      buffers.pooledHeaderTable = null;
+    }
+    buffers.headerTable = next != null ? next : new HeaderMap(16);
+    hdrs = null;
+    return detached;
+  }
+
+  /** opt-in: an exchange that promises not to retain its request headers can return the table here */
+  void recycleRequestHeaders(HeaderMap map) {
+    if (!ServerConfig.poolRequestHeaders() || map == null || map.size() > HEADER_TABLE_RETAIN_LIMIT) {
+      return;
+    }
+    map.clear();
+    buffers.pooledHeaderTable = map;
+  }
+
+  HeaderMap headers() throws IOException {
+    if (hdrs != null) {
+      return hdrs;
+    }
+    HeaderMap table = buffers.headerTable;
+    if (table.size() > HEADER_TABLE_RETAIN_LIMIT) {
+      table = new HeaderMap(16);
+      buffers.headerTable = table;
+    } else {
+      table.clear();
+    }
+    hdrs = table;
+
+    BufferedBuilder[] builders = buffers.builders;
+    BufferedBuilder key = builders[1];
+    BufferedBuilder value = builders[2];
+    key.reset();
+    value.reset();
+    int headerCount = 0;
+    int limit = ServerConfig.maxReqLineSize();
+    // the raw line cap: key(limit) + ':' + value(limit) is the largest
+    // line the per-builder checks accept. the old per-byte parser let
+    // whitespace runs (obs-fold leading, post-colon) grow unbounded; the
+    // line cap now rejects such pathological lines with the same
+    // "header line too long" error
+    int lineLimit = 2 * limit + 2;
+    // total header block budget (RFC 9113 SETTINGS_MAX_HEADER_LIST_SIZE
+    // accounting): request line + every raw line + 32 per pair. without
+    // it the per-line and count limits alone allow ~25MB per request
+    int budget = ServerConfig.maxReqHeaderSize();
+    long consumed = (requestLine == null ? 0 : requestLine.length()) + 32L;
+
+    while (true) {
+      int len = is.readLine(lineLimit);
+      if (len < 0) {
+        // EOF with a parsed-but-unflushed header line pending: the old
+        // loop dropped it silently and dispatched the request with the
+        // trailing header MISSING (e.g. a Content-Length read as 0) -
+        // an incomplete header block must be rejected (RFC 9112 3:
+        // 400), not dispatched (a request-smuggling differential
+        // against strict front proxies). a clean EOF (no pending line)
+        // still just ends the header block
+        if (!key.isEmpty() || !value.isEmpty()) {
+          throw new IOException("incomplete header block: EOF mid-header-line");
+        }
+        break;
+      }
+      consumed += len + 2L;
+      if (consumed > HEADER_BLOCK_GROW_THRESHOLD) {
+        // a browser header block of 15-20 fields is commonly 3-6KB:
+        // every field line is short, so readLine()'s "single line spans
+        // the small buffer" trigger never fires. grow from the actual
+        // accounting total so the rest of the block arrives in one read
+        is.growBufferTo((int) Math.min(budget > 0 ? budget : Integer.MAX_VALUE, consumed + 1024L));
+      }
+      if (budget > 0 && consumed > budget) {
+        throw new HeaderTooLargeException("Maximum header size (" + budget + ") exceeded");
+      }
+      byte[] raw = is.lineBuffer();
+      // the line may be a zero-copy view into the stream buffer: all
+      // indexes below are offset-relative
+      int off = is.lineBufferOffset();
+      // header CR rule: ALL trailing CRs are swallowed (the old parser
+      // set prevCR on each); any CR left inside the line was followed
+      // by a non-CR/non-LF byte - a bare CR
+      int end = off + len;
+      while (end > off && raw[end - 1] == CR) {
+        end--;
+      }
+      for (int i = off; i < end; i++) {
+        if (raw[i] == CR) {
+          throw new IOException("bare CR in header line");
+        }
+      }
+      if (end == off) {
+        // blank line: end of headers, flushing a pending header first
+        if (!key.isEmpty() || !value.isEmpty()) {
+          addHeader(table, key, value, ++headerCount);
+        }
+        break;
+      }
+      // obs-fold: a line starting with whitespace continues the pending
+      // value (RFC 9112 5.2: replace obs-fold with SP)
+      if (raw[off] == ' ' || raw[off] == '\t') {
+        if (key.isEmpty() && value.isEmpty()) {
+          // a continuation line before any header field: RFC 9112
+          // 5.2 makes the whole message malformed. the old code
+          // flushed it as a header with an EMPTY NAME
+          throw new IOException("obs-fold line before any header field");
+        }
+        int start = off;
+        while (start < end && (raw[start] == ' ' || raw[start] == '\t')) {
+          start++;
+        }
+        if (!value.isEmpty() && start < end) {
+          appendLimited(value, SP, 0, 1, limit);
+        }
+        appendLimited(value, raw, start, end - start, limit);
+        continue;
+      }
+      // a new header line: flush the pending one
+      if (!key.isEmpty() || !value.isEmpty()) {
+        addHeader(table, key, value, ++headerCount);
+      }
+      consumed += 32; // per-pair overhead, RFC 9113 accounting
+      // name up to the FIRST colon (first char upper, rest lower, as
+      // the old parser normalized); then the value after leading
+      // whitespace
+      int colon = off;
+      while (colon < end && raw[colon] != ':') {
+        colon++;
+      }
+      if (colon - off > limit) {
+        throw new HeaderTooLargeException("header line too long (limit " + limit + " bytes)");
+      }
+      if (colon == off || colon >= end) {
+        // empty name, or no colon at all: both are malformed
+        // field-lines (RFC 9112 5) and rejected with 400 by the JDK
+        throw new IOException(colon == off ? "empty header name" : "header line without colon");
+      }
+      // RFC 9112 5.1: "No whitespace is allowed between the field
+      // name and colon... A server MUST reject, with a response status
+      // code of 400, any received request message that contains
+      // whitespace between a header field name and colon." the old
+      // lenient trim (historical "KEY : VAL" behavior) is a request-
+      // smuggling differential against RFC-compliant front proxies
+      // (the JDK 400s it; the differential harness caught the gap)
+      int nameEnd = colon;
+      if (nameEnd > off && (raw[nameEnd - 1] == ' ' || raw[nameEnd - 1] == '\t')) {
+        throw new IOException("whitespace between header field name and colon");
+      }
+      for (int j = off; j < nameEnd; j++) {
+        char c = (char) (raw[j] & 0xFF);
+        if (c >= 128 || !TCHAR[c]) {
+          throw new IOException("invalid character in header name");
+        }
+        key.append(j == off ? Character.toUpperCase(c) : Character.toLowerCase(c));
+      }
+      if (colon < end) {
+        int v = colon + 1;
+        while (v < end && (raw[v] == ' ' || raw[v] == '\t')) {
+          v++;
+        }
+        appendLimited(value, raw, v, end - v, limit);
+      }
+    }
+    return hdrs;
+  }
+
+  /** append a raw slice to a builder under the per-builder line limit */
+  private void appendLimited(BufferedBuilder b, byte[] src, int off, int len, int limit) throws IOException {
+    if (b.count + len > limit) {
+      throw new IOException("header line too long (limit " + limit + " bytes)");
+    }
+    b.appendBytes(src, off, len);
+  }
+
+  /**
+   * enforce the request header count limit and add the header: shared by
+   * the end-of-headers and mid-headers paths so the limit cannot drift.
+   * the key builder already produced the normalized shape while
+   * validating TCHAR (first char upper, rest lower), so the redundant
+   * normalize scan in add() is skipped (addNormalized)
+   */
+  private void addHeader(HeaderMap table, BufferedBuilder key, BufferedBuilder value, int count) throws IOException {
+    if (count > ServerConfig.maxReqHeaders()) {
+      throw new IOException("too many request headers (limit " + ServerConfig.maxReqHeaders() + ")");
+    }
+    table.addNormalized(key.trimmedHeaderName(), value.trimmed());
+  }
+
+}

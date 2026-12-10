@@ -29,9 +29,9 @@ import java.io.PrintStream;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import robaho.net.httpserver.api.HeaderMap;
-import robaho.net.httpserver.api.HttpExchange;
-import robaho.net.httpserver.api.HttpHandler;
+import com.beeico.httpserver.api.HeaderMap;
+import com.beeico.httpserver.api.HttpExchange;
+import com.beeico.httpserver.api.HttpHandler;
 
 /**
  * Implements a basic static content HTTP file server handler
@@ -119,7 +119,7 @@ public class FileServerHandler implements HttpHandler {
       p.flush();
       p.close();
     } else if (map.getFirst("XFixed") != null) {
-      robaho.net.httpserver.extras.Sendfile.serve(t, f.toPath(), contentType);
+      com.beeico.httpserver.extras.Sendfile.serve(t, f.toPath(), contentType);
     } else {
       t.sendResponseHeaders(200, 0);
       try (OutputStream os = t.getResponseBody(); FileInputStream fis = new FileInputStream(f)) {

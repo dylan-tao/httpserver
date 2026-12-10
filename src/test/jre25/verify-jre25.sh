@@ -39,7 +39,7 @@ if grep -Eq '^[[:space:]]*requires[[:space:]]' src/main/java/module-info.java; t
 fi
 
 JDEPS="$("$JAVA_HOME/bin/jdeps" -s target/classes | sed '/^[[:space:]]*$/d')"
-if [[ "$JDEPS" != "robaho.httpserver -> java.base" ]]; then
+if [[ "$JDEPS" != "com.beeico.httpserver -> java.base" ]]; then
   echo "jdeps must report java.base only:" >&2
   echo "$JDEPS" >&2
   exit 1

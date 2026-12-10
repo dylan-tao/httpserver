@@ -36,11 +36,11 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.logging.SimpleFormatter;
 import java.util.logging.StreamHandler;
-import jdk.test.lib.net.URIBuilder;
+import com.beeico.httpserver.testutil.URIBuilder;
 import org.testng.annotations.Test;
-import robaho.net.httpserver.api.HttpExchange;
-import robaho.net.httpserver.api.HttpHandler;
-import robaho.net.httpserver.api.HttpServer;
+import com.beeico.httpserver.api.HttpExchange;
+import com.beeico.httpserver.api.HttpHandler;
+import com.beeico.httpserver.api.HttpServer;
 
 
 public class ZeroLengthOutputStream
@@ -80,7 +80,7 @@ public class ZeroLengthOutputStream
         LOGGER.setLevel(Level.FINEST);
         LOGGER.addHandler(outHandler);
         InetAddress loopback = InetAddress.getLoopbackAddress();
-        HttpServer httpServer = robaho.net.httpserver.TestServers.create(new InetSocketAddress(loopback, 0), 0);
+        HttpServer httpServer = com.beeico.httpserver.TestServers.create(new InetSocketAddress(loopback, 0), 0);
         httpServer.createContext("/flis/", new MyHandler());
         httpServer.start();
         return httpServer;

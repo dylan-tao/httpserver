@@ -1,0 +1,658 @@
+package com.beeico.httpserver.internal;
+
+import java.io.FilterInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+
+/**
+ * simple buffered input stream with no synchronization. mark/reset are not supported.
+ */
+public class NoSyncBufferedInputStream extends FilterInputStream {
+
+  private static final byte[] EMPTY = new byte[0];
+
+  private final int bufferSize;
+
+  /**
+   * lazily allocated on first fill (connections that never read - e.g.
+   * port probes - never pay for a buffer); null once closed. 16KB default:
+   * large enough that a typical request (headers + small body) is read with
+   * a single fill, small enough for many connections
+   */
+  protected byte[] buf = EMPTY;
+
+  /**
+   * The index one greater than the index of the last valid byte in
+   * the buffer.
+   * This value is always
+   * in the range {@code 0} through {@code buf.length};
+   * elements {@code buf[0]} through {@code buf[count-1]}
+   * contain buffered input data obtained
+   * from the underlying input stream.
+   */
+  protected int count;
+
+  /**
+   * The current position in the buffer. This is the index of the next
+   * byte to be read from the {@code buf} array.
+   * <p>
+   * This value is always in the range {@code 0}
+   * through {@code count}. If it is less
+   * than {@code count}, then {@code buf[pos]}
+   * is the next byte to be supplied as input;
+   * if it is equal to {@code count}, then
+   * the next {@code read} or {@code skip}
+   * operation will require more bytes to be
+   * read from the contained input stream.
+   * @see java.io.BufferedInputStream#buf
+   */
+  protected int pos;
+
+  /**
+   * invoked right before the underlying (potentially blocking) socket
+   * read in fill(): lets the connection flush deferred response bytes
+   * before it waits for more input, so a response is never stuck in the
+   * output buffer behind a partially-received request
+   */
+  private Runnable preReadFlush;
+
+  public void setPreReadFlush(Runnable r) { this.preReadFlush = r; }
+
+  /**
+   * true when pipelined request bytes are already buffered and waiting:
+   * response completion can defer its flush (the whole batch flushes
+   * once, when the input drains or right before the next blocking read)
+   */
+  public boolean hasBufferedInput() {
+    return pos < count;
+  }
+
+  /**
+   * Check to make sure that underlying input stream has not been
+   * nulled out due to close; if not return it;
+   */
+  private InputStream getInIfOpen() throws IOException {
+    InputStream input = in;
+    if (input == null)
+      throw new IOException("Stream closed");
+    return input;
+  }
+
+  /**
+   * Throws IOException if the stream is closed (buf is null).
+   */
+  private void ensureOpen() throws IOException {
+    if (buf == null) {
+      throw new IOException("Stream closed");
+    }
+  }
+
+  /**
+   * Throws IOException if the stream is closed (buf is null).
+   */
+  private byte[] getBufIfOpen() throws IOException {
+    if (buf == null) {
+      throw new IOException("Stream closed");
+    }
+    return buf;
+  }
+
+  public NoSyncBufferedInputStream(InputStream in) {
+    this(in, 16384);
+  }
+
+  public NoSyncBufferedInputStream(InputStream in, int size) {
+    if (size <= 0) {
+      throw new IllegalArgumentException("buffer size " + size);
+    }
+    super(in);
+    this.bufferSize = size;
+  }
+
+  /**
+   * set by the idle cleaner to request a shrink of the read buffer ON THE
+   * READER THREAD. the h2 reader never passes a request boundary (it
+   * parks inside processFrames for the connection's lifetime), so the
+   * h1-only shrinkForNextRequest() safe point never runs for it and the
+   * 16KB read buffer stayed resident on every idle h2 connection. the
+   * cleaner only sets this FLAG (one volatile store); the swap itself
+   * happens in fill(), the one point where the reader thread is between
+   * buffers (pos/count already reset by fill's drained contract, no
+   * other read in flight) - the byte[] field store publishes the swap
+   * atomically. functionally safe for h2: full-frame bodies bypass this
+   * buffer (the len >= bufferSize direct-read path), it only stages
+   * 9-byte frame headers, and traffic resumes through fill()'s
+   * small-buffer reallocation (then growBuffer on demand)
+   */
+  private volatile boolean shrinkRequested;
+
+  /**
+   * the idle cleaner's OUTPUT-side shrink request (re-audit N3): consumed by
+   * this stream's owning connection at the fill() safe point below - the
+   * h1 request boundary never reached a parked idle connection, and letting
+   * the flag bypass the boundary's QUIET threshold churned every
+   * low-frequency poller. volatile: written by the cleaner thread, consumed
+   * on the reader thread before the blocking read
+   */
+  private volatile boolean outputShrinkRequested;
+
+  /** cleaner thread: request the fill() safe-point shrink (see above) */
+  public void requestInputShrink() {
+    shrinkRequested = true;
+  }
+
+  /** cleaner thread: request the owning connection's output shrink at the fill() safe point */
+  public void requestOutputShrink() {
+    outputShrinkRequested = true;
+  }
+
+  /** the connection's output-shrink hook, executed at the fill() safe point; null = no connection attached */
+  public Runnable outputShrinkHook;
+
+  /**
+   * true while the reader is parked mid-line: bytes of an unterminated
+   * line (request line or header line) have been consumed from the stream
+   * buffer into {@link #lineBuf} but no LF has arrived yet. volatile:
+   * written only by the reader thread inside readLine, read by the stop()
+   * thread through the connection's busy check - a stop() that ignores it
+   * abandons the half-received request at the sweep (the E2 audit
+   * finding: stop(5) returned in 9ms while a connection sat on
+   * "GET / HTT"). NOT consulted by the idle cleaner: a slowloris
+   * connection must still be reclaimed by the 30s idle interval
+   */
+  private volatile boolean partialLine;
+
+  /** true when a readLine consumed bytes of a still-unterminated line */
+  public boolean hasPartialLine() {
+    return partialLine;
+  }
+
+  /** clear the partial-line mark (line complete, EOF, or stream reset) */
+  private void clearPartialLine() {
+    partialLine = false;
+  }
+
+  /**
+   * Fills the buffer with more data.
+   * This method also assumes that all data has been read in,
+   * hence pos > count.
+   */
+  private void fill() throws IOException {
+    pos = 0;
+    count = 0;
+    byte[] buffer = getBufIfOpen();
+    if (buffer.length == 0) {
+      // start small: a typical request (headers + small body) is
+      // served from one 2KB fill, and the small buffer persists
+      // across requests - small-request traffic pays ZERO per-request
+      // buffer allocation. big requests grow on demand (growBuffer).
+      // the old eager 16KB grow cost 18KB of churn per request
+      buffer = new byte[IDLE_READ_BUFFER_SIZE];
+      buf = buffer;
+    } else if (shrinkRequested) {
+      // the idle cleaner asked for a shrink (requestInputShrink). fill
+      // runs on the reader thread with the buffer drained (pos >= count
+      // is this method's contract), so swapping the buffer HERE is the
+      // same safe-point argument shrinkForNextRequest() makes at the h1
+      // request boundary - no other read can be in flight. the new
+      // buffer must be the SMALL one (not EMPTY): the read at the
+      // bottom of this method needs a slot to land bytes in. one-shot:
+      // the flag clears whether or not the buffer was already small
+      shrinkRequested = false;
+      if (buffer.length > IDLE_READ_BUFFER_SIZE) {
+        buffer = new byte[IDLE_READ_BUFFER_SIZE];
+        buf = buffer;
+      }
+    }
+    Runnable flushHook = preReadFlush;
+    if (flushHook != null) {
+      // the read below may block: push any deferred response bytes
+      // out first (a no-op when the output buffer is empty)
+      flushHook.run();
+    }
+    // the cleaner's output-shrink request lands here (re-audit N3): fill
+    // is the same reader-thread safe point as the input shrink above -
+    // no request processing is in flight (pos >= count), so the h1
+    // output buffers are the VT's alone. one-shot; the parked-idle case
+    // consumes it on the next fill (a keep-alive ping or real data
+    // wakes the reader), and a truly silent connection dies at the idle
+    // close which releases everything anyway
+    if (outputShrinkRequested) {
+      outputShrinkRequested = false;
+      Runnable hook = outputShrinkHook;
+      if (hook != null) {
+        hook.run();
+      }
+    }
+    int n = getInIfOpen().read(buffer);
+    if (n > 0)
+      count = n;
+  }
+
+  /**
+   * small buffer used between requests: the reader thread swaps the 16KB
+   * read buffer down to this size after each request completes (before
+   * blocking on the socket for the next one), and fill() grows it back to
+   * the full bufferSize on demand when a request actually needs it
+   */
+  private static final int IDLE_READ_BUFFER_SIZE = 2048;
+
+  /**
+   * request bodies larger than this grow the read buffer from the small
+   * idle size to the full bufferSize, so bulk body reads are 16KB, not
+   * 2KB. related to IDLE_READ_BUFFER_SIZE (grow trigger) and bufferSize
+   * (grow target)
+   */
+  public static final int GROW_BODY_THRESHOLD = 8192;
+
+  /**
+   * Shrink the read buffer and line buffer for an idle connection. called
+   * by the READER thread (the same thread that owns the buffer) after a
+   * request completes and before blocking on the socket for the next one -
+   * this is the safe point: no fill() is in progress, so there is no race.
+   * the next fill() grows the buffer back to the full size on demand.
+   */
+  public void shrinkForNextRequest() {
+    // buf is null once closed: the run loop checks !connection.closed
+    // then calls this, but the cleaner/stop sweep can close in between
+    if (buf == null) {
+      return;
+    }
+    if (pos >= count && buf.length > IDLE_READ_BUFFER_SIZE) {
+      // drop the BIG buffer without allocating: the next fill
+      // allocates the small buffer on demand. the small buffer is
+      // never dropped here - it persists across requests, which is
+      // what makes small-request traffic allocation-free
+      buf = EMPTY;
+    }
+    if (lineBuf != null && lineBuf.length > 256) {
+      lineBuf = null;
+    }
+  }
+
+  /**
+   * grow the read buffer to the full size: called when a large request is
+   * detected (a line spanning the small buffer, a declared large body, or
+   * an h2 upgrade) so bulk reads are not stuck at the small idle size.
+   * preserves any unconsumed buffered bytes
+   */
+  public void growBuffer() {
+    growBufferTo(bufferSize);
+  }
+
+  /**
+   * grow the read buffer to at least {@code needed}, rounded up to a power
+   * of two and clamped to bufferSize. preserves unconsumed bytes; no-op
+   * when the current buffer is already large enough.
+   */
+  public void growBufferTo(int needed) {
+    byte[] b = buf;
+    if (b == null || needed <= b.length) {
+      return;
+    }
+    long want = Math.max(needed, (long) IDLE_READ_BUFFER_SIZE * 2);
+    int target = (int) Math.min(bufferSize, 1L << (64 - Long.numberOfLeadingZeros(want - 1)));
+    if (target <= b.length) {
+      return;
+    }
+    byte[] grown = new byte[target];
+    int buffered = count - pos;
+    if (buffered > 0) {
+      System.arraycopy(b, pos, grown, 0, buffered);
+    }
+    pos = 0;
+    count = buffered;
+    buf = grown;
+  }
+
+  /**
+   * reusable line buffer for {@link #readLine}: grown on demand. shrunk at
+   * the start of each read when a previous long line grew it past 8KB, so
+   * one huge line does not pin that memory for the connection's lifetime
+   */
+  private byte[] lineBuf;
+
+  /**
+   * the direct view handed out by the last readLine when the whole line
+   * was already buffered (zero-copy fast path); null when the result
+   * lives in {@link #lineBuf} instead. cleared at the start of every
+   * readLine, so a stale view is never observable
+   */
+  private byte[] viewBuf;
+
+  private int viewOffset;
+
+  /**
+   * Bulk line read for the request/header parsers: consumes bytes up to and
+   * including the next LF. when the ENTIRE line is already buffered (the
+   * common case - request lines and headers arrive far below the buffer
+   * size), the result is a direct zero-copy view into the stream buffer;
+   * only a line spanning a buffer boundary is accumulated into the
+   * reusable internal buffer. one scan per line, zero or one arraycopy.
+   * Returns the line length (excluding the LF), or -1 at EOF (partial line
+   * content at EOF is discarded, matching the old per-byte readers which
+   * cleared their builder). CR bytes are copied verbatim: the request-line
+   * and header parsers apply different CR rules. Throws IOException when
+   * the line exceeds {@code maxLen}.
+   */
+  public int readLine(int maxLen) throws IOException {
+    if (lineBuf == null) {
+      lineBuf = new byte[256];
+    } else if (lineBuf.length > 8192) {
+      lineBuf = new byte[8192];
+    }
+    viewBuf = null;
+    viewOffset = 0;
+    int lineLen = 0;
+    while (true) {
+      byte[] b = getBufIfOpen();
+      int lf = -1;
+      for (int i = pos; i < count; i++) {
+        if (b[i] == '\n') {
+          lf = i;
+          break;
+        }
+      }
+      // zero-copy fast path: the whole line (and its LF) sit in the
+      // stream buffer - hand out a view instead of copying. valid
+      // until the next readLine on this stream, exactly like the
+      // accumulated buffer
+      if (lf >= 0 && lineLen == 0) {
+        int len = lf - pos;
+        if (len > maxLen) {
+          clearPartialLine();
+          throw new IOException("line too long (limit " + maxLen + " bytes)");
+        }
+        viewBuf = b;
+        viewOffset = pos;
+        pos = lf + 1;
+        clearPartialLine();
+        return len;
+      }
+      int chunkEnd = lf >= 0 ? lf : count;
+      int avail = chunkEnd - pos;
+      if (avail > 0) {
+        if (lineLen + avail > maxLen) {
+          clearPartialLine();
+          throw new IOException("line too long (limit " + maxLen + " bytes)");
+        }
+        if (lineBuf.length < lineLen + avail) {
+          lineBuf = java.util.Arrays.copyOf(lineBuf, Math.max(lineBuf.length * 2, lineLen + avail));
+        }
+        System.arraycopy(b, pos, lineBuf, lineLen, avail);
+        lineLen += avail;
+        pos = chunkEnd;
+      }
+      if (lf >= 0) {
+        pos = lf + 1;
+        clearPartialLine();
+        return lineLen;
+      }
+      // no LF yet and line bytes are already consumed from the stream
+      // buffer: mark the connection as mid-line BEFORE the blocking
+      // fill below - stop(delay)'s busy check must see this state the
+      // moment the reader parks (the E2 audit finding: the request-line
+      // read window between endRequest() and beginRequest() was invisible
+      // to stop(), which returned immediately and abandoned the
+      // half-received request). cleared on line completion, EOF, and the
+      // too-long exception. zero-cost when lines complete on the first
+      // fill (the common case: the flag store never executes)
+      if (lineLen > 0) {
+        partialLine = true;
+      }
+      // no LF buffered. if part of a line is already accumulated the
+      // line spans the whole small buffer (a long request line or
+      // header): switch to the full size. lineLen == 0 means the
+      // buffer is simply drained (e.g. waiting for the next request)
+      // - the small buffer is correct there, growing would restore the
+      // per-request 16KB churn this scheme exists to remove
+      if (lineLen > 0 && getBufIfOpen().length < bufferSize) {
+        growBuffer();
+      }
+      try {
+        fill();
+      } catch (IOException e) {
+        // the connection is failing: the partial-line mark would leak a
+        // busy signal on a dying connection (the re-audit's opt note)
+        clearPartialLine();
+        throw e;
+      }
+      if (count <= 0) {
+        clearPartialLine();
+        return -1;
+      }
+    }
+  }
+
+  /**
+   * the buffer holding the last readLine result; valid until the next
+   * readLine call on this stream. may be the stream buffer itself (a
+   * zero-copy view) - combine with {@link #lineBufferOffset()}
+   */
+  public byte[] lineBuffer() {
+    return viewBuf != null ? viewBuf : lineBuf;
+  }
+
+  /**
+   * the start offset of the last readLine result within the array
+   * returned by {@link #lineBuffer()}: 0 when the result was accumulated
+   * into the internal buffer, the view start otherwise
+   */
+  public int lineBufferOffset() {
+    return viewOffset;
+  }
+
+  /**
+   * mark/reset are not supported: the buffer is swapped and shrunk by the
+   * connection lifecycle, so a saved mark position is meaningless
+   */
+  @Override
+  public boolean markSupported() {
+    return false;
+  }
+
+  @Override
+  public void mark(int readlimit) {}
+
+  @Override
+  public void reset() throws IOException {
+    throw new IOException("mark/reset not supported");
+  }
+
+  /**
+   * See
+   * the general contract of the {@code read}
+   * method of {@code InputStream}.
+   * @return the next byte of data, or {@code -1} if the end of the
+   *         stream is reached.
+   * @throws IOException if this input stream has been closed by
+   *           invoking its {@link #close()} method,
+   *           or an I/O error occurs.
+   * @see java.io.FilterInputStream#in
+   */
+  @Override
+  public int read() throws IOException {
+    if (pos >= count) {
+      fill();
+      if (pos >= count)
+        return -1;
+    }
+    return getBufIfOpen()[pos++] & 0xff;
+  }
+
+  /**
+   * Read bytes into a portion of an array, reading from the underlying
+   * stream at most once if necessary.
+   */
+  private int read1(byte[] b, int off, int len) throws IOException {
+    int avail = count - pos;
+    if (avail <= 0) {
+      // compare against the configured size, not buf.length: the buffer
+      // is allocated lazily and may still be empty here
+      if (len >= bufferSize) {
+        // this direct read can block exactly like fill()'s: run the
+        // pre-read flush hook here too. without it, a handler body
+        // read with a large buffer (readAllBytes) bypassed the hook,
+        // so a deferred pipelined response could sit in the output
+        // buffer behind a partially-received body forever
+        Runnable flushHook = preReadFlush;
+        if (flushHook != null) {
+          flushHook.run();
+        }
+        return getInIfOpen().read(b, off, len);
+      }
+      fill();
+      avail = count - pos;
+      if (avail <= 0)
+        return -1;
+    }
+    int cnt = (avail < len) ? avail : len;
+    System.arraycopy(getBufIfOpen(), pos, b, off, cnt);
+    pos += cnt;
+    return cnt;
+  }
+
+  /**
+   * Reads bytes from this byte-input stream into the specified byte array,
+   * starting at the given offset.
+   * <p> This method implements the general contract of the corresponding
+   * {@link InputStream#read(byte[], int, int) read} method of
+   * the {@link InputStream} class. As an additional
+   * convenience, it attempts to read as many bytes as possible by repeatedly
+   * invoking the {@code read} method of the underlying stream. This
+   * iterated {@code read} continues until one of the following
+   * conditions becomes true: <ul>
+   * <li> The specified number of bytes have been read,
+   * <li> The {@code read} method of the underlying stream returns
+   * {@code -1}, indicating end-of-file, or
+   * <li> The {@code available} method of the underlying stream
+   * returns zero, indicating that further input requests would block.
+   * </ul> If the first {@code read} on the underlying stream returns
+   * {@code -1} to indicate end-of-file then this method returns
+   * {@code -1}. Otherwise, this method returns the number of bytes
+   * actually read.
+   * <p> Subclasses of this class are encouraged, but not required, to
+   * attempt to read as many bytes as possible in the same fashion.
+   * @param b destination buffer.
+   * @param off offset at which to start storing bytes.
+   * @param len maximum number of bytes to read.
+   * @return the number of bytes read, or {@code -1} if the end of
+   *         the stream has been reached.
+   * @throws IOException if this input stream has been closed by
+   *           invoking its {@link #close()} method,
+   *           or an I/O error occurs.
+   * @throws IndexOutOfBoundsException {@inheritDoc}
+   */
+  @Override
+  public int read(byte[] b, int off, int len) throws IOException {
+    ensureOpen();
+    if ((off | len | (off + len) | (b.length - (off + len))) < 0) {
+      throw new IndexOutOfBoundsException();
+    } else if (len == 0) {
+      return 0;
+    }
+
+    int n = 0;
+    for (;;) {
+      int nread = read1(b, off + n, len - n);
+      if (nread <= 0)
+        return (n == 0) ? nread : n;
+      n += nread;
+      if (n >= len)
+        return n;
+      // if not closed but no bytes available, return
+      InputStream input = in;
+      if (input != null && input.available() <= 0)
+        return n;
+    }
+  }
+
+  /**
+   * See the general contract of the {@code skip}
+   * method of {@code InputStream}.
+   * @throws IOException if this input stream has been closed by
+   *           invoking its {@link #close()} method,
+   *           {@code in.skip(n)} throws an IOException,
+   *           or an I/O error occurs.
+   */
+  @Override
+  public long skip(long n) throws IOException {
+    ensureOpen();
+    if (n <= 0) {
+      return 0;
+    }
+    long avail = count - pos;
+
+    if (avail <= 0) {
+      // If no mark position set then don't keep in buffer
+      return getInIfOpen().skip(n);
+    }
+
+    long skipped = (avail < n) ? avail : n;
+    pos += (int) skipped;
+    return skipped;
+  }
+
+  /**
+   * Returns an estimate of the number of bytes that can be read (or
+   * skipped over) from this input stream without blocking by the next
+   * invocation of a method for this input stream. The next invocation might be
+   * the same thread or another thread. A single read or skip of this
+   * many bytes will not block, but may read or skip fewer bytes.
+   * <p>
+   * @return an estimate of the number of bytes that can be read (or skipped
+   *         over) from this input stream without blocking.
+   * @throws IOException if this input stream has been closed by
+   *           invoking its {@link #close()} method,
+   *           or an I/O error occurs.
+   */
+  @Override
+  public int available() throws IOException {
+    if (in == null)
+      throw new IOException("Stream closed");
+    // since it is an estimate, avoid calling underlying stream if the buffer
+    // has some bytes
+    int n = count - pos;
+    if (n > 0)
+      return n;
+    return getInIfOpen().available();
+  }
+
+  /**
+   * Closes this input stream and releases any system resources
+   * associated with the stream.
+   * Once the stream has been closed, further read(), available(), reset(),
+   * or skip() invocations will throw an IOException.
+   * Closing a previously closed stream has no effect.
+   * @throws IOException if an I/O error occurs.
+   */
+  @Override
+  public void close() throws IOException {
+    if (buf != null) {
+      buf = null;
+      super.close();
+    }
+  }
+
+  @Override
+  public long transferTo(OutputStream out) throws IOException {
+    ensureOpen();
+    int avail = count - pos;
+    if (avail > 0) {
+      out.write(buf, pos, avail);
+      pos = count;
+    }
+    long total = avail;
+    while (true) {
+      fill();
+      if (count <= 0) {
+        break;
+      }
+      out.write(buf, 0, count);
+      total += count;
+    }
+    return total;
+  }
+
+}

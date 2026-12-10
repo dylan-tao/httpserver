@@ -1,0 +1,756 @@
+/*
+ * Copyright (c) 2005, 2022, Oracle and/or its affiliates. All rights reserved.
+ * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
+ *
+ * This code is free software; you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License version 2 only, as
+ * published by the Free Software Foundation.  Oracle designates this
+ * particular file as subject to the "Classpath" exception as provided
+ * by Oracle in the LICENSE file that accompanied this code.
+ *
+ * This code is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License
+ * version 2 for more details (a copy is included in the LICENSE file that
+ * accompanied this code).
+ *
+ * You should have received a copy of the GNU General Public License version
+ * 2 along with this work; if not, write to the Free Software Foundation,
+ * Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301 USA.
+ *
+ * Please contact Oracle, 500 Oracle Parkway, Redwood Shores, CA 94065 USA
+ * or visit www.oracle.com if you need additional information or have any
+ * questions.
+ */
+
+package com.beeico.httpserver;
+
+import java.io.FilterInputStream;
+import java.io.FilterOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.lang.System.Logger;
+import java.lang.System.Logger.Level;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.util.concurrent.atomic.AtomicLong;
+import javax.net.ssl.SSLSession;
+import javax.net.ssl.SSLSocket;
+import com.beeico.httpserver.api.ServerConfig;
+import com.beeico.httpserver.internal.NoSyncBufferedInputStream;
+import com.beeico.httpserver.internal.NoSyncBufferedOutputStream;
+
+/**
+ * encapsulates all the connection specific state for a HTTP/S connection
+ * one of these is hung from the selector attachment and is used to locate
+ * everything from that.
+ */
+class HttpConnection implements com.beeico.httpserver.internal.Http2ConnectionHandle {
+
+  private static final Logger logger = System.getLogger("com.beeico.httpserver");
+
+  /** per-owner-thread drain scratch: close paths never share the same byte[] */
+  private static final ThreadLocal<byte[]> DRAIN_SCRATCH = ThreadLocal.withInitial(() -> new byte[8192]);
+
+  HttpContextImpl context;
+
+  /* low level stream that sits directly over channel */
+  NoSyncBufferedInputStream is;
+
+  OutputStream os;
+
+  final Socket socket;
+
+  volatile boolean closed = false;
+
+  volatile long lastActivityTime;
+
+  volatile boolean inRequest;
+
+  /**
+   * reusable response-head assembly buffer: h1 responses are written on
+   * the connection's single VT, so writeHeaders can reuse one scratch
+   * across responses instead of allocating per response. retained up to
+   * HEADER_SCRATCH_RETAIN_LIMIT; larger heads fall back to per-response
+   * allocation so a huge-header application cannot pin memory
+   */
+  byte[] headerScratch;
+
+  /**
+   * capacity hint for the next response header table: learned from the
+   * previous response on this connection so a browser-shaped response
+   * (15+ fields) starts at the right size instead of allocating 16 and
+   * resizing to 32. bounded so a pathological response cannot pin it.
+   */
+  private int responseHeaderCapacityHint = 16;
+
+  private static final int RESPONSE_HEADER_HINT_MIN = 16;
+
+  private static final int RESPONSE_HEADER_HINT_MAX = 128;
+
+  /** single-use-per-response wrapper, reset and reused on the same connection VT */
+  private PlaceholderOutputStream placeholderOutputStream;
+
+  /**
+   * pre-encoded ISO-8859-1 bytes of response header names already
+   * written on this connection: keep-alive connections re-emit the same
+   * names every response (Date, Content-length, handler headers), so
+   * writeHeaderLine's per-char writeAscii loop becomes one arraycopy.
+   * deterministic (writeAscii is a pure function of the String), bounded
+   * at 64 entries, single-threaded (the connection's writer thread, same
+   * ownership as headerScratch), dies with the connection
+   */
+  private com.beeico.httpserver.internal.OpenAddressMap<String, byte[]> headerNameBytes;
+
+  /**
+   * the pre-encoded bytes for a name previously written on this
+   * connection, or null (first emission - cache it after writing)
+   */
+  byte[] cachedHeaderNameBytes(String name) {
+    var m = headerNameBytes;
+    return m == null ? null : m.get(name);
+  }
+
+  /** initial capacity for a response header table on this connection */
+  int nextResponseHeaderCapacity() {
+    return responseHeaderCapacityHint;
+  }
+
+  /** called after a response is finished with its final header count */
+  void observeResponseHeaderCount(int count) {
+    int want = RESPONSE_HEADER_HINT_MIN;
+    while (want < count + 4 && want < RESPONSE_HEADER_HINT_MAX) {
+      want <<= 1;
+    }
+    responseHeaderCapacityHint = Math.min(want, RESPONSE_HEADER_HINT_MAX);
+  }
+
+  /**
+   * intern the just-written slice of the assembly buffer as the name's
+   * encoded form; bounded: a connection emitting pathological unique
+   * names stops interning rather than growing the table
+   */
+  void cacheHeaderNameBytes(String name, byte[] src, int off, int len) {
+    if (len == 0 || name.length() == 0) {
+      return;
+    }
+    var m = headerNameBytes;
+    if (m == null) {
+      m = new com.beeico.httpserver.internal.OpenAddressMap<>(32);
+      headerNameBytes = m;
+    }
+    if (m.size() >= 64) {
+      return;
+    }
+    byte[] copy = new byte[len];
+    System.arraycopy(src, off, copy, 0, len);
+    m.put(name, copy);
+  }
+
+  /**
+   * the connection's shared chunked-staging buffer. lent to ONE chunked
+   * exchange at a time by borrowChunkBuffer(); the chunked body stream
+   * runs on the connection's single writer thread and returns it at
+   * close(). null while lent out - a concurrent (pipelined) chunked
+   * exchange allocates privately instead
+   */
+  private byte[] chunkBuffer;
+
+  /**
+   * borrow the shared chunked-staging buffer, or null if another
+   * exchange currently holds it
+   */
+  byte[] borrowChunkBuffer() {
+    // null while lent out (the holder returns it in close()); a fresh
+    // allocation when no buffer is available means every lend is
+    // exclusive - a pipelined concurrent chunked exchange never shares
+    byte[] b = chunkBuffer;
+    if (b != null) {
+      chunkBuffer = null;
+    } else {
+      b = new byte[ChunkedOutputStream.CHUNK_SIZE + ChunkedOutputStream.OFFSET + 2];
+    }
+    return b;
+  }
+
+  /** return a buffer borrowed via borrowChunkBuffer */
+  void returnChunkBuffer(byte[] b) {
+    chunkBuffer = b;
+  }
+
+  /**
+   * set when the exchange hands the RAW streams to non-request-loop code
+   * (101 upgrade, CONNECT tunnel): reads and writes then come from
+   * different threads, so the pre-read flush hook must stand down - its
+   * unsynchronized flush would race the external writer on this buffer
+   */
+  volatile boolean streamsHandedOff;
+
+  volatile long drainingAt;
+
+  /**
+   * set when the peer declared it will send nothing more (h1
+   * "Connection: close" exchange, fatal parse error): the RST-prevention
+   * drain in close() only exists to empty bytes the peer may STILL send,
+   * so for these connections it is pure latency on a doomed exchange
+   */
+  volatile boolean peerDoneSending;
+
+  /**
+   * the h2 protocol handler for h2c/h2 connections, set when the
+   * connection is upgraded; null for plain h1. lets the idle cleaner
+   * reach the h2 stream buffer pool for shrinking
+   */
+  // volatile: written by the connection's VT after registration into
+  // allConnections; the cleaner (Timer thread) reads it to pick the h2
+  // shrink path - a stale null would route it through the UNSYNCHRONIZED
+  // h1 buffer shrink against concurrent h2 frame writes
+  volatile com.beeico.httpserver.http2.internal.Http2Connection http2Connection;
+
+  /**
+   * requests served on this connection. AtomicLong: increments are
+   * single-writer in practice (the h1 connection VT, or the h2 reader
+   * thread at HEADERS dispatch; an h2c upgrade hands the SAME thread
+   * between the roles), but a volatile long increment is a non-atomic
+   * read-modify-write that SpotBugs rightly flags
+   * (VO_VOLATILE_INCREMENT) and the saving was nanoseconds per request -
+   * the RMW stays (a volatile-long downgrade was attempted and reverted
+   * by the static gate)
+   */
+  final AtomicLong requestCount = new AtomicLong();
+
+  /**
+   * cached connection endpoints; a socket's peer and local addresses
+   * never change over its lifetime
+   */
+  private volatile InetSocketAddress remoteAddress;
+
+  private volatile InetSocketAddress localAddress;
+
+  @Override
+  public long requestCount() {
+    return requestCount.get();
+  }
+
+  @Override
+  public void incrementRequestCount() {
+    requestCount.incrementAndGet();
+  }
+
+  private final String connectionId;
+
+  @Override
+  public boolean isClosed() { return closed; }
+
+  HttpConnection(Socket socket) throws IOException {
+    this.socket = socket;
+    this.is =
+        new NoSyncBufferedInputStream(new ActivityTrackingInputStream(socket.getInputStream()), ServerConfig.bufferSize());
+    // configured size + 64: a full 16KB h2 DATA frame plus its 9-byte
+    // frame header accumulate and flush as ONE write/packet. with a plain
+    // 16KB buffer the payload bypasses the buffer and the header is
+    // flushed as a separate 9-byte syscall (and, with TCP_NODELAY on, a
+    // separate packet) per frame
+    this.os = new NoSyncBufferedOutputStream(new ActivityTrackingOutputStream(socket.getOutputStream()),
+        ServerConfig.bufferSize() + 64);
+    // writev fast path: on a plain (non-TLS) channel-backed socket, a body
+    // chunk that bypasses the buffer coalesces with the pending response
+    // head in ONE gathering write instead of flush+write. TLS ciphertext
+    // must keep flowing through the SSLSocket; h2 frames are never larger
+    // than the buffer so the path stays dormant there
+    if (!(socket instanceof SSLSocket) && socket.getChannel() != null) {
+      // stamp the writev traffic on the activity clock like buffered writes
+      ((NoSyncBufferedOutputStream) this.os).setGatherTarget(com.beeico.httpserver.internal.GatheringByteChannelSlice
+          .of(socket.getChannel(), () -> lastActivityTime = System.currentTimeMillis()));
+    }
+    // flush deferred response bytes right before a blocking input read:
+    // a response deferred because pipelined requests were waiting can
+    // never get stuck behind a partially-received request. skipped for
+    // h2 connections - their frame writes come from handler threads and
+    // would race this reader-thread flush on the shared output buffer
+    // (h2 flushes under the connection lock instead)
+    this.is.setPreReadFlush(() -> {
+      if (http2Connection == null && !streamsHandedOff) {
+        try {
+          os.flush();
+        } catch (IOException e) {
+          throw new java.io.UncheckedIOException(e);
+        }
+      }
+    });
+    // the cleaner's output-shrink request executes here (re-audit N3):
+    // fill()'s pre-read safe point runs on this connection's own VT (the
+    // guard mirrors the cleaner's h1 branch - h2 shrinks directly under
+    // its own locks). see requestOutputShrink
+    this.is.outputShrinkHook = () -> {
+      if (http2Connection == null && !streamsHandedOff) {
+        shrinkBuffers();
+      }
+    };
+    connectionId = "[" + socket.getLocalPort() + "." + socket.getPort() + "]";
+  }
+
+  // ---- lifecycle semantics (the encapsulation seam) -------------------------
+  // these wrap the volatile state that OTHER classes used to write
+  // directly (ServerImpl: inRequest x6 + http2Connection; ExchangeImpl:
+  // streamsHandedOff/peerDoneSending/headerScratch; LeftOverInputStream:
+  // drainingAt). the fields stay package-visible for the cleaner's reads
+  // (busy checks) but every WRITE now goes through a method with a name.
+
+  /** mark this connection as mid-request (request-parse/handle window). */
+  void beginRequest() {
+    inRequest = true;
+  }
+
+  /** clear the mid-request mark (response sent or connection parking). */
+  void endRequest() {
+    inRequest = false;
+  }
+
+  /**
+   * attach the h2 protocol handler at the h2c/ALPN upgrade: the connection
+   * switches from the h1 request loop to h2 frame processing. volatile
+   * publish semantics unchanged (written by the connection VT before
+   * registration into allConnections; the cleaner reads it to pick the h2
+   * shrink path)
+   */
+  void attachHttp2(com.beeico.httpserver.http2.internal.Http2Connection http2) {
+    http2Connection = http2;
+  }
+
+  /**
+   * raw streams handed to non-request-loop code (101 upgrade / CONNECT
+   * tunnel): the pre-read flush hook must stand down - its unsynchronized
+   * flush would race the external writer
+   */
+  void handOffStreams() {
+    streamsHandedOff = true;
+  }
+
+  /**
+   * the peer declared it will send nothing more: the RST-prevention drain
+   * in close() is pure latency for this connection
+   */
+  void peerIsDoneSending() {
+    peerDoneSending = true;
+  }
+
+  /**
+   * true when a partially received (unterminated) request or header line is
+   * pending: in-flight parse work for stop(delay)'s busy check only, NOT the
+   * idle cleaner's - a slowloris partial line must stay reclaimable by the
+   * idle interval, only stop() must wait out its delay for it
+   */
+  boolean hasPartialLine() {
+    return is.hasPartialLine();
+  }
+
+  /**
+   * the h1 parse state (header table + line builders), handed to each
+   * Request. moved from Request's static ThreadLocals (audit 3.3): the
+   * ThreadLocals died only with the parked VT, so the idle cleaner could
+   * never reclaim them (~430B per idle connection). null while shrunk -
+   * re-created on demand at the next request
+   */
+  private Request.ParseBuffers parseBuffers;
+
+  /** the connection's parse buffers, lazily (re-)created */
+  Request.ParseBuffers parseBuffers() {
+    var b = parseBuffers;
+    if (b == null) {
+      b = new Request.ParseBuffers();
+      parseBuffers = b;
+    }
+    return b;
+  }
+
+  /** start the close-drain window (peer asked to close). */
+  void markDraining() {
+    drainingAt = System.currentTimeMillis();
+  }
+
+  /**
+   * the idle cleaner's h1 shrink request (re-audit N3): rides the input
+   * stream's shrink-request flag - fill() consumes it at its pre-read safe
+   * point (the M2 requestInputShrink mechanism) together with the input
+   * shrink. the connection's own VT executes the output-side shrink there
+   * (its unlocked buf/count swap from the cleaner raced the VT's writes,
+   * and consuming the old boundary flag never reached a parked idle
+   * connection while churning every low-frequency poller past the QUIET
+   * threshold)
+   */
+  void requestOutputShrink() {
+    is.requestOutputShrink();
+  }
+
+  /** clear the close-drain window (drain completed). */
+  void clearDraining() {
+    drainingAt = 0;
+  }
+
+  /**
+   * publish the response-head scratch for the next response on this
+   * connection's single writer VT
+   */
+  void setHeaderScratch(byte[] head) { headerScratch = head; }
+
+  /** borrow a reset response-body placeholder (single writer per connection) */
+  PlaceholderOutputStream borrowPlaceholder() {
+    PlaceholderOutputStream p = placeholderOutputStream;
+    if (p == null) {
+      return new PlaceholderOutputStream(null);
+    }
+    placeholderOutputStream = null;
+    p.setWrappedStream(null);
+    return p;
+  }
+
+  /** return a closed placeholder for the next response on this connection */
+  void returnPlaceholder(PlaceholderOutputStream p) {
+    if (p != null) {
+      // keep wrapped as-is until borrow(): a handler that writes after
+      // close still hits the closed stream instead of the next response
+      placeholderOutputStream = p;
+    }
+  }
+
+  /**
+   * true when pipelined request bytes are already buffered and waiting:
+   * lets response completion defer its flush so a pipelined batch
+   * coalesces into one socket write instead of one per response
+   */
+  boolean hasBufferedInput() {
+    return is.hasBufferedInput();
+  }
+
+  public void debug() {
+    logger.log(Level.INFO, this + ", inRequest " + inRequest + ", request count " + requestCount.get());
+  }
+
+  @Override
+  public SSLSession getSSLSession() { return (socket instanceof SSLSocket ssl) ? ssl.getSession() : null; }
+
+  @Override
+  public long lastActivityTime() {
+    return lastActivityTime;
+  }
+
+  @Override
+  public void setLastActivityTime(long t) { lastActivityTime = t; }
+
+  @Override
+  public boolean isSSL() { return socket instanceof SSLSocket; }
+
+  @Override
+  public String toString() {
+    return connectionId;
+  }
+
+  @Override
+  public InetSocketAddress getRemoteAddress() {
+    // per-connection addresses are immutable: cache them instead of
+    // allocating two InetSocketAddress objects on every exchange's
+    // getRemoteAddress()/getLocalAddress() calls
+    if (remoteAddress == null) {
+      remoteAddress = (InetSocketAddress) socket.getRemoteSocketAddress();
+    }
+    return remoteAddress;
+  }
+
+  @Override
+  public InetSocketAddress getLocalAddress() {
+    if (localAddress == null) {
+      localAddress = (InetSocketAddress) socket.getLocalSocketAddress();
+    }
+    return localAddress;
+  }
+
+  void setContext(HttpContextImpl ctx) { context = ctx; }
+
+  Socket getSocket() { return socket; }
+
+  /**
+   * the socket's channel for the sendfile fast path
+   * ({@link SendfileResponse}): FileChannel.transferTo writes the body
+   * straight to it, bypassing the buffered output. null when the socket is
+   * TLS-wrapped (the ciphertext must go through the SSLSocket) or not
+   * channel-backed (never, with this server's channel-backed accept)
+   */
+  java.nio.channels.WritableByteChannel sendfileChannel() {
+    if (socket instanceof SSLSocket) {
+      return null;
+    }
+    return socket.getChannel();
+  }
+
+  /**
+   * guards the close transition. a ReentrantLock rather than a
+   * synchronized monitor - historically because close() flushes and
+   * closes streams (blocking IO) while holding it, which pinned a
+   * virtual thread's carrier under JEP 444; JDK 24 (JEP 491) removed
+   * that pinning, so this is now a plain style choice
+   */
+  private final java.util.concurrent.locks.ReentrantLock closeLock = new java.util.concurrent.locks.ReentrantLock();
+
+  void close() {
+    close(true);
+  }
+
+  /**
+   * close the connection.
+   * @param flushResponse true from the connection's own thread: deliver a
+   *          pending coalesced response (the pipelining optimization defers its
+   *          flush until here). false from the cleaner/stop threads: a stalled
+   *          peer's full kernel send buffer must not block connection management
+   *          on the shared Timer thread - the response is doomed anyway
+   */
+  void close(boolean flushResponse) {
+    closeLock.lock();
+    try {
+      if (closed) {
+        return;
+      }
+      closed = true;
+
+      if (requestCount.get() == 0) {
+        // a client probing the port (connect + close) lands here - debug,
+        // not a warning, or TCP health checks flood the log
+        if (logger.isLoggable(Level.DEBUG)) {
+          logger.log(Level.DEBUG, () -> "closing connection: remote " + socket.getRemoteSocketAddress() + " with 0 requests");
+        }
+      } else if (logger.isLoggable(Level.TRACE)) {
+        logger.log(Level.TRACE, () -> "closing connection: remote " + socket.getRemoteSocketAddress());
+      }
+
+      if (socket.isClosed()) {
+        return;
+      }
+
+      var h2 = http2Connection;
+
+      // 1. FLUSH BEFORE is.close(): is.close() closes the socket, and
+      // the old order let the flush throw SocketException with the
+      // response still buffered - silently discarded. the fuzzer
+      // and the JDK differential both caught this: a pipelined
+      // request after Connection: close received 0 bytes
+      if (flushResponse) {
+        try {
+          if (h2 == null) {
+            os.flush();
+          } else if (h2.tryLock()) {
+            try {
+              os.flush();
+            } finally {
+              h2.unlock();
+            }
+          } // else: a stalled frame write holds the lock; skip
+        } catch (IOException e) {
+          logger.log(Level.TRACE, "error flushing output stream", e);
+        }
+      }
+
+      // 2. consume whatever the peer already sent so the kernel
+      // receive queue is empty at close: closing with unread data
+      // makes TCP send RST instead of FIN, and the RST purges the
+      // client's receive queue - erasing a response it was
+      // entitled to read (RFC 9112 9.6).
+      // HARD wall-clock deadline (the SoTimeout alone only bounds a
+      // read when NO data arrives - a peer trickling 1 byte per
+      // interval kept the loop returning forever, pinning the
+      // closing thread while it holds closeLock: stop() and the
+      // cleaner parked behind it). short per-read timeout so a
+      // quiet peer costs at most one 50ms wait; plain sockets skip
+      // entirely when nothing is pending.
+      // OWNING THREAD ONLY: for SSL sockets AppInputStream.read takes
+      // an UNTIMED readLock that the connection's own VT holds while
+      // parked on the next keep-alive request - a management-thread
+      // drain blocks on that lock BEFORE any SoTimeout applies and
+      // wedges the single cleaner Timer (or stop()) server-wide.
+      // the JDK's own deplete() uses tryLock for exactly this.
+      // management closes accept the residual RST risk instead
+      try {
+        boolean ssl = socket instanceof javax.net.ssl.SSLSocket;
+        boolean owningThread = flushResponse;
+        // peerDoneSending: the peer's request carried h1
+        // "Connection: close" (or was fatally malformed and answered
+        // with 400+close) - it promised to send nothing further, so
+        // there is nothing the drain protects. skipping avoids the
+        // up-to-250ms wait on every close-mode connection (bench and
+        // health-check churn), including the SSL always-drain branch
+        if (owningThread && !peerDoneSending && (ssl || socket.getInputStream().available() > 0)) {
+          long drainDeadline = System.currentTimeMillis() + 250;
+          socket.setSoTimeout(50);
+          var raw = socket.getInputStream();
+          byte[] scratch = DRAIN_SCRATCH.get();
+          while (raw.read(scratch) != -1) {
+            if (System.currentTimeMillis() >= drainDeadline) {
+              break;
+            }
+          }
+        }
+      } catch (IOException ignored) {}
+
+      // 3. close everything
+      try {
+        is.close();
+      } catch (IOException e) {
+        logger.log(Level.TRACE, "error closing input stream", e);
+      }
+      if (h2 == null && flushResponse) {
+        // h1 only, and only from the owning thread: os.close()
+        // flushes any residue, which can block on a stalled peer -
+        // acceptable on the connection's own thread, never on the
+        // cleaner Timer. h2 skips os.close() entirely: its
+        // flushBuffer without the connection lock tears frames
+        try {
+          os.close();
+        } catch (IOException e) {
+          logger.log(Level.TRACE, "error closing output stream", e);
+        }
+      }
+      try {
+        socket.close();
+      } catch (IOException e) {
+        logger.log(Level.TRACE, "error closing socket", e);
+      }
+    } finally {
+      closeLock.unlock();
+    }
+  }
+
+  InputStream getInputStream() { return is; }
+
+  OutputStream getOutputStream() { return os; }
+
+  /**
+   * Shrink the internal buffers for an idle connection: the 16KB output
+   * buffer and (for h2) the pooled stream buffers are released. the next
+   * write/stream re-allocates on demand. only call when the connection
+   * is idle (not in a request) and no write is in progress.
+   */
+  void shrinkBuffers() {
+    // the h1 parse state: h1-only, but an h2c connection may have parsed
+    // h1 requests before the upgrade, so drop it on both branches
+    parseBuffers = null;
+    if (http2Connection != null) {
+      // h2 frame writes go through this connection's output buffer from
+      // handler threads under the h2 connection lock: shrink it while
+      // holding that lock, or the buf swap races a concurrent write
+      http2Connection.shrinkConnectionOutputBuffer();
+      http2Connection.shrinkBuffers();
+      // the response-head encode scratch (peak-capacity retention was the
+      // W11/M5 idle-memory blind spot: nothing else ever shrank it)
+      http2Connection.shrinkHeaderBlockScratch();
+      // an h2c connection may have served h1 responses before the
+      // upgrade: the head-assembly scratch is only touched by this
+      // connection's single VT, so it is releasable on the h2 branch
+      // too (ALPN h2 never allocates it - the null store is free)
+      headerScratch = null;
+      // the h2 reader parks inside processFrames and never passes the
+      // h1 request-boundary safe point, so the 16KB input buffer
+      // cannot be swapped here: only REQUEST the shrink - the reader
+      // performs it at its next fill() (the ping keepalive wakes it
+      // within ~1s; with pings disabled the buffer survives until the
+      // 30s idle close)
+      is.requestInputShrink();
+    } else if (os instanceof NoSyncBufferedOutputStream nos) {
+      // FULL idle release: drop even the small staging buffer. the
+      // request-boundary path keeps 2-8KB buffers so a keep-alive
+      // connection does not re-allocate on every response
+      nos.releaseBuffer();
+      // the response-head assembly scratch: only touched by this
+      // connection's single VT during request processing, so it is
+      // safe to release here (same argument as the output buffer)
+      headerScratch = null;
+      // the chunked-staging buffer is only held while lent out to a
+      // chunked exchange (the holder returns it at close), and the
+      // name-encoding table is single-VT like the scratch: both are
+      // idle here and re-allocate on demand on the next response
+      chunkBuffer = null;
+      headerNameBytes = null;
+    }
+  }
+
+  /**
+   * request-boundary shrink of ONLY the output staging buffer. unlike
+   * shrinkBuffers() this keeps headerScratch / headerNameBytes /
+   * chunkBuffer: dropping those on every request would defeat the
+   * pre-encoded header-name cache and force re-encoding the same names.
+   * the staged buffer itself is retained up to 8KB (only oversized ones
+   * are released) so a keep-alive connection does not allocate a fresh
+   * 2KB array per response. called on the connection VT after the
+   * previous response was fully flushed, so count == 0.
+   */
+  void shrinkOutputBuffer() {
+    if (os instanceof NoSyncBufferedOutputStream nos) {
+      nos.shrinkBuffers();
+    }
+  }
+
+  HttpContextImpl getHttpContext() { return context; }
+
+  private class ActivityTrackingInputStream extends FilterInputStream {
+
+    private ActivityTrackingInputStream(InputStream inputStream) {
+      super(inputStream);
+      lastActivityTime = System.currentTimeMillis();
+    }
+
+    @Override
+    public int read() throws IOException {
+      try {
+        return super.read();
+      } finally {
+        lastActivityTime = System.currentTimeMillis();
+      }
+    }
+
+    @Override
+    public long skip(long n) throws IOException {
+      try {
+        return super.skip(n);
+      } finally {
+        lastActivityTime = System.currentTimeMillis();
+      }
+    }
+
+    @Override
+    public int read(byte[] b, int off, int len) throws IOException {
+      try {
+        return super.read(b, off, len);
+      } finally {
+        lastActivityTime = System.currentTimeMillis();
+      }
+    }
+
+  }
+
+  private class ActivityTrackingOutputStream extends FilterOutputStream {
+
+    private ActivityTrackingOutputStream(OutputStream outputStream) {
+      super(outputStream);
+      lastActivityTime = System.currentTimeMillis();
+    }
+
+    @Override
+    public void write(int b) throws IOException {
+      try {
+        out.write(b);
+      } finally {
+        lastActivityTime = System.currentTimeMillis();
+      }
+    }
+
+    @Override
+    public void write(byte[] b, int off, int len) throws IOException {
+      try {
+        out.write(b, off, len);
+      } finally {
+        lastActivityTime = System.currentTimeMillis();
+      }
+    }
+
+  }
+
+}

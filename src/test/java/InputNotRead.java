@@ -22,14 +22,9 @@
  */
 
 /**
- * @test
- * @bug 8266761
- * @summary HttpServer can fail with an assertion error when a handler doesn't fully
  *          read the request body and sends back a reply with no content, or when
  *          the client closes its outputstream while the server tries to drains
  *          its content.
- * @run testng/othervm InputNotRead
- * @run testng/othervm -Djava.net.preferIPv6Addresses=true InputNotRead
  */
 
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -45,11 +40,11 @@ import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.logging.Level;
 import java.util.logging.Logger;
-import jdk.test.lib.RawClient;
+import com.beeico.httpserver.testutil.RawClient;
 import org.testng.annotations.Test;
-import robaho.net.httpserver.api.HttpExchange;
-import robaho.net.httpserver.api.HttpHandler;
-import robaho.net.httpserver.api.HttpServer;
+import com.beeico.httpserver.api.HttpExchange;
+import com.beeico.httpserver.api.HttpHandler;
+import com.beeico.httpserver.api.HttpServer;
 
 public class InputNotRead {
 
@@ -79,7 +74,7 @@ public class InputNotRead {
   public void testSendResponse() throws Exception {
     System.out.println("testSendResponse()");
     InetAddress loopback = InetAddress.getLoopbackAddress();
-    HttpServer server = robaho.net.httpserver.TestServers.create(new InetSocketAddress(loopback, 0), 0);
+    HttpServer server = com.beeico.httpserver.TestServers.create(new InetSocketAddress(loopback, 0), 0);
     ExecutorService executor = Executors.newCachedThreadPool(new ServerThreadFactory());
     server.setExecutor(executor);
     try {
@@ -120,7 +115,7 @@ public class InputNotRead {
   public void testCloseOutputStream() throws Exception {
     System.out.println("testCloseOutputStream()");
     InetAddress loopback = InetAddress.getLoopbackAddress();
-    HttpServer server = robaho.net.httpserver.TestServers.create(new InetSocketAddress(loopback, 0), 0);
+    HttpServer server = com.beeico.httpserver.TestServers.create(new InetSocketAddress(loopback, 0), 0);
     ExecutorService executor = Executors.newCachedThreadPool(new ServerThreadFactory());
     server.setExecutor(executor);
     try {

@@ -1,15 +1,7 @@
 
 /**
- * @test id=default
- * @bug 8349670
- * @summary Test 100 continue response handling
- * @run junit/othervm InputRead100Test
  */
 /**
- * @test id=preferIPv6
- * @bug 8349670
- * @summary Test 100 continue response handling ipv6
- * @run junit/othervm -Djava.net.preferIPv6Addresses=true InputRead100Test
  */
 
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -25,7 +17,7 @@ import java.net.Socket;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.testng.annotations.Test;
-import robaho.net.httpserver.api.HttpServer;
+import com.beeico.httpserver.api.HttpServer;
 
 public class InputRead100Test {
 
@@ -40,7 +32,7 @@ public class InputRead100Test {
   public static void testContinue() throws Exception {
     System.out.println("testContinue()");
     InetAddress loopback = InetAddress.getLoopbackAddress();
-    HttpServer server = robaho.net.httpserver.TestServers.create(new InetSocketAddress(loopback, 0), 0);
+    HttpServer server = com.beeico.httpserver.TestServers.create(new InetSocketAddress(loopback, 0), 0);
     try {
       server.createContext(someContext, msg -> {
         System.err.println("Handling request: " + msg.getRequestURI());

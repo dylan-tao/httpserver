@@ -43,13 +43,13 @@ import java.util.Arrays;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
-import jdk.test.lib.net.URIBuilder;
+import com.beeico.httpserver.testutil.URIBuilder;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
-import robaho.net.httpserver.api.HeaderMap;
-import robaho.net.httpserver.api.HttpExchange;
-import robaho.net.httpserver.api.HttpHandler;
-import robaho.net.httpserver.api.HttpServer;
+import com.beeico.httpserver.api.HeaderMap;
+import com.beeico.httpserver.api.HttpExchange;
+import com.beeico.httpserver.api.HttpHandler;
+import com.beeico.httpserver.api.HttpServer;
 
 /** Tests for the project-owned HeaderMap API (no Map compatibility surface). */
 public class HeadersTest {
@@ -195,7 +195,7 @@ public class HeadersTest {
   @Test(dataProvider = "responseHeaders")
   public void testNullResponseHeaders(String headerKey, List<String> headerVal) throws Exception {
     var handler = new Handler(headerKey, headerVal);
-    var server = robaho.net.httpserver.TestServers.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+    var server = com.beeico.httpserver.TestServers.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
     server.createContext("/", handler);
     server.start();
     try {
@@ -204,7 +204,7 @@ public class HeadersTest {
       assertThrows(IOE, () -> client.send(request, HttpResponse.BodyHandlers.ofString()));
       assertEquals(throwable.get().getClass(), NPE);
       assertTrue(
-          Arrays.stream(throwable.get().getStackTrace()).anyMatch(e -> e.getClassName().startsWith("robaho.net.httpserver")));
+          Arrays.stream(throwable.get().getStackTrace()).anyMatch(e -> e.getClassName().startsWith("com.beeico.httpserver")));
     } finally {
       server.stop(0);
     }

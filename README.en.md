@@ -21,8 +21,8 @@ The embedding application owns `main`, configuration and lifecycle. Use
 `ServerBuilder` to configure and bind a server:
 
 ```java
-import robaho.net.httpserver.api.ServerBuilder;
-import robaho.net.httpserver.api.ServerRuntime;
+import com.beeico.httpserver.api.ServerBuilder;
+import com.beeico.httpserver.api.ServerRuntime;
 
 ServerRuntime server = ServerBuilder.http()
     .host("0.0.0.0")

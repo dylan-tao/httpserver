@@ -139,12 +139,11 @@
                     <suiteXmlFiles>
                         <suiteXmlFile>src/test/resources/testng.xml</suiteXmlFile>
                     </suiteXmlFiles>
-                    <!-- the test sources (incl. the vendored jdk.test.lib)
-                         compile onto the CLASSPATH (see the compiler config);
-                         keep surefire running them there too. without this,
-                         surefire >= 3.6 puts target/classes on the module
-                         path and the vendored test lib becomes unexported
-                         module content (IllegalAccessError) -->
+                    <!-- the test sources compile onto the CLASSPATH (see the
+                         compiler config); keep surefire running them there
+                         too. without this, surefire >= 3.6 puts
+                         target/classes on the module path where the
+                         classpath-derived tests cannot read it -->
                     <useModulePath>false</useModulePath>
                     <!-- surefire >= 3.5 applies its default *Test include
                          filter to suite-listed classes too, silently dropping
@@ -160,14 +159,14 @@
                     <argLine>-XX:+UseCompactObjectHeaders</argLine>
                     <systemPropertyVariables>
                         <java.util.logging.config.file>logging.properties</java.util.logging.config.file>
-                        <robaho.net.httpserver.http2OverSSL>true</robaho.net.httpserver.http2OverSSL>
-                        <robaho.net.httpserver.http2OverNonSSL>true</robaho.net.httpserver.http2OverNonSSL>
+                        <com.beeico.httpserver.http2OverSSL>true</com.beeico.httpserver.http2OverSSL>
+                        <com.beeico.httpserver.http2OverNonSSL>true</com.beeico.httpserver.http2OverNonSSL>
                         <!-- opt-in request body cap, exercised by
                              RequestBodyCapTest's four 413/kill paths. 1MB is
                              above every other test's request body (largest
                              is the 256KB h2 upload) so only the cap tests
                              hit it -->
-                        <robaho.net.httpserver.maxRequestBodySize>1048576</robaho.net.httpserver.maxRequestBodySize>
+                        <com.beeico.httpserver.maxRequestBodySize>1048576</com.beeico.httpserver.maxRequestBodySize>
                     </systemPropertyVariables>
                 </configuration>
             </plugin>
@@ -242,7 +241,6 @@
                             <sources>
                                 <source>src/test/extras</source>
                                 <source>src/test/java_default/bugs</source>
-                                <source>src/test/java_default/HttpExchange</source>
                             </sources>
                         </configuration>
                     </execution>

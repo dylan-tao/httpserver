@@ -31,12 +31,12 @@ for i in $(seq 1 $N); do
   # on first match, tail takes SIGPIPE, and pipefail (correctly) reports
   # failure even though the run succeeded - the historical trap this
   # script must not grow back
-  uline=$($J -cp $CP robaho.net.httpserver.http2.H2Bench $PORT upload256k 10 2>&1 | tail -1)
+  uline=$($J -cp $CP com.beeico.httpserver.http2.H2Bench $PORT upload256k 10 2>&1 | tail -1)
   case "$uline" in
     *RESULT*) echo "$uline" >> $LOG ;;
     *) echo "R$i UPLOAD-FAIL [$uline]" >> $LOG; rfail=1 ;;
   esac
-  sline=$($J -cp $CP robaho.net.httpserver.http2.H2Bench $PORT seq 500 2>&1 | tail -1)
+  sline=$($J -cp $CP com.beeico.httpserver.http2.H2Bench $PORT seq 500 2>&1 | tail -1)
   case "$sline" in
     *RESULT*) echo "$sline" >> $LOG ;;
     *) echo "R$i SEQ-FAIL [$sline]" >> $LOG; rfail=1 ;;

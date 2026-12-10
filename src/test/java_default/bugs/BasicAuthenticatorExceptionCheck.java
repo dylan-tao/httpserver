@@ -22,12 +22,7 @@
  */
 
 /*
- * @test
- * @bug 8230159 8275534
- * @library /test/lib
- * @summary Ensure that correct exceptions are being thrown in
  *          BasicAuthenticator constructor
- * @run testng BasicAuthenticatorExceptionCheck
  */
 
 
@@ -37,7 +32,7 @@ import static org.testng.Assert.expectThrows;
 
 import java.nio.charset.Charset;
 import org.testng.annotations.Test;
-import robaho.net.httpserver.api.BasicAuthenticator;
+import com.beeico.httpserver.api.BasicAuthenticator;
 
 
 public class BasicAuthenticatorExceptionCheck {

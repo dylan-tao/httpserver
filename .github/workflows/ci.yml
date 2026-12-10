@@ -59,10 +59,10 @@ jobs:
         run: |
           nohup "$JAVA_HOME/bin/java" \
             -XX:+UseCompactObjectHeaders -XX:MaxRAMPercentage=50 \
-            -Drobaho.net.httpserver.http2OverNonSSL=true \
-            -Drobaho.net.httpserver.maxRequestBodySize=1048576 \
+            -Dcom.beeico.httpserver.http2OverNonSSL=true \
+            -Dcom.beeico.httpserver.maxRequestBodySize=1048576 \
             -cp target/classes:target/test-classes \
-            robaho.net.httpserver.bench.BenchServer 18081 > bench.log 2>&1 &
+            com.beeico.httpserver.bench.BenchServer 18081 > bench.log 2>&1 &
           PID=$!
           for i in $(seq 1 10); do
             curl -fsS http://127.0.0.1:18081/hello -o /dev/null && break

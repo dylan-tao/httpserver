@@ -5,9 +5,9 @@ import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import robaho.net.httpserver.api.HttpExchange;
-import robaho.net.httpserver.api.ServerBuilder;
-import robaho.net.httpserver.api.ServerRuntime;
+import com.beeico.httpserver.api.HttpExchange;
+import com.beeico.httpserver.api.ServerBuilder;
+import com.beeico.httpserver.api.ServerRuntime;
 
 /**
  * Application-side smoke main used by the JRE25 verification script. It lives

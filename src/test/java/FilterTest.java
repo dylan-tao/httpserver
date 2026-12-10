@@ -22,10 +22,6 @@
  */
 
 /*
- * @test
- * @bug 8267262
- * @summary Tests for Filter static factory methods
- * @run testng/othervm FilterTest
  */
 
 import static java.net.http.HttpClient.Builder.NO_PROXY;
@@ -53,10 +49,10 @@ import java.util.logging.Logger;
 import org.testng.annotations.BeforeTest;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
-import robaho.net.httpserver.api.Filter;
-import robaho.net.httpserver.api.HttpExchange;
-import robaho.net.httpserver.api.HttpHandler;
-import robaho.net.httpserver.api.HttpServer;
+import com.beeico.httpserver.api.Filter;
+import com.beeico.httpserver.api.HttpExchange;
+import com.beeico.httpserver.api.HttpHandler;
+import com.beeico.httpserver.api.HttpServer;
 
 public class FilterTest {
 
@@ -124,7 +120,7 @@ public class FilterTest {
   @Test(dataProvider = "throwingFilters")
   public void testException(Filter filter, Class<Exception> exception) throws Exception {
     var handler = new EchoHandler();
-    var server = robaho.net.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
+    var server = com.beeico.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
     server.createContext("/", handler).addFilter(filter);
     server.start();
     try {
@@ -146,7 +142,7 @@ public class FilterTest {
   public void testBeforeHandler() throws Exception {
     var handler = new EchoHandler();
     var filter = Filter.beforeHandler("Add x-foo response header", e -> e.getResponseHeaders().set("x-foo", "bar"));
-    var server = robaho.net.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
+    var server = com.beeico.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
     server.createContext("/", handler).addFilter(filter);
     server.start();
     try {
@@ -166,7 +162,7 @@ public class FilterTest {
     var handler = new EchoHandler();
     var filter1 = Filter.beforeHandler("Add x-foo response header", e -> e.getResponseHeaders().set("x-foo", "bar"));
     var filter2 = Filter.beforeHandler("Update x-foo response header", e -> e.getResponseHeaders().set("x-foo", "barbar"));
-    var server = robaho.net.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
+    var server = com.beeico.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
     var context = server.createContext("/", handler);
     context.addFilter(filter1);
     context.addFilter(filter2);
@@ -198,7 +194,7 @@ public class FilterTest {
         throw new UncheckedIOException(ioe);
       }
     });
-    var server = robaho.net.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
+    var server = com.beeico.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
     server.createContext("/", handler).addFilter(filter);
     server.start();
     try {
@@ -218,7 +214,7 @@ public class FilterTest {
     var handler = new EchoHandler();
     var respCode = new CompletableFuture<Integer>();
     var filter = Filter.afterHandler("Log response code", e -> respCode.complete(e.getResponseCode()));
-    var server = robaho.net.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
+    var server = com.beeico.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
     server.createContext("/", handler).addFilter(filter);
     server.start();
     try {
@@ -239,7 +235,7 @@ public class FilterTest {
     final var value = "some value";
     var filter1 = Filter.afterHandler("Set attribute", e -> e.setAttribute("test-attr", value));
     var filter2 = Filter.afterHandler("Read attribute", e -> attr.complete((String) e.getAttribute("test-attr")));
-    var server = robaho.net.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
+    var server = com.beeico.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
     var context = server.createContext("/", handler);
     context.addFilter(filter2);
     context.addFilter(filter1);
@@ -271,7 +267,7 @@ public class FilterTest {
         throw new UncheckedIOException(ioe);
       }
     });
-    var server = robaho.net.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
+    var server = com.beeico.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
     server.createContext("/", handler).addFilter(filter);
     server.start();
     try {
@@ -291,7 +287,7 @@ public class FilterTest {
     var respCode = new CompletableFuture<Integer>();
     var beforeFilter = Filter.beforeHandler("Add x-foo response header", e -> e.getResponseHeaders().set("x-foo", "bar"));
     var afterFilter = Filter.afterHandler("Log response code", e -> respCode.complete(e.getResponseCode()));
-    var server = robaho.net.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
+    var server = com.beeico.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
     var context = server.createContext("/", handler);
     context.addFilter(beforeFilter);
     context.addFilter(afterFilter);
@@ -317,7 +313,7 @@ public class FilterTest {
       inspectedURI.set(r.getRequestURI());
       return r;
     });
-    var server = robaho.net.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
+    var server = com.beeico.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
     server.createContext("/", handler).addFilter(filter);
     server.start();
     try {
@@ -351,7 +347,7 @@ public class FilterTest {
       assertEquals(r.getRequestMethod(), originalExchange.getRequestMethod());
       return r.with("x-foo", List.of("bar"));
     });
-    var server = robaho.net.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
+    var server = com.beeico.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
     var context = server.createContext("/", handler);
     context.addFilter(captureFilter);
     context.addFilter(adaptFilter);

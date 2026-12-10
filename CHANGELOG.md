@@ -11,7 +11,7 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
 
 ### Removed
 - JDK-compatibility leftovers: `AccessController` wrapper, `jdk.httpserver.maxConnections`
-  property (renamed to `robaho.net.httpserver.maxConnections`), JDK logger names,
+  property (renamed to `com.beeico.httpserver.maxConnections`), JDK logger names,
   jtreg `@modules` metadata, the compile-only `test_mains` corpus, and the
   built-in `/__stats` / `/__debug` endpoints with their `ServerStats` /
   `Http2Stats` counter chains.
@@ -24,16 +24,20 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
 - `HeaderMap` is no longer a `Map`: hot paths use normalized direct accessors
   (`getFirstNormalized`, `setNormalized`, `countNormalized`, `forEachRaw`);
   `AbstractMap` views, `compute/merge/replace` and `Map.Entry` allocation are gone.
+- Package root renamed from `robaho.net.httpserver` to `com.beeico.httpserver`;
+  the JPMS module and all `robaho.net.httpserver.*` system properties were
+  renamed to `com.beeico.httpserver` / `com.beeico.httpserver.*`.
 - Request headers are ownership-swapped from the parse table into the exchange
   instead of copied per request.
 - `Filter.Chain` allocates one cursor per exchange instead of one chain object
   per filter invocation.
-- `ServerConfig` is immutable and per server; `ServerOptions.withConfig(...)`
-  binds a config to a `ServerBuilder`-created server. Hot h1/h2/timer paths read
-  the instance config instead of class-initialized static state.
+- `ServerConfig` is a process-wide immutable snapshot of the
+  `com.beeico.httpserver.*` system properties; all servers in a JVM share it.
+  `ServerOptions.withConfig(...)` is gone — isolate tuning by running separate
+  JVMs with their own properties.
 - Middleware registration moved to `ServerBuilder.middleware(path, filter)` and
   `HttpContext.addFilter(filter)`; `ServerConfig` moved to the exported `api`
-  package, and `robaho.net.httpserver` is no longer exported by the module.
+  package, and `com.beeico.httpserver` is no longer exported by the module.
 - Authentication uses the sealed `AuthResult` (`Authenticated` / `Retry` /
   `Rejected`) instead of the JDK `Authenticator.Result` family.
 - `java.logging` and `java.net.http` module dependencies are gone: JUL call sites
@@ -48,8 +52,27 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
 - h2 request headers decode straight into the validated `HeaderFieldList`
   (no raw-list-plus-copy), trailers reuse the raw scratch, and the idle
   sweeper keeps a bounded min-heap instead of sorting every candidate.
+- Hot-path allocation pass: normalized `HeaderMap` accessors replace repeated
+  key folding; HPACK encoding/copying use index loops; h2 header fields come
+  from a per-connection pool; h1 interns common header names; `ProxyHandler`
+  avoids split, temporary collections and case-fold churn.
+- Protocol/scheduling pass: h2 connection and stream replenish thresholds are
+  cached until the window target grows; ALPN selectors are prebuilt per
+  process; `Response` flyweights the fixed status/length shapes; context
+  protocol matching no longer allocates a lowercased string.
+- Test/build cleanup: the vendored `jdk.test.lib` harness was reduced to three
+  local helpers under `com.beeico.httpserver.testutil`; dead test mains, stale
+  jtreg headers and the empty `java_default/HttpExchange` source root were
+  removed. `AutoCloseableHttpExchange` is now a TestNG regression test.
 
 ### Fixed
+- `LeftOverInputStream` allocates its drain buffer lazily. Bodyless and
+  fully-consumed requests no longer allocate a 16KB `byte[]` per exchange;
+  JFR attributed 1.66GB/10s of request-thread `byte[]` allocation to that
+  constructor before the fix.
+- `Response` flyweights no longer suppress the `sendResponseHeaders` WARNING
+  for an illegal `contentLen` with 101/204/304; the warning now checks the
+  caller-supplied length before normalization.
 - `ProxyHandler` re-frames chunked request bodies for the upstream, supports
   HTTPS origins through a settable `sslSocketFactory()`, and documents that
   upstream response trailers are not promoted into response headers.
@@ -73,7 +96,7 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   idle h2 connection cost ~2-4 syscalls plus a reader wake per second;
   5s cuts that idle traffic 80% while dead-peer detection stays within
   ~10s. Restore the old cadence with
-  `-Drobaho.net.httpserver.http2PingIntervalMillis=1000` (<=0 disables).
+  `-Dcom.beeico.httpserver.http2PingIntervalMillis=1000` (<=0 disables).
 - Quiet websocket/CONNECT tunnel connections now count toward
   `maxIdleConnections` (default 200) once quiet for idleInterval/2:
   their permanent "busy" mark (inRequest stays true for the tunnel's
@@ -114,7 +137,7 @@ overhaul (8 protocol defects fixed), large allocation/GC reductions, and
 an API cleanup (see MIGRATION.md for the 1.x → 2.0 class renames).
 
 ### Added
-- HTTP/2 over TLS via ALPN negotiation (`robaho.net.httpserver.http2OverSSL`),
+- HTTP/2 over TLS via ALPN negotiation (`com.beeico.httpserver.http2OverSSL`),
   and h2c prior-knowledge support (`http2OverNonSSL`).
 - Opt-in request body cap `maxRequestBodySize`, enforced on four paths
   (h1/h2 × declared/incremental) with per-path semantics (413 response,
@@ -161,7 +184,7 @@ an API cleanup (see MIGRATION.md for the 1.x → 2.0 class renames).
   to missing,syntax,reference to keep it that way.
 - h2 responses now carry a `Date` header (h1/h2 parity, RFC 9110 6.5.1).
 - `jdk.httpserver.maxConnections` was the 2.x connection-limit property
-  (JDK-compatible name); 5.0 uses `robaho.net.httpserver.maxConnections`.
+  (JDK-compatible name); 5.0 uses `com.beeico.httpserver.maxConnections`.
   `clockTick` default is 10000ms.
 - Pipelined HTTP/1.1 responses are coalesced: the flush is deferred until
   the request input drains (5× pipelined throughput, with a pre-read

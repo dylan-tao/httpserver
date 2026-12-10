@@ -1,38 +1,41 @@
 # Migrating from 1.x to 2.0
 
 > 历史文档：本文记录 1.x → 2.0 的迁移。5.0 起 API 已完全自有化，
-> `com.sun.net.httpserver.*` 改为 `robaho.net.httpserver.api.*`，
+> `com.sun.net.httpserver.*` 改为 `com.beeico.httpserver.api.*`，
 > `OptimizedHeaders` / `LazyRequestHeaders` 已删除并由单一 `HeaderMap` 取代；
 > 当前启动方式见 [README.md](README.md) 的 `ServerBuilder` / `ServerRuntime`。
+> 5.0 进一步将 `robaho.net.httpserver.*` 重命名为 `com.beeico.httpserver.*`，
+> 模块名与系统属性前缀同步改为 `com.beeico.httpserver`。
 
-2.0 is a breaking release: the JDK-compatible `com.sun.net.httpserver`
-API surface is unchanged, but the robaho-specific classes were renamed
-for clarity, dead API was removed, and a few default behaviors changed.
-If you only use `com.sun.net.httpserver.*` (HttpServer, HttpsServer,
-HttpExchange, filters, authenticators) your code compiles unchanged.
+> 以下 1.x → 2.0 正文是历史存档，只描述 2.0 当时相对 1.x 的变化；
+> 其中“JDK-compatible API unchanged”等表述对 5.0 已不适用：5.0 已移除该兼容层。
+
+在 2.0 发布时，这是一次破坏性发布：JDK-compatible `com.sun.net.httpserver`
+API surface 当时保持不变，project-specific classes 被重命名，死 API 被删除，
+若干默认行为发生变化。这些说明仅适用于当时的 2.0。
 
 ## Class renames
 
 | 1.x | 2.0 |
 |---|---|
-| `robaho.net.httpserver.Code` | `robaho.net.httpserver.HttpStatus` |
-| `robaho.net.httpserver.ActivityTimer` | `robaho.net.httpserver.CachedClock` |
-| `robaho.net.httpserver.Attributes` | `robaho.net.httpserver.AttributeKeys` |
-| `robaho.net.httpserver.UndefLengthOutputStream` | `robaho.net.httpserver.UndefinedLengthOutputStream` |
-| `robaho.net.httpserver.extras.ContentEncoding` | `robaho.net.httpserver.extras.ContentTypeCharset` |
-| `robaho.net.httpserver.http2.HTTP2Connection` | moved to `robaho.net.httpserver.http2.internal` (see the internal-package table below; NOT `http2.Http2Connection`) |
-| `robaho.net.httpserver.http2.HTTP2Stream` | moved to `robaho.net.httpserver.http2.internal` (see below) |
-| `robaho.net.httpserver.http2.HTTP2ErrorCode` | `robaho.net.httpserver.http2.Http2ErrorCode` |
-| `robaho.net.httpserver.http2.HTTP2Exception` | `robaho.net.httpserver.http2.Http2Exception` |
-| `robaho.net.httpserver.http2.HTTP2Stats` | `robaho.net.httpserver.http2.Http2Stats`（5.0 已删除） |
-| `robaho.net.httpserver.http2.Utils` | moved to `robaho.net.httpserver.http2.internal.BinaryCodec` (methods renamed: `convertToBinary` → `writeInt`, etc.) |
-| `robaho.net.httpserver.http2.frame.FrameSerializer` | `robaho.net.httpserver.http2.frame.FrameParser` |
-| `robaho.net.httpserver.http2.frame.GoawayFrame` | `robaho.net.httpserver.http2.frame.GoAwayFrame` |
-| `robaho.net.httpserver.http2.frame.NotImplementedFrame` | `robaho.net.httpserver.http2.frame.UnknownFrame` |
-| `robaho.net.httpserver.http2.hpack.HTTP2HeaderField` | `robaho.net.httpserver.http2.hpack.Http2HeaderField` |
-| `robaho.net.httpserver.http2.hpack.HeaderFields` | `robaho.net.httpserver.http2.hpack.HeaderFieldList` |
-| `robaho.net.httpserver.websockets.Util` | `robaho.net.httpserver.websockets.WebSocketHandshake` |
-| `robaho.net.httpserver.websockets.State` | `robaho.net.httpserver.websockets.WebSocketLifecycle` |
+| `robaho.net.httpserver.Code` | `com.beeico.httpserver.HttpStatus` |
+| `robaho.net.httpserver.ActivityTimer` | `com.beeico.httpserver.CachedClock` |
+| `robaho.net.httpserver.Attributes` | `com.beeico.httpserver.AttributeKeys` |
+| `robaho.net.httpserver.UndefLengthOutputStream` | `com.beeico.httpserver.UndefinedLengthOutputStream` |
+| `robaho.net.httpserver.extras.ContentEncoding` | `com.beeico.httpserver.extras.ContentTypeCharset` |
+| `robaho.net.httpserver.http2.HTTP2Connection` | moved to `com.beeico.httpserver.http2.internal` (see the internal-package table below; NOT `http2.Http2Connection`) |
+| `robaho.net.httpserver.http2.HTTP2Stream` | moved to `com.beeico.httpserver.http2.internal` (see below) |
+| `robaho.net.httpserver.http2.HTTP2ErrorCode` | `com.beeico.httpserver.http2.Http2ErrorCode` |
+| `robaho.net.httpserver.http2.HTTP2Exception` | `com.beeico.httpserver.http2.Http2Exception` |
+| `robaho.net.httpserver.http2.HTTP2Stats` | `com.beeico.httpserver.http2.Http2Stats`（5.0 已删除） |
+| `robaho.net.httpserver.http2.Utils` | moved to `com.beeico.httpserver.http2.internal.BinaryCodec` (methods renamed: `convertToBinary` → `writeInt`, etc.) |
+| `robaho.net.httpserver.http2.frame.FrameSerializer` | `com.beeico.httpserver.http2.frame.FrameParser` |
+| `robaho.net.httpserver.http2.frame.GoawayFrame` | `com.beeico.httpserver.http2.frame.GoAwayFrame` |
+| `robaho.net.httpserver.http2.frame.NotImplementedFrame` | `com.beeico.httpserver.http2.frame.UnknownFrame` |
+| `robaho.net.httpserver.http2.hpack.HTTP2HeaderField` | `com.beeico.httpserver.http2.hpack.Http2HeaderField` |
+| `robaho.net.httpserver.http2.hpack.HeaderFields` | `com.beeico.httpserver.http2.hpack.HeaderFieldList` |
+| `robaho.net.httpserver.websockets.Util` | `com.beeico.httpserver.websockets.WebSocketHandshake` |
+| `robaho.net.httpserver.websockets.State` | `com.beeico.httpserver.websockets.WebSocketLifecycle` |
 
 ## Removed API
 
@@ -40,29 +43,29 @@ HttpExchange, filters, authenticators) your code compiles unchanged.
 |---|---|
 | `robaho.net.httpserver.Utils` | inline the two helpers; nothing in the public API depended on it |
 | `robaho.net.httpserver.DelegatingHttpExchange` | wrap `HttpExchange` directly |
-| `robaho.net.httpserver.OpenAddressIntMap` | `robaho.net.httpserver.internal.OpenAddressMap` (non-exported) |
+| `robaho.net.httpserver.OpenAddressIntMap` | `com.beeico.httpserver.internal.OpenAddressMap` (non-exported) |
 | `robaho.net.httpserver.UndefLengthInputStream` | `UndefinedLengthOutputStream` / chunked responses |
 
 ## Moved to the internal package
 
 The buffer/data-structure implementation classes moved to
-`robaho.net.httpserver.internal`, which is **not exported** by the module
+`com.beeico.httpserver.internal`, which is **not exported** by the module
 (they were never documented API, but 1.x exposed them in an exported
 package):
 
 | 1.x | 2.0 |
 |---|---|
-| `robaho.net.httpserver.NoSyncBufferedInputStream` | `robaho.net.httpserver.internal.NoSyncBufferedInputStream` |
-| `robaho.net.httpserver.NoSyncBufferedOutputStream` | `robaho.net.httpserver.internal.NoSyncBufferedOutputStream` |
-| `robaho.net.httpserver.OptimizedHeaders` | `robaho.net.httpserver.internal.OptimizedHeaders` |
-| `robaho.net.httpserver.OpenAddressMap` | `robaho.net.httpserver.internal.OpenAddressMap` |
-| `robaho.net.httpserver.BloomSet` | `robaho.net.httpserver.internal.BloomSet` |
-| `robaho.net.httpserver.http2.Http2Connection` | `robaho.net.httpserver.http2.internal.Http2Connection` |
-| `robaho.net.httpserver.http2.Http2Stream` | `robaho.net.httpserver.http2.internal.Http2Stream` |
-| `robaho.net.httpserver.http2.Utils` (1.x) / `BinaryCodec` | `robaho.net.httpserver.http2.internal.BinaryCodec` |
+| `robaho.net.httpserver.NoSyncBufferedInputStream` | `com.beeico.httpserver.internal.NoSyncBufferedInputStream` |
+| `robaho.net.httpserver.NoSyncBufferedOutputStream` | `com.beeico.httpserver.internal.NoSyncBufferedOutputStream` |
+| `robaho.net.httpserver.OptimizedHeaders` | 5.0 已删除，由单一 `HeaderMap` 取代 |
+| `robaho.net.httpserver.OpenAddressMap` | `com.beeico.httpserver.internal.OpenAddressMap` |
+| `robaho.net.httpserver.BloomSet` | `com.beeico.httpserver.internal.BloomSet` |
+| `robaho.net.httpserver.http2.Http2Connection` | `com.beeico.httpserver.http2.internal.Http2Connection` |
+| `robaho.net.httpserver.http2.Http2Stream` | `com.beeico.httpserver.http2.internal.Http2Stream` |
+| `robaho.net.httpserver.http2.Utils` (1.x) / `BinaryCodec` | `com.beeico.httpserver.http2.internal.BinaryCodec` |
 
 The HTTP/2 engine (connection, stream, codec) is not API: the exported
-`robaho.net.httpserver.http2` package contains `Http2ErrorCode` and
+`com.beeico.httpserver.http2` package contains `Http2ErrorCode` and
 `Http2Exception` (`Http2Stats` was removed in 5.0).
 
 ## Removed API members
@@ -81,8 +84,8 @@ module users:
 - `robaho.net.httpserver.Http2ExchangeImpl` (the h1 exchange impls were
   already package-private)
 - `robaho.net.httpserver.HttpConnection`
-- `robaho.net.httpserver.HttpServerImpl` / `HttpsServerImpl` (obtained via
-  the provider as the JDK `HttpServer`/`HttpsServer` types)
+- `robaho.net.httpserver.HttpServerImpl` / `HttpsServerImpl`（2.0 时仍由
+  provider 返回 JDK 类型；5.0 已无 provider/JDK 类型）
 
 ## Behavior changes
 
@@ -97,7 +100,7 @@ module users:
   oversized request lines, header counts, and total header blocks are
   rejected with 400/431. Pathological obs-fold lines that 1.x accepted
   are now rejected.
-- **Request body cap is opt-in.** `robaho.net.httpserver.maxRequestBodySize`
+- **Request body cap is opt-in.** `com.beeico.httpserver.maxRequestBodySize`
   (default unlimited). When set: a declared over-cap Content-Length gets
   413 (h1 and h2); an over-cap chunked/h2-DATA body kills the exchange
   (h1) or RSTs the stream with ENHANCE_YOUR_CALM (h2).
@@ -110,7 +113,7 @@ module users:
   blocking read.
 - **h2 keepalive ping default 5s** (was 1s). Dead idle h2 connections are
   now detected within ~10s instead of ~2s; restore the old cadence with
-  `-Drobaho.net.httpserver.http2PingIntervalMillis=1000`.
+  `-Dcom.beeico.httpserver.http2PingIntervalMillis=1000`.
 - **Quiet websocket/CONNECT tunnels count toward `maxIdleConnections`**
   (default 200, quiet for idleInterval/2 = 15s). Deployments holding
   more than 200 silent tunnels will see the oldest closed; active
@@ -120,8 +123,8 @@ module users:
 ## Configuration notes
 
 - The 2.0 connection-limit property was **`jdk.httpserver.maxConnections`**;
-  5.0 uses `robaho.net.httpserver.maxConnections`.
-- `robaho.net.httpserver.clockTick` default is **10000ms** (10s), not
+  5.0 uses `com.beeico.httpserver.maxConnections`.
+- `com.beeico.httpserver.clockTick` default is **10000ms** (10s), not
   100ms.
 - New in 2.0: `maxReqHeaderSize`, `maxRequestBodySize`,
   `http2PingIntervalMillis`, `http2Nodelay`, `http2MaxHeaderBlockSize`,
@@ -143,7 +146,8 @@ No renames, no removals: the 2.x API surface is unchanged. Read the
 - Header parsing is stricter (no-colon header lines are now 400,
   obs-fold joins with a single space, HTTP versions other than 1.0/1.1
   are 505, `//`-prefixed URIs are 400, leading blank lines capped at 4).
-- `maxReqHeaderSize` (380KB default) returns 431; opt-in
+- `maxReqHeaderSize` (8KB default, aligned with Tomcat/Jetty/Netty)
+  returns 431; an over-long request line returns 414; opt-in
   `maxRequestBodySize` returns 413 / kills the connection per protocol.
 - h2 stream credit is released at the parse site (container upload
   throughput 3x; host behavior unchanged).

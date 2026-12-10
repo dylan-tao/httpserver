@@ -13,7 +13,7 @@
          (borrow/return protocol), not a redundant nullcheck -->
     <Match><Bug pattern="RCN_REDUNDANT_NULLCHECK_OF_NONNULL_VALUE"/>
         <Or>
-            <Class name="robaho.net.httpserver.ChunkedOutputStream"/>
+            <Class name="com.beeico.httpserver.ChunkedOutputStream"/>
         </Or>
     </Match>
     <!-- h2 frame & HPACK field holders in non-exported packages
@@ -21,7 +21,7 @@
          fields model the on-the-wire layout, mutation mirrors parse -->
     <Match><Bug pattern="PA_PUBLIC_PRIMITIVE_ATTRIBUTE"/>
         <Or>
-            <Class name="~robaho\.net\.httpserver\.http2\.(frame|hpack)\..*"/>
+            <Class name="~com\.beeico\.httpserver\.http2\.(frame|hpack)\..*"/>
         </Or>
     </Match>
     <!-- stop()'s socket close swallows IOException deliberately:
@@ -29,7 +29,7 @@
          was already dead -->
     <Match><Bug pattern="DE_MIGHT_IGNORE"/>
         <Or>
-            <Class name="robaho.net.httpserver.ServerImpl"/>
+            <Class name="com.beeico.httpserver.ServerImpl"/>
         </Or>
     </Match>
     <!-- instanceof on a field whose declared type is the BASE type is a
@@ -37,13 +37,13 @@
          vacuous (HttpConnection.os, FrameHeader.debug's catch family) -->
     <Match><Bug pattern="BC_VACUOUS_INSTANCEOF,REC_CATCH_EXCEPTION"/>
         <Or>
-            <Class name="robaho.net.httpserver.HttpConnection"/>
-            <Class name="robaho.net.httpserver.http2.frame.FrameHeader"/>
+            <Class name="com.beeico.httpserver.HttpConnection"/>
+            <Class name="com.beeico.httpserver.http2.frame.FrameHeader"/>
         </Or>
     </Match>
     <!-- pool-drop semantics documented at the call site: full pool
          discards the buffer by design (allocator produces fresh on miss) -->
     <Match><Bug pattern="RV_RETURN_VALUE_IGNORED_BAD_PRACTICE"/>
-        <Class name="robaho.net.httpserver.http2.frame.DataFrameBodyPool"/>
+        <Class name="com.beeico.httpserver.http2.frame.DataFrameBodyPool"/>
     </Match>
 </FindBugsFilter>

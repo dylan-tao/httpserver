@@ -29,15 +29,15 @@ import java.util.concurrent.Executors;
 import java.util.logging.ConsoleHandler;
 import java.util.logging.Level;
 import java.util.logging.Logger;
-import jdk.test.lib.net.SimpleSSLContext;
-import robaho.net.httpserver.LogFilter;
-import robaho.net.httpserver.api.HttpContext;
-import robaho.net.httpserver.api.HttpExchange;
-import robaho.net.httpserver.api.HttpHandler;
-import robaho.net.httpserver.api.HttpServer;
-import robaho.net.httpserver.api.HttpsConfigurator;
-import robaho.net.httpserver.extras.ContentTypeCharset;
-import robaho.net.httpserver.extras.QueryParameters;
+import com.beeico.httpserver.testutil.SimpleSSLContext;
+import com.beeico.httpserver.LogFilter;
+import com.beeico.httpserver.api.HttpContext;
+import com.beeico.httpserver.api.HttpExchange;
+import com.beeico.httpserver.api.HttpHandler;
+import com.beeico.httpserver.api.HttpServer;
+import com.beeico.httpserver.api.HttpsConfigurator;
+import com.beeico.httpserver.extras.ContentTypeCharset;
+import com.beeico.httpserver.extras.QueryParameters;
 
 /**
  * Implements a basic static content HTTP server
@@ -71,12 +71,12 @@ public class SimpleFileServer {
         String logfile = args[2];
         HttpServer server;
         if(port==443) {
-            var httpsServer = robaho.net.httpserver.TestServers.createHttps(new InetSocketAddress(port), 8192);
+            var httpsServer = com.beeico.httpserver.TestServers.createHttps(new InetSocketAddress(port), 8192);
             var ctx = new SimpleSSLContext().get();
             httpsServer.setHttpsConfigurator(new HttpsConfigurator (ctx));
             server = httpsServer;
         } else {
-            server = robaho.net.httpserver.TestServers.create(new InetSocketAddress(port), 8192);
+            server = com.beeico.httpserver.TestServers.create(new InetSocketAddress(port), 8192);
         }
         HttpHandler h = new FileServerHandler(rootDir);
         HttpHandler h1 = new EchoHandler();

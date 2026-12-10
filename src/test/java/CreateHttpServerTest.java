@@ -22,10 +22,6 @@
  */
 
 /*
- * @test
- * @bug 8251496
- * @summary summary
- * @run testng/othervm CreateHttpServerTest
  */
 
 import static org.testng.Assert.assertTrue;
@@ -34,20 +30,20 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import org.testng.annotations.Test;
-import robaho.net.httpserver.api.HttpServer;
+import com.beeico.httpserver.api.HttpServer;
 
 public class CreateHttpServerTest {
 
   @Test
   public void TestCreate() throws IOException {
-    var server = robaho.net.httpserver.TestServers.create();
+    var server = com.beeico.httpserver.TestServers.create();
     assertTrue(server instanceof HttpServer);
   }
 
   @Test
   public void TestCreateWithParameters() throws IOException {
     var addr = new InetSocketAddress(InetAddress.getLoopbackAddress(), 0);
-    var server = robaho.net.httpserver.TestServers.create(addr, 123);
+    var server = com.beeico.httpserver.TestServers.create(addr, 123);
     assertTrue(server instanceof HttpServer);
   }
 
