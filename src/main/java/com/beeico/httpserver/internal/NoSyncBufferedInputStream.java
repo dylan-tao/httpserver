@@ -247,6 +247,16 @@ public class NoSyncBufferedInputStream extends FilterInputStream {
   public static final int GROW_BODY_THRESHOLD = 8192;
 
   /**
+   * request-boundary retention ceiling for the read buffer. browser-sized
+   * header blocks (3-6KB) grow the 2KB buffer and used to be dropped at
+   * every request boundary, forcing a grow + copy on the next request.
+   * retain buffers up to 8KB (mirrors the output side's SHRINK_RETAIN_LIMIT),
+   * only release genuinely large bodies. a full idle release still drops
+   * to the 2KB buffer via shrinkRequested in fill().
+   */
+  public static final int RETAIN_BUFFER_LIMIT = 8192;
+
+  /**
    * Shrink the read buffer and line buffer for an idle connection. called
    * by the READER thread (the same thread that owns the buffer) after a
    * request completes and before blocking on the socket for the next one -
@@ -259,11 +269,11 @@ public class NoSyncBufferedInputStream extends FilterInputStream {
     if (buf == null) {
       return;
     }
-    if (pos >= count && buf.length > IDLE_READ_BUFFER_SIZE) {
-      // drop the BIG buffer without allocating: the next fill
-      // allocates the small buffer on demand. the small buffer is
-      // never dropped here - it persists across requests, which is
-      // what makes small-request traffic allocation-free
+    if (pos >= count && buf.length > RETAIN_BUFFER_LIMIT) {
+      // drop only genuinely large buffers (big request bodies); keep
+      // browser-header-sized ones (up to 8KB) so the next request does
+      // not re-grow + re-copy from 2KB. full idle release still shrinks
+      // to 2KB via the cleaner's shrinkRequested flag in fill().
       buf = EMPTY;
     }
     if (lineBuf != null && lineBuf.length > 256) {

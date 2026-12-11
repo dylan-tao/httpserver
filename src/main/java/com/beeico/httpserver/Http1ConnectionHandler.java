@@ -38,6 +38,16 @@ class Http1ConnectionHandler implements Runnable {
 
   private long uriClock;
 
+  /** release the per-connection URI memo on a quiet-idle shrink */
+  private void clearUriMemo() {
+    for (int i = 0; i < URI_MEMO_SIZE; i++) {
+      uriStrings[i] = null;
+      uriUris[i] = null;
+      uriStamps[i] = 0;
+    }
+    uriClock = 0;
+  }
+
   /** bump the LRU clock, renormalizing stamps before long overflow */
   private long nextUriStamp() {
     if (uriClock == Long.MAX_VALUE) {
@@ -156,6 +166,10 @@ class Http1ConnectionHandler implements Runnable {
         long now = System.currentTimeMillis();
         if (now - lastRequestStart > QUIET_OUTPUT_SHRINK_MS) {
           connection.shrinkBuffers();
+          // the URI memo holds up to 8 URI objects per idle connection;
+          // on a quiet connection release them too. the next request
+          // re-decodes once (memo miss) and repopulates as usual.
+          clearUriMemo();
         }
         lastRequestStart = now;
         runPerRequest();

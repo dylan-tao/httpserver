@@ -4,7 +4,7 @@
 > This README is in Chinese; see [README.en.md](README.en.md) for English.
 
 
-零依赖的自有 API HTTP 服务器，开发期使用 **JDK 25**、运行期只需 **JRE 25**；使用 JDK 25 的虚拟线程与 ScopedValue，但不依赖 `jdk.httpserver` 模块、JDK SPI 或 `--add-opens`。
+零依赖的自有 API HTTP 服务器，开发期使用 **JDK 25**、运行期只需 **JRE 25**；使用 JDK 25 的虚拟线程，但不依赖 `jdk.httpserver` 模块、JDK SPI 或 `--add-opens`。
 
 ## 特性
 
@@ -12,7 +12,7 @@
 - **HTTP/2**：[RFC 9113](https://www.rfc-editor.org/rfc/rfc9113.html) 合规（h2c + ALPN），含 HPACK Huffman 编解码、流控、多路复用
 - **WebSocket**：基于 nanohttpd 修改的 RFC 6455 实现
 - **代理**：[ProxyHandler](https://github.com/robaho/httpserver/blob/main/src/main/java/com/beeico/httpserver/extras/ProxyHandler.java) 支持 HTTP 转发（含 chunked 请求体）、HTTPS 上游与 CONNECT 隧道；上游响应 trailer 不转发（服务端无 trailer 发射 API，缓冲会引入内存/延迟成本）
-- **虚拟线程原生**：默认执行器即虚拟线程，全链路无 monitor 锁（ReentrantLock/CAS），ScopedValue（JDK 25）
+- **虚拟线程原生**：默认执行器即虚拟线程；JEP 491 后 monitor 锁不再 pin 虚拟线程，连接/请求热路径以无锁 CAS 与短临界区的 `synchronized` 为主，无阻塞的全局锁
 - **零依赖**：仅 200KB jar，无任何第三方库
 
 ## 性能

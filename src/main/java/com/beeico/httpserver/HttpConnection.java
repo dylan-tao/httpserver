@@ -156,7 +156,10 @@ class HttpConnection implements com.beeico.httpserver.internal.Http2ConnectionHa
     while (want < needed && want < REQUEST_HEADER_HINT_MAX) {
       want <<= 1;
     }
-    requestHeaderCapacityHint = Math.min(want, REQUEST_HEADER_HINT_MAX);
+    // keep the high-water mark like the response side: alternating
+    // large/small requests must not oscillate the hint 32<->64 and rehash
+    // every other request. reset on idle via shrinkBuffers().
+    requestHeaderCapacityHint = Math.max(requestHeaderCapacityHint, Math.min(want, REQUEST_HEADER_HINT_MAX));
     // push the learned capacity into the long-lived parse buffers before
     // detachHeaders() builds the next table from them. otherwise the hint
     // is learned but never used and every keep-alive request resizes 16->32.
@@ -691,6 +694,10 @@ class HttpConnection implements com.beeico.httpserver.internal.Http2ConnectionHa
     // the h1 parse state: h1-only, but an h2c connection may have parsed
     // h1 requests before the upgrade, so drop it on both branches
     parseBuffers = null;
+    // the request-header hint is a high-water mark while the connection is
+    // hot; on a full idle release forget the peak so a connection that once
+    // saw a 60-field request does not keep a 128-slot table forever
+    requestHeaderCapacityHint = REQUEST_HEADER_HINT_MIN;
     if (http2Connection != null) {
       // h2 frame writes go through this connection's output buffer from
       // handler threads under the h2 connection lock: shrink it while
@@ -717,6 +724,10 @@ class HttpConnection implements com.beeico.httpserver.internal.Http2ConnectionHa
       // request-boundary path keeps 2-8KB buffers so a keep-alive
       // connection does not re-allocate on every response
       nos.releaseBuffer();
+      // the read buffer is likewise retained up to 8KB across request
+      // boundaries now; ask fill() to bring it back to 2KB on this idle
+      // connection (the reader thread owns the swap at its safe point)
+      is.requestInputShrink();
       // the response-head assembly scratch: only touched by this
       // connection's single VT during request processing, so it is
       // safe to release here (same argument as the output buffer)
