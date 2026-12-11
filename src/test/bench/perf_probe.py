@@ -22,13 +22,14 @@ def jstat_sample(pid):
     if len(cols) < 16:
         return None
     s0c, s1c, s0u, s1u, ec, eu, oc, ou = (float(x) for x in cols[:8])
+    # JDK 25 jstat -gc: 19 columns. YGC=12, YGCT=13, FGC=14, FGCT=15, GCT=18.
     return (
         (s0u + s1u + eu + ou) / 1024.0,
         (s0c + s1c + ec + oc) / 1024.0,
         float(cols[12]),
         float(cols[13]),
         float(cols[14]),
-        float(cols[15]),
+        float(cols[18]),  # total GC time (was FGCT, missing concurrent GC)
     )
 
 
@@ -177,7 +178,9 @@ def main():
     heap_committed = round(sum(s[3] for s in samples) / len(samples), 2) if samples else None
     ygc_delta = int(samples[-1][4] - samples[0][4]) if len(samples) > 1 else 0
     fgc_delta = int(samples[-1][6] - samples[0][6]) if len(samples) > 1 else 0
-    gc_time_delta = round((samples[-1][5] + samples[-1][7]) - (samples[0][5] + samples[0][7]), 3) if len(samples) > 1 else 0.0
+    # jstat_sample slot 5 now carries total GC time (jstat column 18, GCT);
+    # the old [5]+[7] summed YGCT+FGCT and missed concurrent GC pauses.
+    gc_time_delta = round(samples[-1][5] - samples[0][5], 3) if len(samples) > 1 else 0.0
     fd_avg = round(sum(s[8] for s in samples) / len(samples), 1) if samples else None
     fd_max = max(s[8] for s in samples) if samples else None
     print(json.dumps({

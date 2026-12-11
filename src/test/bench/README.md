@@ -18,6 +18,13 @@ number in the commit messages was produced (and re-producible) with these.
 | `run_jfr_h2.sh` | same allocation profile under h2c load using `H2Bench` (`seq`, `mux8`, `upload256k`, `download64k`, `download1m`, or `all`) |
 | `analyze_jfr.py` | aggregates JFR allocation-sample weights by allocation site and by allocated class |
 | `run_ab.sh` | sequential A/B of two build roots using `perf_probe.py` (QPS, p50/p95/p99, RSS, CPU, heap, GC) for `/hello` and `/bulk64k`, writes `target/bench-ab/` |
+| `run_validation_jfr.sh` | versioned 5-scenario driver (h1small/h1browser/h1massive/tls/mixed) with JFR cpu-alloc recording; writes `target/bench-validation/` |
+| `run_deep_validation.sh` | production-readiness probes: `massive` (high-concurrency JFR + periodic jstack to attribute p99), `h2big` (H2Bench `muxBig` multi-stream 1MB download + jstack), `soak` (long-running RSS/heap/FD/thread trend CSV). a 90-120s soak is a preflight; the hour-long run is the gate |
+| `analyze_jfr_cpu.py` | JFR `ExecutionSample`/`CPUTimeSample`/`GCPhasePause` summary |
+
+`H2Bench` supports `muxBig <total-streams> <lanes>` (env-independent multi-stream large-body download) in addition to `seq`/`mux8`/`upload256k`/`download64k`/`download1m`.
+
+> metric note: JDK 25 `jstat -gc` has 19 columns — YGC=12, FGC=14, **GCT=18**. both `perf_probe.py` and the soak monitor were corrected from an older 16-column mapping that summed YGCT+FGCT and missed concurrent GC time.
 
 ## usage
 

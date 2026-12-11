@@ -83,6 +83,38 @@ public class H2Bench {
           t1 = System.nanoTime();
         }
       }
+      case "muxBig" -> {
+        // multi-stream large-body download: N concurrent 1MB streams on a
+        // single h2 connection, exercising the connection-level write lock
+        // and flow-control windows under real contention. args[3] = lanes,
+        // args[2] = total streams to issue (rounded up to a full round).
+        int lanes = args.length > 3 ? Integer.parseInt(args[3]) : 8;
+        int expect = 1024 * 1024;
+        try (H2Client c = new H2Client(port)) {
+          int[] warm = new int[lanes];
+          for (int l = 0; l < lanes; l++)
+            warm[l] = c.sendRequest("GET", "/large1m", true);
+          for (int l = 0; l < lanes; l++) {
+            var r = c.awaitResponse(warm[l]);
+            if (r.status() != 200 || r.data().length != expect)
+              throw new IOException("warmup big len " + r.data().length);
+          }
+          int rounds = (count + lanes - 1) / lanes;
+          t0 = System.nanoTime();
+          for (int round = 0; round < rounds; round++) {
+            int[] ids = new int[lanes];
+            for (int l = 0; l < lanes; l++)
+              ids[l] = c.sendRequest("GET", "/large1m", true);
+            for (int l = 0; l < lanes; l++) {
+              var r = c.awaitResponse(ids[l]);
+              if (r.status() != 200 || r.data().length != expect)
+                throw new IOException("bad big response: status=" + r.status() + " len=" + r.data().length);
+              ok++;
+            }
+          }
+          t1 = System.nanoTime();
+        }
+      }
       default -> throw new IllegalArgumentException(scenario);
     }
     double sec = (t1 - t0) / 1e9;
