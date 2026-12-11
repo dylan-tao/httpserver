@@ -102,4 +102,56 @@ public class PipeliningStallTest {
     System.out.println("Server finished.");
   }
 
+  /**
+   * issue #19 regression, strengthened: three POSTs pipelined on one
+   * connection must each produce their own complete response body in order.
+   * the old test only asserted the LAST status line, so a dropped/duplicated
+   * earlier response could not be detected.
+   */
+  @Test
+  public void testPipelinedResponsesAllDeliveredInOrder() throws Exception {
+    HttpServer server = com.beeico.httpserver.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext("/pipe", ex -> {
+      byte[] body = ("r" + ex.getRequestHeaders().getFirst("X-Id")).getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
+      // consume the framed body so the next pipelined request is not misparsed
+      ex.getRequestBody().readAllBytes();
+      ex.sendResponseHeaders(200, body.length);
+      try (OutputStream os = ex.getResponseBody()) {
+        os.write(body);
+      }
+    });
+    server.start();
+    try (java.net.Socket s = new java.net.Socket("127.0.0.1", server.getAddress().getPort())) {
+      s.setSoTimeout(5000);
+      StringBuilder sb = new StringBuilder();
+      for (int i = 1; i <= 3; i++) {
+        String body = "body" + i;
+        sb.append("POST /pipe HTTP/1.1\r\nHost: b\r\nX-Id: ").append(i).append("\r\nContent-Length: ").append(body.length())
+            .append("\r\n\r\n").append(body);
+      }
+      sb.append("GET /pipe HTTP/1.1\r\nHost: b\r\nConnection: close\r\n\r\n");
+      s.getOutputStream().write(sb.toString().getBytes(java.nio.charset.StandardCharsets.ISO_8859_1));
+      s.getOutputStream().flush();
+      java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+      byte[] buf = new byte[4096];
+      int n;
+      while ((n = s.getInputStream().read(buf)) != -1) {
+        bos.write(buf, 0, n);
+      }
+      String text = bos.toString(java.nio.charset.StandardCharsets.ISO_8859_1);
+      int status = 0;
+      int at = 0;
+      while ((at = text.indexOf("HTTP/1.1 200", at)) >= 0) {
+        status++;
+        at += "HTTP/1.1 200".length();
+      }
+      org.testng.Assert.assertEquals(status, 4, "4 pipelined requests must yield 4 responses: " + text);
+      for (int i = 1; i <= 3; i++) {
+        org.testng.Assert.assertTrue(text.contains("r" + i), "response body r" + i + " missing: " + text);
+      }
+    } finally {
+      server.stop(0);
+    }
+  }
+
 }

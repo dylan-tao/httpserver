@@ -52,7 +52,11 @@ public class HPackContext {
   /** current dynamic table size in bytes (RFC 7541 section 4.1) */
   private int dynamicTableSize;
 
-  private int maxDynamicTableSize = 4096;
+  /** hard upper bound from SETTINGS_HEADER_TABLE_SIZE (RFC 7541 4.2) */
+  private final int tableSizeLimit;
+
+  /** current limit, lowered by valid Dynamic Table Size Updates, never above tableSizeLimit */
+  private int maxDynamicTableSize;
 
   /** one decode scratch field per connection; emitted fields are copied by the sink */
   private final Http2HeaderField decodeScratch = new Http2HeaderField();
@@ -88,7 +92,15 @@ public class HPackContext {
 
   };
 
-  public HPackContext() {}
+  public HPackContext() {
+    this(4096);
+  }
+
+  /** @param tableSizeLimit the SETTINGS_HEADER_TABLE_SIZE we advertise to the peer */
+  public HPackContext(int tableSizeLimit) {
+    this.tableSizeLimit = Math.max(0, tableSizeLimit);
+    this.maxDynamicTableSize = this.tableSizeLimit;
+  }
 
   public Http2HeaderField getHeaderField(int index) {
     if (index > 0 && index <= 61) {
@@ -244,7 +256,7 @@ public class HPackContext {
     int size = packedValue(packed);
     index = packedIndex(packed);
 
-    if (size > 4096) { // Assuming 4096 is the maximum size for the dynamic table
+    if (size > tableSizeLimit) {
       throw new Http2Exception(Http2ErrorCode.COMPRESSION_ERROR, "Dynamic table size update too large: " + size);
     }
 

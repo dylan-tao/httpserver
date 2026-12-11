@@ -51,7 +51,7 @@ public class OpenAddressMap<K, V> {
   }
 
   public V put(K key, V value) {
-    if (used >= capacity / 2) {
+    if (used >= capacity / HeaderMapTable.LOAD_FACTOR_RECIPROCAL) {
       resize();
     }
 

@@ -15,6 +15,15 @@ import java.util.Arrays;
  */
 public final class HeaderMapTable {
 
+  /**
+   * load-factor reciprocal: the table resizes once used >= capacity / this.
+   * 0.5 (this == 2) is deliberate for HTTP headers, whose names cluster on
+   * shared prefixes (Content-*, Sec-*) and whose short lifetime makes an
+   * extra probe cheaper than a rehash. Keep every capacity hint in sync by
+   * deriving it from this constant instead of hard-coding "2".
+   */
+  public static final int LOAD_FACTOR_RECIPROCAL = 2;
+
   private int capacity;
 
   private int mask;
@@ -47,7 +56,7 @@ public final class HeaderMapTable {
 
   /** returns the old raw value, with null meaning absent (or a removal) */
   public Object put(String key, Object value) {
-    if (used >= capacity / 2) {
+    if (used >= capacity / LOAD_FACTOR_RECIPROCAL) {
       resize();
     }
     int index = hash(key.hashCode()) & mask;

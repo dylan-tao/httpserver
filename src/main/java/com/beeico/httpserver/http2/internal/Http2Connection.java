@@ -36,6 +36,7 @@ import com.beeico.httpserver.http2.frame.WindowUpdateFrame;
 import com.beeico.httpserver.http2.hpack.HPackContext;
 import com.beeico.httpserver.http2.hpack.HeaderFieldList;
 import com.beeico.httpserver.http2.hpack.Http2HeaderField;
+import com.beeico.httpserver.internal.HeaderMapTable;
 import com.beeico.httpserver.internal.Http2ConnectionHandle;
 
 public class Http2Connection {
@@ -281,7 +282,7 @@ public class Http2Connection {
 
   final Logger logger;
 
-  final HPackContext hpack = new HPackContext();
+  final HPackContext hpack = new HPackContext(ServerConfig.http2HeaderTableSize());
 
   final AtomicLong sendWindow = new AtomicLong(SettingParameter.INITIAL_WINDOW_SIZE);
 
@@ -937,7 +938,7 @@ public class Http2Connection {
         // streamID is not present and has to be greater than all
         // the stream IDs present
         fields.validate();
-        HeaderMap requestHeaders = new HeaderMap(fields.size() * 2);
+        HeaderMap requestHeaders = new HeaderMap(fields.size() * HeaderMapTable.LOAD_FACTOR_RECIPROCAL);
         for (Http2HeaderField field : fields) {
           if (field.value == null) {
             logger.log(Level.TRACE, () -> "ignoring null header for " + field.getName());

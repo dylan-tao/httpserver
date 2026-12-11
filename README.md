@@ -243,7 +243,7 @@ HttpContext c = server.createContext("/ws", h);
 | `com.beeico.httpserver.maxReqHeaders` | int | `200` | 请求头最大数量。超过返回 400 |
 | `com.beeico.httpserver.maxReqHeaderSize` | int | `8192`（8KB） | 请求头总字节数上限（请求行 + 全部头 + 空行累计）。默认对齐 Tomcat/Jetty/Netty，覆盖 15–20 个浏览器头。`0` 为不限；超过返回 431 |
 | `com.beeico.httpserver.maxRequestBodySize` | long | `-1`（无限） | 请求体最大字节数。超过时连接被关闭（防超大 body 占用内存）。`0` 或负数为不限 |
-| `com.beeico.httpserver.poolRequestHeaders` | boolean | `false` | opt-in：连接级复用请求头表。仅当应用承诺在 exchange 关闭后不保留 `getRequestHeaders()` 返回的对象时启用；默认关闭以保证 JDK HttpExchange 语义 |
+| `com.beeico.httpserver.poolRequestHeaders` | boolean | `true` | 连接级复用请求头表，避免 keep-alive 每请求分配 `keys[]/values[]`。**默认开启**：应用不得在 exchange 关闭后保留 `getRequestHeaders()` 返回的对象；需要 JDK HttpExchange 的快照语义时设 `false` |
 
 ### SSL
 

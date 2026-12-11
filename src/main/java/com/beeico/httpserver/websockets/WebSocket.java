@@ -214,27 +214,36 @@ public abstract class WebSocket {
         return;
       }
       WebSocketLifecycle oldState = this.state;
+      if (oldState != WebSocketLifecycle.OPEN) {
+        // only the first close() has an effect. a second call while
+        // CLOSING must not force doClose(): the close echo is still in
+        // flight and doClose() would drop queued frames + onClose state.
+        return;
+      }
       this.state = WebSocketLifecycle.CLOSING;
-      if (oldState == WebSocketLifecycle.OPEN) {
-        // record the close info: after the closing handshake completes
-        // (or the peer disappears) the read loop exits and must surface
-        // this code, not a generic internal error
-        pendingClose = new CloseInfo(code, reason, initiatedByRemote, true);
+      // record the close info: after the closing handshake completes
+      // (or the peer disappears) the read loop exits and must surface
+      // this code, not a generic internal error
+      pendingClose = new CloseInfo(code, reason, initiatedByRemote, true);
+      try {
         // a code that MUST NOT be sent (RFC 6455 7.4.1: 1005/1006/
         // 1015 and the unassigned 1016-2999) is answered with a
         // codeless close instead of being echoed onto the wire
         CloseCode sendable = sanitizeCloseCode(code);
         sendFrame(sendable == null ? new CloseFrame(null, null) : new CloseFrame(sendable, reason));
-        completeClose = false;
-        // the read loop now blocks waiting for the peer's close echo
-        // with NO timeout: a peer that withholds it pinned the read
-        // loop, the virtual thread and the socket forever. RFC 6455
-        // 8.1: the endpoint SHOULD close the connection after a
-        // timeout - schedule that here
+      } catch (IOException sendFailure) {
+        // the close frame could not be queued; the read loop still needs
+        // a bound on how long it waits for an echo that may never come
         scheduleCloseWatchdog(CLOSE_HANDSHAKE_TIMEOUT_MILLIS);
-      } else {
-        completeClose = true;
+        throw sendFailure;
       }
+      completeClose = false;
+      // the read loop now blocks waiting for the peer's close echo
+      // with NO timeout: a peer that withholds it pinned the read
+      // loop, the virtual thread and the socket forever. RFC 6455
+      // 8.1: the endpoint SHOULD close the connection after a
+      // timeout - schedule that here
+      scheduleCloseWatchdog(CLOSE_HANDSHAKE_TIMEOUT_MILLIS);
     } finally {
       lock.unlock();
     }

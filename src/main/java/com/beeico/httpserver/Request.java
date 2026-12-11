@@ -122,6 +122,23 @@ class Request {
     /** last request line on this keep-alive connection, reused while byte-identical */
     String memoRequestLine;
 
+    /**
+     * connection-level value memo for long/unique field values (Cookie,
+     * User-Agent, Referer) that the static literal table cannot cover.
+     * keep-alive requests carry byte-identical values, so a small LRU of
+     * already-decoded Strings removes the per-request byte[] copy + String
+     * allocation without exposing any cross-connection state.
+     */
+    static final int VALUE_MEMO_SIZE = 8;
+
+    final String[] memoValues = new String[VALUE_MEMO_SIZE];
+
+    final byte[][] memoValueBytes = new byte[VALUE_MEMO_SIZE][];
+
+    final long[] memoValueStamps = new long[VALUE_MEMO_SIZE];
+
+    long memoValueClock;
+
     HeaderMap headerTable;
 
     /**
@@ -149,6 +166,64 @@ class Request {
      */
     void updateCapacityHint(int hint) {
       this.headerTableCapacityHint = hint;
+    }
+
+    /**
+     * reuse a byte-identical field value decoded on an earlier request on
+     * this connection. returns null on a miss, after installing the freshly
+     * decoded String (built by the caller) in the least-recently-used slot.
+     * the caller passes {@code fresh} so the memo stores exactly the String
+     * it returns to the header map.
+     */
+    private long nextValueStamp() {
+      if (memoValueClock == Long.MAX_VALUE) {
+        for (int i = 0; i < VALUE_MEMO_SIZE; i++) {
+          memoValueStamps[i] = 0;
+        }
+        memoValueClock = 0;
+      }
+      return ++memoValueClock;
+    }
+
+    String memoizeValue(byte[] src, int start, int len) {
+      for (int i = 0; i < VALUE_MEMO_SIZE; i++) {
+        byte[] cached = memoValueBytes[i];
+        if (cached != null && cached.length == len && regionMatchesBytes(cached, 0, src, start, len)) {
+          memoValueStamps[i] = nextValueStamp();
+          return memoValues[i];
+        }
+      }
+      return null;
+    }
+
+    /** miss path: remember a freshly decoded value, evicting the oldest slot */
+    void rememberValue(String value, byte[] src, int start, int len) {
+      int slot = 0;
+      long oldest = Long.MAX_VALUE;
+      for (int i = 0; i < VALUE_MEMO_SIZE; i++) {
+        if (memoValueBytes[i] == null) {
+          slot = i;
+          break;
+        }
+        if (memoValueStamps[i] < oldest) {
+          oldest = memoValueStamps[i];
+          slot = i;
+        }
+      }
+      memoValues[slot] = value;
+      byte[] copy = new byte[len];
+      System.arraycopy(src, start, copy, 0, len);
+      memoValueBytes[slot] = copy;
+      memoValueStamps[slot] = nextValueStamp();
+    }
+
+    private static boolean regionMatchesBytes(byte[] a, int aOff, byte[] b, int bOff, int len) {
+      for (int i = 0; i < len; i++) {
+        if (a[aOff + i] != b[bOff + i]) {
+          return false;
+        }
+      }
+      return true;
     }
 
   }
@@ -389,7 +464,7 @@ class Request {
      * one immutable String instead of allocating a copy each time. long or
      * unique values (Cookie, User-Agent, Referer) are never in the table.
      */
-    String trimmedValue() {
+    String trimmedValue(ParseBuffers buffers) {
       int start = 0;
       while (start < count && buffer[start] == ' ')
         start++;
@@ -407,7 +482,19 @@ class Request {
           return COMMON_HEADER_VALUES[i];
         }
       }
-      return new String(buffer, start, len, StandardCharsets.ISO_8859_1);
+      // long/unique values (Cookie, User-Agent, Referer): reuse the exact
+      // String decoded on a previous request on this connection.
+      if (buffers != null) {
+        String memo = buffers.memoizeValue(buffer, start, len);
+        if (memo != null) {
+          return memo;
+        }
+      }
+      String fresh = new String(buffer, start, len, StandardCharsets.ISO_8859_1);
+      if (buffers != null) {
+        buffers.rememberValue(fresh, buffer, start, len);
+      }
+      return fresh;
     }
 
     /** header-name fast path: intern common names before constructing a String */
@@ -638,7 +725,7 @@ class Request {
     if (count > ServerConfig.maxReqHeaders()) {
       throw new IOException("too many request headers (limit " + ServerConfig.maxReqHeaders() + ")");
     }
-    table.addNormalized(key.trimmedHeaderName(), value.trimmedValue());
+    table.addNormalized(key.trimmedHeaderName(), value.trimmedValue(buffers));
   }
 
 }

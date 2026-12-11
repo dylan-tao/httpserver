@@ -59,8 +59,13 @@ public final class ServerConfig {
 
   private static final long DEFAULT_SSL_HANDSHAKE_TIMEOUT_SECS = 30;
 
-  /** opt-in: recycled request HeaderMap can be retained by user code past exchange close */
-  private static final boolean DEFAULT_POOL_REQUEST_HEADERS = false;
+  /**
+   * request HeaderMap reuse: recycled on exchange close so keep-alive
+   * connections stop allocating keys[]/values[] on every request. handlers
+   * must not retain getRequestHeaders() past exchange close (the JDK-compatible
+   * view is available with -Dcom.beeico.httpserver.poolRequestHeaders=false).
+   */
+  private static final boolean DEFAULT_POOL_REQUEST_HEADERS = true;
 
   private static final ServerConfig DEFAULT = new ServerConfig();
 

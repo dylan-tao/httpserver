@@ -37,6 +37,9 @@ class Http2ExchangeImpl extends HttpsExchange {
 
   private int responseCode;
 
+  /** one-shot guard for the FINAL response; 1xx interim frames stay repeatable */
+  private boolean finalHeadersSent;
+
   public Http2ExchangeImpl(Http2Stream stream, URI uri, String method, HttpContext ctx, HeaderMap request, HeaderMap response,
       InputStream in, OutputStream out) {
     this.request = request;
@@ -111,6 +114,12 @@ class Http2ExchangeImpl extends HttpsExchange {
       stream.writeInterimResponseHeaders();
       return;
     }
+    // h1 throws IOException on a second final sendResponseHeaders; h2's
+    // one-shot CAS silently no-op'd, losing the new status/headers. match h1
+    if (finalHeadersSent) {
+      throw new IOException("headers already sent");
+    }
+    finalHeadersSent = true;
     // HEAD/204/304 parity: h1 discards the body and forces no
     // content-length for these; h2 sent raw DATA on a HEAD stream
     boolean noBody = responseDescriptor.suppressesBody() || stream.isHeadRequest();

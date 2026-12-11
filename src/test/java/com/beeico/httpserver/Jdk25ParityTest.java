@@ -192,6 +192,16 @@ public class Jdk25ParityTest {
       idx += "HTTP/1.1 200".length();
     }
     Assert.assertEquals(responses, 30, "expected 30 pipelined 200 responses, got " + responses + " in: " + text);
+    // a wrong URI memo hit would still return 200 but with the wrong
+    // handler's body. verify the bodies appear in request order (ok0..ok9 x3).
+    java.util.regex.Matcher m = java.util.regex.Pattern.compile("ok(\\d+)").matcher(text);
+    int body = 0;
+    while (m.find()) {
+      Assert.assertEquals(Integer.parseInt(m.group(1)), body % 10,
+          "response " + body + " carries the wrong handler's body: " + text);
+      body++;
+    }
+    Assert.assertEquals(body, 30, "expected 30 response bodies, got " + body + ": " + text);
   }
 
   @Test

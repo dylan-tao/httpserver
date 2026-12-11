@@ -38,6 +38,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import javax.net.ssl.SSLSession;
 import javax.net.ssl.SSLSocket;
 import com.beeico.httpserver.api.ServerConfig;
+import com.beeico.httpserver.internal.HeaderMapTable;
 import com.beeico.httpserver.internal.NoSyncBufferedInputStream;
 import com.beeico.httpserver.internal.NoSyncBufferedOutputStream;
 
@@ -135,19 +136,22 @@ class HttpConnection implements com.beeico.httpserver.internal.Http2ConnectionHa
 
   /** called after a response is finished with its final header count */
   void observeResponseHeaderCount(int count) {
-    int needed = Math.min(count * 2 + 4, RESPONSE_HEADER_HINT_MAX);
+    int needed = Math.min(count * HeaderMapTable.LOAD_FACTOR_RECIPROCAL + 4, RESPONSE_HEADER_HINT_MAX);
     int want = RESPONSE_HEADER_HINT_MIN;
     while (want < needed && want < RESPONSE_HEADER_HINT_MAX) {
       want <<= 1;
     }
-    responseHeaderCapacityHint = Math.min(want, RESPONSE_HEADER_HINT_MAX);
+    // h2 closes exchanges concurrently on one connection: a plain assign
+    // lets a small response undo a large one's lesson and reintroduce the
+    // 16 -> 32 resize. keep the high-water mark (bounded by MAX).
+    responseHeaderCapacityHint = Math.max(responseHeaderCapacityHint, Math.min(want, RESPONSE_HEADER_HINT_MAX));
   }
 
   /** called after a request's header table is detached for the exchange */
   void observeRequestHeaderCount(int count) {
     // HeaderMapTable resizes when used >= capacity/2, so the table needs
     // ~2x the observed field count to hold the same load without resizing.
-    int needed = Math.min(count * 2 + 4, REQUEST_HEADER_HINT_MAX);
+    int needed = Math.min(count * HeaderMapTable.LOAD_FACTOR_RECIPROCAL + 4, REQUEST_HEADER_HINT_MAX);
     int want = REQUEST_HEADER_HINT_MIN;
     while (want < needed && want < REQUEST_HEADER_HINT_MAX) {
       want <<= 1;

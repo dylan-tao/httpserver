@@ -38,13 +38,24 @@ class Http1ConnectionHandler implements Runnable {
 
   private long uriClock;
 
+  /** bump the LRU clock, renormalizing stamps before long overflow */
+  private long nextUriStamp() {
+    if (uriClock == Long.MAX_VALUE) {
+      for (int i = 0; i < URI_MEMO_SIZE; i++) {
+        uriStamps[i] = 0;
+      }
+      uriClock = 0;
+    }
+    return ++uriClock;
+  }
+
   /** cached URI for this exact request-line slice, or null on a miss */
   private URI cachedUri(String requestLine, int start, int end) {
     int len = end - start;
     for (int i = 0; i < URI_MEMO_SIZE; i++) {
       String cached = uriStrings[i];
       if (cached != null && cached.length() == len && requestLine.regionMatches(start, cached, 0, len)) {
-        uriStamps[i] = ++uriClock;
+        uriStamps[i] = nextUriStamp();
         return uriUris[i];
       }
     }
@@ -67,7 +78,7 @@ class Http1ConnectionHandler implements Runnable {
     }
     uriStrings[slot] = uriStr;
     uriUris[slot] = uri;
-    uriStamps[slot] = ++uriClock;
+    uriStamps[slot] = nextUriStamp();
   }
 
   private static final String[] COMMON_METHODS = {"GET", "POST", "HEAD", "PUT", "DELETE", "PATCH", "OPTIONS"};

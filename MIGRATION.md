@@ -6,6 +6,12 @@
 > 当前启动方式见 [README.md](README.md) 的 `ServerBuilder` / `ServerRuntime`。
 > 5.0 进一步将 `robaho.net.httpserver.*` 重命名为 `com.beeico.httpserver.*`，
 > 模块名与系统属性前缀同步改为 `com.beeico.httpserver`。
+>
+> **5.0 行为变更（升级必读）**：`com.beeico.httpserver.poolRequestHeaders` 现**默认 `true`**，
+> 请求头表在 exchange 关闭时回收复用，免除 keep-alive 每请求的表分配。若 handler 在
+> `close()` 之后仍持有 `getRequestHeaders()` 返回的对象，将看到被清空/复用的内容。
+> 需要旧的快照语义时用 `-Dcom.beeico.httpserver.poolRequestHeaders=false` 关闭。
+> 请求头字节预算默认 8KB，超限请求行返回 414、头块超限返回 431（原为 400）。
 
 > 以下 1.x → 2.0 正文是历史存档，只描述 2.0 当时相对 1.x 的变化；
 > 其中“JDK-compatible API unchanged”等表述对 5.0 已不适用：5.0 已移除该兼容层。

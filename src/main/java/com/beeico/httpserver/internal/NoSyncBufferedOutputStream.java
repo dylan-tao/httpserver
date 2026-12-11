@@ -291,6 +291,7 @@ public class NoSyncBufferedOutputStream extends FilterOutputStream {
     if (count == 0 && buf.length > SHRINK_RETAIN_LIMIT) {
       buf = EMPTY;
       gatherHead = null;
+      gatherBody = null; // a large writev body must not outlive the response
     }
   }
 
@@ -303,6 +304,7 @@ public class NoSyncBufferedOutputStream extends FilterOutputStream {
     if (count == 0) {
       buf = EMPTY;
       gatherHead = null;
+      gatherBody = null;
     }
   }
 

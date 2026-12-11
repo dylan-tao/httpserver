@@ -208,6 +208,7 @@
 
     <event name="jdk.CPUTimeSample">
       <setting name="enabled">true</setting>
+      <setting name="period" control="method-sampling-java-interval">10 ms</setting>
       <setting name="throttle">10ms</setting>
       <setting name="stackTrace">true</setting>
     </event>
