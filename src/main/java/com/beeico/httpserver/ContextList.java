@@ -29,7 +29,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.locks.ReentrantLock;
 
 class ContextList {
 
@@ -46,15 +45,13 @@ class ContextList {
 
   /**
    * serializes add/remove against each other (rare admin operations).
-   * kept as a ReentrantLock for no urgent reason: the original
-   * justification (monitor-based locking pinning virtual threads, JEP 444)
-   * was removed in JDK 24 (JEP 491) - either primitive is safe now
+   * a plain monitor suffices: JEP 491 (JDK 24) removed virtual-thread
+   * pinning on synchronized, and no ReentrantLock feature is used.
    */
-  private final ReentrantLock lock = new ReentrantLock();
+  private final Object lock = new Object();
 
   public void add(HttpContextImpl ctx) {
-    lock.lock();
-    try {
+    synchronized (lock) {
       assert ctx.getPath() != null;
       if (contains(ctx)) {
         throw new IllegalArgumentException("cannot add context to list");
@@ -66,8 +63,6 @@ class ContextList {
       // path. if the caching policy is ever relaxed to prefix
       // matches, add() must invalidate entries under the new path
       // (guarded by ContextListCacheTest)
-    } finally {
-      lock.unlock();
     }
   }
 
@@ -98,13 +93,10 @@ class ContextList {
       // unfixable). under the lock, a concurrent remove either waits
       // and invalidates our entry, or has already removed the context
       // and the contains() check suppresses the put
-      lock.lock();
-      try {
+      synchronized (lock) {
         if (list.contains(ctx)) {
           cache.put(path, ctx);
         }
-      } finally {
-        lock.unlock();
       }
     }
     return ctx;
@@ -134,8 +126,7 @@ class ContextList {
   }
 
   public void remove(String protocol, String path) throws IllegalArgumentException {
-    lock.lock();
-    try {
+    synchronized (lock) {
       HttpContextImpl ctx = findContext(protocol, path, true);
       if (ctx == null) {
         throw new IllegalArgumentException("cannot remove element from list");
@@ -143,14 +134,11 @@ class ContextList {
       list.remove(ctx);
       // invalidate cached lookups pointing at the removed context
       cache.values().removeIf(c -> c == ctx);
-    } finally {
-      lock.unlock();
     }
   }
 
   public void remove(HttpContextImpl context) throws IllegalArgumentException {
-    lock.lock();
-    try {
+    synchronized (lock) {
       for (HttpContextImpl ctx : list) {
         if (ctx.equals(context)) {
           list.remove(ctx);
@@ -160,8 +148,6 @@ class ContextList {
         }
       }
       throw new IllegalArgumentException("no such context in list");
-    } finally {
-      lock.unlock();
     }
   }
 

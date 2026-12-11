@@ -540,13 +540,11 @@ class HttpConnection implements com.beeico.httpserver.internal.Http2ConnectionHa
   }
 
   /**
-   * guards the close transition. a ReentrantLock rather than a
-   * synchronized monitor - historically because close() flushes and
-   * closes streams (blocking IO) while holding it, which pinned a
-   * virtual thread's carrier under JEP 444; JDK 24 (JEP 491) removed
-   * that pinning, so this is now a plain style choice
+   * guards the close transition (flush/close stream + drain). JEP 491
+   * (JDK 24) removed virtual-thread carrier pinning on synchronized, so a
+   * plain monitor is sufficient even though close() does blocking I/O.
    */
-  private final java.util.concurrent.locks.ReentrantLock closeLock = new java.util.concurrent.locks.ReentrantLock();
+  private final Object closeLock = new Object();
 
   void close() {
     close(true);
@@ -561,8 +559,7 @@ class HttpConnection implements com.beeico.httpserver.internal.Http2ConnectionHa
    *          on the shared Timer thread - the response is doomed anyway
    */
   void close(boolean flushResponse) {
-    closeLock.lock();
-    try {
+    synchronized (closeLock) {
       if (closed) {
         return;
       }
@@ -677,8 +674,6 @@ class HttpConnection implements com.beeico.httpserver.internal.Http2ConnectionHa
       } catch (IOException e) {
         logger.log(Level.TRACE, "error closing socket", e);
       }
-    } finally {
-      closeLock.unlock();
     }
   }
 

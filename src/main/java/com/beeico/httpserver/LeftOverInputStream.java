@@ -31,7 +31,6 @@ import java.io.EOFException;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * a (filter) input stream which can tell us if bytes are "left over"
@@ -63,12 +62,10 @@ abstract class LeftOverInputStream extends FilterInputStream {
   }
 
   /**
-   * guards read/skip/close against each other. a ReentrantLock rather
-   * than a synchronized monitor: purely historical - monitors stopped
-   * pinning virtual threads' carriers in JDK 24 (JEP 491), so a plain
-   * synchronized would also be correct today
+   * guards read/skip/close against each other. a plain monitor suffices:
+   * JEP 491 (JDK 24) removed virtual-thread pinning on synchronized.
    */
-  private final ReentrantLock lock = new ReentrantLock();
+  private final Object lock = new Object();
 
   /**
    * matches read(): a concurrent close (e.g. from a timeout task) must not
@@ -76,8 +73,7 @@ abstract class LeftOverInputStream extends FilterInputStream {
    */
   @Override
   public void close() throws IOException {
-    lock.lock();
-    try {
+    synchronized (lock) {
       if (closed) {
         return;
       }
@@ -85,8 +81,6 @@ abstract class LeftOverInputStream extends FilterInputStream {
       if (!eof) {
         eof = drain(ServerConfig.drainAmount());
       }
-    } finally {
-      lock.unlock();
     }
   }
 
@@ -127,8 +121,7 @@ abstract class LeftOverInputStream extends FilterInputStream {
 
   @Override
   public int read() throws IOException {
-    lock.lock();
-    try {
+    synchronized (lock) {
       if (closed) {
         throw new EOFException("Stream is closed");
       }
@@ -141,8 +134,6 @@ abstract class LeftOverInputStream extends FilterInputStream {
         throw new IOException("request body exceeds the configured maximum of " + cap + " bytes");
       }
       return one[0] & 0xFF;
-    } finally {
-      lock.unlock();
     }
   }
 
@@ -155,8 +146,7 @@ abstract class LeftOverInputStream extends FilterInputStream {
 
   @Override
   public int read(byte[] b, int off, int len) throws IOException {
-    lock.lock();
-    try {
+    synchronized (lock) {
       if (closed) {
         throw new EOFException("Stream is closed");
       }
@@ -168,8 +158,6 @@ abstract class LeftOverInputStream extends FilterInputStream {
         }
       }
       return n;
-    } finally {
-      lock.unlock();
     }
   }
 
@@ -181,8 +169,7 @@ abstract class LeftOverInputStream extends FilterInputStream {
    */
   @Override
   public long skip(long n) throws IOException {
-    lock.lock();
-    try {
+    synchronized (lock) {
       if (closed) {
         throw new EOFException("Stream is closed");
       }
@@ -204,8 +191,6 @@ abstract class LeftOverInputStream extends FilterInputStream {
         remaining -= len;
       }
       return n - remaining;
-    } finally {
-      lock.unlock();
     }
   }
 

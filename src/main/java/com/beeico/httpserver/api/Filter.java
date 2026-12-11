@@ -51,7 +51,8 @@ public abstract class Filter {
         try {
           filter.accept(exchange);
         } catch (RuntimeException ignored) {
-          // JDK compatibility: an after-handler failure must not break the response
+          // framework policy: an after-handler failure must not break a
+          // response that has already been committed by the handler
         }
       }
 
