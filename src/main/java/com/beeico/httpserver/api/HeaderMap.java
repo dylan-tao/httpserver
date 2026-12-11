@@ -51,14 +51,6 @@ public final class HeaderMap {
     return new String(chars);
   }
 
-  static int slowFold(String s) {
-    int hash = 0;
-    for (int i = 0; i < s.length(); i++) {
-      hash = 31 * hash + Character.toLowerCase(s.charAt(i));
-    }
-    return hash;
-  }
-
   private static void checkValue(String value) {
     Objects.requireNonNull(value, "null header value");
   }

@@ -143,11 +143,6 @@ class HttpConnection implements com.beeico.httpserver.internal.Http2ConnectionHa
     responseHeaderCapacityHint = Math.min(want, RESPONSE_HEADER_HINT_MAX);
   }
 
-  /** initial capacity for a request header table on this connection */
-  int nextRequestHeaderCapacity() {
-    return requestHeaderCapacityHint;
-  }
-
   /** called after a request's header table is detached for the exchange */
   void observeRequestHeaderCount(int count) {
     // HeaderMapTable resizes when used >= capacity/2, so the table needs

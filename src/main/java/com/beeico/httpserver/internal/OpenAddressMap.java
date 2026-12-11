@@ -1,13 +1,12 @@
 package com.beeico.httpserver.internal;
 
 import java.util.Arrays;
-import java.util.function.BiConsumer;
 
 /**
  * an open addressing hash map backed by flat parallel arrays (HPPC-style):
  * no per-entry object, the keys and values live in two separate arrays so
- * value consumers ({@link #forEach}, the header copy and HPACK encode
- * paths) scan a contiguous values region. NOT thread safe - intended for
+ * value consumers (the header copy and HPACK encode paths) scan a
+ * contiguous values region. NOT thread safe - intended for
  * single threaded or externally synchronized use.
  * slot states: {@code keys[i] == null} - empty; {@code keys[i] != null &&
  * values[i] == null} - tombstone, the put-null-as-remove convention
@@ -149,14 +148,6 @@ public class OpenAddressMap<K, V> {
     used = 0;
   }
 
-  public void forEach(BiConsumer<K, V> action) {
-    for (int i = 0; i < keys.length; i++) {
-      if (keys[i] != null && values[i] != null) {
-        action.accept((K) keys[i], (V) values[i]);
-      }
-    }
-  }
-
   /**
    * the next live (non-tombstone) slot at or after {@code from}, or -1:
    * paired with {@link #keyAt}/{@link #valueAt} this walks the live
@@ -183,39 +174,6 @@ public class OpenAddressMap<K, V> {
 
   public Iterable<K> keys() {
     return KeyIterator::new;
-  }
-
-  /** iterate live (non tombstone) entries without building an intermediate collection */
-  java.util.Iterator<java.util.Map.Entry<K, V>> entryIterator() {
-    return new java.util.Iterator<>() {
-
-      private int index = 0;
-
-      @Override
-      public boolean hasNext() {
-        while (index < keys.length) {
-          if (keys[index] != null && values[index] != null) {
-            return true;
-          }
-          index++;
-        }
-        return false;
-      }
-
-      @Override
-      public java.util.Map.Entry<K, V> next() {
-        // honor the Iterator contract: next() without a preceding
-        // hasNext() (or after exhaustion) must throw
-        // NoSuchElementException - the old blind read returned
-        // tombstones as null-valued entries or threw NPE/AIOOBE
-        if (!hasNext()) {
-          throw new java.util.NoSuchElementException();
-        }
-        int i = index++;
-        return new java.util.AbstractMap.SimpleEntry<>((K) keys[i], (V) values[i]);
-      }
-
-    };
   }
 
   private class KeyIterator implements java.util.Iterator<K> {

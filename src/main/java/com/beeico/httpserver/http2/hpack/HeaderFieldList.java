@@ -75,8 +75,22 @@ public class HeaderFieldList implements Iterable<Http2HeaderField> {
     return field;
   }
 
+  /**
+   * true when the value carries no content after stripping HTTP OWS
+   * (SP/HTAB, RFC 9110 5.5). avoids String.trim()'s temp String on every
+   * required-pseudo-header check in validate().
+   */
   private static boolean isEmpty(String s) {
-    return s == null || s.trim().equals("");
+    if (s == null) {
+      return true;
+    }
+    for (int i = 0; i < s.length(); i++) {
+      char c = s.charAt(i);
+      if (c != ' ' && c != '\t') {
+        return false;
+      }
+    }
+    return true;
   }
 
   public void addAll(List<Http2HeaderField> httpFields) throws Http2Exception {

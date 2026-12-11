@@ -26,10 +26,6 @@ public final class GatheringByteChannelSlice implements GatheringByteChannel {
     return new GatheringByteChannelSlice(channel, activityStamp);
   }
 
-  public static GatheringByteChannel of(java.nio.channels.WritableByteChannel channel) {
-    return new GatheringByteChannelSlice(channel, null);
-  }
-
   @Override
   public int write(ByteBuffer src) throws IOException {
     int n = channel.write(src);
