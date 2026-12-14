@@ -333,6 +333,93 @@ public class ApiSecondBatchTest {
     assertThrows(IllegalArgumentException.class, () -> exchange.responseBody().status(600));
   }
 
+  @DataProvider(name = "connectUriForms")
+  public Object[][] connectUriForms() {
+    return new Object[][] {{"example.com:443", "example.com", "443", "example.com:443"},
+        {"proxy.internal:8080", "proxy.internal", "8080", "proxy.internal:8080"}, {"[::1]:80", null, null, "//[::1]:80"},
+        {"[2001:db8::1]:8443", null, null, "//[2001:db8::1]:8443"}};
+  }
+
+  @Test(dataProvider = "connectUriForms")
+  public void testConnectTargetUriCompatibility(String raw, String scheme, String port, String uri) {
+    RequestTarget target = RequestTarget.ofRaw(raw);
+    assertNull(target.scheme());
+    assertEquals(target.authority(), raw);
+    assertNull(target.rawPath());
+    assertNull(target.path());
+    assertNull(target.rawQuery());
+    assertEquals(target.rawTarget(), raw);
+
+    URI parsed = target.toURI();
+    assertEquals(parsed.toString(), uri);
+    assertEquals(parsed.getScheme(), scheme);
+    if (port != null) {
+      assertEquals(parsed.getSchemeSpecificPart(), port);
+    }
+    assertTrue(target.toURI() == parsed);
+  }
+
+  @Test
+  public void testExchangeFacadeDerivesFromTarget() {
+    TestExchange origin = new TestExchange(new byte[0], RequestTarget.ofRaw("/a%2Fb?q=1"));
+    assertEquals(origin.getRequestPath(), "/a/b");
+    assertEquals(origin.getRequestRawPath(), "/a%2Fb");
+    assertEquals(origin.getRequestQuery(), "q=1");
+    assertEquals(origin.getRequestRawQuery(), "q=1");
+    assertNull(origin.getRequestScheme());
+    assertNull(origin.getRequestAuthority());
+    assertEquals(origin.getRequestURI().getPath(), "/a/b");
+
+    TestExchange absolute = new TestExchange(new byte[0], RequestTarget.ofRaw("https://example.com/x?y=2"));
+    assertEquals(absolute.getRequestScheme(), "https");
+    assertEquals(absolute.getRequestAuthority(), "example.com");
+    assertEquals(absolute.getRequestPath(), "/x");
+    assertEquals(absolute.getRequestQuery(), "y=2");
+
+    TestExchange connect = new TestExchange(new byte[0], RequestTarget.ofRaw("example.com:443"));
+    assertEquals(connect.getRequestAuthority(), "example.com:443");
+    assertEquals(connect.getRequestPath(), "/");
+    assertEquals(connect.getRequestRawPath(), "/");
+    assertNull(connect.getRequestQuery());
+    assertEquals(connect.getRequestURI().getSchemeSpecificPart(), "443");
+
+    TestExchange ipv6 = new TestExchange(new byte[0], RequestTarget.ofRaw("[::1]:80"));
+    assertEquals(ipv6.getRequestURI().toString(), "//[::1]:80");
+  }
+
+  @Test
+  public void testAttributeStoreIdentityAndNullSemantics() {
+    AttributeStore store = AttributeStore.create();
+    AttributeKey<String> first = new AttributeKey<>("k");
+    AttributeKey<String> second = new AttributeKey<>("k");
+
+    assertThrows(NullPointerException.class, () -> store.get(null));
+    assertThrows(NullPointerException.class, () -> store.set(null, "v"));
+    assertThrows(NullPointerException.class, () -> store.remove(null));
+    assertThrows(NullPointerException.class, () -> store.contains(null));
+
+    store.set(first, null);
+    assertFalse(store.contains(first));
+    store.set(first, "v1");
+    store.set(second, "v2");
+    assertEquals(store.get(first), "v1");
+    assertEquals(store.get(second), "v2");
+    assertEquals(store.remove(first), "v1");
+    assertFalse(store.contains(first));
+    assertEquals(store.get(second), "v2");
+    assertNull(store.remove(first));
+    assertNull(store.get(first));
+  }
+
+  @Test
+  public void testWriteBuffersArrayBackedWithOffset() throws IOException {
+    ByteBuffer buffer = ByteBuffer.wrap("xxabcxx".getBytes(StandardCharsets.US_ASCII), 2, 3);
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    ResponseBody.writeBuffers(out, new ByteBuffer[] {buffer});
+    assertEquals(out.toString(StandardCharsets.US_ASCII), "abc");
+    assertEquals(buffer.position(), 5);
+  }
+
   @Test
   public void testExchangeStateSharesApiReferences() {
     RequestTarget target = RequestTarget.ofRaw("/state");
@@ -366,14 +453,19 @@ public class ApiSecondBatchTest {
 
     private final HeaderMap responseHeaders = new HeaderMap();
 
-    private final RequestTarget target = RequestTarget.ofRaw("/a");
+    private final RequestTarget target;
 
     private int responseCode = -1;
 
     private long responseLength = Long.MIN_VALUE;
 
     TestExchange(byte[] requestBody) {
+      this(requestBody, RequestTarget.ofRaw("/a"));
+    }
+
+    TestExchange(byte[] requestBody, RequestTarget target) {
       this.requestBody = requestBody;
+      this.target = target;
     }
 
     private final byte[] requestBody;

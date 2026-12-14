@@ -199,6 +199,24 @@ public class HeadersTest {
   }
 
   @Test
+  public static void testOverlayMaterializingReads() {
+    HeaderMap source = HeaderMap.of("Host", "a", "X", "1");
+    HeaderMap view = new HeaderOnlyExchange(source).with("x", List.of("2")).requestHeaders();
+
+    assertTrue(view.containsValue(List.of("2")));
+    assertTrue(view.containsValue("a"));
+    assertFalse(view.containsValue(List.of("1")));
+
+    HeaderMap copy = new HeaderMap();
+    view.copyInto(copy);
+    assertEquals(copy.get("X"), List.of("2"));
+    assertEquals(copy.get("Host"), List.of("a"));
+
+    assertTrue(view.toString().contains("X=2"));
+    assertEquals(source.get("X"), List.of("1"));
+  }
+
+  @Test
   public static void testNullAndCrLfValidation() {
     HeaderMap h = new HeaderMap();
     h.add("Foo", "Bar");
