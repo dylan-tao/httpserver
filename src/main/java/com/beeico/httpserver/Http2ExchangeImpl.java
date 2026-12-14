@@ -5,13 +5,17 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.URI;
+import java.util.IdentityHashMap;
 import java.util.function.UnaryOperator;
 import javax.net.ssl.SSLSession;
+import com.beeico.httpserver.api.AttributeKey;
 import com.beeico.httpserver.api.BodyMode;
 import com.beeico.httpserver.api.HeaderMap;
 import com.beeico.httpserver.api.HttpContext;
 import com.beeico.httpserver.api.HttpPrincipal;
 import com.beeico.httpserver.api.HttpsExchange;
+import com.beeico.httpserver.api.RequestBody;
+import com.beeico.httpserver.api.RequestTarget;
 import com.beeico.httpserver.api.Response;
 import com.beeico.httpserver.http2.internal.Http2Stream;
 
@@ -25,7 +29,9 @@ class Http2ExchangeImpl extends HttpsExchange {
 
   private OutputStream out;
 
-  private final URI uri;
+  private final RequestTarget requestTarget;
+
+  private URI uri;
 
   private final String method;
 
@@ -35,19 +41,21 @@ class Http2ExchangeImpl extends HttpsExchange {
 
   private HttpPrincipal principal;
 
+  private IdentityHashMap<AttributeKey<?>, Object> typedAttributes;
+
   private int responseCode;
 
   /** one-shot guard for the FINAL response; 1xx interim frames stay repeatable */
   private boolean finalHeadersSent;
 
-  public Http2ExchangeImpl(Http2Stream stream, URI uri, String method, HttpContext ctx, HeaderMap request, HeaderMap response,
-      InputStream in, OutputStream out) {
+  public Http2ExchangeImpl(Http2Stream stream, RequestTarget target, String method, HttpContext ctx, HeaderMap request,
+      HeaderMap response, InputStream in, OutputStream out) {
     this.request = request;
     this.response = response;
     this.stream = stream;
     this.in = in;
     this.out = out;
-    this.uri = uri;
+    this.requestTarget = target;
     this.method = method;
     this.ctx = ctx;
   }
@@ -62,10 +70,25 @@ class Http2ExchangeImpl extends HttpsExchange {
   public InputStream getRequestBody() { return in; }
 
   @Override
+  public RequestBody requestBody() {
+    return RequestBody.of(in, stream.expectedContentLength());
+  }
+
+  @Override
   public OutputStream getResponseBody() { return out; }
 
   @Override
-  public URI getRequestURI() { return uri; }
+  public URI getRequestURI() {
+    URI cached = uri;
+    if (cached == null) {
+      cached = requestTarget.toURI();
+      uri = cached;
+    }
+    return cached;
+  }
+
+  @Override
+  public RequestTarget getRequestTarget() { return requestTarget; }
 
   @Override
   public String getRequestMethod() { return method; }
@@ -154,6 +177,29 @@ class Http2ExchangeImpl extends HttpsExchange {
       ctx.getAttributes().remove(name);
     } else {
       ctx.getAttributes().put(name, value);
+    }
+  }
+
+  @Override
+  @SuppressWarnings("unchecked")
+  public <T> T getAttribute(AttributeKey<T> key) {
+    java.util.Objects.requireNonNull(key, "null attribute key");
+    return typedAttributes == null ? null : (T) typedAttributes.get(key);
+  }
+
+  @Override
+  public <T> void setAttribute(AttributeKey<T> key, T value) {
+    java.util.Objects.requireNonNull(key, "null attribute key");
+    if (typedAttributes == null) {
+      if (value == null) {
+        return;
+      }
+      typedAttributes = new IdentityHashMap<>();
+    }
+    if (value == null) {
+      typedAttributes.remove(key);
+    } else {
+      typedAttributes.put(key, value);
     }
   }
 

@@ -5,17 +5,62 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.URI;
+import java.nio.ByteBuffer;
+import java.nio.file.Path;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.UnaryOperator;
 
 /** Handler-visible request/response exchange. */
 public abstract class HttpExchange implements AutoCloseable {
 
+  /**
+   * Internal hook used by {@code extras.Sendfile} to hand a file to the core
+   * without going through the generic attribute map. Applications should use
+   * {@code Sendfile.serve(...)} instead.
+   */
+  public interface SendfileAware {
+
+    void setSendfilePath(Path file);
+
+    Path claimSendfilePath();
+
+  }
+
+  /**
+   * Returns the live request header table. The table is borrowed: it is valid
+   * only until {@link #close()} returns and must not be retained or shared
+   * with another exchange. Call {@link HeaderMap#snapshot()} when a caller
+   * needs to keep the values beyond that lifetime.
+   */
   public abstract HeaderMap getRequestHeaders();
 
   public abstract HeaderMap getResponseHeaders();
 
   public abstract URI getRequestURI();
+
+  /** Lightweight request target; built-in exchanges override this to avoid URI construction. */
+  public RequestTarget getRequestTarget() {
+    return RequestTarget.from(getRequestURI());
+  }
+
+  public String getRequestPath() {
+    String path = getRequestTarget().path();
+    return path == null ? "/" : path;
+  }
+
+  public String getRequestRawPath() {
+    String path = getRequestTarget().rawPath();
+    return path == null ? "/" : path;
+  }
+
+  public String getRequestQuery() { return getRequestTarget().query(); }
+
+  public String getRequestRawQuery() { return getRequestTarget().rawQuery(); }
+
+  public String getRequestAuthority() { return getRequestTarget().authority(); }
+
+  public String getRequestScheme() { return getRequestTarget().scheme(); }
 
   public abstract String getRequestMethod();
 
@@ -25,7 +70,17 @@ public abstract class HttpExchange implements AutoCloseable {
 
   public abstract InputStream getRequestBody();
 
+  /** Bulk-oriented request body view. */
+  public RequestBody requestBody() {
+    return RequestBody.of(getRequestBody(), -1);
+  }
+
   public abstract OutputStream getResponseBody();
+
+  /** Structured response body view. */
+  public ResponseBody responseBody() {
+    return ResponseBody.of(this);
+  }
 
   public abstract int getResponseCode();
 
@@ -38,6 +93,19 @@ public abstract class HttpExchange implements AutoCloseable {
   public abstract Object getAttribute(String name);
 
   public abstract void setAttribute(String name, Object value);
+
+  /** Exchange-scoped typed attribute; null removes the value. */
+  @SuppressWarnings("unchecked")
+  public <T> T getAttribute(AttributeKey<T> key) {
+    Objects.requireNonNull(key, "null attribute key");
+    return (T) getAttribute(key.name());
+  }
+
+  /** Exchange-scoped typed attribute; null removes the value. */
+  public <T> void setAttribute(AttributeKey<T> key, T value) {
+    Objects.requireNonNull(key, "null attribute key");
+    setAttribute(key.name(), value);
+  }
 
   /** Wrap the response body stream, before or after headers are sent. */
   public void wrapResponseBody(UnaryOperator<OutputStream> wrapper) {
@@ -58,8 +126,7 @@ public abstract class HttpExchange implements AutoCloseable {
     if (headerName == null || headerValues == null) {
       throw new NullPointerException("headerName/headerValues");
     }
-    HeaderMap headers = new HeaderMap(getRequestHeaders());
-    headers.put(headerName, List.copyOf(headerValues));
+    HeaderMap headers = getRequestHeaders().overlayNormalized(HeaderMap.normalize(headerName), headerValues);
     return new HeaderOverrideExchange(this, headers);
   }
 
@@ -84,6 +151,9 @@ public abstract class HttpExchange implements AutoCloseable {
     public URI getRequestURI() { return delegate.getRequestURI(); }
 
     @Override
+    public RequestTarget getRequestTarget() { return delegate.getRequestTarget(); }
+
+    @Override
     public String getRequestMethod() { return delegate.getRequestMethod(); }
 
     @Override
@@ -96,7 +166,17 @@ public abstract class HttpExchange implements AutoCloseable {
     public InputStream getRequestBody() { return delegate.getRequestBody(); }
 
     @Override
+    public RequestBody requestBody() {
+      return delegate.requestBody();
+    }
+
+    @Override
     public OutputStream getResponseBody() { return delegate.getResponseBody(); }
+
+    @Override
+    public ResponseBody responseBody() {
+      return delegate.responseBody();
+    }
 
     @Override
     public int getResponseCode() { return delegate.getResponseCode(); }
@@ -120,6 +200,16 @@ public abstract class HttpExchange implements AutoCloseable {
     @Override
     public void setAttribute(String name, Object value) {
       delegate.setAttribute(name, value);
+    }
+
+    @Override
+    public <T> T getAttribute(AttributeKey<T> key) {
+      return delegate.getAttribute(key);
+    }
+
+    @Override
+    public <T> void setAttribute(AttributeKey<T> key, T value) {
+      delegate.setAttribute(key, value);
     }
 
     @Override

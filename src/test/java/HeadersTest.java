@@ -47,8 +47,10 @@ import com.beeico.httpserver.testutil.URIBuilder;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import com.beeico.httpserver.api.HeaderMap;
+import com.beeico.httpserver.api.HttpContext;
 import com.beeico.httpserver.api.HttpExchange;
 import com.beeico.httpserver.api.HttpHandler;
+import com.beeico.httpserver.api.HttpPrincipal;
 import com.beeico.httpserver.api.HttpServer;
 
 /** Tests for the project-owned HeaderMap API (no Map compatibility surface). */
@@ -63,6 +65,39 @@ public class HeadersTest {
   @Test
   public static void testDefaultConstructor() {
     assertTrue(new HeaderMap().isEmpty());
+  }
+
+  @Test
+  public static void testNormalizeFastPathAndSnapshot() {
+    String canonical = "Content-type";
+    assertTrue(HeaderMap.normalize(canonical) == canonical);
+    assertEquals(HeaderMap.normalize("content-TYPE"), canonical);
+    assertThrows(IAE, () -> HeaderMap.normalize("\rContent-Type"));
+
+    HeaderMap source = new HeaderMap();
+    source.set("Host", "example.com");
+    HeaderMap snapshot = source.snapshot();
+    source.set("Host", "changed.example");
+    assertEquals(snapshot.getFirst("Host"), "example.com");
+  }
+
+  @Test
+  public static void testWithUsesOverlayWithoutMutatingSource() {
+    HeaderMap source = new HeaderMap();
+    source.set("Host", "example.com");
+    source.set("X-Test", "a");
+
+    HttpExchange adapted = new HeaderOnlyExchange(source).with("x-test", List.of("b"));
+    HeaderMap view = adapted.getRequestHeaders();
+    assertEquals(view.getFirst("X-Test"), "b");
+    assertEquals(view.getFirst("Host"), "example.com");
+    assertEquals("a", source.getFirst("X-Test"));
+    assertEquals(2, source.size());
+
+    view.set("X-Added", "c");
+    assertEquals(view.getFirst("X-Added"), "c");
+    assertEquals(view.size(), 3);
+    assertFalse(source.containsKey("X-Added"));
   }
 
   @Test
@@ -239,6 +274,66 @@ public class HeadersTest {
 
   private static void putHeaders(HeaderMap headers, String headerKey, List<String> headerVal) {
     headers.put(headerKey, headerVal);
+  }
+
+  private static final class HeaderOnlyExchange extends HttpExchange {
+
+    private final HeaderMap headers;
+
+    HeaderOnlyExchange(HeaderMap headers) {
+      this.headers = headers;
+    }
+
+    @Override
+    public HeaderMap getRequestHeaders() { return headers; }
+
+    @Override
+    public HeaderMap getResponseHeaders() { return null; }
+
+    @Override
+    public URI getRequestURI() { return null; }
+
+    @Override
+    public String getRequestMethod() { return "GET"; }
+
+    @Override
+    public String getProtocol() { return "HTTP/1.1"; }
+
+    @Override
+    public HttpContext getHttpContext() { return null; }
+
+    @Override
+    public InputStream getRequestBody() { return null; }
+
+    @Override
+    public OutputStream getResponseBody() { return null; }
+
+    @Override
+    public int getResponseCode() { return -1; }
+
+    @Override
+    public void sendResponseHeaders(int rCode, long responseLength) {}
+
+    @Override
+    public InetSocketAddress getRemoteAddress() { return null; }
+
+    @Override
+    public InetSocketAddress getLocalAddress() { return null; }
+
+    @Override
+    public Object getAttribute(String name) {
+      return null;
+    }
+
+    @Override
+    public void setAttribute(String name, Object value) {}
+
+    @Override
+    public HttpPrincipal getPrincipal() { return null; }
+
+    @Override
+    public void close() {}
+
   }
 
 }

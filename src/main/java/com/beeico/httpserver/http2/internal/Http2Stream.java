@@ -216,6 +216,11 @@ public class Http2Stream {
    */
   private final long expectedSize;
 
+  /** API view: unknown lengths are -1; invalid internal -2 is not leaked. */
+  public long expectedContentLength() {
+    return expectedSize < 0 ? -1 : expectedSize;
+  }
+
   /** -1 = none declared, -2 = unparsable (forces a mismatch on END_STREAM) */
   private static long parseExpectedSize(HeaderMap headers) {
     String value = headers.getFirstNormalized("Content-length");

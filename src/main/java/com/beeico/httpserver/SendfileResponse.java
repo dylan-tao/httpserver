@@ -41,14 +41,16 @@ final class SendfileResponse extends OutputStream {
   }
 
   /**
-   * claims the attribute (sets it to null: a null on re-read is how the
-   * extras helper learns the library owns the body - h2 exchanges ignore
-   * the attribute and the helper streams the file itself)
+   * claims the exchange-private sendfile slot. the extras helper sees a null
+   * claim after a successful core claim; h2 exchanges do not implement the
+   * hook and keep streaming the file themselves.
    */
   static SendfileResponse create(ExchangeImpl t, OutputStream ros, long contentLen) {
-    if (contentLen > 0 && t.getAttribute(ATTRIBUTE) instanceof Path p) {
-      t.setAttribute(ATTRIBUTE, null);
-      return new SendfileResponse(t, new FixedLengthOutputStream(t, ros, contentLen), p, contentLen);
+    if (contentLen > 0) {
+      Path file = t.claimSendfilePath();
+      if (file != null) {
+        return new SendfileResponse(t, new FixedLengthOutputStream(t, ros, contentLen), file, contentLen);
+      }
     }
     return null;
   }

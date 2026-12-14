@@ -35,18 +35,24 @@ import java.net.StandardSocketOptions;
 import java.net.URI;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.UnaryOperator;
 import javax.net.ssl.SSLSession;
+import com.beeico.httpserver.api.AttributeKey;
 import com.beeico.httpserver.api.HeaderMap;
+import com.beeico.httpserver.api.HttpExchange;
 import com.beeico.httpserver.api.HttpPrincipal;
 import com.beeico.httpserver.api.HttpsExchange;
+import com.beeico.httpserver.api.RequestBody;
+import com.beeico.httpserver.api.RequestTarget;
 import com.beeico.httpserver.api.Response;
 
-class ExchangeImpl extends HttpsExchange {
+class ExchangeImpl extends HttpsExchange implements HttpExchange.SendfileAware {
 
   HeaderMap reqHdrs;
 
@@ -56,7 +62,9 @@ class ExchangeImpl extends HttpsExchange {
 
   String method;
 
-  URI uri;
+  private RequestTarget requestTarget;
+
+  private URI uri;
 
   HttpConnection connection;
 
@@ -104,8 +112,20 @@ class ExchangeImpl extends HttpsExchange {
 
   Map<String, Object> attributes;
 
-  /** exchange-scoped storage for the sendfile attribute (see getAttribute) */
-  private Object sendfileAttribute;
+  private IdentityHashMap<AttributeKey<?>, Object> typedAttributes;
+
+  /** exchange-scoped sendfile claim; no generic attribute-map lookup on read */
+  private Path sendfilePath;
+
+  @Override
+  public void setSendfilePath(Path file) { sendfilePath = file; }
+
+  @Override
+  public Path claimSendfilePath() {
+    Path claimed = sendfilePath;
+    sendfilePath = null;
+    return claimed;
+  }
 
   int rcode = -1;
 
@@ -115,7 +135,7 @@ class ExchangeImpl extends HttpsExchange {
 
   boolean connectionUpgraded = false;
 
-  ExchangeImpl(String m, URI u, Request req, long len, HttpConnection connection) throws IOException {
+  ExchangeImpl(String m, RequestTarget target, Request req, long len, HttpConnection connection) throws IOException {
     this.req = req;
     // ownership swap: the parse table becomes request-owned and the
     // connection installs a fresh table for the next request. no per-request
@@ -126,7 +146,7 @@ class ExchangeImpl extends HttpsExchange {
     // heads do not allocate 16 then resize to 32 on every response
     this.rspHdrs = new HeaderMap(connection.nextResponseHeaderCapacity());
     this.method = m;
-    this.uri = u;
+    this.requestTarget = target;
     this.connection = connection;
     this.reqContentLen = len;
     /* ros only used for headers, body written directly to stream */
@@ -141,7 +161,17 @@ class ExchangeImpl extends HttpsExchange {
   public HeaderMap getResponseHeaders() { return rspHdrs; }
 
   @Override
-  public URI getRequestURI() { return uri; }
+  public URI getRequestURI() {
+    URI cached = uri;
+    if (cached == null) {
+      cached = requestTarget.toURI();
+      uri = cached;
+    }
+    return cached;
+  }
+
+  @Override
+  public RequestTarget getRequestTarget() { return requestTarget; }
 
   @Override
   public String getRequestMethod() { return method; }
@@ -220,6 +250,11 @@ class ExchangeImpl extends HttpsExchange {
       uis = uisOrig;
     }
     return uis;
+  }
+
+  @Override
+  public RequestBody requestBody() {
+    return RequestBody.of(getRequestBody(), reqContentLen);
   }
 
   LeftOverInputStream getOriginalInputStream() { return uisOrig; }
@@ -616,13 +651,6 @@ class ExchangeImpl extends HttpsExchange {
     if (name == null) {
       throw new NullPointerException("null name parameter");
     }
-    // the sendfile attribute is exchange-scoped, not context-scoped: the
-    // claim protocol (helper sets, core clears) would race across
-    // concurrent requests sharing one HttpContext - request A's claim
-    // would make request B's helper believe the core owns B's body
-    if (SendfileResponse.ATTRIBUTE.equals(name)) {
-      return sendfileAttribute;
-    }
     if (attributes == null) {
       attributes = getHttpContext().getAttributes();
     }
@@ -634,8 +662,10 @@ class ExchangeImpl extends HttpsExchange {
     if (name == null) {
       throw new NullPointerException("null name parameter");
     }
+    // legacy attribute spelling still routes to the private slot, but get()
+    // no longer pays a per-read string comparison for it.
     if (SendfileResponse.ATTRIBUTE.equals(name)) {
-      sendfileAttribute = value;
+      sendfilePath = value instanceof Path path ? path : null;
       return;
     }
     if (attributes == null) {
@@ -645,6 +675,29 @@ class ExchangeImpl extends HttpsExchange {
       attributes.put(name, value);
     } else {
       attributes.remove(name);
+    }
+  }
+
+  @Override
+  @SuppressWarnings("unchecked")
+  public <T> T getAttribute(AttributeKey<T> key) {
+    Objects.requireNonNull(key, "null attribute key");
+    return typedAttributes == null ? null : (T) typedAttributes.get(key);
+  }
+
+  @Override
+  public <T> void setAttribute(AttributeKey<T> key, T value) {
+    Objects.requireNonNull(key, "null attribute key");
+    if (typedAttributes == null) {
+      if (value == null) {
+        return;
+      }
+      typedAttributes = new IdentityHashMap<>();
+    }
+    if (value == null) {
+      typedAttributes.remove(key);
+    } else {
+      typedAttributes.put(key, value);
     }
   }
 

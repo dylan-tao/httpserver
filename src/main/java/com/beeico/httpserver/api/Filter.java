@@ -95,6 +95,10 @@ public abstract class Filter {
     }
 
     public void doFilter(HttpExchange exchange) throws IOException {
+      if (filters.length == 0) {
+        handler.handle(exchange);
+        return;
+      }
       new Cursor(filters, handler).doFilter(exchange);
     }
 

@@ -49,6 +49,7 @@ import com.beeico.httpserver.api.HttpContext;
 import com.beeico.httpserver.api.HttpHandler;
 import com.beeico.httpserver.api.HttpServer;
 import com.beeico.httpserver.api.HttpsConfigurator;
+import com.beeico.httpserver.api.RequestTarget;
 import com.beeico.httpserver.api.ServerConfig;
 import com.beeico.httpserver.api.ServerOptions;
 import com.beeico.httpserver.http2.Http2ErrorCode;
@@ -594,32 +595,24 @@ class ServerImpl {
     final String protocol;
 
     /**
-     * one-entry URI memo (Netty-style decode caching, zero-dependency):
-     * h2 multiplexes many requests over one connection and workloads
-     * overwhelmingly repeat the same :path - the multi-arg URI
-     * constructor (quote + re-parse + StringBuilder, JFR: 29.8MB/30k
-     * requests) is skipped entirely on a hit. a single immutable record
-     * published via one volatile reference: concurrent stream handlers
-     * can race the memo, but each miss builds its own correct URI and
-     * the published one always matches its recorded components
+     * one-entry request-target memo. h2 workloads overwhelmingly repeat the
+     * same :path; caching the immutable RequestTarget avoids one allocation
+     * per stream while keeping URI construction lazy. concurrent handlers may
+     * race a miss, but each published target matches its components.
      */
-    private volatile UriMemo uriMemo;
+    private volatile TargetMemo targetMemo;
 
-    private record UriMemo(String scheme, String authority, String path, String query, URI uri) {}
+    private record TargetMemo(String scheme, String authority, String path, String query, RequestTarget target) {}
 
-    private URI internUri(String scheme, String authority, String path, String query) throws IOException {
-      UriMemo m = uriMemo;
+    private RequestTarget internTarget(String scheme, String authority, String path, String query) {
+      TargetMemo m = targetMemo;
       if (m != null && scheme.equals(m.scheme()) && authority.equals(m.authority()) && path.equals(m.path())
           && java.util.Objects.equals(query, m.query())) {
-        return m.uri();
+        return m.target();
       }
-      try {
-        URI uri = new URI(scheme, authority, path, query, null);
-        uriMemo = new UriMemo(scheme, authority, path, query, uri);
-        return uri;
-      } catch (URISyntaxException ex) {
-        throw new IOException("invalid uri", ex);
-      }
+      RequestTarget target = RequestTarget.ofComponents(scheme, authority, path, query);
+      targetMemo = new TargetMemo(scheme, authority, path, query, target);
+      return target;
     }
 
     void debug() {
@@ -707,7 +700,7 @@ class ServerImpl {
 
       request.setNormalized("Host", authority);
 
-      URI uri = internUri(scheme, authority, path, query);
+      RequestTarget target = internTarget(scheme, authority, path, query);
 
       String method = request.getFirstNormalized(":method");
       if (method == null) {
@@ -747,7 +740,7 @@ class ServerImpl {
 
       // null-check, not Optional.ofNullable: a fresh Optional per request is
       // pure allocation on the dispatch hot path
-      String uriPath = uri.getPath();
+      String uriPath = target.path();
       if (uriPath == null) {
         uriPath = "/";
       }
@@ -768,14 +761,14 @@ class ServerImpl {
       }
 
       if (logger.isLoggable(Level.TRACE)) {
-        logger.log(Level.TRACE, "http2 request on " + connection + " " + method + " for " + uri);
+        logger.log(Level.TRACE, "http2 request on " + connection + " " + method + " for " + target.rawTarget());
       }
 
       try {
         // doFilterTracked is the SINGLE counting site for the
         // in-flight exchange counter (h1 counts there too) - the old
         // outer increment/finally here double-counted every h2 request
-        doFilterTracked(buildChain(ctx), new Http2ExchangeImpl(stream, uri, method, ctx, request, response, in, out));
+        doFilterTracked(buildChain(ctx), new Http2ExchangeImpl(stream, target, method, ctx, request, response, in, out));
       } catch (IOException e) {
         // common with clients breaking connections; the stream is
         // closed by the performRequest finally block

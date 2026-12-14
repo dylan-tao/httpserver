@@ -19,10 +19,10 @@ import com.beeico.httpserver.api.HttpExchange;
 public final class Sendfile {
 
   /**
-   * the exchange attribute claiming the library-managed file body. set it
-   * (or call {@link #serve}) before {@code sendResponseHeaders}; the value
-   * must be a {@link Path} and the declared content length must equal the
-   * file size. the library clears the attribute when it claims the body
+   * legacy attribute spelling for the library-managed file body. {@link #serve}
+   * uses a typed exchange hook on built-in exchanges; this constant is kept
+   * for custom exchange implementations. The value must be a {@link Path} and
+   * the declared content length must equal the file size.
    */
   public static final String ATTRIBUTE = "com.beeico.httpserver.sendFile";
 
@@ -51,12 +51,18 @@ public final class Sendfile {
       }
       return;
     }
-    ex.setAttribute(ATTRIBUTE, file);
+    HttpExchange.SendfileAware aware = ex instanceof HttpExchange.SendfileAware hook ? hook : null;
+    if (aware != null) {
+      aware.setSendfilePath(file);
+    } else {
+      ex.setAttribute(ATTRIBUTE, file);
+    }
     ex.sendResponseHeaders(200, len);
     try (OutputStream os = ex.getResponseBody()) {
-      if (ex.getAttribute(ATTRIBUTE) != null) {
-        // the core did not claim the attribute (an h2 exchange): stream
-        // the file through the normal response path here
+      boolean coreClaimed = aware != null ? aware.claimSendfilePath() == null : ex.getAttribute(ATTRIBUTE) == null;
+      if (!coreClaimed) {
+        // the core did not claim the file (an h2 exchange or a custom
+        // exchange): stream it through the normal response path here
         try (InputStream in = Files.newInputStream(file)) {
           in.transferTo(os);
         }

@@ -12,6 +12,7 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import com.beeico.httpserver.api.Filter;
 import com.beeico.httpserver.api.HeaderMap;
+import com.beeico.httpserver.api.RequestTarget;
 import com.beeico.httpserver.internal.NoSyncBufferedInputStream;
 
 /** package-private: h1 connection-level request loop, extracted from ServerImpl */
@@ -360,7 +361,7 @@ class Http1ConnectionHandler implements Runnable {
     if (ctx.getHandler() == null) {
       throw new RequestRejectedException(HttpStatus.HTTP_INTERNAL_ERROR, requestLine, "No handler for context");
     }
-    tx = new ExchangeImpl(method, uri, req, clen, connection);
+    tx = new ExchangeImpl(method, RequestTarget.from(uri), req, clen, connection);
     HeaderMap rheaders = tx.getResponseHeaders();
 
     // the Connection header is a comma-separated token list and may span
