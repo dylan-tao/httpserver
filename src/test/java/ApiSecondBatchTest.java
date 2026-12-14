@@ -1,6 +1,7 @@
 import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.assertFalse;
 import static org.testng.Assert.assertNull;
+import static org.testng.Assert.assertThrows;
 import static org.testng.Assert.assertTrue;
 
 import java.io.ByteArrayInputStream;
@@ -14,16 +15,22 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import com.beeico.httpserver.api.AttributeKey;
+import com.beeico.httpserver.api.AttributeStore;
 import com.beeico.httpserver.api.HeaderMap;
 import com.beeico.httpserver.api.HttpContext;
 import com.beeico.httpserver.api.HttpExchange;
 import com.beeico.httpserver.api.HttpPrincipal;
 import com.beeico.httpserver.api.RequestBody;
 import com.beeico.httpserver.api.RequestTarget;
+import com.beeico.httpserver.api.ResponseBody;
+import com.beeico.httpserver.internal.ExchangeState;
 
 public class ApiSecondBatchTest {
 
@@ -66,10 +73,17 @@ public class ApiSecondBatchTest {
         ByteBuffer.wrap("-world".getBytes(StandardCharsets.UTF_8))});
     assertEquals(exchange.body().toString(StandardCharsets.UTF_8), "hello-world");
 
-    exchange.responseBody().length(42);
-    assertEquals(exchange.responseCode, 200);
+    var body = exchange.responseBody();
+    body.status(201).length(42);
+    assertEquals(exchange.responseCode, 201);
     assertEquals(exchange.responseLength, 42L);
-    exchange.responseBody().chunked();
+
+    body.status(202).streamed();
+    assertEquals(exchange.responseCode, 202);
+    assertEquals(exchange.responseLength, -1L);
+
+    body.status(204).noBody();
+    assertEquals(exchange.responseCode, 204);
     assertEquals(exchange.responseLength, -1L);
   }
 
@@ -99,22 +113,260 @@ public class ApiSecondBatchTest {
     assertEquals(exchange.getAttribute(first), "v1");
     assertNull(exchange.getAttribute(second));
 
+    exchange.setAttribute(first.name(), "string-value");
+    assertEquals(exchange.getAttribute(first.name()), "string-value");
+    assertEquals(exchange.getAttribute(first), "v1");
+    exchange.setAttribute(first.name(), null);
+
     exchange.setAttribute(first, null);
     assertNull(exchange.getAttribute(first));
     assertFalse(exchange.stringAttributes.containsKey("marker"));
   }
 
-  private static final class TestExchange extends HttpExchange {
+  @Test
+  public void testAttributeStoreFacade() {
+    TestExchange exchange = new TestExchange(new byte[0]);
+    AttributeKey<String> key = new AttributeKey<>("store");
+    AttributeStore store = exchange.attributes();
+
+    assertTrue(store == exchange.attributes());
+    assertFalse(store.contains(key));
+    store.set(key, "v1");
+    assertTrue(store.contains(key));
+    assertEquals(store.get(key), "v1");
+    assertEquals(store.remove(key), "v1");
+    assertFalse(store.contains(key));
+  }
+
+  @Test
+  public void testHeaderOverrideUsesDelegatingExchange() {
+    TestExchange base = new TestExchange(new byte[0]);
+    base.requestHeaders().set("X-Base", "1");
+
+    HttpExchange adapted = base.with("x-base", List.of("2"));
+    assertEquals(adapted.requestHeaders().getFirst("X-Base"), "2");
+    assertEquals(base.requestHeaders().getFirst("X-Base"), "1");
+    assertTrue(adapted.target() == base.target());
+    assertTrue(adapted.attributes() == base.attributes());
+    assertEquals(adapted.getRequestMethod(), "GET");
+  }
+
+  @Test
+  public void testRequestTargetRawForms() {
+    RequestTarget absolute = RequestTarget.ofRaw("http://example.com/a%2Fb?q=1");
+    assertEquals(absolute.scheme(), "http");
+    assertEquals(absolute.authority(), "example.com");
+    assertEquals(absolute.path(), "/a/b");
+    assertEquals(absolute.query(), "q=1");
+    assertEquals(absolute.toURI().toString(), "http://example.com/a%2Fb?q=1");
+
+    RequestTarget connect = RequestTarget.ofRaw("example.com:443");
+    assertEquals(connect.authority(), "example.com:443");
+    assertNull(connect.path());
+    assertEquals(connect.rawTarget(), "example.com:443");
+  }
+
+  @DataProvider(name = "rawTargets")
+  public Object[][] rawTargets() {
+    return new Object[][] {{"/plain", null, null, "/plain", null, "/plain", null, "/plain"},
+        {"http://example.com", "http", "example.com", "", null, "", null, "http://example.com"},
+        {"https://example.com:8443/a%2Fb?q=1", "https", "example.com:8443", "/a%2Fb", "q=1", "/a/b", "q=1",
+            "https://example.com:8443/a%2Fb?q=1"},
+        {"HTTP+unix://host/path", "HTTP+unix", "host", "/path", null, "/path", null, "HTTP+unix://host/path"},
+        {"example.com:443", null, "example.com:443", null, null, null, null, "example.com:443"},
+        {"[::1]:80", null, "[::1]:80", null, null, null, null, "//[::1]:80"},
+        {"example.com:abc", null, null, "example.com:abc", null, "example.com:abc", null, "example.com:abc"},
+        {"*", null, null, "*", null, "*", null, "*"}, {"/p?%41=%42", null, null, "/p", "%41=%42", "/p", "A=B", "/p?%41=%42"},};
+  }
+
+  @Test(dataProvider = "rawTargets")
+  public void testRequestTargetFormMatrix(String raw, String scheme, String authority, String rawPath, String rawQuery,
+      String path, String query, String uri) {
+    RequestTarget target = RequestTarget.ofRaw(raw);
+    assertEquals(target.rawTarget(), raw);
+    assertEquals(target.scheme(), scheme);
+    assertEquals(target.authority(), authority);
+    assertEquals(target.rawPath(), rawPath);
+    assertEquals(target.rawQuery(), rawQuery);
+    assertEquals(target.path(), path);
+    assertEquals(target.query(), query);
+    assertEquals(target.toURI().toString(), uri);
+    assertTrue(target.toURI() == target.toURI());
+  }
+
+  @Test
+  public void testRequestTargetRejectsNullAndPreservesInvalidUriForm() {
+    assertThrows(NullPointerException.class, () -> RequestTarget.ofRaw(null));
+    RequestTarget bad = RequestTarget.ofRaw("/bad%zz");
+    assertEquals(bad.path(), "/bad%zz");
+    assertThrows(IllegalArgumentException.class, bad::toURI);
+  }
+
+  @Test
+  public void testRequestBodyReadIntoDirectAndSlicedBuffers() throws IOException {
+    RequestBody body = RequestBody.of(new ByteArrayInputStream("abcdef".getBytes(StandardCharsets.US_ASCII)), 6);
+
+    ByteBuffer direct = ByteBuffer.allocateDirect(3);
+    assertEquals(body.read(direct), 3);
+    direct.flip();
+    byte[] first = new byte[3];
+    direct.get(first);
+    assertEquals(new String(first, StandardCharsets.US_ASCII), "abc");
+
+    ByteBuffer backing = ByteBuffer.wrap("xxxxdefxxxx".getBytes(StandardCharsets.US_ASCII));
+    backing.position(4);
+    backing.limit(7);
+    ByteBuffer slice = backing.slice();
+    assertEquals(body.read(slice), 3);
+    assertEquals(slice.position(), 3);
+    assertEquals(new String(slice.array(), slice.arrayOffset(), 3, StandardCharsets.US_ASCII), "def");
+  }
+
+  @Test
+  public void testResponseBodyWriteBuffersLargeDirectAndFailureInvariant() throws IOException {
+    byte[] payload = new byte[10000];
+    Arrays.fill(payload, (byte) 'x');
+    ByteBuffer direct = ByteBuffer.allocateDirect(payload.length);
+    direct.put(payload);
+    direct.flip();
+
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    ResponseBody.writeBuffers(out, new ByteBuffer[] {direct});
+    assertEquals(direct.position(), payload.length);
+    assertEquals(new String(out.toByteArray(), StandardCharsets.ISO_8859_1), new String(payload, StandardCharsets.ISO_8859_1));
+
+    ByteBuffer failingBuffer = ByteBuffer.allocateDirect(3);
+    failingBuffer.put("abc".getBytes(StandardCharsets.US_ASCII));
+    failingBuffer.flip();
+    OutputStream failing = new OutputStream() {
+
+      @Override
+      public void write(int b) throws IOException {
+        throw new IOException("boom");
+      }
+
+      @Override
+      public void write(byte[] b, int off, int len) throws IOException {
+        throw new IOException("boom");
+      }
+
+    };
+    assertThrows(IOException.class, () -> ResponseBody.writeBuffers(failing, new ByteBuffer[] {failingBuffer}));
+    assertEquals(failingBuffer.position(), 0);
+  }
+
+  @Test
+  public void testWriteBuffersMixedKindsAndPositions() throws IOException {
+    ByteBuffer heap = ByteBuffer.wrap("abc".getBytes(StandardCharsets.US_ASCII));
+
+    ByteBuffer backing = ByteBuffer.wrap("xxdefxx".getBytes(StandardCharsets.US_ASCII));
+    backing.position(2);
+    backing.limit(5);
+    ByteBuffer sliced = backing.slice();
+
+    byte[] payload = new byte[20000];
+    Arrays.fill(payload, (byte) 'z');
+    ByteBuffer direct = ByteBuffer.allocateDirect(payload.length);
+    direct.put(payload);
+    direct.flip();
+
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    ResponseBody.writeBuffers(out, new ByteBuffer[] {ByteBuffer.allocate(0), heap, null, sliced, direct});
+
+    byte[] result = out.toByteArray();
+    assertEquals(result.length, 6 + payload.length);
+    assertEquals(new String(result, 0, 6, StandardCharsets.US_ASCII), "abcdef");
+    assertEquals(heap.position(), 3);
+    assertEquals(sliced.position(), 3);
+    assertEquals(direct.position(), payload.length);
+  }
+
+  @Test
+  public void testWriteBuffersReadOnlyDirectBuffer() throws IOException {
+    byte[] payload = new byte[10000];
+    Arrays.fill(payload, (byte) 'q');
+    ByteBuffer direct = ByteBuffer.allocateDirect(payload.length);
+    direct.put(payload);
+    direct.flip();
+    ByteBuffer readOnly = direct.asReadOnlyBuffer();
+
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    ResponseBody.writeBuffers(out, new ByteBuffer[] {readOnly});
+    assertEquals(readOnly.position(), payload.length);
+    assertEquals(out.size(), payload.length);
+  }
+
+  @Test
+  public void testWriteBuffersFailureKeepsPositionsAcrossBuffers() throws IOException {
+    ByteBuffer first = ByteBuffer.wrap("ok".getBytes(StandardCharsets.US_ASCII));
+    byte[] payload = new byte[20000];
+    Arrays.fill(payload, (byte) 'x');
+    ByteBuffer direct = ByteBuffer.allocateDirect(payload.length);
+    direct.put(payload);
+    direct.flip();
+
+    int[] writes = {0};
+    OutputStream failing = new OutputStream() {
+
+      @Override
+      public void write(int b) {
+        writes[0]++;
+      }
+
+      @Override
+      public void write(byte[] b, int off, int len) throws IOException {
+        if (++writes[0] >= 2) {
+          throw new IOException("boom");
+        }
+      }
+
+    };
+    assertThrows(IOException.class, () -> ResponseBody.writeBuffers(failing, new ByteBuffer[] {first, direct}));
+    assertEquals(first.position(), 2);
+    assertEquals(direct.position(), 0);
+  }
+
+  @Test
+  public void testResponseBodyStatusValidation() {
+    TestExchange exchange = new TestExchange(new byte[0]);
+    assertThrows(IllegalArgumentException.class, () -> exchange.responseBody().status(99));
+    assertThrows(IllegalArgumentException.class, () -> exchange.responseBody().status(600));
+  }
+
+  @Test
+  public void testExchangeStateSharesApiReferences() {
+    RequestTarget target = RequestTarget.ofRaw("/state");
+    HeaderMap request = new HeaderMap();
+    HeaderMap response = new HeaderMap();
+    ExchangeState state = new ExchangeState(target, request, response);
+
+    assertTrue(state.target() == target);
+    assertTrue(state.requestHeaders() == request);
+    assertTrue(state.responseHeaders() == response);
+    assertTrue(state.attributes() == state.attributes());
+    AttributeKey<String> key = new AttributeKey<>("state");
+    state.attributes().set(key, "v");
+    assertEquals(state.attributes().get(key), "v");
+  }
+
+  private static final class TestExchange implements HttpExchange {
 
     private final ByteArrayOutputStream body = new ByteArrayOutputStream();
 
-    private final Map<String, Object> stringAttributes = new IdentityHashMap<>();
+    private final AttributeStore typedAttributes = AttributeStore.create();
 
-    private final IdentityHashMap<AttributeKey<?>, Object> typedAttributes = new IdentityHashMap<>();
+    @Override
+    public AttributeStore attributes() {
+      return typedAttributes;
+    }
+
+    private final Map<String, Object> stringAttributes = new IdentityHashMap<>();
 
     private final HeaderMap requestHeaders = new HeaderMap();
 
     private final HeaderMap responseHeaders = new HeaderMap();
+
+    private final RequestTarget target = RequestTarget.ofRaw("/a");
 
     private int responseCode = -1;
 
@@ -137,10 +389,9 @@ public class ApiSecondBatchTest {
     public HeaderMap getResponseHeaders() { return responseHeaders; }
 
     @Override
-    public URI getRequestURI() { return URI.create("http://localhost/a"); }
-
-    @Override
-    public RequestTarget getRequestTarget() { return RequestTarget.ofRaw("/a"); }
+    public RequestTarget target() {
+      return target;
+    }
 
     @Override
     public String getRequestMethod() { return "GET"; }
@@ -183,22 +434,6 @@ public class ApiSecondBatchTest {
         stringAttributes.remove(name);
       } else {
         stringAttributes.put(name, value);
-      }
-    }
-
-    @Override
-    public <T> T getAttribute(AttributeKey<T> key) {
-      @SuppressWarnings("unchecked")
-      T value = (T) typedAttributes.get(key);
-      return value;
-    }
-
-    @Override
-    public <T> void setAttribute(AttributeKey<T> key, T value) {
-      if (value == null) {
-        typedAttributes.remove(key);
-      } else {
-        typedAttributes.put(key, value);
       }
     }
 

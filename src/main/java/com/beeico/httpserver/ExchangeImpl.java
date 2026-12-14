@@ -32,18 +32,18 @@ import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
 import java.net.InetSocketAddress;
 import java.net.StandardSocketOptions;
-import java.net.URI;
+import java.nio.ByteBuffer;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.UnaryOperator;
 import javax.net.ssl.SSLSession;
-import com.beeico.httpserver.api.AttributeKey;
+import com.beeico.httpserver.api.AttributeStore;
 import com.beeico.httpserver.api.HeaderMap;
 import com.beeico.httpserver.api.HttpExchange;
 import com.beeico.httpserver.api.HttpPrincipal;
@@ -51,8 +51,10 @@ import com.beeico.httpserver.api.HttpsExchange;
 import com.beeico.httpserver.api.RequestBody;
 import com.beeico.httpserver.api.RequestTarget;
 import com.beeico.httpserver.api.Response;
+import com.beeico.httpserver.api.ResponseBody;
+import com.beeico.httpserver.internal.ExchangeState;
 
-class ExchangeImpl extends HttpsExchange implements HttpExchange.SendfileAware {
+class ExchangeImpl implements HttpsExchange {
 
   HeaderMap reqHdrs;
 
@@ -62,9 +64,7 @@ class ExchangeImpl extends HttpsExchange implements HttpExchange.SendfileAware {
 
   String method;
 
-  private RequestTarget requestTarget;
-
-  private URI uri;
+  private final ExchangeState state;
 
   HttpConnection connection;
 
@@ -107,21 +107,19 @@ class ExchangeImpl extends HttpsExchange implements HttpExchange.SendfileAware {
 
   PlaceholderOutputStream uosOrig;
 
+  private ResponseBody responseBody;
+
   /* true after response headers sent */
   volatile boolean sentHeaders;
 
   Map<String, Object> attributes;
 
-  private IdentityHashMap<AttributeKey<?>, Object> typedAttributes;
-
-  /** exchange-scoped sendfile claim; no generic attribute-map lookup on read */
+  /** exchange-scoped sendfile claim used only by the h1 ResponseBody implementation */
   private Path sendfilePath;
 
-  @Override
-  public void setSendfilePath(Path file) { sendfilePath = file; }
+  void setSendfilePath(Path file) { sendfilePath = file; }
 
-  @Override
-  public Path claimSendfilePath() {
+  Path claimSendfilePath() {
     Path claimed = sendfilePath;
     sendfilePath = null;
     return claimed;
@@ -146,7 +144,7 @@ class ExchangeImpl extends HttpsExchange implements HttpExchange.SendfileAware {
     // heads do not allocate 16 then resize to 32 on every response
     this.rspHdrs = new HeaderMap(connection.nextResponseHeaderCapacity());
     this.method = m;
-    this.requestTarget = target;
+    this.state = new ExchangeState(target, this.reqHdrs, this.rspHdrs);
     this.connection = connection;
     this.reqContentLen = len;
     /* ros only used for headers, body written directly to stream */
@@ -155,23 +153,15 @@ class ExchangeImpl extends HttpsExchange implements HttpExchange.SendfileAware {
   }
 
   @Override
-  public HeaderMap getRequestHeaders() { return reqHdrs; }
+  public HeaderMap getRequestHeaders() { return state.requestHeaders(); }
 
   @Override
-  public HeaderMap getResponseHeaders() { return rspHdrs; }
+  public HeaderMap getResponseHeaders() { return state.responseHeaders(); }
 
   @Override
-  public URI getRequestURI() {
-    URI cached = uri;
-    if (cached == null) {
-      cached = requestTarget.toURI();
-      uri = cached;
-    }
-    return cached;
+  public RequestTarget target() {
+    return state.target();
   }
-
-  @Override
-  public RequestTarget getRequestTarget() { return requestTarget; }
 
   @Override
   public String getRequestMethod() { return method; }
@@ -305,10 +295,96 @@ class ExchangeImpl extends HttpsExchange implements HttpExchange.SendfileAware {
     return uosOrig;
   }
 
+  @Override
+  public ResponseBody responseBody() {
+    ResponseBody body = responseBody;
+    if (body == null) {
+      body = responseBody = new Http1ResponseBody();
+    }
+    return body;
+  }
+
+  private final class Http1ResponseBody implements ResponseBody {
+
+    private int pendingStatus = -1;
+
+    @Override
+    public ResponseBody status(int status) {
+      if (status < 100 || status > 599) {
+        throw new IllegalArgumentException("invalid response status: " + status);
+      }
+      pendingStatus = status;
+      return this;
+    }
+
+    private int status() {
+      if (pendingStatus >= 100) {
+        return pendingStatus;
+      }
+      return rcode >= 200 ? rcode : 200;
+    }
+
+    @Override
+    public ResponseBody length(long contentLength) throws IOException {
+      commitResponse(status(), contentLength);
+      return this;
+    }
+
+    @Override
+    public ResponseBody streamed() throws IOException {
+      commitResponse(status(), -1);
+      return this;
+    }
+
+    @Override
+    public ResponseBody noBody() throws IOException {
+      commitResponse(status(), -1);
+      return this;
+    }
+
+    @Override
+    public ResponseBody chunked() throws IOException {
+      return streamed();
+    }
+
+    @Override
+    public void write(ByteBuffer[] buffers) throws IOException {
+      ResponseBody.writeBuffers(getResponseBody(), buffers);
+    }
+
+    @Override
+    public void sendFile(Path file) throws IOException {
+      long len = Files.size(file);
+      setSendfilePath(file);
+      commitResponse(status(), len);
+      if (claimSendfilePath() == null || HEAD.equals(getRequestMethod())) {
+        return;
+      }
+      try (InputStream in = Files.newInputStream(file)) {
+        in.transferTo(getResponseBody());
+      }
+    }
+
+    @Override
+    public OutputStream asOutputStream() {
+      return getResponseBody();
+    }
+
+    @Override
+    public void close() throws IOException {
+      getResponseBody().close();
+    }
+
+  }
+
   // hard-coded formatting for Date header, rather than using slower DateFormatter
 
   @Override
   public void sendResponseHeaders(int rCode, long contentLen) throws IOException {
+    responseBody().status(rCode).length(contentLen);
+  }
+
+  void commitResponse(int rCode, long contentLen) throws IOException {
     final Logger logger = getServerImpl().getLogger();
     if (sentHeaders) {
       throw new IOException("headers already sent");
@@ -325,7 +401,7 @@ class ExchangeImpl extends HttpsExchange implements HttpExchange.SendfileAware {
     boolean noContentToSend = false; // assume there is content
     boolean noContentLengthHeader = false; // must not be sent if set
 
-    Integer bufferSize = (Integer) this.getAttribute(AttributeKeys.SOCKET_WRITE_BUFFER);
+    Integer bufferSize = this.getAttribute(AttributeKeys.SOCKET_WRITE_BUFFER);
     if (bufferSize != null) {
       getConnection().getSocket().setOption(StandardSocketOptions.SO_SNDBUF, bufferSize);
     }
@@ -662,12 +738,6 @@ class ExchangeImpl extends HttpsExchange implements HttpExchange.SendfileAware {
     if (name == null) {
       throw new NullPointerException("null name parameter");
     }
-    // legacy attribute spelling still routes to the private slot, but get()
-    // no longer pays a per-read string comparison for it.
-    if (SendfileResponse.ATTRIBUTE.equals(name)) {
-      sendfilePath = value instanceof Path path ? path : null;
-      return;
-    }
     if (attributes == null) {
       attributes = getHttpContext().getAttributes();
     }
@@ -679,26 +749,8 @@ class ExchangeImpl extends HttpsExchange implements HttpExchange.SendfileAware {
   }
 
   @Override
-  @SuppressWarnings("unchecked")
-  public <T> T getAttribute(AttributeKey<T> key) {
-    Objects.requireNonNull(key, "null attribute key");
-    return typedAttributes == null ? null : (T) typedAttributes.get(key);
-  }
-
-  @Override
-  public <T> void setAttribute(AttributeKey<T> key, T value) {
-    Objects.requireNonNull(key, "null attribute key");
-    if (typedAttributes == null) {
-      if (value == null) {
-        return;
-      }
-      typedAttributes = new IdentityHashMap<>();
-    }
-    if (value == null) {
-      typedAttributes.remove(key);
-    } else {
-      typedAttributes.put(key, value);
-    }
+  public AttributeStore attributes() {
+    return state.attributes();
   }
 
   @Override

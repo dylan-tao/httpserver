@@ -39,6 +39,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedList;
 import java.util.List;
@@ -46,12 +47,14 @@ import java.util.concurrent.CompletableFuture;
 import com.beeico.httpserver.testutil.URIBuilder;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
+import com.beeico.httpserver.api.AttributeStore;
 import com.beeico.httpserver.api.HeaderMap;
 import com.beeico.httpserver.api.HttpContext;
 import com.beeico.httpserver.api.HttpExchange;
 import com.beeico.httpserver.api.HttpHandler;
 import com.beeico.httpserver.api.HttpPrincipal;
 import com.beeico.httpserver.api.HttpServer;
+import com.beeico.httpserver.api.RequestTarget;
 
 /** Tests for the project-owned HeaderMap API (no Map compatibility surface). */
 public class HeadersTest {
@@ -98,6 +101,101 @@ public class HeadersTest {
     assertEquals(view.getFirst("X-Added"), "c");
     assertEquals(view.size(), 3);
     assertFalse(source.containsKey("X-Added"));
+  }
+
+  @Test
+  public static void testOverlayIterationAndSnapshotBeforeMutation() {
+    HeaderMap source = new HeaderMap();
+    source.set("Host", "example.com");
+    source.set("X-Test", "a");
+
+    HeaderMap view = new HeaderOnlyExchange(source).with("x-test", List.of("b")).requestHeaders();
+    assertEquals(view.size(), 2);
+    assertEquals(view.get("X-Test"), List.of("b"));
+
+    List<String> keys = new ArrayList<>();
+    view.forEachRaw((key, value) -> keys.add(key));
+    assertTrue(keys.contains("Host"));
+    assertTrue(keys.contains(HeaderMap.normalize("X-Test")));
+
+    HeaderMap copy = new HeaderMap(view);
+    assertEquals(copy.getFirst("X-Test"), "b");
+    assertEquals(copy.getFirst("Host"), "example.com");
+    assertEquals(copy.size(), 2);
+  }
+
+  @Test
+  public static void testOverlayEmptyValuesAndRemoveAreIsolated() {
+    HeaderMap source = new HeaderMap();
+    source.set("Host", "example.com");
+    source.set("X-Remove", "old");
+
+    HeaderMap view = new HeaderOnlyExchange(source).with("x-remove", List.of()).requestHeaders();
+    assertTrue(view.containsKey("X-Remove"));
+    assertEquals(view.get("X-Remove"), List.of());
+    assertEquals(view.size(), 2);
+    assertEquals(source.getFirst("X-Remove"), "old");
+
+    view.remove("X-Remove");
+    assertFalse(view.containsKey("X-Remove"));
+    assertEquals(view.size(), 1);
+    assertEquals(source.getFirst("X-Remove"), "old");
+  }
+
+  @Test
+  public static void testNestedOverlayAndSnapshotIsolation() {
+    HeaderMap base = HeaderMap.of("Host", "a", "X-One", "1");
+    HeaderMap first = new HeaderOnlyExchange(base).with("x-one", List.of("2")).requestHeaders();
+    HeaderMap second = new HeaderOnlyExchange(first).with("host", List.of("b")).requestHeaders();
+
+    assertEquals(second.size(), 2);
+    assertEquals(second.get("X-One"), List.of("2"));
+    assertEquals(second.get("Host"), List.of("b"));
+
+    HeaderMap snapshot = second.snapshot();
+    List<String> seen = new ArrayList<>();
+    second.forEachRaw((key, value) -> seen.add(key));
+    assertEquals(seen.size(), 2);
+    assertTrue(seen.contains(HeaderMap.normalize("X-One")));
+    assertTrue(seen.contains(HeaderMap.normalize("Host")));
+
+    first.set("X-Added", "later");
+    assertEquals(snapshot.size(), 2);
+    assertFalse(snapshot.containsKey("X-Added"));
+    assertEquals(snapshot.getFirst("Host"), "b");
+    assertEquals(snapshot.getFirst("X-One"), "2");
+    assertEquals(base.getFirst("Host"), "a");
+    assertEquals(base.getFirst("X-One"), "1");
+  }
+
+  @Test
+  public static void testOverlayAddPutRemoveStayIsolated() {
+    HeaderMap source = HeaderMap.of("Host", "example.com", "X-Test", "a");
+    HeaderMap view = new HeaderOnlyExchange(source).with("x-test", List.of("b", "c")).requestHeaders();
+
+    assertEquals(view.get("X-Test"), List.of("b", "c"));
+    view.add("X-Test", "d");
+    assertEquals(view.get("X-Test"), List.of("b", "c", "d"));
+    assertEquals(source.get("X-Test"), List.of("a"));
+
+    view.put("X-Put", List.of("p"));
+    assertFalse(source.containsKey("X-Put"));
+
+    view.remove("X-Test");
+    assertFalse(view.containsKey("X-Test"));
+    assertEquals(view.size(), 2);
+    assertEquals(source.get("X-Test"), List.of("a"));
+  }
+
+  @Test
+  public static void testOverlayDoesNotAliasCallerValueList() {
+    HeaderMap source = HeaderMap.of("X", "base");
+    List<String> values = new ArrayList<>(List.of("a", "b"));
+    HeaderMap view = new HeaderOnlyExchange(source).with("x", values).requestHeaders();
+
+    values.set(0, "mutated");
+    assertEquals(view.get("X"), List.of("a", "b"));
+    assertEquals(source.get("X"), List.of("base"));
   }
 
   @Test
@@ -276,9 +374,16 @@ public class HeadersTest {
     headers.put(headerKey, headerVal);
   }
 
-  private static final class HeaderOnlyExchange extends HttpExchange {
+  private static final class HeaderOnlyExchange implements HttpExchange {
 
     private final HeaderMap headers;
+
+    private final AttributeStore typedAttributes = AttributeStore.create();
+
+    @Override
+    public AttributeStore attributes() {
+      return typedAttributes;
+    }
 
     HeaderOnlyExchange(HeaderMap headers) {
       this.headers = headers;
@@ -291,7 +396,9 @@ public class HeadersTest {
     public HeaderMap getResponseHeaders() { return null; }
 
     @Override
-    public URI getRequestURI() { return null; }
+    public RequestTarget target() {
+      return RequestTarget.ofRaw("/");
+    }
 
     @Override
     public String getRequestMethod() { return "GET"; }

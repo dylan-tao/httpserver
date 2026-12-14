@@ -1,16 +1,18 @@
 package com.beeico.httpserver;
 
+import com.beeico.httpserver.api.AttributeKey;
+
 /**
- * specialized HttpExchange attributes that can be used to control some
- * internals on a per connection basis
+ * Typed exchange attributes used by framework internals.
  */
 public final class AttributeKeys {
 
   private AttributeKeys() {}
 
   /**
-   * an Integer which sets the size of the kernel socket write buffer
+   * An {@link Integer} kernel socket write buffer size. This value is
+   * exchange-scoped; use {@code exchange.attributes()} to read or set it.
    */
-  public static final String SOCKET_WRITE_BUFFER = "__SOCKET_WRITE_BUFFER";
+  public static final AttributeKey<Integer> SOCKET_WRITE_BUFFER = new AttributeKey<>("__SOCKET_WRITE_BUFFER");
 
 }

@@ -4,11 +4,12 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
-import java.net.URI;
-import java.util.IdentityHashMap;
+import java.nio.ByteBuffer;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.function.UnaryOperator;
 import javax.net.ssl.SSLSession;
-import com.beeico.httpserver.api.AttributeKey;
+import com.beeico.httpserver.api.AttributeStore;
 import com.beeico.httpserver.api.BodyMode;
 import com.beeico.httpserver.api.HeaderMap;
 import com.beeico.httpserver.api.HttpContext;
@@ -17,9 +18,11 @@ import com.beeico.httpserver.api.HttpsExchange;
 import com.beeico.httpserver.api.RequestBody;
 import com.beeico.httpserver.api.RequestTarget;
 import com.beeico.httpserver.api.Response;
+import com.beeico.httpserver.api.ResponseBody;
 import com.beeico.httpserver.http2.internal.Http2Stream;
+import com.beeico.httpserver.internal.ExchangeState;
 
-class Http2ExchangeImpl extends HttpsExchange {
+class Http2ExchangeImpl implements HttpsExchange {
 
   private final HeaderMap request;
 
@@ -29,9 +32,9 @@ class Http2ExchangeImpl extends HttpsExchange {
 
   private OutputStream out;
 
-  private final RequestTarget requestTarget;
+  private ResponseBody responseBody;
 
-  private URI uri;
+  private final ExchangeState state;
 
   private final String method;
 
@@ -40,8 +43,6 @@ class Http2ExchangeImpl extends HttpsExchange {
   protected final Http2Stream stream;
 
   private HttpPrincipal principal;
-
-  private IdentityHashMap<AttributeKey<?>, Object> typedAttributes;
 
   private int responseCode;
 
@@ -55,16 +56,16 @@ class Http2ExchangeImpl extends HttpsExchange {
     this.stream = stream;
     this.in = in;
     this.out = out;
-    this.requestTarget = target;
+    this.state = new ExchangeState(target, request, response);
     this.method = method;
     this.ctx = ctx;
   }
 
   @Override
-  public HeaderMap getRequestHeaders() { return request; }
+  public HeaderMap getRequestHeaders() { return state.requestHeaders(); }
 
   @Override
-  public HeaderMap getResponseHeaders() { return response; }
+  public HeaderMap getResponseHeaders() { return state.responseHeaders(); }
 
   @Override
   public InputStream getRequestBody() { return in; }
@@ -78,17 +79,86 @@ class Http2ExchangeImpl extends HttpsExchange {
   public OutputStream getResponseBody() { return out; }
 
   @Override
-  public URI getRequestURI() {
-    URI cached = uri;
-    if (cached == null) {
-      cached = requestTarget.toURI();
-      uri = cached;
+  public ResponseBody responseBody() {
+    ResponseBody body = responseBody;
+    if (body == null) {
+      body = responseBody = new Http2ResponseBody();
     }
-    return cached;
+    return body;
+  }
+
+  private final class Http2ResponseBody implements ResponseBody {
+
+    private int pendingStatus = -1;
+
+    @Override
+    public ResponseBody status(int status) {
+      if (status < 100 || status > 599) {
+        throw new IllegalArgumentException("invalid response status: " + status);
+      }
+      pendingStatus = status;
+      return this;
+    }
+
+    private int status() {
+      return pendingStatus >= 100 ? pendingStatus : (responseCode >= 200 ? responseCode : 200);
+    }
+
+    @Override
+    public ResponseBody length(long contentLength) throws IOException {
+      commitResponse(status(), contentLength);
+      return this;
+    }
+
+    @Override
+    public ResponseBody streamed() throws IOException {
+      // h2 has no Content-Length and no chunked encoding; length 0 keeps
+      // END_STREAM open and lets DATA frames carry the body.
+      commitResponse(status(), 0);
+      return this;
+    }
+
+    @Override
+    public ResponseBody noBody() throws IOException {
+      commitResponse(status(), -1);
+      return this;
+    }
+
+    @Override
+    public ResponseBody chunked() throws IOException {
+      return streamed();
+    }
+
+    @Override
+    public void write(ByteBuffer[] buffers) throws IOException {
+      ResponseBody.writeBuffers(out, buffers);
+    }
+
+    @Override
+    public void sendFile(Path file) throws IOException {
+      long len = Files.size(file);
+      commitResponse(status(), len);
+      try (InputStream in = Files.newInputStream(file)) {
+        in.transferTo(out);
+      }
+    }
+
+    @Override
+    public OutputStream asOutputStream() {
+      return out;
+    }
+
+    @Override
+    public void close() throws IOException {
+      out.close();
+    }
+
   }
 
   @Override
-  public RequestTarget getRequestTarget() { return requestTarget; }
+  public RequestTarget target() {
+    return state.target();
+  }
 
   @Override
   public String getRequestMethod() { return method; }
@@ -103,6 +173,10 @@ class Http2ExchangeImpl extends HttpsExchange {
 
   @Override
   public void sendResponseHeaders(int rCode, long responseLength) throws IOException {
+    responseBody().status(rCode).length(responseLength);
+  }
+
+  void commitResponse(int rCode, long responseLength) throws IOException {
     if (rCode == 101) {
       // RFC 7540 8.1.1: HTTP/2 does not support 101. the old code sent
       // an interim :status 101 HEADERS frame and the websocket read
@@ -181,26 +255,8 @@ class Http2ExchangeImpl extends HttpsExchange {
   }
 
   @Override
-  @SuppressWarnings("unchecked")
-  public <T> T getAttribute(AttributeKey<T> key) {
-    java.util.Objects.requireNonNull(key, "null attribute key");
-    return typedAttributes == null ? null : (T) typedAttributes.get(key);
-  }
-
-  @Override
-  public <T> void setAttribute(AttributeKey<T> key, T value) {
-    java.util.Objects.requireNonNull(key, "null attribute key");
-    if (typedAttributes == null) {
-      if (value == null) {
-        return;
-      }
-      typedAttributes = new IdentityHashMap<>();
-    }
-    if (value == null) {
-      typedAttributes.remove(key);
-    } else {
-      typedAttributes.put(key, value);
-    }
+  public AttributeStore attributes() {
+    return state.attributes();
   }
 
   @Override

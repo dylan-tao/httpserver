@@ -48,16 +48,66 @@ public final class RequestTarget {
 
   public static RequestTarget ofRaw(String rawTarget) {
     Objects.requireNonNull(rawTarget, "null raw target");
-    String rawPath = rawTarget;
+    int schemeEnd = rawTarget.indexOf("://");
+    if (schemeEnd > 0 && isScheme(rawTarget.substring(0, schemeEnd))) {
+      String scheme = rawTarget.substring(0, schemeEnd);
+      int authorityStart = schemeEnd + 3;
+      int pathStart = authorityStart;
+      while (pathStart < rawTarget.length()) {
+        char c = rawTarget.charAt(pathStart);
+        if (c == '/' || c == '?') {
+          break;
+        }
+        pathStart++;
+      }
+      return ofWire(rawTarget, scheme, rawTarget.substring(authorityStart, pathStart), rawTarget.substring(pathStart));
+    }
+    if (isAuthorityForm(rawTarget)) {
+      return new RequestTarget(rawTarget, null, rawTarget, null, null, null, null, null);
+    }
+    return ofWire(rawTarget, null, null, rawTarget);
+  }
+
+  private static RequestTarget ofWire(String rawTarget, String scheme, String authority, String pathAndQuery) {
+    String rawPath = pathAndQuery;
     String rawQuery = null;
-    int q = rawTarget.indexOf('?');
+    int q = pathAndQuery.indexOf('?');
     if (q >= 0) {
-      rawPath = rawTarget.substring(0, q);
-      rawQuery = rawTarget.substring(q + 1);
+      rawPath = pathAndQuery.substring(0, q);
+      rawQuery = pathAndQuery.substring(q + 1);
     }
     String path = decodePath(rawPath);
     String query = rawQuery == null || rawQuery.indexOf('%') < 0 ? rawQuery : decodeQuery(rawQuery);
-    return new RequestTarget(rawTarget, null, null, rawPath, rawQuery, path, query, null);
+    return new RequestTarget(rawTarget, scheme, authority, rawPath, rawQuery, path, query, null);
+  }
+
+  private static boolean isScheme(String value) {
+    if (value.isEmpty() || !Character.isLetter(value.charAt(0))) {
+      return false;
+    }
+    for (int i = 1; i < value.length(); i++) {
+      char c = value.charAt(i);
+      if (!Character.isLetterOrDigit(c) && c != '+' && c != '-' && c != '.') {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private static boolean isAuthorityForm(String target) {
+    int colon = target.lastIndexOf(':');
+    if (colon <= 0 || colon == target.length() - 1) {
+      return false;
+    }
+    if (target.indexOf('/') >= 0 || target.indexOf('?') >= 0 || target.indexOf('#') >= 0) {
+      return false;
+    }
+    for (int i = colon + 1; i < target.length(); i++) {
+      if (!Character.isDigit(target.charAt(i))) {
+        return false;
+      }
+    }
+    return true;
   }
 
   public static RequestTarget ofComponents(String scheme, String authority, String path, String query) {
@@ -125,7 +175,7 @@ public final class RequestTarget {
     }
     try {
       URI built;
-      if (rawTarget != null && scheme == null && authority == null) {
+      if (rawTarget != null) {
         built = new URI(rawTarget);
       } else {
         built = new URI(scheme, authority, path, query, null);
@@ -133,6 +183,15 @@ public final class RequestTarget {
       uri = built;
       return built;
     } catch (URISyntaxException e) {
+      if (authority != null && scheme == null && rawPath == null) {
+        try {
+          URI built = new URI(null, authority, null, null, null);
+          uri = built;
+          return built;
+        } catch (URISyntaxException ignored) {
+          // fall through to the original failure
+        }
+      }
       throw new IllegalArgumentException("invalid request target: " + rawTarget, e);
     }
   }

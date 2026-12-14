@@ -11,17 +11,14 @@ import java.nio.file.StandardOpenOption;
 import java.util.concurrent.locks.LockSupport;
 
 /**
- * response body stream for the sendfile attribute
- * ({@code com.beeico.httpserver.sendFile}, see extras.Sendfile): the library
- * streams the file itself, the handler must not write. the kernel fast path
+ * Response body stream for {@code ResponseBody.sendFile(Path)}. The library
+ * streams the file itself, the handler must not write. The kernel fast path
  * (FileChannel.transferTo) is used when the response is plain h1 on a
  * channel-backed socket - the bytes never enter user space on the handler
  * thread. TLS falls back to a user-space copy through the normal
  * fixed-length accounting.
  */
 final class SendfileResponse extends OutputStream {
-
-  static final String ATTRIBUTE = "com.beeico.httpserver.sendFile";
 
   private final ExchangeImpl t;
 

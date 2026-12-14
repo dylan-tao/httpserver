@@ -4,13 +4,14 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.net.URI;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.testng.Assert;
 import org.testng.annotations.Test;
+import com.beeico.httpserver.api.AttributeStore;
 import com.beeico.httpserver.api.HttpExchange;
+import com.beeico.httpserver.api.RequestTarget;
 
 /**
  * First coverage for BufferedWebSocket
@@ -50,8 +51,17 @@ public class BufferedWebSocketTest {
   static HttpExchange stubExchange() {
     return new HttpExchange() {
 
+      private final AttributeStore typedAttributes = AttributeStore.create();
+
       @Override
-      public URI getRequestURI() { return URI.create("/ws"); }
+      public AttributeStore attributes() {
+        return typedAttributes;
+      }
+
+      @Override
+      public RequestTarget target() {
+        return RequestTarget.ofRaw("/ws");
+      }
 
       @Override
       public InputStream getRequestBody() { return new ByteArrayInputStream(new byte[0]); }

@@ -23,73 +23,73 @@ class Http1ConnectionHandler implements Runnable {
   final HttpConnection connection;
 
   /**
-   * bounded per-connection URI memo. keep-alive clients repeat a small
-   * set of targets, and URI's parse (JFR: 25MB/30k requests on the h1
-   * side) is skipped on a hit. arrays + regionMatches avoid hashing and
-   * allocation; 8 slots cover alternating endpoint workloads that a
-   * one-entry memo would miss on every request.
+   * bounded per-connection request-target memo. keep-alive clients repeat a
+   * small set of targets; URI parsing is done only on a miss, while routing
+   * and handler dispatch reuse the immutable RequestTarget. arrays +
+   * regionMatches avoid hashing and allocation; 8 slots cover alternating
+   * endpoint workloads that a one-entry memo would miss on every request.
    */
-  private static final int URI_MEMO_SIZE = 8;
+  private static final int TARGET_MEMO_SIZE = 8;
 
-  private final String[] uriStrings = new String[URI_MEMO_SIZE];
+  private final String[] targetStrings = new String[TARGET_MEMO_SIZE];
 
-  private final URI[] uriUris = new URI[URI_MEMO_SIZE];
+  private final RequestTarget[] targets = new RequestTarget[TARGET_MEMO_SIZE];
 
-  private final long[] uriStamps = new long[URI_MEMO_SIZE];
+  private final long[] targetStamps = new long[TARGET_MEMO_SIZE];
 
-  private long uriClock;
+  private long targetClock;
 
-  /** release the per-connection URI memo on a quiet-idle shrink */
-  private void clearUriMemo() {
-    for (int i = 0; i < URI_MEMO_SIZE; i++) {
-      uriStrings[i] = null;
-      uriUris[i] = null;
-      uriStamps[i] = 0;
+  /** release the per-connection request-target memo on a quiet-idle shrink */
+  private void clearTargetMemo() {
+    for (int i = 0; i < TARGET_MEMO_SIZE; i++) {
+      targetStrings[i] = null;
+      targets[i] = null;
+      targetStamps[i] = 0;
     }
-    uriClock = 0;
+    targetClock = 0;
   }
 
   /** bump the LRU clock, renormalizing stamps before long overflow */
-  private long nextUriStamp() {
-    if (uriClock == Long.MAX_VALUE) {
-      for (int i = 0; i < URI_MEMO_SIZE; i++) {
-        uriStamps[i] = 0;
+  private long nextTargetStamp() {
+    if (targetClock == Long.MAX_VALUE) {
+      for (int i = 0; i < TARGET_MEMO_SIZE; i++) {
+        targetStamps[i] = 0;
       }
-      uriClock = 0;
+      targetClock = 0;
     }
-    return ++uriClock;
+    return ++targetClock;
   }
 
-  /** cached URI for this exact request-line slice, or null on a miss */
-  private URI cachedUri(String requestLine, int start, int end) {
+  /** cached target for this exact request-line slice, or null on a miss */
+  private RequestTarget cachedTarget(String requestLine, int start, int end) {
     int len = end - start;
-    for (int i = 0; i < URI_MEMO_SIZE; i++) {
-      String cached = uriStrings[i];
+    for (int i = 0; i < TARGET_MEMO_SIZE; i++) {
+      String cached = targetStrings[i];
       if (cached != null && cached.length() == len && requestLine.regionMatches(start, cached, 0, len)) {
-        uriStamps[i] = nextUriStamp();
-        return uriUris[i];
+        targetStamps[i] = nextTargetStamp();
+        return targets[i];
       }
     }
     return null;
   }
 
-  /** insert a freshly parsed URI, replacing the least recently used slot */
-  private void rememberUri(String uriStr, URI uri) {
+  /** insert a freshly parsed target, replacing the least recently used slot */
+  private void rememberTarget(String rawTarget, RequestTarget target) {
     int slot = 0;
     long oldest = Long.MAX_VALUE;
-    for (int i = 0; i < URI_MEMO_SIZE; i++) {
-      if (uriStrings[i] == null) {
+    for (int i = 0; i < TARGET_MEMO_SIZE; i++) {
+      if (targetStrings[i] == null) {
         slot = i;
         break;
       }
-      if (uriStamps[i] < oldest) {
-        oldest = uriStamps[i];
+      if (targetStamps[i] < oldest) {
+        oldest = targetStamps[i];
         slot = i;
       }
     }
-    uriStrings[slot] = uriStr;
-    uriUris[slot] = uri;
-    uriStamps[slot] = nextUriStamp();
+    targetStrings[slot] = rawTarget;
+    targets[slot] = target;
+    targetStamps[slot] = nextTargetStamp();
   }
 
   private static final String[] COMMON_METHODS = {"GET", "POST", "HEAD", "PUT", "DELETE", "PATCH", "OPTIONS"};
@@ -167,10 +167,10 @@ class Http1ConnectionHandler implements Runnable {
         long now = System.currentTimeMillis();
         if (now - lastRequestStart > QUIET_OUTPUT_SHRINK_MS) {
           connection.shrinkBuffers();
-          // the URI memo holds up to 8 URI objects per idle connection;
-          // on a quiet connection release them too. the next request
-          // re-decodes once (memo miss) and repopulates as usual.
-          clearUriMemo();
+          // the target memo holds up to 8 RequestTarget values per idle
+          // connection; on a quiet connection release them too. the next
+          // request re-parses once (memo miss) and repopulates as usual.
+          clearTargetMemo();
         }
         lastRequestStart = now;
         runPerRequest();
@@ -298,15 +298,17 @@ class Http1ConnectionHandler implements Runnable {
     if (space - start >= 2 && requestLine.charAt(start) == '/' && requestLine.charAt(start + 1) == '/') {
       throw new RequestRejectedException(HttpStatus.HTTP_BAD_REQUEST, requestLine, "Bad request URI");
     }
-    URI uri = cachedUri(requestLine, start, space);
-    if (uri == null) {
-      String uriStr = requestLine.substring(start, space);
+    RequestTarget target = cachedTarget(requestLine, start, space);
+    if (target == null) {
+      String rawTarget = requestLine.substring(start, space);
+      URI uri;
       try {
-        uri = new URI(uriStr);
+        uri = new URI(rawTarget);
       } catch (URISyntaxException e3) {
         throw new RequestRejectedException(HttpStatus.HTTP_BAD_REQUEST, requestLine, "URISyntaxException thrown", e3);
       }
-      rememberUri(uriStr, uri);
+      target = RequestTarget.from(uri);
+      rememberTarget(rawTarget, target);
     }
     // req.protocol() already cached the same substring at Request
     // construction (lastIndexOf(' ')+1): substringing it again here
@@ -345,11 +347,11 @@ class Http1ConnectionHandler implements Runnable {
           "Request body exceeds the configured maximum of " + bodySizeLimit + " bytes");
     }
     if (server.logger().isLoggable(Level.TRACE)) {
-      server.logger().log(Level.TRACE, "protocol " + protocol + " uri " + uri + " headers " + headers);
+      server.logger().log(Level.TRACE, "protocol " + protocol + " target " + target.rawTarget() + " headers " + headers);
     }
     // null-check, not Optional.ofNullable: a fresh Optional per request is
     // pure allocation on the dispatch hot path
-    String uriPath = uri.getPath();
+    String uriPath = target.path();
     if (uriPath == null) {
       uriPath = "/";
     }
@@ -361,7 +363,7 @@ class Http1ConnectionHandler implements Runnable {
     if (ctx.getHandler() == null) {
       throw new RequestRejectedException(HttpStatus.HTTP_INTERNAL_ERROR, requestLine, "No handler for context");
     }
-    tx = new ExchangeImpl(method, RequestTarget.from(uri), req, clen, connection);
+    tx = new ExchangeImpl(method, target, req, clen, connection);
     HeaderMap rheaders = tx.getResponseHeaders();
 
     // the Connection header is a comma-separated token list and may span

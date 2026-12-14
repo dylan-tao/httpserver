@@ -3,13 +3,21 @@ package com.beeico.httpserver;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
-import java.net.URI;
+import com.beeico.httpserver.api.AttributeStore;
 import com.beeico.httpserver.api.HeaderMap;
 import com.beeico.httpserver.api.HttpContext;
 import com.beeico.httpserver.api.HttpExchange;
 import com.beeico.httpserver.api.HttpPrincipal;
+import com.beeico.httpserver.api.RequestTarget;
 
-public class StubHttpExchange extends HttpExchange {
+public class StubHttpExchange implements HttpExchange {
+
+  private final AttributeStore typedAttributes = AttributeStore.create();
+
+  @Override
+  public AttributeStore attributes() {
+    return typedAttributes;
+  }
 
   @Override
   public HeaderMap getRequestHeaders() { return null; }
@@ -18,7 +26,9 @@ public class StubHttpExchange extends HttpExchange {
   public HeaderMap getResponseHeaders() { return null; }
 
   @Override
-  public URI getRequestURI() { return null; }
+  public RequestTarget target() {
+    return RequestTarget.ofRaw("/");
+  }
 
   @Override
   public String getRequestMethod() { return null; }
