@@ -938,7 +938,10 @@ public class Http2Connection {
         // streamID is not present and has to be greater than all
         // the stream IDs present
         fields.validate();
-        HeaderMap requestHeaders = new HeaderMap(fields.size() * HeaderMapTable.LOAD_FACTOR_RECIPROCAL);
+        // one slot is injected later (ServerImpl adds "Host" from :authority),
+        // so size for that too: otherwise a 4-field HEADERS block allocates a
+        // capacity-8 table and immediately resizes to 16 on every stream
+        HeaderMap requestHeaders = new HeaderMap((fields.size() + 1) * HeaderMapTable.LOAD_FACTOR_RECIPROCAL);
         for (Http2HeaderField field : fields) {
           if (field.value == null) {
             logger.log(Level.TRACE, () -> "ignoring null header for " + field.getName());
