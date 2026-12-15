@@ -17,13 +17,12 @@ public final class ExchangeState {
 
   private final HeaderMap responseHeaders;
 
-  private final AttributeStore attributes;
+  private volatile AttributeStore attributes;
 
   public ExchangeState(RequestTarget target, HeaderMap requestHeaders, HeaderMap responseHeaders) {
     this.target = target;
     this.requestHeaders = requestHeaders;
     this.responseHeaders = responseHeaders;
-    this.attributes = AttributeStore.create();
   }
 
   public RequestTarget target() {
@@ -39,7 +38,18 @@ public final class ExchangeState {
   }
 
   public AttributeStore attributes() {
-    return attributes;
+    AttributeStore store = attributes;
+    if (store != null) {
+      return store;
+    }
+    synchronized (this) {
+      store = attributes;
+      if (store == null) {
+        store = AttributeStore.create();
+        attributes = store;
+      }
+    }
+    return store;
   }
 
 }

@@ -27,28 +27,27 @@ public abstract class WebSocketHandler implements HttpHandler {
     }
 
     if (!WebSocketHandshake.HEADER_WEBSOCKET_VERSION_VALUE
-        .equalsIgnoreCase(headers.getFirst(WebSocketHandshake.HEADER_WEBSOCKET_VERSION))) {
+        .equalsIgnoreCase(headers.getFirstNormalized(WebSocketHandshake.NORM_VERSION))) {
       WebSocketHandshake.sendResponseHeaders(exchange, HttpStatus.HTTP_BAD_REQUEST,
-          "Invalid Websocket-Version " + headers.getFirst(WebSocketHandshake.HEADER_WEBSOCKET_VERSION));
+          "Invalid Websocket-Version " + headers.getFirstNormalized(WebSocketHandshake.NORM_VERSION));
       return;
     }
 
-    if (!headers.containsKey(WebSocketHandshake.HEADER_WEBSOCKET_KEY)) {
+    if (!headers.containsNormalized(WebSocketHandshake.NORM_KEY)) {
       WebSocketHandshake.sendResponseHeaders(exchange, HttpStatus.HTTP_BAD_REQUEST, "Missing Websocket-Key");
       return;
     }
     // RFC 6455 4.2.1: the key MUST be base64 of 16 random bytes (24
     // chars). the old code accepted any non-empty value, so a
     // non-conformant client got a 101 computed over garbage
-    String wsKey = headers.getFirst(WebSocketHandshake.HEADER_WEBSOCKET_KEY);
+    String wsKey = headers.getFirstNormalized(WebSocketHandshake.NORM_KEY);
     if (wsKey == null || wsKey.length() != 24 || !wsKey.matches("[A-Za-z0-9+/]{22}==")) {
       WebSocketHandshake.sendResponseHeaders(exchange, HttpStatus.HTTP_BAD_REQUEST, "Invalid Websocket-Key");
       return;
     }
 
     try {
-      exchange.getResponseHeaders().add(WebSocketHandshake.HEADER_WEBSOCKET_ACCEPT,
-          WebSocketHandshake.makeAcceptKey(headers.getFirst(WebSocketHandshake.HEADER_WEBSOCKET_KEY)));
+      exchange.getResponseHeaders().addNormalized(WebSocketHandshake.NORM_ACCEPT, WebSocketHandshake.makeAcceptKey(wsKey));
     } catch (NoSuchAlgorithmException e) {
       WebSocketHandshake.sendResponseHeaders(exchange, HttpStatus.HTTP_INTERNAL_ERROR,
           "The SHA-1 Algorithm required for websockets is not available on the server.");
@@ -57,12 +56,12 @@ public abstract class WebSocketHandler implements HttpHandler {
 
     // only echo a sub protocol this handler actually supports; echoing an
     // unsupported one would make the client believe it was negotiated
-    String requestedProtocol = headers.getFirst(WebSocketHandshake.HEADER_WEBSOCKET_PROTOCOL);
+    String requestedProtocol = headers.getFirstNormalized(WebSocketHandshake.NORM_PROTOCOL);
     if (requestedProtocol != null) {
       for (String candidate : requestedProtocol.split(",")) {
         String accepted = supportsProtocol(candidate.trim());
         if (accepted != null) {
-          exchange.getResponseHeaders().add(WebSocketHandshake.HEADER_WEBSOCKET_PROTOCOL, accepted);
+          exchange.getResponseHeaders().addNormalized(WebSocketHandshake.NORM_PROTOCOL, accepted);
           break;
         }
       }
@@ -106,7 +105,7 @@ public abstract class WebSocketHandler implements HttpHandler {
   public static boolean isWebsocketRequested(HeaderMap headers) {
     // the Connection header is a comma separated token list: "X-UpgradeFoo"
     // must not match an "Upgrade" token
-    String connection = headers.getFirst(WebSocketHandshake.HEADER_CONNECTION);
+    String connection = headers.getFirstNormalized(WebSocketHandshake.HEADER_CONNECTION);
     if (connection == null) {
       return false;
     }
@@ -121,7 +120,7 @@ public abstract class WebSocketHandler implements HttpHandler {
       return false;
     }
     // check for proper upgrade type
-    String upgrade = headers.getFirst(WebSocketHandshake.HEADER_UPGRADE);
+    String upgrade = headers.getFirstNormalized(WebSocketHandshake.HEADER_UPGRADE);
     return WebSocketHandshake.HEADER_UPGRADE_VALUE.equalsIgnoreCase(upgrade);
   }
 

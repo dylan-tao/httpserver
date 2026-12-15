@@ -556,13 +556,18 @@ public class HPackContext {
      */
     private final int[] huffLenScratch = new int[1];
 
+    /** reusable scratch for ASCII header value bytes (see Http2HeaderField.asciiInto) */
+    private final byte[] valueScratch = new byte[512];
+
+    /** separate scratch for the name so the literal-field path keeps both live at once */
+    private final byte[] nameScratch = new byte[128];
+
     /**
-     * append one encoded header field, written positionally: the old
-     * encodeHeader() allocated an exact-size byte[] per field and the
-     * buffer absorbed it with another copy. the value's UTF-8 bytes
-     * remain one allocation (String.getBytes is the only portable
-     * encoder); the huffman length is computed over them exactly once
-     * and threaded through the sizing and encoding passes
+     * append one encoded header field, written positionally. ASCII values
+     * (the common case) go straight into {@link #valueScratch} so neither
+     * the name nor the value allocates a byte[]; non-ASCII falls back to
+     * {@code String.getBytes(UTF_8)}. the huffman length is computed over
+     * the bytes exactly once and threaded through sizing and encoding.
      */
     void appendField(String name, String value) {
       if (":status".equals(name)) {
@@ -573,22 +578,38 @@ public class HPackContext {
         }
       }
       var index = RFC7541StaticTable.getIndex(name);
-      byte[] valueBytes = value.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+
+      int valueLen = Http2HeaderField.asciiInto(value, valueScratch);
+      byte[] valueBytes;
+      if (valueLen >= 0) {
+        valueBytes = valueScratch;
+      } else {
+        valueBytes = value.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        valueLen = valueBytes.length;
+      }
+
       if (index != null) {
-        ensure(indexedFieldEncodedSize(index, 4) + stringEncodedSize(valueBytes, huffLenScratch));
+        ensure(indexedFieldEncodedSize(index, 4) + stringEncodedSize(valueBytes, valueLen, huffLenScratch));
         int valueHuffLen = huffLenScratch[0];
         int pos = encodeIndexedFieldInto(buf, len, index, 4);
-        len = encodeStringInto(buf, pos, valueBytes, valueHuffLen);
+        len = encodeStringInto(buf, pos, valueBytes, valueLen, valueHuffLen);
       } else {
-        byte[] nameBytes = name.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        int nameSize = stringEncodedSize(nameBytes, huffLenScratch);
+        int nameLen = Http2HeaderField.asciiInto(name, nameScratch);
+        byte[] nameBytes;
+        if (nameLen >= 0) {
+          nameBytes = nameScratch;
+        } else {
+          nameBytes = name.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+          nameLen = nameBytes.length;
+        }
+        int nameSize = stringEncodedSize(nameBytes, nameLen, huffLenScratch);
         int nameHuffLen = huffLenScratch[0];
-        int valueSize = stringEncodedSize(valueBytes, huffLenScratch);
+        int valueSize = stringEncodedSize(valueBytes, valueLen, huffLenScratch);
         int valueHuffLen = huffLenScratch[0];
         ensure(1 + nameSize + valueSize);
         buf[len] = 0x00; // Literal Header Field without Indexing
-        int pos = encodeStringInto(buf, len + 1, nameBytes, nameHuffLen);
-        len = encodeStringInto(buf, pos, valueBytes, valueHuffLen);
+        int pos = encodeStringInto(buf, len + 1, nameBytes, nameLen, nameHuffLen);
+        len = encodeStringInto(buf, pos, valueBytes, valueLen, valueHuffLen);
       }
     }
 
@@ -641,12 +662,17 @@ public class HPackContext {
    * old shape computed Huffman.encodedLength twice per field)
    */
   private static int stringEncodedSize(byte[] value, int[] encodedLengths) {
-    int huffLen = Huffman.encodedLength(value);
+    return stringEncodedSize(value, value.length, encodedLengths);
+  }
+
+  /** exact encoded size of the first {@code len} bytes of a scratch buffer */
+  private static int stringEncodedSize(byte[] value, int len, int[] encodedLengths) {
+    int huffLen = Huffman.encodedLength(value, len);
     encodedLengths[0] = huffLen;
-    if (huffLen < value.length) {
+    if (huffLen < len) {
       return stringLengthPrefixSize(huffLen) + huffLen;
     }
-    return stringLengthPrefixSize(value.length) + value.length;
+    return stringLengthPrefixSize(len) + len;
   }
 
   /** size of the 7-bit prefix varint length prefix for a payload of len bytes */
@@ -671,13 +697,18 @@ public class HPackContext {
    * the new position
    */
   private static int encodeStringInto(byte[] out, int pos, byte[] value, int huffLen) {
-    if (huffLen < value.length) {
+    return encodeStringInto(out, pos, value, value.length, huffLen);
+  }
+
+  /** write the first {@code len} bytes of a scratch buffer as a string literal */
+  private static int encodeStringInto(byte[] out, int pos, byte[] value, int len, int huffLen) {
+    if (huffLen < len) {
       pos = encodeLengthPrefix(out, pos, huffLen, true);
-      return Huffman.encodeInto(value, out, pos);
+      return Huffman.encodeInto(value, len, out, pos);
     }
-    pos = encodeLengthPrefix(out, pos, value.length, false);
-    System.arraycopy(value, 0, out, pos, value.length);
-    return pos + value.length;
+    pos = encodeLengthPrefix(out, pos, len, false);
+    System.arraycopy(value, 0, out, pos, len);
+    return pos + len;
   }
 
   /**

@@ -82,4 +82,26 @@ public class Http2HeaderField {
     return converted;
   }
 
+  /**
+   * Encode an ASCII-only header name/value straight into a caller scratch.
+   * Returns the byte count, or -1 if the string contains non-ASCII (the
+   * caller then falls back to {@code String.getBytes(UTF_8)}). HTTP header
+   * names and the vast majority of response values are ASCII, so this
+   * removes the per-field byte[] allocation on the h2 response path.
+   */
+  public static int asciiInto(String value, byte[] scratch) {
+    int n = value.length();
+    if (n > scratch.length) {
+      return -1;
+    }
+    for (int i = 0; i < n; i++) {
+      char c = value.charAt(i);
+      if (c > 0x7F) {
+        return -1;
+      }
+      scratch[i] = (byte) c;
+    }
+    return n;
+  }
+
 }

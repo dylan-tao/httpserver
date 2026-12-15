@@ -199,6 +199,25 @@ public class HeadersTest {
   }
 
   @Test
+  public static void testChainedOverlayMaterializationStable() {
+    HeaderMap base = HeaderMap.of("A", "1", "B", "1", "B", "2");
+    HeaderMap first = new HeaderOnlyExchange(base).with("b", List.of("3")).requestHeaders();
+    HeaderMap second = new HeaderOnlyExchange(first).with("c", List.of("4")).requestHeaders();
+
+    assertEquals(second.get("A"), List.of("1"));
+    assertEquals(second.get("B"), List.of("3"));
+    assertEquals(second.get("C"), List.of("4"));
+
+    second.set("D", "5");
+    assertEquals(second.get("A"), List.of("1"));
+    assertEquals(second.get("B"), List.of("3"));
+    assertEquals(second.get("C"), List.of("4"));
+    assertEquals(second.get("D"), List.of("5"));
+    assertEquals(base.get("B"), List.of("1", "2"));
+    assertFalse(base.containsKey("C"));
+  }
+
+  @Test
   public static void testOverlayMaterializingReads() {
     HeaderMap source = HeaderMap.of("Host", "a", "X", "1");
     HeaderMap view = new HeaderOnlyExchange(source).with("x", List.of("2")).requestHeaders();

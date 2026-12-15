@@ -128,15 +128,24 @@ public final class HeaderMap {
     return overlayBase.rawValue(normalizedKey);
   }
 
-  private void materializeOverlay() {
+  /** Visits effective entries up the overlay chain without materializing any layer. */
+  private void forEachEffective(BiConsumer<String, Object> action) {
     HeaderMap base = overlayBase;
     if (base == null) {
+      for (int slot = map.nextEntry(0); slot >= 0; slot = map.nextEntry(slot + 1)) {
+        action.accept(map.keyAt(slot), map.valueAt(slot));
+      }
       return;
     }
-    base.materializeOverlay();
-    for (int slot = base.map.nextEntry(0); slot >= 0; slot = base.map.nextEntry(slot + 1)) {
-      String key = base.map.keyAt(slot);
-      Object raw = base.map.valueAt(slot);
+    base.forEachEffective(action);
+    action.accept(overlayKey, overlayValue);
+  }
+
+  private void materializeOverlay() {
+    if (overlayBase == null) {
+      return;
+    }
+    forEachEffective((key, raw) -> {
       if (raw instanceof List<?> list) {
         List<String> copy = new ArrayList<>(list.size());
         for (Object value : list) {
@@ -146,8 +155,7 @@ public final class HeaderMap {
       } else {
         map.put(key, raw);
       }
-    }
-    map.put(overlayKey, overlayValue);
+    });
     overlayBase = null;
     overlayKey = null;
     overlayValue = null;

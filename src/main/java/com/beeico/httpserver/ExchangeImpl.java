@@ -109,6 +109,11 @@ class ExchangeImpl implements HttpsExchange {
 
   private ResponseBody responseBody;
 
+  private RequestBody requestBody;
+
+  /** Stream identity the cached {@link #requestBody} was built for; h1 may swap it on upgrade. */
+  private InputStream requestBodyStream;
+
   /* true after response headers sent */
   volatile boolean sentHeaders;
 
@@ -140,9 +145,10 @@ class ExchangeImpl implements HttpsExchange {
     // header copy, retained references stay valid
     this.reqHdrs = req.detachHeaders();
     // OpenAddressMap-backed response headers: one flat representation,
-    // sized from this connection's previous response so browser-shaped
-    // heads do not allocate 16 then resize to 32 on every response
-    this.rspHdrs = new HeaderMap(connection.nextResponseHeaderCapacity());
+    // borrowed from this connection's pool when opted in (and sized from
+    // the previous response's hint when not) so keep-alive responses do
+    // not allocate a table + two arrays each time
+    this.rspHdrs = connection.borrowResponseHeaders();
     this.method = m;
     this.state = new ExchangeState(target, this.reqHdrs, this.rspHdrs);
     this.connection = connection;
@@ -206,6 +212,7 @@ class ExchangeImpl implements HttpsExchange {
       // opt-in: request headers may be reused only when the deployment
       // opts in, i.e. promises no handler retains getRequestHeaders()
       req.recycleRequestHeaders(reqHdrs);
+      connection.recycleResponseHeaders(rspHdrs);
       connection.returnPlaceholder(uosOrig);
     }
   }
@@ -244,7 +251,13 @@ class ExchangeImpl implements HttpsExchange {
 
   @Override
   public RequestBody requestBody() {
-    return RequestBody.of(getRequestBody(), reqContentLen);
+    InputStream in = getRequestBody();
+    RequestBody body = requestBody;
+    if (body == null || requestBodyStream != in) {
+      body = requestBody = RequestBody.of(in, reqContentLen);
+      requestBodyStream = in;
+    }
+    return body;
   }
 
   LeftOverInputStream getOriginalInputStream() { return uisOrig; }

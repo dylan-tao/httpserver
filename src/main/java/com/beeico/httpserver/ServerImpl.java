@@ -602,16 +602,31 @@ class ServerImpl {
      */
     private volatile TargetMemo targetMemo;
 
-    private record TargetMemo(String scheme, String authority, String path, String query, RequestTarget target) {}
+    private record TargetMemo(String scheme, String authority, String rawPath, String rawQueryHeader, RequestTarget target) {}
 
-    private RequestTarget internTarget(String scheme, String authority, String path, String query) {
+    /**
+     * The memo keys on the raw :path (before query split) and raw :query
+     * header. Splitting is done only on a miss, so a memo hit allocates
+     * nothing - previously a query-bearing :path allocated two substrings
+     * on EVERY stream even when the target was reused.
+     */
+    private RequestTarget internTarget(String scheme, String authority, String rawPath, String queryHeader) {
       TargetMemo m = targetMemo;
-      if (m != null && scheme.equals(m.scheme()) && authority.equals(m.authority()) && path.equals(m.path())
-          && java.util.Objects.equals(query, m.query())) {
+      if (m != null && scheme.equals(m.scheme()) && authority.equals(m.authority()) && rawPath.equals(m.rawPath())
+          && java.util.Objects.equals(queryHeader, m.rawQueryHeader())) {
         return m.target();
       }
+      String path = rawPath;
+      String query = queryHeader;
+      if (query == null) {
+        int q = path.indexOf('?');
+        if (q >= 0) {
+          query = path.substring(q + 1);
+          path = path.substring(0, q);
+        }
+      }
       RequestTarget target = RequestTarget.ofComponents(scheme, authority, path, query);
-      targetMemo = new TargetMemo(scheme, authority, path, query, target);
+      targetMemo = new TargetMemo(scheme, authority, rawPath, queryHeader, target);
       return target;
     }
 
@@ -688,16 +703,9 @@ class ServerImpl {
         throw new IOException("Invalid HTTP/2 headers: missing :authority or :path");
       }
 
-      // the query string is part of :path in HTTP/2 (RFC 7540 8.1.2.3);
-      // there is no :query pseudo header, so split it off if present
-      if (query == null) {
-        int q = path.indexOf('?');
-        if (q >= 0) {
-          query = path.substring(q + 1);
-          path = path.substring(0, q);
-        }
-      }
-
+      // :path carries the query inline (RFC 7540 8.1.2.3); the split into
+      // path/query now happens inside internTarget's memo-miss branch so a
+      // memo hit does not allocate two substrings per stream
       request.setNormalized("Host", authority);
 
       RequestTarget target = internTarget(scheme, authority, path, query);

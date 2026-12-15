@@ -28,6 +28,18 @@ public final class WebSocketHandshake {
 
   public static final String HEADER_WEBSOCKET_PROTOCOL = "sec-websocket-protocol";
 
+  /**
+   * precomputed HeaderMap-normalized forms: the lowercase constants above
+   * would allocate a new String on every getFirst/add/containsKey call
+   */
+  public static final String NORM_VERSION = "Sec-websocket-version";
+
+  public static final String NORM_KEY = "Sec-websocket-key";
+
+  public static final String NORM_ACCEPT = "Sec-websocket-accept";
+
+  public static final String NORM_PROTOCOL = "Sec-websocket-protocol";
+
   private final static String WEBSOCKET_KEY_MAGIC = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 
   private static String encodeBase64(byte[] buf) {

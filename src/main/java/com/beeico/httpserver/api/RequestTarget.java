@@ -28,6 +28,10 @@ public final class RequestTarget {
 
   private volatile URI uri;
 
+  private volatile String rawTargetView;
+
+  private volatile IllegalArgumentException uriFailure;
+
   private RequestTarget(String rawTarget, String scheme, String authority, String rawPath, String rawQuery, String path,
       String query, URI uri) {
     this.rawTarget = rawTarget;
@@ -137,11 +141,17 @@ public final class RequestTarget {
   }
 
   public String rawTarget() {
-    if (rawTarget != null) {
-      return rawTarget;
+    String raw = rawTarget;
+    if (raw != null) {
+      return raw;
     }
-    URI u = toURI();
-    return u.toString();
+    String view = rawTargetView;
+    if (view != null) {
+      return view;
+    }
+    view = toURI().toString();
+    rawTargetView = view;
+    return view;
   }
 
   public String scheme() {
@@ -173,26 +183,42 @@ public final class RequestTarget {
     if (cached != null) {
       return cached;
     }
-    try {
-      URI built;
-      if (rawTarget != null) {
-        built = new URI(rawTarget);
-      } else {
-        built = new URI(scheme, authority, path, query, null);
+    IllegalArgumentException failure = uriFailure;
+    if (failure != null) {
+      throw failure;
+    }
+    synchronized (this) {
+      cached = uri;
+      if (cached != null) {
+        return cached;
       }
-      uri = built;
-      return built;
-    } catch (URISyntaxException e) {
-      if (authority != null && scheme == null && rawPath == null) {
-        try {
-          URI built = new URI(null, authority, null, null, null);
-          uri = built;
-          return built;
-        } catch (URISyntaxException ignored) {
-          // fall through to the original failure
+      failure = uriFailure;
+      if (failure != null) {
+        throw failure;
+      }
+      try {
+        URI built;
+        if (rawTarget != null) {
+          built = new URI(rawTarget);
+        } else {
+          built = new URI(scheme, authority, path, query, null);
         }
+        uri = built;
+        return built;
+      } catch (URISyntaxException e) {
+        if (authority != null && scheme == null && rawPath == null) {
+          try {
+            URI built = new URI(null, authority, null, null, null);
+            uri = built;
+            return built;
+          } catch (URISyntaxException ignored) {
+            // fall through to the original failure
+          }
+        }
+        failure = new IllegalArgumentException("invalid request target: " + rawTarget, e);
+        uriFailure = failure;
+        throw failure;
       }
-      throw new IllegalArgumentException("invalid request target: " + rawTarget, e);
     }
   }
 

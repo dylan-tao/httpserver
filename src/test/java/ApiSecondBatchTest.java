@@ -9,8 +9,12 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -19,6 +23,7 @@ import java.util.Arrays;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import com.beeico.httpserver.api.AttributeKey;
@@ -200,6 +205,58 @@ public class ApiSecondBatchTest {
     RequestTarget bad = RequestTarget.ofRaw("/bad%zz");
     assertEquals(bad.path(), "/bad%zz");
     assertThrows(IllegalArgumentException.class, bad::toURI);
+  }
+
+  @Test
+  public void testRawTargetViewCachedForComponents() {
+    RequestTarget target = RequestTarget.ofComponents("https", "example.com", "/x", "y=1");
+    String view = target.rawTarget();
+    assertEquals(view, "https://example.com/x?y=1");
+    assertTrue(view == target.rawTarget());
+    assertTrue(target.toURI() == target.toURI());
+  }
+
+  @Test
+  public void testToUriFailureIsCached() {
+    RequestTarget bad = RequestTarget.ofRaw("/bad%zz");
+    IllegalArgumentException first = null;
+    IllegalArgumentException second = null;
+    try {
+      bad.toURI();
+    } catch (IllegalArgumentException e) {
+      first = e;
+    }
+    try {
+      bad.toURI();
+    } catch (IllegalArgumentException e) {
+      second = e;
+    }
+    assertThrows(IllegalArgumentException.class, bad::toURI);
+    assertTrue(first != null && first == second);
+  }
+
+  @Test
+  public void testRequestBodyCachedPerExchange() throws Exception {
+    var server = com.beeico.httpserver.TestServers.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+    AtomicBoolean sameBody = new AtomicBoolean();
+    server.createContext("/", exchange -> {
+      try (var in = exchange.getRequestBody()) {
+        in.readAllBytes();
+      }
+      sameBody.set(exchange.requestBody() == exchange.requestBody());
+      exchange.sendResponseHeaders(200, -1);
+      exchange.close();
+    });
+    server.start();
+    try {
+      var client = HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY).build();
+      var request = HttpRequest.newBuilder(URI.create("http://localhost:" + server.getAddress().getPort() + "/")).build();
+      var response = client.send(request, HttpResponse.BodyHandlers.discarding());
+      assertEquals(response.statusCode(), 200);
+      assertTrue(sameBody.get());
+    } finally {
+      server.stop(0);
+    }
   }
 
   @Test

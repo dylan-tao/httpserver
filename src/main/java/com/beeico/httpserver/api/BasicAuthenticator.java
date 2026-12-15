@@ -41,9 +41,9 @@ public abstract class BasicAuthenticator extends Authenticator {
     if (!charset.equals(StandardCharsets.ISO_8859_1)) {
       challenge += ", charset=\"" + charset.name() + "\"";
     }
-    exchange.getResponseHeaders().set("WWW-Authenticate", challenge);
+    exchange.getResponseHeaders().setNormalized("Www-authenticate", challenge);
 
-    String authorization = exchange.getRequestHeaders().getFirst("Authorization");
+    String authorization = exchange.getRequestHeaders().getFirstNormalized("Authorization");
     if (authorization == null || !authorization.regionMatches(true, 0, "Basic ", 0, 6)) {
       return new AuthResult.Retry();
     }

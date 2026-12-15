@@ -8,6 +8,7 @@
 #
 # env:
 #   BENCH_PORT, JAVA_HOME (JDK 25)
+#   PROCESSES (client OS processes, default 1; >1 bypasses the Python GIL)
 #   A_SERVER_CLASS / B_SERVER_CLASS (default com.beeico.httpserver.bench.BenchServer)
 #   A_MARKER / B_MARKER (default com/beeico/httpserver/ServerImpl.class)
 #   A_TEST_CLASSES / B_TEST_CLASSES (extra classpath entries, optional)
@@ -18,6 +19,7 @@ ROOT="$(cd "$DIR/../../.." && pwd)"
 PORT="${BENCH_PORT:-18083}"
 SECS="${5:-10}"
 CONCURRENCY="${6:-16}"
+PROCESSES="${PROCESSES:-1}"
 
 OUT="$ROOT/target/bench-ab"
 mkdir -p "$OUT"
@@ -85,7 +87,7 @@ run_variant() {
     | tee "$OUT/$label.$pname.idle.json"
 
   python3 "$DIR/perf_probe.py" --url "$url" --seconds "$SECS" --warmup 3 \
-    --concurrency "$CONCURRENCY" --pid "$PID" --label "$label.$pname" \
+    --concurrency "$CONCURRENCY" --processes "$PROCESSES" --pid "$PID" --label "$label.$pname" \
     | tee "$OUT/$label.$pname.json"
   local rc=${PIPESTATUS[0]}
   cleanup

@@ -1,10 +1,21 @@
 #!/usr/bin/env python3
-"""Small keep-alive load probe with RSS/CPU sampling (no external deps)."""
+"""Keep-alive load probe with RSS/CPU sampling (no external deps).
+
+CPU is measured as the delta of `ps -o time` over wall-clock time, i.e.
+instantaneous CPU of the sampled process. The previous `ps -o %cpu` is a
+lifetime average and badly understates a short load window (JVM startup +
+idle are folded in).
+
+Clients are threads by default; with --processes > 1 the same total
+concurrency is split across independent OS processes to get past Python's
+GIL (a single process saturates around 4-5k RPS on tiny responses).
+"""
 
 import argparse
 import concurrent.futures
 import http.client
 import json
+import multiprocessing
 import os
 import ssl
 import statistics
@@ -12,6 +23,16 @@ import subprocess
 import threading
 import time
 from urllib.parse import urlsplit
+
+
+def parse_cpu_time(value):
+    """parse ps -o time= output: 'M:SS.ss' or 'H:MM:SS.ss' -> seconds"""
+    parts = value.strip().split(':')
+    if len(parts) == 3:
+        return int(parts[0]) * 3600 + int(parts[1]) * 60 + float(parts[2])
+    if len(parts) == 2:
+        return int(parts[0]) * 60 + float(parts[1])
+    return float(parts[0])
 
 
 def jstat_sample(pid):
@@ -44,16 +65,33 @@ def fd_count(pid):
 
 
 def sample_process(pid, stop, samples):
+    # baseline read so the first recorded sample already has a valid delta
+    prev_cpu = None
+    prev_wall = None
+    try:
+        line = subprocess.check_output(
+            ["ps", "-o", "time=", "-p", str(pid)], text=True
+        ).strip()
+        prev_cpu = parse_cpu_time(line)
+        prev_wall = time.monotonic()
+    except Exception:
+        pass
     while not stop.is_set():
         try:
             out = subprocess.check_output(
-                ["ps", "-o", "rss=,%cpu=", "-p", str(pid)], text=True
+                ["ps", "-o", "rss=,time=", "-p", str(pid)], text=True
             ).strip()
-            rss_kb, cpu = out.split()
+            rss_kb, cpu_time_str = out.split()
+            cpu_time = parse_cpu_time(cpu_time_str)
+            wall = time.monotonic()
+            cpu_pct = 0.0
+            if prev_cpu is not None and wall > prev_wall:
+                cpu_pct = (cpu_time - prev_cpu) / (wall - prev_wall) * 100.0
+            prev_cpu, prev_wall = cpu_time, wall
             heap = jstat_sample(pid)
             if heap is None:
                 heap = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
-            samples.append((float(rss_kb) / 1024.0, float(cpu), *heap, fd_count(pid)))
+            samples.append((float(rss_kb) / 1024.0, cpu_pct, *heap, fd_count(pid)))
         except Exception:
             pass
         stop.wait(1.0)
@@ -80,7 +118,8 @@ def make_connection(parts, insecure):
     return http.client.HTTPConnection(host, port, timeout=10)
 
 
-def worker(url, seconds, warmup, results, stop, headers, paths, insecure):
+def worker(url, seconds, warmup, headers, paths, insecure):
+    """one keep-alive connection running for the whole window; returns its own results"""
     parts = urlsplit(url)
     default_path = parts.path or "/"
     if parts.query:
@@ -116,7 +155,16 @@ def worker(url, seconds, warmup, results, stop, headers, paths, insecure):
         conn.close()
     except Exception:
         pass
-    results.append((ok, errors, latencies))
+    return (ok, errors, latencies)
+
+
+def process_worker(url, seconds, warmup, headers, paths, insecure, count):
+    """run `count` connections concurrently inside one OS process (threads share the GIL,
+    but the process as a whole runs in parallel with other processes)"""
+    with concurrent.futures.ThreadPoolExecutor(max_workers=count) as pool:
+        futures = [pool.submit(worker, url, seconds, warmup, headers, paths, insecure)
+                   for _ in range(count)]
+        return [f.result() for f in futures]
 
 
 def percentile(values, p):
@@ -138,6 +186,8 @@ def main():
     ap.add_argument("--header", action="append", default=[], metavar="K:V")
     ap.add_argument("--paths", default="", help="comma separated paths, cycled per request")
     ap.add_argument("--insecure", action="store_true", help="skip TLS certificate verification")
+    ap.add_argument("--processes", type=int, default=1,
+                    help="client OS processes (default 1); >1 bypasses the GIL")
     args = ap.parse_args()
 
     headers = {}
@@ -146,7 +196,7 @@ def main():
         headers[key.strip()] = value.strip()
     paths = [p.strip() for p in args.paths.split(",") if p.strip()]
 
-    results = []
+    processes = max(1, min(args.processes, args.concurrency))
     samples = []
     stop = threading.Event()
     sampler = None
@@ -156,14 +206,21 @@ def main():
         )
         sampler.start()
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=args.concurrency) as pool:
-        futures = [
-            pool.submit(worker, args.url, args.seconds, args.warmup, results, stop,
-                        headers, paths, args.insecure)
-            for _ in range(args.concurrency)
-        ]
-        for f in futures:
-            f.result()
+    task = (args.url, args.seconds, args.warmup, headers, paths, args.insecure)
+    if processes == 1:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=args.concurrency) as pool:
+            futures = [pool.submit(worker, *task) for _ in range(args.concurrency)]
+            results = [f.result() for f in futures]
+    else:
+        # split total concurrency across processes; each process runs its share
+        # concurrently via threads. all processes run the same wall-clock window,
+        # so total_ok / seconds is a correct aggregate RPS.
+        per = [args.concurrency // processes + (1 if i < args.concurrency % processes else 0)
+               for i in range(processes)]
+        per = [n for n in per if n > 0]
+        with multiprocessing.Pool(processes=len(per)) as pool:
+            groups = pool.starmap(process_worker, [(*task, n) for n in per])
+        results = [r for group in groups for r in group]
 
     stop.set()
     if sampler:
@@ -188,6 +245,7 @@ def main():
         "url": args.url,
         "seconds": args.seconds,
         "concurrency": args.concurrency,
+        "processes": processes,
         "requests": total_ok,
         "rps": round(total_ok / args.seconds, 1),
         "errors": total_err,

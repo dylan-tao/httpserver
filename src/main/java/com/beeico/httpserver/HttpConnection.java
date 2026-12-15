@@ -37,6 +37,7 @@ import java.net.Socket;
 import java.util.concurrent.atomic.AtomicLong;
 import javax.net.ssl.SSLSession;
 import javax.net.ssl.SSLSocket;
+import com.beeico.httpserver.api.HeaderMap;
 import com.beeico.httpserver.api.ServerConfig;
 import com.beeico.httpserver.internal.HeaderMapTable;
 import com.beeico.httpserver.internal.NoSyncBufferedInputStream;
@@ -94,6 +95,30 @@ class HttpConnection implements com.beeico.httpserver.internal.Http2ConnectionHa
   private static final int RESPONSE_HEADER_HINT_MIN = 16;
 
   private static final int RESPONSE_HEADER_HINT_MAX = 128;
+
+  /** one-entry response header table pool, single-threaded on this connection's h1 VT */
+  private HeaderMap pooledResponseHeaders;
+
+  private static final int RESPONSE_HEADER_RETAIN_LIMIT = 64;
+
+  /** borrow a cleared response table; falls back to a fresh one sized by the learned hint */
+  HeaderMap borrowResponseHeaders() {
+    HeaderMap pooled = pooledResponseHeaders;
+    if (pooled != null) {
+      pooledResponseHeaders = null;
+      return pooled;
+    }
+    return new HeaderMap(responseHeaderCapacityHint);
+  }
+
+  /** opt-in: return the table after headers are written, gated like request-header pooling */
+  void recycleResponseHeaders(HeaderMap map) {
+    if (!ServerConfig.poolRequestHeaders() || map == null || map.size() > RESPONSE_HEADER_RETAIN_LIMIT) {
+      return;
+    }
+    map.clear();
+    pooledResponseHeaders = map;
+  }
 
   /**
    * capacity hint for the next request header table. a browser-shaped
@@ -698,6 +723,9 @@ class HttpConnection implements com.beeico.httpserver.internal.Http2ConnectionHa
     // hot; on a full idle release forget the peak so a connection that once
     // saw a 60-field request does not keep a 128-slot table forever
     requestHeaderCapacityHint = REQUEST_HEADER_HINT_MIN;
+    // drop the pooled h1 response table on idle so a connection that once
+    // served a 64-field response does not retain it indefinitely
+    pooledResponseHeaders = null;
     if (http2Connection != null) {
       // h2 frame writes go through this connection's output buffer from
       // handler threads under the h2 connection lock: shrink it while

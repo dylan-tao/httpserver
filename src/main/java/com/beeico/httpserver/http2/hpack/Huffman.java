@@ -394,9 +394,14 @@ public class Huffman {
    * for the shorter-of-literal choice in HPACK string literals)
    */
   public static int encodedLength(byte[] value) {
+    return encodedLength(value, value.length);
+  }
+
+  /** encoded length of the first {@code len} bytes - lets callers reuse a scratch buffer */
+  public static int encodedLength(byte[] value, int len) {
     long bits = 0;
-    for (byte b : value) {
-      bits += LENGTHS[b & 0xFF];
+    for (int i = 0; i < len; i++) {
+      bits += LENGTHS[value[i] & 0xFF];
     }
     return (int) ((bits + 7) >>> 3);
   }
@@ -414,10 +419,15 @@ public class Huffman {
    * EOS prefix (ones) as RFC 7541 5.2 requires
    */
   public static int encodeInto(byte[] value, byte[] out, int pos) {
+    return encodeInto(value, value.length, out, pos);
+  }
+
+  /** encode the first {@code len} bytes directly into out at pos (zero allocation) */
+  public static int encodeInto(byte[] value, int len, byte[] out, int pos) {
     long acc = 0;
     int nbits = 0;
-    for (byte b : value) {
-      int s = b & 0xFF;
+    for (int i = 0; i < len; i++) {
+      int s = value[i] & 0xFF;
       acc = (acc << LENGTHS[s]) | CODES[s];
       nbits += LENGTHS[s];
       while (nbits >= 8) {

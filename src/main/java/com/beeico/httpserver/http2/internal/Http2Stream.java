@@ -45,6 +45,9 @@ public class Http2Stream {
 
   private final int initialWindowSize;
 
+  /** request method is fixed after HEADERS dispatch; cache HEAD once per stream */
+  private final boolean headRequest;
+
   /**
    * auto-tuned stream-window target: starts at the advertised initial window
    * and doubles (bounded by {@link ServerConfig#http2AutoTuneMaxWindow()}) as
@@ -152,6 +155,7 @@ public class Http2Stream {
     // handler thread mutates requestHeaders ("Host"), the reader must not
     // read it after dispatch
     this.expectedSize = parseExpectedSize(requestHeaders);
+    this.headRequest = "HEAD".equalsIgnoreCase(requestHeaders.getFirstNormalized(":method"));
     // the stream level buffer bounds the DATA frame size: use 16KB (the
     // default max frame size) so small writes coalesce into full frames
     // instead of 1KB frames with per frame header overhead
@@ -711,9 +715,7 @@ public class Http2Stream {
   }
 
   /** true when the request method was HEAD (body suppression parity) */
-  public boolean isHeadRequest() {
-    return "HEAD".equalsIgnoreCase(requestHeaders.getFirstNormalized(":method"));
-  }
+  public boolean isHeadRequest() { return headRequest; }
 
   /**
    * @param closeStream if true, END_STREAM is set on the HEADERS frame and

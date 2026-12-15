@@ -34,6 +34,8 @@ class Http2ExchangeImpl implements HttpsExchange {
 
   private ResponseBody responseBody;
 
+  private RequestBody requestBody;
+
   private final ExchangeState state;
 
   private final String method;
@@ -72,7 +74,11 @@ class Http2ExchangeImpl implements HttpsExchange {
 
   @Override
   public RequestBody requestBody() {
-    return RequestBody.of(in, stream.expectedContentLength());
+    RequestBody body = requestBody;
+    if (body == null) {
+      body = requestBody = RequestBody.of(in, stream.expectedContentLength());
+    }
+    return body;
   }
 
   @Override

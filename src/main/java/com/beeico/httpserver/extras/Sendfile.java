@@ -26,11 +26,14 @@ public final class Sendfile {
    * @param contentType the Content-Type to set, or null to leave unset
    */
   public static void serve(HttpExchange ex, Path file, String contentType) throws IOException {
-    long len = Files.size(file);
     if (contentType != null) {
       ex.getResponseHeaders().set("Content-Type", contentType);
     }
     if ("HEAD".equals(ex.getRequestMethod())) {
+      // only the HEAD path needs the size here: sendFile() stats the file
+      // itself for the body path, so calling Files.size up front doubled
+      // the stat on every non-HEAD response
+      long len = Files.size(file);
       ex.getResponseHeaders().set("Content-Length", Long.toString(len));
       ex.responseBody().status(200).noBody();
       ex.responseBody().asOutputStream().flush();
