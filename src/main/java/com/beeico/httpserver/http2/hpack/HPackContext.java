@@ -508,19 +508,20 @@ public class HPackContext {
     fields.reset();
     fields.appendField(":status", status);
 
-    // index loop: no BiConsumer capture on the per-response encoding path
+    // index loop: no BiConsumer capture on the per-response encoding path.
+    // names are passed in their normalized form; appendField resolves the
+    // lowercase wire form + static index from the block-local cache
     for (int slot = headers.nextEntry(0); slot >= 0; slot = headers.nextEntry(slot + 1)) {
       String name = headers.keyAt(slot);
       if (name.charAt(0) == ':') {
         continue;
       }
-      String lower = Http2HeaderField.lowercase(name);
       Object v = headers.rawValueAt(slot);
       if (v instanceof String single) {
-        fields.appendField(lower, single);
+        fields.appendField(name, single);
       } else if (v instanceof List<?> values) {
         for (int vi = 0; vi < values.size(); vi++) {
-          fields.appendField(lower, (String) values.get(vi));
+          fields.appendField(name, (String) values.get(vi));
         }
       }
     }
@@ -614,6 +615,43 @@ public class HPackContext {
     private final byte[] nameScratch = new byte[128];
 
     /**
+     * per-block encode-name cache: a borrowed block is owned by exactly
+     * one encoder, so this needs no locking. caches (normalized name ->
+     * lowercase wire name + static-table index), replacing two global
+     * lookups per response header (lowercase CHM + getIndex map).
+     * bounded so attacker-controlled response names cannot grow it.
+     */
+    private static final int ENCODE_NAME_CAP = 64;
+
+    private final java.util.HashMap<String, EncodedName> encodeNames = new java.util.HashMap<>(32);
+
+    private static final class EncodedName {
+
+      final String lower;
+
+      final Integer index;
+
+      EncodedName(String lower, Integer index) {
+        this.lower = lower;
+        this.index = index;
+      }
+
+    }
+
+    private EncodedName resolveEncodeName(String name) {
+      EncodedName cached = encodeNames.get(name);
+      if (cached != null) {
+        return cached;
+      }
+      String lower = Http2HeaderField.lowercase(name);
+      EncodedName resolved = new EncodedName(lower, RFC7541StaticTable.getIndex(lower));
+      if (encodeNames.size() < ENCODE_NAME_CAP) {
+        encodeNames.put(name, resolved);
+      }
+      return resolved;
+    }
+
+    /**
      * append one encoded header field, written positionally. ASCII values
      * (the common case) go straight into {@link #valueScratch} so neither
      * the name nor the value allocates a byte[]; non-ASCII falls back to
@@ -628,7 +666,11 @@ public class HPackContext {
           return;
         }
       }
-      var index = RFC7541StaticTable.getIndex(name);
+      // one block-local lookup replaces the global lowercase CHM and the
+      // static-table getIndex map; both were hit on every response header
+      EncodedName enc = resolveEncodeName(name);
+      Integer index = enc.index;
+      String lower = enc.lower;
 
       int valueLen = Http2HeaderField.asciiInto(value, valueScratch);
       byte[] valueBytes;
@@ -645,12 +687,12 @@ public class HPackContext {
         int pos = encodeIndexedFieldInto(buf, len, index, 4);
         len = encodeStringInto(buf, pos, valueBytes, valueLen, valueHuffLen);
       } else {
-        int nameLen = Http2HeaderField.asciiInto(name, nameScratch);
+        int nameLen = Http2HeaderField.asciiInto(lower, nameScratch);
         byte[] nameBytes;
         if (nameLen >= 0) {
           nameBytes = nameScratch;
         } else {
-          nameBytes = name.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+          nameBytes = lower.getBytes(java.nio.charset.StandardCharsets.UTF_8);
           nameLen = nameBytes.length;
         }
         int nameSize = stringEncodedSize(nameBytes, nameLen, huffLenScratch);
