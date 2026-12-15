@@ -616,14 +616,18 @@ class ServerImpl {
           && java.util.Objects.equals(queryHeader, m.rawQueryHeader())) {
         return m.target();
       }
+      // :path always carries the query inline per RFC 7540; strip it even
+      // if a (non-standard) :query header is also present, otherwise the
+      // '?' would leak into target.path() and break context routing.
       String path = rawPath;
-      String query = queryHeader;
-      if (query == null) {
-        int q = path.indexOf('?');
-        if (q >= 0) {
-          query = path.substring(q + 1);
-          path = path.substring(0, q);
-        }
+      String query = null;
+      int q = path.indexOf('?');
+      if (q >= 0) {
+        query = path.substring(q + 1);
+        path = path.substring(0, q);
+      }
+      if (queryHeader != null) {
+        query = queryHeader;
       }
       RequestTarget target = RequestTarget.ofComponents(scheme, authority, path, query);
       targetMemo = new TargetMemo(scheme, authority, rawPath, queryHeader, target);

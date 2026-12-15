@@ -155,7 +155,7 @@ public class Http2Stream {
     // handler thread mutates requestHeaders ("Host"), the reader must not
     // read it after dispatch
     this.expectedSize = parseExpectedSize(requestHeaders);
-    this.headRequest = "HEAD".equalsIgnoreCase(requestHeaders.getFirstNormalized(":method"));
+    this.headRequest = "HEAD".equals(requestHeaders.getFirstNormalized(":method"));
     // the stream level buffer bounds the DATA frame size: use 16KB (the
     // default max frame size) so small writes coalesce into full frames
     // instead of 1KB frames with per frame header overhead
