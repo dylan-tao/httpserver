@@ -1190,6 +1190,14 @@ public class Http2Connection {
     if (buffer.length == 0) {
       return;
     }
+    // fast path: when the whole frame piece is already buffered, copy it
+    // out in one shot. avoids read(byte[],off,len)'s available() probe and
+    // per-call virtual dispatch on every 9-byte header / small frame body.
+    // falls back to the loop below when buffered data is insufficient.
+    if (inputStream instanceof com.beeico.httpserver.internal.NoSyncBufferedInputStream buffered
+        && buffered.readFully(buffer, buffer.length)) {
+      return;
+    }
 
     int bytesRead = 0;
     int offset = 0;

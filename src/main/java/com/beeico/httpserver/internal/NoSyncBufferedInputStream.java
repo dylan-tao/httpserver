@@ -69,6 +69,23 @@ public class NoSyncBufferedInputStream extends FilterInputStream {
   }
 
   /**
+   * Fill {@code b} completely from the buffer when enough bytes are already
+   * available, bypassing read(byte[],int,int)'s available() probing and its
+   * repeated virtual dispatch. Returns true on success, false when the buffer
+   * cannot satisfy the whole request - the caller then uses the general loop.
+   * Never returns partial data.
+   */
+  public boolean readFully(byte[] b, int len) throws IOException {
+    ensureOpen();
+    if (count - pos >= len) {
+      System.arraycopy(buf, pos, b, 0, len);
+      pos += len;
+      return true;
+    }
+    return false;
+  }
+
+  /**
    * Check to make sure that underlying input stream has not been
    * nulled out due to close; if not return it;
    */

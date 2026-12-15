@@ -70,11 +70,18 @@ public class Http2HeaderField {
     if (value == null || value.isEmpty()) {
       return value;
     }
+    // already in the target case for its first char: the whole string is
+    // canonical (only the first char is ever transformed), so skip the
+    // cache lookup entirely - steady-state names hit this path
+    char first = value.charAt(0);
+    char c0 = upper ? Character.toUpperCase(first) : Character.toLowerCase(first);
+    if (c0 == first) {
+      return value;
+    }
     String cached = cache.get(value);
     if (cached != null) {
       return cached;
     }
-    char c0 = upper ? Character.toUpperCase(value.charAt(0)) : Character.toLowerCase(value.charAt(0));
     String converted = c0 + value.substring(1);
     if (cache.size() < CASE_CACHE_MAX) {
       cache.putIfAbsent(value, converted);
