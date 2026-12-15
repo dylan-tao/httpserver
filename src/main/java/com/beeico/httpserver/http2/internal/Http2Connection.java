@@ -119,15 +119,21 @@ public class Http2Connection {
   final byte[] frameHeaderScratch = new byte[FrameHeader.LENGTH];
 
   /**
-   * connection-level response-head encode scratch: borrowed via CAS by
-   * the stream encoding a response (encoding runs outside the lock), so
-   * at most one concurrent encoder uses it; the others fall back to a
-   * fresh block. the retained capacity converges to this connection's
-   * peak response-head shape, eliminating the per-response allocation
-   * (JFR: 18.4MB/30k requests through encodeHeaderBlock)
+   * connection-level response-head encode scratch pool. encoding runs
+   * outside the connection lock, so concurrent muxed streams race to
+   * borrow; a single slot made all but one encoder allocate a fresh
+   * block per response (JFR: 6.3MB/30k at EncodedHeaderBlock.<init>).
+   * four slots cover the common mux8 burst while still bounding the
+   * per-connection retention (4 x 1KB at steady state). each block
+   * retains this connection's peak response-head shape, so steady-state
+   * responses allocate nothing.
    */
-  final com.beeico.httpserver.http2.hpack.HPackContext.EncodedHeaderBlock headerBlockScratch =
-      new com.beeico.httpserver.http2.hpack.HPackContext.EncodedHeaderBlock(512);
+  final com.beeico.httpserver.http2.hpack.HPackContext.EncodedHeaderBlock[] headerBlockPool =
+      new com.beeico.httpserver.http2.hpack.HPackContext.EncodedHeaderBlock[] {
+          new com.beeico.httpserver.http2.hpack.HPackContext.EncodedHeaderBlock(1024),
+          new com.beeico.httpserver.http2.hpack.HPackContext.EncodedHeaderBlock(1024),
+          new com.beeico.httpserver.http2.hpack.HPackContext.EncodedHeaderBlock(1024),
+          new com.beeico.httpserver.http2.hpack.HPackContext.EncodedHeaderBlock(1024)};
 
   /**
    * reader-thread scratch for header-field aggregation: processFrames
@@ -234,8 +240,10 @@ public class Http2Connection {
    * idle
    */
   public void shrinkHeaderBlockScratch() {
-    if (headerBlockScratch.tryBorrow()) {
-      headerBlockScratch.release();
+    for (var block : headerBlockPool) {
+      if (block.tryBorrow()) {
+        block.release();
+      }
     }
   }
 

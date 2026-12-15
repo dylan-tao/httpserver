@@ -702,15 +702,17 @@ public class Http2Stream {
    * goes through writeResponseHeaders afterwards
    */
   public void writeInterimResponseHeaders() throws IOException {
-    var block = HPackContext.encodeHeaderBlock(responseHeaders, connection.headerBlockScratch);
+    var block = HPackContext.encodeHeaderBlock(responseHeaders, connection.headerBlockPool);
     connection.lock();
     try {
       block.writeFrames(connection.outputStream, connection.frameHeaderScratch, streamId, false,
           connection.remoteMaxFrameSize());
       connection.outputStream.flush();
     } finally {
-      block.release();
       connection.unlock();
+      // release only touches this block's own buffer/flag, so keep it
+      // outside the connection critical section
+      block.release();
     }
   }
 
@@ -729,7 +731,7 @@ public class Http2Stream {
         // stream-local, only the frame writes need mutual exclusion.
         // this shrinks the per-response critical section ~10x so
         // concurrent streams scale with cores
-        var block = HPackContext.encodeHeaderBlock(responseHeaders, connection.headerBlockScratch);
+        var block = HPackContext.encodeHeaderBlock(responseHeaders, connection.headerBlockPool);
         connection.lock();
         try {
           block.writeFrames(connection.outputStream, connection.frameHeaderScratch, streamId, closeStream,
@@ -738,8 +740,10 @@ public class Http2Stream {
             streamOutputClosed = true;
           }
         } finally {
-          block.release();
           connection.unlock();
+          // release only touches this block's own buffer/flag; doing it
+          // after unlocking shortens the connection write critical section
+          block.release();
         }
       } catch (IOException e) {
         // the response could not be encoded (e.g. missing :status):

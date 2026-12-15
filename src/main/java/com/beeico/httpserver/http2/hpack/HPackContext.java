@@ -413,7 +413,29 @@ public class HPackContext {
    * side (dynamic table + huffman decode) is already complete.
    */
   public static EncodedHeaderBlock encodeHeaderBlock(HeaderMap headers) throws IOException {
-    return encodeHeaderBlock(headers, null);
+    return encodeHeaderBlock(headers, (EncodedHeaderBlock) null);
+  }
+
+  /**
+   * like {@link #encodeHeaderBlock(HeaderMap, EncodedHeaderBlock)} but tries
+   * every block in a connection-level pool before allocating fresh. avoids
+   * the per-response EncodedHeaderBlock allocation when a muxed burst has
+   * more concurrent encoders than a single scratch slot can serve.
+   */
+  public static EncodedHeaderBlock encodeHeaderBlock(HeaderMap headers, EncodedHeaderBlock[] pool) throws IOException {
+    EncodedHeaderBlock fields = null;
+    if (pool != null) {
+      for (EncodedHeaderBlock candidate : pool) {
+        if (candidate.tryBorrow()) {
+          fields = candidate;
+          break;
+        }
+      }
+    }
+    if (fields == null) {
+      fields = new EncodedHeaderBlock(Math.max(256, headers.size() * 64 + 64));
+    }
+    return encodeWith(fields, headers);
   }
 
   /**
@@ -438,11 +460,26 @@ public class HPackContext {
     // copies behind for a typical response (average block ~800 bytes)
     EncodedHeaderBlock fields =
         scratch != null && scratch.tryBorrow() ? scratch : new EncodedHeaderBlock(Math.max(256, headers.size() * 64 + 64));
-    // release on ANY failure from here on (re-audit W11 residual): the
-    // callers' release() sits in a finally that an encode-phase throw
-    // never reaches - an exception after a successful borrow left the
-    // scratch permanently borrowed (every later response on the
-    // connection allocated fresh)
+    return encodeWith(fields, headers, status);
+  }
+
+  /**
+   * encode into an already-claimed block (borrowed scratch or fresh). the
+   * caller's release() sits in a finally that an encode-phase throw never
+   * reaches, so release on ANY failure here - otherwise a failed encode
+   * leaves the scratch permanently borrowed and every later response on
+   * the connection allocates fresh
+   */
+  private static EncodedHeaderBlock encodeWith(EncodedHeaderBlock fields, HeaderMap headers) throws IOException {
+    String status = headers.getFirstNormalized(":status");
+    if (status == null) {
+      fields.release();
+      throw new IOException("response is missing the required :status pseudo header");
+    }
+    return encodeWith(fields, headers, status);
+  }
+
+  private static EncodedHeaderBlock encodeWith(EncodedHeaderBlock fields, HeaderMap headers, String status) throws IOException {
     try {
       encodeInto(fields, status, headers);
     } catch (Throwable t) {
