@@ -22,7 +22,6 @@
  */
 package com.beeico.httpserver.testutil;
 
-import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.security.KeyManagementException;
@@ -58,14 +57,6 @@ public class SimpleSSLContext {
     }
   }
 
-  /** loads a keystore from the given directory */
-  public SimpleSSLContext(String dir) throws IOException {
-    String file = dir + "/testkeys";
-    try (FileInputStream fis = new FileInputStream(file)) {
-      init(fis, "TLS");
-    }
-  }
-
   private void init(InputStream i, String protocol) throws IOException {
     try {
       char[] passphrase = "passphrase".toCharArray();
@@ -84,13 +75,6 @@ public class SimpleSSLContext {
         | NoSuchAlgorithmException e) {
       throw new RuntimeException(e.getMessage());
     }
-  }
-
-  public static SSLContext getContext(String protocol) throws IOException {
-    if (protocol == null || protocol.isEmpty()) {
-      return new SimpleSSLContext().get();
-    }
-    return new SimpleSSLContext(() -> protocol).get();
   }
 
   public SSLContext get() {

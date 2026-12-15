@@ -42,8 +42,6 @@ public enum FrameFlag {
     TABLE[0] = NONE;
   }
 
-  public byte getValue() { return value; }
-
   public static FlagSet getEnumSet(byte value, FrameType type) throws Http2Exception {
     if (value == 0) {
       return NONE;

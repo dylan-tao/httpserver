@@ -57,11 +57,6 @@ public class URIBuilder {
     return this;
   }
 
-  public URIBuilder userInfo(String userInfo) {
-    this.userInfo = userInfo;
-    return this;
-  }
-
   public URIBuilder host(String host) {
     this.host = host;
     return this;
@@ -83,16 +78,6 @@ public class URIBuilder {
 
   public URIBuilder path(String path) {
     this.path = path;
-    return this;
-  }
-
-  public URIBuilder query(String query) {
-    this.query = query;
-    return this;
-  }
-
-  public URIBuilder fragment(String fragment) {
-    this.fragment = fragment;
     return this;
   }
 

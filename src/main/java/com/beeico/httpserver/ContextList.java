@@ -70,10 +70,6 @@ class ContextList {
     return findContext(ctx.getProtocol(), ctx.getPath(), true) != null;
   }
 
-  public int size() {
-    return list.size();
-  }
-
   /*
    * initially contexts are located only by protocol:path.
    * Context with longest prefix matches (currently case-sensitive)

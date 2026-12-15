@@ -48,8 +48,6 @@ public class FileServerHandler implements HttpHandler {
     this.docroot = docroot;
   }
 
-  int invocation = 1;
-
   public void handle(HttpExchange t) throws IOException {
     HeaderMap map = t.getRequestHeaders();
     HeaderMap rmap = t.getResponseHeaders();

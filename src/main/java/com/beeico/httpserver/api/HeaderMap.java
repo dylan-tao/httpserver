@@ -58,7 +58,7 @@ public final class HeaderMap {
     HeaderMap overlay = new HeaderMap(4);
     overlay.overlayBase = this;
     overlay.overlayKey = normalizedKey;
-    overlay.overlayValue = values.size() == 1 ? values.get(0) : new ArrayList<>(values);
+    overlay.overlayValue = values.size() == 1 ? values.getFirst() : new ArrayList<>(values);
     return overlay;
   }
 
@@ -222,7 +222,7 @@ public final class HeaderMap {
       return single;
     }
     if (raw instanceof List<?> values && !values.isEmpty()) {
-      return (String) values.get(0);
+      return (String) values.getFirst();
     }
     return null;
   }
@@ -329,7 +329,7 @@ public final class HeaderMap {
     materializeOverlay();
     List<String> previous = listViewNormalized(normalizedKey);
     checkList(values);
-    Object stored = values.size() == 1 ? values.get(0) : new ArrayList<>(values);
+    Object stored = values.size() == 1 ? values.getFirst() : new ArrayList<>(values);
     map.put(normalizedKey, stored);
     return previous;
   }
@@ -378,7 +378,7 @@ public final class HeaderMap {
         }
       } else if (raw.equals(value)) {
         return true;
-      } else if (value instanceof List<?> list && list.size() == 1 && raw.equals(list.get(0))) {
+      } else if (value instanceof List<?> list && list.size() == 1 && raw.equals(list.getFirst())) {
         return true;
       }
     }

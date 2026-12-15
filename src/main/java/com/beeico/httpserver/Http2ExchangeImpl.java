@@ -24,8 +24,6 @@ import com.beeico.httpserver.internal.ExchangeState;
 
 class Http2ExchangeImpl implements HttpsExchange {
 
-  private final HeaderMap request;
-
   private final HeaderMap response;
 
   private final InputStream in;
@@ -53,7 +51,6 @@ class Http2ExchangeImpl implements HttpsExchange {
 
   public Http2ExchangeImpl(Http2Stream stream, RequestTarget target, String method, HttpContext ctx, HeaderMap request,
       HeaderMap response, InputStream in, OutputStream out) {
-    this.request = request;
     this.response = response;
     this.stream = stream;
     this.in = in;

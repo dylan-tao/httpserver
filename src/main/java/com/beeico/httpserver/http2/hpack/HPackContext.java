@@ -661,10 +661,6 @@ public class HPackContext {
    * huffman-vs-literal decision without re-walking the code table (the
    * old shape computed Huffman.encodedLength twice per field)
    */
-  private static int stringEncodedSize(byte[] value, int[] encodedLengths) {
-    return stringEncodedSize(value, value.length, encodedLengths);
-  }
-
   /** exact encoded size of the first {@code len} bytes of a scratch buffer */
   private static int stringEncodedSize(byte[] value, int len, int[] encodedLengths) {
     int huffLen = Huffman.encodedLength(value, len);
@@ -696,10 +692,6 @@ public class HPackContext {
    * the two MUST agree, so it is passed instead of recomputed. returns
    * the new position
    */
-  private static int encodeStringInto(byte[] out, int pos, byte[] value, int huffLen) {
-    return encodeStringInto(out, pos, value, value.length, huffLen);
-  }
-
   /** write the first {@code len} bytes of a scratch buffer as a string literal */
   private static int encodeStringInto(byte[] out, int pos, byte[] value, int len, int huffLen) {
     if (huffLen < len) {

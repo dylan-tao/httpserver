@@ -200,7 +200,7 @@ class HttpConnection implements com.beeico.httpserver.internal.Http2ConnectionHa
    * names stops interning rather than growing the table
    */
   void cacheHeaderNameBytes(String name, byte[] src, int off, int len) {
-    if (len == 0 || name.length() == 0) {
+    if (len == 0 || name.isEmpty()) {
       return;
     }
     var m = headerNameBytes;

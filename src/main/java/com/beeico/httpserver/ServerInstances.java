@@ -14,16 +14,8 @@ public final class ServerInstances {
 
   private ServerInstances() {}
 
-  public static HttpServer createHttpServer(InetSocketAddress address, int backlog) throws IOException {
-    return new HttpServerImpl(address, backlog);
-  }
-
   public static HttpServer createHttpServer(InetSocketAddress address, int backlog, ServerOptions options) throws IOException {
     return new HttpServerImpl(address, backlog, options);
-  }
-
-  public static HttpsServer createHttpsServer(InetSocketAddress address, int backlog) throws IOException {
-    return new HttpsServerImpl(address, backlog);
   }
 
   public static HttpsServer createHttpsServer(InetSocketAddress address, int backlog, ServerOptions options)

@@ -106,7 +106,7 @@ public class BinaryCodec {
       return EMPTY;
     }
     if (blocks.size() == 1) {
-      return blocks.get(0);
+      return blocks.getFirst();
     }
     int totalLength = 0;
     for (byte[] block : blocks) {

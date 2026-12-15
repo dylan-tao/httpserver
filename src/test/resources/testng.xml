@@ -2,6 +2,7 @@
 <suite name="Verify suite">
   <test name="Command line test">
     <classes>
+      <class name="ApiSecondBatchTest"/>
       <class name="BasicAuthenticatorExceptionCheck"/>
       <class name="BasicAuthenticatorRealm"/>
       <class name="CreateHttpServerTest"/>

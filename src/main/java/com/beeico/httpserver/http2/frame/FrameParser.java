@@ -22,8 +22,6 @@ public class FrameParser {
   public static BaseFrame deserialize(InputStream inputStream, byte[] headerScratch, int maxFrameSize)
       throws Http2Exception, java.io.IOException {
 
-    BaseFrame baseFrame;
-
     Http2Connection.readFully(inputStream, headerScratch);
     FrameHeader frameHeader = FrameHeader.parse(headerScratch);
 
@@ -48,43 +46,19 @@ public class FrameParser {
     byte[] body = isUnpaddedData ? DataFrameBodyPool.borrow(frameHeader.length()) : new byte[frameHeader.length()];
     Http2Connection.readFully(inputStream, body);
 
-    switch (frameHeader.type()) {
-      case HEADERS:
-        baseFrame = HeadersFrame.parse(body, frameHeader);
-        break;
-      case CONTINUATION:
-        baseFrame = ContinuationFrame.parse(body, frameHeader);
-        break;
-      case DATA:
-        baseFrame = DataFrame.parse(body, frameHeader);
-        break;
-      case GOAWAY:
-        baseFrame = GoAwayFrame.parse(body, frameHeader);
-        break;
-      case PING:
-        baseFrame = PingFrame.parse(body, frameHeader);
-        break;
-      case PRIORITY:
-        baseFrame = PriorityFrame.parse(body, frameHeader);
-        break;
-      case PUSH_PROMISE:
-        baseFrame = PushPromiseFrame.parse(body, frameHeader);
-        break;
-      case RST_STREAM:
-        baseFrame = ResetStreamFrame.parse(body, frameHeader);
-        break;
-      case SETTINGS:
-        baseFrame = SettingsFrame.parse(body, frameHeader);
-        break;
-      case WINDOW_UPDATE:
-        baseFrame = WindowUpdateFrame.parse(body, frameHeader);
-        break;
-      default:
-        baseFrame = UnknownFrame.parse(body, frameHeader);
-        break;
-    }
-
-    return baseFrame;
+    return switch (frameHeader.type()) {
+      case HEADERS -> HeadersFrame.parse(body, frameHeader);
+      case CONTINUATION -> ContinuationFrame.parse(body, frameHeader);
+      case DATA -> DataFrame.parse(body, frameHeader);
+      case GOAWAY -> GoAwayFrame.parse(body, frameHeader);
+      case PING -> PingFrame.parse(body, frameHeader);
+      case PRIORITY -> PriorityFrame.parse(body, frameHeader);
+      case PUSH_PROMISE -> PushPromiseFrame.parse(body, frameHeader);
+      case RST_STREAM -> ResetStreamFrame.parse(body, frameHeader);
+      case SETTINGS -> SettingsFrame.parse(body, frameHeader);
+      case WINDOW_UPDATE -> WindowUpdateFrame.parse(body, frameHeader);
+      default -> UnknownFrame.parse(body, frameHeader);
+    };
   }
 
 }

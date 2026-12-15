@@ -22,10 +22,6 @@ public final class TestServers {
     return new HttpServerImpl(address, backlog);
   }
 
-  public static HttpsServer createHttps() throws IOException {
-    return new HttpsServerImpl(new InetSocketAddress(0), 0);
-  }
-
   public static HttpsServer createHttps(InetSocketAddress address, int backlog) throws IOException {
     return new HttpsServerImpl(address, backlog);
   }

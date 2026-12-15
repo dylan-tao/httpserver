@@ -31,23 +31,15 @@ public enum SettingIdentifier {
   }
 
   public boolean validateValue(long value) {
-    switch (this) {
-      case SETTINGS_HEADER_TABLE_SIZE:
-        return true;
-      case SETTINGS_INITIAL_WINDOW_SIZE:
-        // hackish, but need to check in the application, since a different error must be thrown
-        return true;
-      case SETTINGS_MAX_FRAME_SIZE:
-        return value >= 16384 && value <= 16777215;
-      case SETTINGS_MAX_HEADER_LIST_SIZE:
-        return value >= 0;
-      case SETTINGS_ENABLE_PUSH:
-        return value == 0 || value == 1;
-      case SETTINGS_MAX_CONCURRENT_STREAMS:
-        return value >= 0 && value <= 0x7FFFFFFF;
-      default:
-        return false;
-    }
+    return switch (this) {
+      case SETTINGS_HEADER_TABLE_SIZE, SETTINGS_INITIAL_WINDOW_SIZE -> true;
+      // INITIAL_WINDOW_SIZE is hackish: it must be checked in the application, since a different error must be thrown
+      case SETTINGS_MAX_FRAME_SIZE -> value >= 16384 && value <= 16777215;
+      case SETTINGS_MAX_HEADER_LIST_SIZE -> value >= 0;
+      case SETTINGS_ENABLE_PUSH -> value == 0 || value == 1;
+      case SETTINGS_MAX_CONCURRENT_STREAMS -> value >= 0 && value <= 0x7FFFFFFF;
+      default -> false;
+    };
   }
 
 }

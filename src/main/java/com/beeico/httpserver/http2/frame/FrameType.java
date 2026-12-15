@@ -29,8 +29,6 @@ public enum FrameType {
     this.value = value;
   }
 
-  public byte getValue() { return value; }
-
   public static FrameType getEnum(int value) {
     if (value < 0 || value > 0x9) {
       return UNKNOWN;

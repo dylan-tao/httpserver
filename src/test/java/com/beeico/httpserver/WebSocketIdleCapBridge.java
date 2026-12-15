@@ -1,7 +1,5 @@
 package com.beeico.httpserver;
 
-import java.util.ArrayList;
-import java.util.List;
 import com.beeico.httpserver.api.HttpServer;
 
 /**
@@ -61,18 +59,6 @@ public class WebSocketIdleCapBridge {
   /** how many connections the server currently tracks */
   public static int connectionCount(HttpServer server) {
     return impl(server).allConnections().size();
-  }
-
-  /** which connections are currently alive, by remote port */
-  public static List<Integer> remotePorts(HttpServer server) {
-    var ports = new ArrayList<Integer>();
-    for (HttpConnection c : impl(server).allConnections()) {
-      var s = c.getSocket();
-      if (s != null && !s.isClosed()) {
-        ports.add(s.getPort());
-      }
-    }
-    return ports;
   }
 
 }
