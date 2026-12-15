@@ -124,7 +124,10 @@ public class OpenAddressMap<K, V> {
     int start = index;
     Object k;
     while ((k = keys[index]) != null) {
-      if (k.equals(key)) {
+      // identity hit first: canonical/cached keys are often the same
+      // String instance on hot paths (HPACK encoder names), skipping the
+      // equals() call; falls through to value equality otherwise
+      if (k == key || k.equals(key)) {
         return (V) values[index];
       }
       index = (index + 1) & mask;

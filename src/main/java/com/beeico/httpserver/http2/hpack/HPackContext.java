@@ -16,31 +16,54 @@ import com.beeico.httpserver.internal.OpenAddressMap;
 public class HPackContext {
 
   /**
-   * interning table for literal header NAME strings: client libraries
-   * that do not index (e.g. simple writers) resend the same names
-   * every request, and each decode materialized a fresh String -
-   * JFR showed 28MB/30k requests here. the map is bounded: novel names
-   * (scanners, fuzzers) cannot grow it beyond cap entries, common names
-   * hit the resident copy and the transient String dies young
+   * per-connection cache for decoded literal header names. decode runs on
+   * the connection's single reader thread, so this is a plain HashMap:
+   * no cross-connection CAS / CHM bookkeeping on the hot path (JFR: the
+   * old global NAME_INTERN putIfAbsent + UPPER_CACHE normalize were two
+   * contended global CHM lookups per header name). one miss per distinct
+   * name caches BOTH the lowercase name and its normalized form, so a
+   * hit skips interning AND normalize()/cachedCase() entirely. bounded:
+   * novel names (scanners/fuzzers) cannot grow it past the cap.
    */
-  private static final int NAME_INTERN_CAP = 256;
+  private static final int DECODED_NAME_CAP = 64;
 
-  private static final java.util.concurrent.ConcurrentHashMap<String, String> NAME_INTERN =
-      new java.util.concurrent.ConcurrentHashMap<>(256);
+  private final java.util.HashMap<String, DecodedName> decodedNames = new java.util.HashMap<>(32);
 
-  private static String intern(String s) {
-    // single-put: absent -> put and use the canonical; present -> use it
-    String canonical = NAME_INTERN.putIfAbsent(s, s);
-    if (canonical != null) {
-      return canonical;
+  private static final class DecodedName {
+
+    final String name;
+
+    final String normalizedName;
+
+    DecodedName(String name, String normalizedName) {
+      this.name = name;
+      this.normalizedName = normalizedName;
     }
-    if (NAME_INTERN.size() > NAME_INTERN_CAP && NAME_INTERN.remove(s, s)) {
-      // over cap and we were the last writer: drop ourselves, fall back
-      // to the transient string. a benign race keeps an extra entry in
-      // flight; the bound is approximate by design
-      return s;
+
+  }
+
+  /**
+   * canonicalize a decoded literal header name: validate lowercase (RFC
+   * 7540 8.1.2) and return its canonical + normalized forms from the
+   * connection cache. validation is skipped on a hit because String.equals
+   * on the key guarantees identical chars were validated on first sight.
+   */
+  private DecodedName decodeName(String raw) throws Http2Exception {
+    DecodedName cached = decodedNames.get(raw);
+    if (cached != null) {
+      return cached;
     }
-    return s;
+    for (int i = 0; i < raw.length(); i++) {
+      char c = raw.charAt(i);
+      if (c >= 'A' && c <= 'Z') {
+        throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, "header field name is not lowercase " + raw);
+      }
+    }
+    DecodedName result = new DecodedName(raw, Http2HeaderField.normalize(raw));
+    if (decodedNames.size() < DECODED_NAME_CAP) {
+      decodedNames.put(raw, result);
+    }
+    return result;
   }
 
   /**
@@ -277,22 +300,13 @@ public class HPackContext {
       }
       // decode IN PLACE: the bounds are validated above, so the
       // copyOfRange allocated a duplicate of every name for nothing
-      String value;
-      if (huffmanCode) {
-        value = intern(Huffman.decode(buffer, index, length));
-      } else {
-        value = intern(new String(buffer, index, length, java.nio.charset.StandardCharsets.UTF_8));
-      }
+      String value = huffmanCode ? Huffman.decode(buffer, index, length)
+          : new String(buffer, index, length, java.nio.charset.StandardCharsets.UTF_8);
       index += length;
-      // zero-allocation lowercase check: toLowerCase() copied the whole
-      // name on every literal header field
-      for (int i = 0; i < value.length(); i++) {
-        char c = value.charAt(i);
-        if (c >= 'A' && c <= 'Z') {
-          throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, "header field name is not lowercase " + value);
-        }
-      }
-      headerField.setName(value);
+      // one connection-local lookup replaces the old global intern +
+      // normalize CHM pair; validation lives in decodeName (miss only)
+      DecodedName decoded = decodeName(value);
+      headerField.setName(decoded.name, decoded.normalizedName);
     } else {
       var field = getHeaderField(headerIndex);
       if (field == null) {
