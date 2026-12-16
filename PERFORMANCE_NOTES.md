@@ -56,6 +56,26 @@
 真正值得投入的是功能层而非微优化：流控/背压策略、stream 超时与取消（RST）语义、
 metadata 头预注册、多连接选路池。避免 `decodeString` hash/比较（已否决）。
 
+## h2c（明文）vs h2 over TLS
+
+配对 A/B（4 连接 × 8 流，20 万请求/轮，正反序 4 轮）：
+
+| 场景 | rps（4 轮均值） |
+|---|---|
+| h2c prior-knowledge（明文） | **107,423** |
+| h2 over TLS（ALPN h2） | **29,573** |
+
+**TLS 慢 3.63 倍（-72.5%）**，每轮都一致（h2c 105~110k，TLS 27~31k），无交叉。
+这是端到端差距（客户端 + 服务端都做加解密），朴素同步 `SSLSocket` 客户端会放大客户端侧开销，
+不能把 3.6x 全算在服务端；但方向确凿：TLS 是数量级损耗，远大于任何协议栈微优化。
+
+**结论**：若 RPC 走内网明文 h2c，服务端 TLS 路径（handshake / ALPN / 记录层）无需优化，
+上面的 RPC 清单（基于明文 mux8 JFR）直接适用，无需补测 TLS JFR。
+但注意两个前提：服务网格（Istio/Linkerd）sidecar 间默认 mTLS，TLS 开销会重新出现且瓶颈在 sidecar；
+跨可用区/跨云场景明文的安全风险通常大于性能收益。收益来自**部署选择**（不用 TLS），而非代码优化。
+
+压测客户端需发 connection-level WINDOW_UPDATE，否则服务端 64KB 发送窗口耗尽后阻塞（曾因此挂起）。
+
 ## 测量方法备忘
 
 - 开关模式：新增优化统一走 ServerConfig + `-Dcom.beeico.httpserver.<name>`，默认 off；
