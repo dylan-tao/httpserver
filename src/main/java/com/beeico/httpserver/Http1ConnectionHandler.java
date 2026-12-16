@@ -143,7 +143,12 @@ class Http1ConnectionHandler implements Runnable {
     }
 
     long lastRequestStart = System.currentTimeMillis();
-    while (!connection.closed) {
+    // an h2c prior-knowledge upgrade may hand the reader to a platform thread
+    // (ServerConfig.http2PlatformReader), making exchange.run() async. once
+    // attachHttp2 has run, that thread owns the socket - this loop must stop
+    // reading it. in the synchronous/default mode connection is closed by
+    // then, so the added guard is a no-op there.
+    while (!connection.closed && connection.http2Connection == null) {
       try {
         // between requests: the reader thread owns the input buffer
         // at this point (no fill() in progress), so it is safe to

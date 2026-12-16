@@ -69,6 +69,15 @@ class ServerImpl {
 
   private Executor executor;
 
+  /**
+   * Dedicated platform-thread executor for HTTP/2 connection readers, created
+   * only when {@link ServerConfig#http2PlatformReader()} is enabled. Reader
+   * tasks block on socket reads for the connection's whole lifetime, so this
+   * must be a thread-per-task (cached) pool, never a bounded pool or the FJP
+   * common pool. Request handlers stay on {@link #executor} (virtual threads).
+   */
+  private java.util.concurrent.ExecutorService h2ReaderExecutor;
+
   private HttpsConfigurator httpsConfig;
 
   private final ContextList contexts;
@@ -225,6 +234,11 @@ class ServerImpl {
     if (executor == null) {
       executor = new DefaultExecutor();
     }
+    if (ServerConfig.http2PlatformReader()) {
+      h2ReaderExecutor = java.util.concurrent.Executors
+          .newThreadPerTaskExecutor(Thread.ofPlatform().daemon(true).name("httpserver-h2-reader-", 0).factory());
+      logger.log(Level.INFO, "h2 readers use dedicated platform threads");
+    }
     logger.log(Level.INFO, "using " + executor + " as executor");
     dispatcherThread = new Thread(null, dispatcher, "HTTP-Dispatcher", 0, false);
     started = true;
@@ -239,6 +253,10 @@ class ServerImpl {
   }
 
   public Executor getExecutor() { return executor; }
+
+  Executor h2ReaderExecutor() {
+    return h2ReaderExecutor;
+  }
 
   public void setHttpsConfigurator(HttpsConfigurator config) {
     if (config == null) {
@@ -289,6 +307,11 @@ class ServerImpl {
       if (executor instanceof DefaultExecutor de) {
         // since we created it, shut it down when stopping because it is private
         de.shutdown();
+      }
+      if (h2ReaderExecutor != null) {
+        // socket.close() above wakes blocked readers with EOF/SocketException;
+        // shutdown lets reader tasks finish and frees their platform threads
+        h2ReaderExecutor.shutdown();
       }
       long latest = System.currentTimeMillis() + delayMillis;
       while (System.currentTimeMillis() < latest) {
@@ -688,6 +711,17 @@ class ServerImpl {
 
     @Override
     public void run() {
+      if (ServerConfig.http2PlatformReader() && h2ReaderExecutor != null) {
+        // hand the connection-reader lifetime to a dedicated platform thread;
+        // return WITHOUT joining so the current VT is not parked (joining
+        // would reintroduce the FJP park/unpark churn this removes).
+        h2ReaderExecutor.execute(this::runCore);
+        return;
+      }
+      runCore();
+    }
+
+    private void runCore() {
       allHttp2Connections.add(this);
       h2ConnectionRegistered();
 

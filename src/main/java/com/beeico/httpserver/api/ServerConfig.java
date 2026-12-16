@@ -95,6 +95,9 @@ public final class ServerConfig {
 
   private final boolean virtualThreads;
 
+  /** h2 connection reader runs on a platform thread instead of the server VT executor. */
+  private final boolean http2PlatformReader;
+
   private final int bufferSize;
 
   private final int maxBufferedWebSocketBytes;
@@ -158,6 +161,7 @@ public final class ServerConfig {
     noDelay = Boolean.parseBoolean(System.getProperty(pkg + ".nodelay", "true"));
     http2NoDelay = Boolean.parseBoolean(System.getProperty(pkg + ".http2Nodelay", "false"));
     virtualThreads = Boolean.parseBoolean(System.getProperty(pkg + ".virtualThreads", "true"));
+    http2PlatformReader = Boolean.getBoolean(pkg + ".http2PlatformReader");
     bufferSize = Math.max(Integer.getInteger(pkg + ".bufferSize", 16384), 512);
     maxBufferedWebSocketBytes = Integer.getInteger(pkg + ".maxBufferedWebSocketBytes", 16 * 1024 * 1024);
     http2OverSSL = Boolean.getBoolean(pkg + ".http2OverSSL");
@@ -251,6 +255,17 @@ public final class ServerConfig {
   /** Returns the process-wide {@code com.beeico.httpserver.virtualThreads} value. */
   public static boolean virtualThreads() {
     return DEFAULT.virtualThreads;
+  }
+
+  /**
+   * Whether h2 connection readers use a dedicated platform-thread executor
+   * (default off). JFR shows ForkJoinPool.deactivate/park dominates when
+   * connection readers VirtualThread park on socket reads. A platform thread
+   * per live h2 connection avoids that scheduler churn; request handlers
+   * stay on the ordinary executor.
+   */
+  public static boolean http2PlatformReader() {
+    return DEFAULT.http2PlatformReader;
   }
 
   /** Returns the process-wide {@code com.beeico.httpserver.bufferSize} value. */
