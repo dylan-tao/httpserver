@@ -14,6 +14,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.LockSupport;
 import javax.net.ssl.SSLSession;
 import com.beeico.httpserver.api.HeaderMap;
+import com.beeico.httpserver.api.PreRendered;
 import com.beeico.httpserver.api.ServerConfig;
 import com.beeico.httpserver.http2.Http2ErrorCode;
 import com.beeico.httpserver.http2.Http2Exception;
@@ -47,6 +48,9 @@ public class Http2Stream {
 
   /** request method is fixed after HEADERS dispatch; cache HEAD once per stream */
   private final boolean headRequest;
+
+  /** snapshotted :path for the reader-thread pre-rendered inline lookup */
+  private final String requestPath;
 
   /**
    * auto-tuned stream-window target: starts at the advertised initial window
@@ -127,6 +131,17 @@ public class Http2Stream {
    */
   private volatile Thread writerThread;
 
+  /**
+   * Reader-thread-only state for the pre-rendered inline fast path. When a
+   * small immutable response is served on the reader, we atomically reserve
+   * its body length from BOTH flow-control windows before dispatch. That
+   * credit is recorded here and consumed by {@code Http2OutputStream.write()}
+   * instead of parking: the reader is the only thread that can process the
+   * WINDOW_UPDATE that would unpark a writer, so a park on the reader would
+   * wedge the connection forever. -1 means "not inline" (normal VT path).
+   */
+  private long inlinePrepaidCredit = -1;
+
   private long dataInSize = 0;
 
   /**
@@ -156,6 +171,9 @@ public class Http2Stream {
     // read it after dispatch
     this.expectedSize = parseExpectedSize(requestHeaders);
     this.headRequest = "HEAD".equals(requestHeaders.getFirstNormalized(":method"));
+    // snapshot the path for the reader-thread pre-rendered lookup: the
+    // handler thread mutates requestHeaders after dispatch
+    this.requestPath = requestHeaders.getFirstNormalized(":path");
     // the stream level buffer bounds the DATA frame size: use 16KB (the
     // default max frame size) so small writes coalesce into full frames
     // instead of 1KB frames with per frame header overhead
@@ -669,6 +687,15 @@ public class Http2Stream {
     LockSupport.unpark(writerThread);
   }
 
+  /**
+   * A/B switch: when set, the pre-rendered inline fast path is disabled and
+   * such responses take the ordinary executor path (phase-1 behaviour).
+   * Default off so the optimized path is active; the bench harness sets it
+   * to measure the delta.
+   */
+  private static final boolean DISABLE_PRE_RENDERED_INLINE =
+      Boolean.getBoolean("com.beeico.httpserver.http2DisablePreRenderedInline");
+
   private void performRequest() throws IOException, Http2Exception {
     if (handlingRequest) {
       throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, "already received headers for stream " + streamId);
@@ -679,21 +706,92 @@ public class Http2Stream {
 
     InputStream in = halfClosed ? InputStream.nullInputStream() : dataIn;
 
-    handler.getExecutor().execute(() -> {
-      thread = Thread.currentThread();
+    // h2 reader fast path: a small immutable response registered via
+    // createPreRendered can be served on THIS thread (no VT submit/park,
+    // JFR's largest cost). Safe only because, before running any handler
+    // code, we atomically reserve the full body length from BOTH flow-control
+    // windows: write() then consumes that credit and never parks (the reader
+    // is the sole WINDOW_UPDATE consumer and could not unpark itself), and
+    // `thread` stays null so close()/RST cannot interrupt the reader. Any
+    // reservation failure or a body-less request that still needs the VT
+    // semantics falls through to the ordinary executor path unchanged.
+    PreRendered pre = halfClosed && !DISABLE_PRE_RENDERED_INLINE ? handler.preRenderedFor(requestPath) : null;
+    if (pre != null && tryReserveInline(pre.bodyLength())) {
       try {
-        handler.handleStream(this, in, outputStream);
-      } catch (IOException ex) {
-        logger.log(Level.DEBUG, "io exception on stream " + streamId, ex);
-      } catch (Exception ex) {
-        logger.log(Level.WARNING, "unexpected exception on stream " + streamId, ex);
+        runRequest(in, true);
       } finally {
-        // close the stream even if the handler threw or forgot to
-        // close the exchange, so counters are decremented and the
-        // peer is not left waiting for END_STREAM
-        close();
+        refundInlineCredit();
       }
-    });
+      return;
+    }
+
+    handler.getExecutor().execute(() -> runRequest(in, false));
+  }
+
+  /**
+   * Atomically reserve {@code bodyLen} bytes from both the stream and the
+   * connection send windows for an inline pre-rendered write. Returns false
+   * (having reserved nothing) if either window currently has too little
+   * credit, or if the stream was reset/closed. Reservation is a CAS loop so
+   * concurrent writers cannot steal the credit between check and claim; a
+   * SETTINGS shrink that lands afterwards only reduces OTHER streams' credit
+   * (ours is already deducted). Zero-length bodies need no credit.
+   */
+  private boolean tryReserveInline(int bodyLen) {
+    if (rstReceived || !streamOpen || connection.isClosed()) {
+      return false;
+    }
+    if (bodyLen == 0) {
+      // HEADERS-only response: no DATA, no window needed. still mark inline
+      // so write()/close() know this stream is reader-owned.
+      inlinePrepaidCredit = 0;
+      return true;
+    }
+    while (true) {
+      long s = sendWindow.get();
+      long c = connection.sendWindow.get();
+      if (s < bodyLen || c < bodyLen || rstReceived || !streamOpen || connection.isClosed()) {
+        return false;
+      }
+      if (!sendWindow.compareAndSet(s, s - bodyLen)) {
+        continue;
+      }
+      if (!connection.sendWindow.compareAndSet(c, c - bodyLen)) {
+        // stream credit claimed but connection claim lost: refund it
+        sendWindow.addAndGet(bodyLen);
+        continue;
+      }
+      inlinePrepaidCredit = bodyLen;
+      return true;
+    }
+  }
+
+  /** Return any prepaid credit the inline handler did not consume. */
+  private void refundInlineCredit() {
+    long left = inlinePrepaidCredit;
+    inlinePrepaidCredit = -1;
+    if (left > 0) {
+      sendWindow.addAndGet(left);
+      connection.sendWindow.addAndGet(left);
+    }
+  }
+
+  private void runRequest(InputStream in, boolean inline) {
+    if (!inline) {
+      thread = Thread.currentThread();
+    }
+    try {
+      handler.handleStream(this, in, outputStream);
+    } catch (IOException ex) {
+      logger.log(Level.DEBUG, "io exception on stream " + streamId, ex);
+    } catch (Exception ex) {
+      logger.log(Level.WARNING, "unexpected exception on stream " + streamId, ex);
+    } finally {
+      // close the stream even if the handler threw or forgot to
+      // close the exchange, so counters are decremented and the
+      // peer is not left waiting for END_STREAM
+      close();
+    }
   }
 
   /**
@@ -804,23 +902,30 @@ public class Http2Stream {
 
     @Override
     public void write(byte[] b, int off, int len) throws IOException {
-      // test outside of lock so other streams can progress. the park is
-      // bounded only as a safety net: a WINDOW_UPDATE (or stream close)
-      // unparks the writer immediately. writerThread is recorded only
-      // when parking: a volatile store on EVERY write() call was pure
-      // overhead. the re-check after recording closes the
-      // check-then-record race - a WINDOW_UPDATE landing between the
-      // loop condition and the assignment unparks a stale writerThread
-      // and would otherwise cost a full park despite the open window.
-      // the 50ms bound is pure insurance for unknown races: both park
-      // sites are woken by WINDOW_UPDATE (stream-level unparks this
-      // writer, connection-level unparks every writer)
-      while (sendWindow.get() <= 0 && !connection.isClosed() && !rstReceived) {
-        writerThread = Thread.currentThread();
-        if (sendWindow.get() > 0) {
-          break;
+      // an inline pre-rendered response runs on the reader thread: its full
+      // body credit was reserved before dispatch, so it must NEVER park (the
+      // reader is the only thread that can process the WINDOW_UPDATE that
+      // would wake it). normal VT writers keep the original park logic.
+      final boolean inline = inlinePrepaidCredit >= 0;
+      if (!inline) {
+        // test outside of lock so other streams can progress. the park is
+        // bounded only as a safety net: a WINDOW_UPDATE (or stream close)
+        // unparks the writer immediately. writerThread is recorded only
+        // when parking: a volatile store on EVERY write() call was pure
+        // overhead. the re-check after recording closes the
+        // check-then-record race - a WINDOW_UPDATE landing between the
+        // loop condition and the assignment unparks a stale writerThread
+        // and would otherwise cost a full park despite the open window.
+        // the 50ms bound is pure insurance for unknown races: both park
+        // sites are woken by WINDOW_UPDATE (stream-level unparks this
+        // writer, connection-level unparks every writer)
+        while (sendWindow.get() <= 0 && !connection.isClosed() && !rstReceived) {
+          writerThread = Thread.currentThread();
+          if (sendWindow.get() > 0) {
+            break;
+          }
+          LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(50));
         }
-        LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(50));
       }
       if (rstReceived) {
         throw new IOException("stream " + streamId + " was reset by the peer");
@@ -834,7 +939,10 @@ public class Http2Stream {
         throw new IOException("output stream was closed during headers send");
       }
       while (len > 0) {
-        long available = Math.min(connection.sendWindow.get(), sendWindow.get());
+        // inline responses draw only on credit reserved up front; normal
+        // writers draw on the live shared windows. a pre-rendered handler
+        // writes exactly its declared body, so prepaid credit suffices.
+        long available = inline ? inlinePrepaidCredit : Math.min(connection.sendWindow.get(), sendWindow.get());
         if (available > Integer.MAX_VALUE) {
           // a window at or above 2^31 is an overflow state pending
           // connection teardown: clamp instead of letting the int
@@ -844,6 +952,12 @@ public class Http2Stream {
         }
         final int _len = (int) Math.min(Math.min(len, connection.remoteMaxFrameSize()), available);
         if (_len <= 0) {
+          if (inline) {
+            // would only happen if a pre-rendered handler wrote MORE than its
+            // declared body length. never park the reader: fail this stream
+            // (caught by runRequest -> close) and keep serving the connection.
+            throw new IOException("pre-rendered body exceeds its reserved length on stream " + streamId);
+          }
           if (rstReceived) {
             // the pre-loop check cannot see a reset that lands
             // mid-write: without this check the interrupt from
@@ -889,16 +1003,23 @@ public class Http2Stream {
           }
           continue;
         }
-        if (connection.sendWindow.addAndGet(-_len) < 0) {
-          // if we can't get the space from the connection window, need to retry
-          connection.sendWindow.addAndGet(_len);
-          continue;
+        if (!inline) {
+          // normal writer: reserve the connection window per frame. an inline
+          // response already debited it in full at dispatch, so skip this.
+          if (connection.sendWindow.addAndGet(-_len) < 0) {
+            connection.sendWindow.addAndGet(_len);
+            continue;
+          }
         }
         if (rstReceived) {
           // a reset can land mid-write while the windows are
           // healthy: do not send DATA on a reset stream
           // (RFC 7540 5.1 closed state)
-          connection.sendWindow.addAndGet(_len);
+          if (inline) {
+            inlinePrepaidCredit += _len;
+          } else {
+            connection.sendWindow.addAndGet(_len);
+          }
           throw new IOException("stream " + streamId + " was reset by the peer");
         }
         connection.lock();
@@ -919,14 +1040,22 @@ public class Http2Stream {
           // from over-sending the window; only the failure path refunds
           // it (the connection dies with the exception either way - this
           // is accounting hygiene, not recovery)
-          connection.sendWindow.addAndGet(_len);
+          if (inline) {
+            inlinePrepaidCredit += _len;
+          } else {
+            connection.sendWindow.addAndGet(_len);
+          }
           throw e;
         } finally {
           connection.unlock();
         }
         off += _len;
         len -= _len;
-        sendWindow.addAndGet(-_len);
+        if (inline) {
+          inlinePrepaidCredit -= _len;
+        } else {
+          sendWindow.addAndGet(-_len);
+        }
         if (logger.isLoggable(Level.TRACE)) {
           logger.log(Level.TRACE,
               () -> "sent data frame, length " + _len + ", new send window " + sendWindow.get() + " on stream " + streamId);

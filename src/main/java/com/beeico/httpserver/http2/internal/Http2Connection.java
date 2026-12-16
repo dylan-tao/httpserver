@@ -1184,6 +1184,16 @@ public class Http2Connection {
 
     Executor getExecutor();
 
+    /**
+     * An immutable response pre-registered for this request path, or null.
+     * When non-null and the request has no body, the connection reader may
+     * serve it inline (no per-stream VT). Implementations that do not support
+     * this return null and keep the ordinary executor path.
+     */
+    default com.beeico.httpserver.api.PreRendered preRenderedFor(String path) {
+      return null;
+    }
+
   }
 
   public static void readFully(InputStream inputStream, byte[] buffer) throws IOException {

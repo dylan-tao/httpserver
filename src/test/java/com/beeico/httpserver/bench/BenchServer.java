@@ -29,15 +29,10 @@ public class BenchServer {
       }
     }
     HttpServer server = com.beeico.httpserver.TestServers.create(new InetSocketAddress("127.0.0.1", port), 1024);
-    server.createContext("/hello", ex -> {
-      byte[] body = new byte[128];
-      Arrays.fill(body, (byte) 'h');
-      ex.getResponseHeaders().set("Content-Type", "text/plain");
-      ex.sendResponseHeaders(200, body.length);
-      try (OutputStream os = ex.getResponseBody()) {
-        os.write(body);
-      }
-    });
+    byte[] helloBody = new byte[128];
+    Arrays.fill(helloBody, (byte) 'h');
+    server.createPreRendered("/hello", com.beeico.httpserver.api.PreRendered.of(200,
+        com.beeico.httpserver.api.HeaderMap.of("Content-Type", "text/plain"), helloBody));
     // H2Bench upload contract: "ok {bytes}"
     server.createContext("/echo", ex -> {
       long n = 0;

@@ -49,6 +49,7 @@ import com.beeico.httpserver.api.HttpContext;
 import com.beeico.httpserver.api.HttpHandler;
 import com.beeico.httpserver.api.HttpServer;
 import com.beeico.httpserver.api.HttpsConfigurator;
+import com.beeico.httpserver.api.PreRendered;
 import com.beeico.httpserver.api.RequestTarget;
 import com.beeico.httpserver.api.ServerConfig;
 import com.beeico.httpserver.api.ServerOptions;
@@ -71,6 +72,17 @@ class ServerImpl {
   private HttpsConfigurator httpsConfig;
 
   private final ContextList contexts;
+
+  /**
+   * Immutable responses registered via {@link #createPreRendered}. Kept
+   * separately from the ordinary {@link #contexts} so the h2 reader can find
+   * one by request path and serve it inline on its thread (no VT submit).
+   * A pre-rendered path is ALSO registered as an ordinary context (via the
+   * default handler in {@code HttpServer.createPreRendered}) so h1 and the
+   * h2 fallback path (e.g. insufficient flow-control credit) still work.
+   */
+  private final java.util.concurrent.ConcurrentHashMap<String, PreRendered> preRendered =
+      new java.util.concurrent.ConcurrentHashMap<>();
 
   private final ServerSocket socket;
 
@@ -389,11 +401,34 @@ class ServerImpl {
     return context;
   }
 
+  /**
+   * Register an immutable response. The ordinary context is created by the
+   * caller ({@link HttpServer#createPreRendered}) so h1 and the h2 fallback
+   * behave identically; here we ALSO index the response for the h2 reader
+   * inline path.
+   */
+  public HttpContextImpl createPreRendered(String path, PreRendered response, HttpHandler handler) {
+    if (path == null || response == null) {
+      throw new NullPointerException("null path or response parameter");
+    }
+    HttpContextImpl context = new HttpContextImpl(protocol, path, handler, this);
+    contexts.add(context);
+    preRendered.put(path, response);
+    logger.log(Level.DEBUG, "pre-rendered context created: " + path);
+    return context;
+  }
+
+  /** h2 reader fast path: the immutable response registered for {@code path}, or null. */
+  PreRendered preRenderedFor(String path) {
+    return path == null ? null : preRendered.get(path);
+  }
+
   public void removeContext(String path) throws IllegalArgumentException {
     if (path == null) {
       throw new NullPointerException("null path parameter");
     }
     contexts.remove(protocol, path);
+    preRendered.remove(path);
     logger.log(Level.DEBUG, "context removed: " + path);
   }
 
@@ -402,6 +437,7 @@ class ServerImpl {
       throw new IllegalArgumentException("wrong HttpContext type");
     }
     contexts.remove((HttpContextImpl) context);
+    preRendered.remove(context.getPath());
     logger.log(Level.DEBUG, "context removed: " + context.getPath());
   }
 
@@ -684,6 +720,11 @@ class ServerImpl {
 
     @Override
     public Executor getExecutor() { return ServerImpl.this.executor; }
+
+    @Override
+    public PreRendered preRenderedFor(String path) {
+      return ServerImpl.this.preRenderedFor(path);
+    }
 
     @Override
     public void handleStream(Http2Stream stream, InputStream in, OutputStream out) throws IOException {

@@ -98,6 +98,13 @@ class HttpServerImpl extends HttpServer {
   }
 
   @Override
+  public HttpContextImpl createPreRendered(String path, com.beeico.httpserver.api.PreRendered response) {
+    java.util.Objects.requireNonNull(path, "null path parameter");
+    java.util.Objects.requireNonNull(response, "null response parameter");
+    return server.createPreRendered(path, response, preRenderedHandler(response));
+  }
+
+  @Override
   public void removeContext(String path) throws IllegalArgumentException {
     server.removeContext(path);
   }
