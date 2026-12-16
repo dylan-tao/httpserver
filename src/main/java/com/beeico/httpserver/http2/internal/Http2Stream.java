@@ -247,6 +247,15 @@ public class Http2Stream {
   private static long parseExpectedSize(HeaderMap headers) {
     String value = headers.getFirstNormalized("Content-length");
     if (value != null) {
+      // single ASCII digit is by far the common case (content-length: 0/1)
+      // and avoids Long.parseLong's validation + possible exception path
+      int n = value.length();
+      if (n == 1) {
+        char c = value.charAt(0);
+        if (c >= '0' && c <= '9') {
+          return c - '0';
+        }
+      }
       try {
         return Long.parseLong(value);
       } catch (NumberFormatException e) {
@@ -747,7 +756,8 @@ public class Http2Stream {
       inlinePrepaidCredit = 0;
       return true;
     }
-    while (true) {
+    boolean reserved = false;
+    while (!reserved) {
       long s = sendWindow.get();
       long c = connection.sendWindow.get();
       if (s < bodyLen || c < bodyLen || rstReceived || !streamOpen || connection.isClosed()) {
@@ -762,8 +772,9 @@ public class Http2Stream {
         continue;
       }
       inlinePrepaidCredit = bodyLen;
-      return true;
+      reserved = true;
     }
+    return true;
   }
 
   /** Return any prepaid credit the inline handler did not consume. */

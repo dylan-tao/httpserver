@@ -2,6 +2,7 @@ package com.beeico.httpserver.http2.hpack;
 
 import java.io.IOException;
 import java.util.ArrayDeque;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import com.beeico.httpserver.api.HeaderMap;
@@ -40,6 +41,63 @@ public class HPackContext {
       this.normalizedName = normalizedName;
     }
 
+  }
+
+  /**
+   * per-connection cache for decoded literal header VALUES (and, via the
+   * same helper, literal names). JFR flagged {@code String.<init>} as the
+   * single largest CPU site: every literal value was reconstructed from its
+   * bytes on every request even though the same small set of values (GET,
+   * http, paths, hosts, content-type...) repeats endlessly. This cache is
+   * keyed by the RAW wire bytes plus the huffman flag, so a hit skips BOTH
+   * {@code new String} and {@code Huffman.decode}.
+   * <p>Safety: keys are exact byte sequences (length + content + huffman bit)
+   * compared with Arrays.equals on every probe - no hash-only match - so
+   * arbitrary/colliding inputs still decode correctly. decode runs on the
+   * connection's single reader thread, so a plain array needs no locking.
+   * Fixed slots (direct-mapped, newest wins) bound memory for scanners.
+   */
+  private static final int DECODED_VALUE_SLOTS = 256;
+
+  private final DecodedValue[] decodedValues = new DecodedValue[DECODED_VALUE_SLOTS];
+
+  private static final class DecodedValue {
+
+    final boolean huffman;
+
+    final byte[] raw;
+
+    final String value;
+
+    DecodedValue(boolean huffman, byte[] raw, String value) {
+      this.huffman = huffman;
+      this.raw = raw;
+      this.value = value;
+    }
+
+  }
+
+  /** decode a string literal from {@code buffer}, reusing a cached decode on a byte-exact hit. */
+  private String decodeString(byte[] buffer, int index, int length, boolean huffman) throws Http2Exception {
+    int slot = hashBytes(buffer, index, length, huffman) & (DECODED_VALUE_SLOTS - 1);
+    DecodedValue cached = decodedValues[slot];
+    if (cached != null && cached.huffman == huffman && cached.raw.length == length
+        && Arrays.equals(cached.raw, 0, cached.raw.length, buffer, index, index + length)) {
+      return cached.value;
+    }
+    String decoded = huffman ? Huffman.decode(buffer, index, length)
+        : new String(buffer, index, length, java.nio.charset.StandardCharsets.UTF_8);
+    decodedValues[slot] = new DecodedValue(huffman, Arrays.copyOfRange(buffer, index, index + length), decoded);
+    return decoded;
+  }
+
+  /** FNV-1a over the slice + huffman bit: cheap, no allocation, good spread for short values. */
+  private static int hashBytes(byte[] buffer, int index, int length, boolean huffman) {
+    int hash = huffman ? 0x9e3779b9 : 0x85ebca6b;
+    for (int i = 0; i < length; i++) {
+      hash = (hash ^ (buffer[index + i] & 0xFF)) * 16777619;
+    }
+    return hash;
   }
 
   /**
@@ -298,10 +356,8 @@ public class HPackContext {
       if (index + length > buffer.length) {
         throw new Http2Exception(Http2ErrorCode.COMPRESSION_ERROR, "header field name length exceeds header block");
       }
-      // decode IN PLACE: the bounds are validated above, so the
-      // copyOfRange allocated a duplicate of every name for nothing
-      String value = huffmanCode ? Huffman.decode(buffer, index, length)
-          : new String(buffer, index, length, java.nio.charset.StandardCharsets.UTF_8);
+      // byte-exact cached decode: skips new String / Huffman.decode on hits
+      String value = decodeString(buffer, index, length, huffmanCode);
       index += length;
       // one connection-local lookup replaces the old global intern +
       // normalize CHM pair; validation lives in decodeName (miss only)
@@ -328,16 +384,9 @@ public class HPackContext {
       throw new Http2Exception(Http2ErrorCode.COMPRESSION_ERROR, "header field value length exceeds header block");
     }
 
-    // decode IN PLACE (bounds validated above): the copyOfRange allocated
-    // a duplicate of every value for nothing
-    String value;
-    if (huffmanCode) {
-      value = Huffman.decode(buffer, index, length);
-    } else {
-      // explicit UTF-8: header values are UTF-8 (RFC 7540 8.1.2); the
-      // default charset must not be assumed
-      value = new String(buffer, index, length, java.nio.charset.StandardCharsets.UTF_8);
-    }
+    // byte-exact cached decode: skips new String / Huffman.decode on hits;
+    // explicit UTF-8 preserved (RFC 7540 8.1.2), no default charset
+    String value = decodeString(buffer, index, length, huffmanCode);
     headerField.setValue(value);
 
     return index + length;
@@ -652,11 +701,48 @@ public class HPackContext {
     }
 
     /**
-     * append one encoded header field, written positionally. ASCII values
-     * (the common case) go straight into {@link #valueScratch} so neither
-     * the name nor the value allocates a byte[]; non-ASCII falls back to
-     * {@code String.getBytes(UTF_8)}. the huffman length is computed over
-     * the bytes exactly once and threaded through sizing and encoding.
+     * per-block encode-value cache: the fully encoded HPACK string literal
+     * (length prefix + huffman/raw payload) depends only on the value String,
+     * not on how the name was encoded. JFR flagged Huffman.encodeInto as a
+     * top site - response values (content-type, repeated ids, PreRendered
+     * bodies' headers) recur across requests, so caching the literal bytes
+     * skips stringEncodedSize + Huffman.encodedLength + encodeInto on hits.
+     * block-local (single owner) and bounded; ASCII fast path still used on
+     * a miss.
+     */
+    private static final int ENCODE_VALUE_CAP = 64;
+
+    private final java.util.HashMap<String, byte[]> encodeValues = new java.util.HashMap<>(32);
+
+    private byte[] encodedValue(String value) {
+      byte[] cached = encodeValues.get(value);
+      if (cached != null) {
+        return cached;
+      }
+      int vlen = Http2HeaderField.asciiInto(value, valueScratch);
+      byte[] bytes;
+      int len;
+      if (vlen >= 0) {
+        bytes = valueScratch;
+        len = vlen;
+      } else {
+        bytes = value.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        len = bytes.length;
+      }
+      int size = stringEncodedSize(bytes, len, huffLenScratch);
+      byte[] encoded = new byte[size];
+      encodeStringInto(encoded, 0, bytes, len, huffLenScratch[0]);
+      if (encodeValues.size() < ENCODE_VALUE_CAP) {
+        encodeValues.put(value, encoded);
+      }
+      return encoded;
+    }
+
+    /**
+     * append one encoded header field, written positionally. the value's
+     * complete string literal (length prefix + payload) is produced once by
+     * {@link #encodedValue} and reused for repeated values, skipping the
+     * Huffman sizing/encoding on hits (the response-side JFR hot path).
      */
     void appendField(String name, String value) {
       if (":status".equals(name)) {
@@ -671,21 +757,14 @@ public class HPackContext {
       EncodedName enc = resolveEncodeName(name);
       Integer index = enc.index;
       String lower = enc.lower;
-
-      int valueLen = Http2HeaderField.asciiInto(value, valueScratch);
-      byte[] valueBytes;
-      if (valueLen >= 0) {
-        valueBytes = valueScratch;
-      } else {
-        valueBytes = value.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        valueLen = valueBytes.length;
-      }
+      byte[] valueLiteral = encodedValue(value);
 
       if (index != null) {
-        ensure(indexedFieldEncodedSize(index, 4) + stringEncodedSize(valueBytes, valueLen, huffLenScratch));
-        int valueHuffLen = huffLenScratch[0];
+        int prefixSize = indexedFieldEncodedSize(index, 4);
+        ensure(prefixSize + valueLiteral.length);
         int pos = encodeIndexedFieldInto(buf, len, index, 4);
-        len = encodeStringInto(buf, pos, valueBytes, valueLen, valueHuffLen);
+        System.arraycopy(valueLiteral, 0, buf, pos, valueLiteral.length);
+        len = pos + valueLiteral.length;
       } else {
         int nameLen = Http2HeaderField.asciiInto(lower, nameScratch);
         byte[] nameBytes;
@@ -697,12 +776,11 @@ public class HPackContext {
         }
         int nameSize = stringEncodedSize(nameBytes, nameLen, huffLenScratch);
         int nameHuffLen = huffLenScratch[0];
-        int valueSize = stringEncodedSize(valueBytes, valueLen, huffLenScratch);
-        int valueHuffLen = huffLenScratch[0];
-        ensure(1 + nameSize + valueSize);
+        ensure(1 + nameSize + valueLiteral.length);
         buf[len] = 0x00; // Literal Header Field without Indexing
         int pos = encodeStringInto(buf, len + 1, nameBytes, nameLen, nameHuffLen);
-        len = encodeStringInto(buf, pos, valueBytes, valueLen, valueHuffLen);
+        System.arraycopy(valueLiteral, 0, buf, pos, valueLiteral.length);
+        len = pos + valueLiteral.length;
       }
     }
 
