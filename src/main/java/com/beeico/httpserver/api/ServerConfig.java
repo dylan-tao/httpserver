@@ -263,6 +263,13 @@ public final class ServerConfig {
    * connection readers VirtualThread park on socket reads. A platform thread
    * per live h2 connection avoids that scheduler churn; request handlers
    * stay on the ordinary executor.
+   * <p><b>Keep this off for short-lived connections</b> (browser-style
+   * request-per-connection bursts): the executor is thread-per-task, so every
+   * fresh connection pays an OS-thread create/destroy, while a virtual thread
+   * is ~1us to create and parks for free. A 12-round A/B with one request per
+   * new connection measured <b>-28.6% rps</b> with this on. It only pays off
+   * for long-lived, high-throughput connections where one thread creation is
+   * amortized over many requests (mux8 A/B: +9.3%).
    */
   public static boolean http2PlatformReader() {
     return DEFAULT.http2PlatformReader;
