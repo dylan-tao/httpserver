@@ -9,7 +9,7 @@
 - **生产形态**：nginx 终止 h2 后以 HTTP/1.1 keep-alive 转发，真正承载业务的是 h1 路径；
   h1 keep-alive 稳态约 **10 万 rps**（32 线程长跑，服务端 CPU ~583%/16 核）。
   h2 mux8 的 23 万 rps 是零业务 `/hello` 的协议极限，浏览器流量到不了这里。
-- **瓶颈位置**：服务端 CPU 远未饱和，客户端/业务逻辑才是瓶颈；8 个微优化全部
+- **瓶颈位置**：服务端 CPU 远未饱和，客户端/业务逻辑才是瓶颈；9 个微优化全部
   收益落在噪声内，说明协议栈已进入"微优化收益 < 测量噪声"区间。
 - **微优化共性失败模式**：省下的 CPU 只是从 A 热点搬到 B 热点（h2 hash 比较 →
   suffixLong、h1 预编码头 → 身份校验、Response flyweight → fixedSlot），净收益为零。
@@ -27,6 +27,7 @@
 | TCP_NODELAY 每连接只设一次 | 省 syscall 但加分支，-2.25%，回退 | h2 短连接 BABA A/B |
 | h1 方法解析 fast path | 方向不稳（+2.57%/-4.97%），回退 | `commonMethod` regionMatches 仅 16 样本 |
 | h1 无 body 跳过 drain | **破坏 keep-alive 正确性**（86 errors），回退 | `atEof()` 为 true 不代表可跳过 drain |
+| h1 header 名 memo（exact-byte 缓存替 29 项扫描） | A/B +1.9%/+5.2%（噪声），JFR 热点未降只搬家，回退 | `Request.headers` 25 vs 19 样本，其中 8 是 `memoizeName` |
 | P0 h1 固定平台线程池替 VT | 论证后否决：线程饥饿 + 空闲连接钉住线程；短连接已证伪；客户端才是瓶颈 | 12% 可省 FJP 开销，测不出可信收益 |
 
 ## JFR 基线（本机）
