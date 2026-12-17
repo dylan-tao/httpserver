@@ -35,13 +35,12 @@ public interface HttpExchange extends AutoCloseable {
   /** Primary request target. URI is derived lazily from this value. */
   RequestTarget target();
 
-  /** Compatibility alias for {@link #target()}. */
-  default RequestTarget getRequestTarget() { return target(); }
-
-  /** Compatibility view; prefer {@link #target()} on handler hot paths. */
-  default URI getRequestURI() {
-    return target().toURI();
-  }
+  /**
+   * Compatibility view; prefer {@link #target()} on handler hot paths.
+   * @deprecated derive the URI from {@link #target()} instead
+   */
+  @Deprecated(forRemoval = true)
+  default URI getRequestURI() { return target().toURI(); }
 
   default String getRequestPath() {
     String path = target().path();
@@ -83,7 +82,7 @@ public interface HttpExchange extends AutoCloseable {
 
   /** Structured response body view. */
   default ResponseBody responseBody() {
-    return ResponseBody.of(this);
+    return new ResponseBody.DefaultResponseBody(this);
   }
 
   int getResponseCode();
@@ -94,10 +93,18 @@ public interface HttpExchange extends AutoCloseable {
 
   InetSocketAddress getLocalAddress();
 
-  /** Legacy context-scoped attribute lookup; prefer {@link #context()} or {@link #attributes()}. */
+  /**
+   * Legacy context-scoped attribute lookup; prefer {@link #context()} or {@link #attributes()}.
+   * @deprecated use the exchange-scoped {@link #attributes()} store
+   */
+  @Deprecated
   Object getAttribute(String name);
 
-  /** Legacy context-scoped attribute mutation; prefer {@link #context()} or {@link #attributes()}. */
+  /**
+   * Legacy context-scoped attribute mutation; prefer {@link #context()} or {@link #attributes()}.
+   * @deprecated use the exchange-scoped {@link #attributes()} store
+   */
+  @Deprecated
   void setAttribute(String name, Object value);
 
   /** Exchange-scoped typed attribute store. */

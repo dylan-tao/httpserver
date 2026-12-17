@@ -128,7 +128,41 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   at disabled levels); per-request lambda captures removed from the
   R1 logging sites.
 
-## [2.0.0] - unreleased
+### Added
+- `ServerListener` (`ServerBuilder.listener(...)`) observes connection open/close
+  and request start/completion/failure on both h1 and h2 paths.
+- Per-server configuration: `ServerConfig.from(Properties)` plus
+  `ServerBuilder.config(...)`; process-wide `ServerConfig.defaults()` is kept
+  for context-free helpers.
+
+### Removed
+- Legacy aliases: `ResponseBody.of(...)`, `ResponseBody.chunked()`,
+  `Middleware`, and `HttpExchange.getRequestTarget()`.
+- Tracked `.pyc` / `.iml` build artifacts; CI now triggers for `5.*` branches.
+
+### Deprecated
+- `HttpExchange.getRequestURI()` (`forRemoval=true`) and the String-keyed
+  `getAttribute` / `setAttribute` methods (context-scoped; use
+  `HttpExchange.attributes()`).
+
+### Changed
+- `ServerConfig.maxReqTime` is parsed as seconds and exposed in milliseconds;
+  structural cleanup shares response-body mechanics in `AbstractResponseBody`
+  and merges the HTTPS facade into `HttpServerImpl`.
+
+### Performance
+- Multipart part data is copied in 16KB blocks with boundary carry/pushback
+  (9MB upload: ~32 -> ~100-117 rps).
+- `ProxyHandler` pools upstream keep-alive connections, batches the request
+  head into one write, and forwards Content-Length (3815 -> ~9500 rps).
+- h1 chunked writes of 64KB or more emit one chunk and reach the direct
+  write path (384 -> ~1200 rps for 1MB responses).
+
+## [2.0.0] - frozen (historical)
+
+> Frozen historical record. The notes below are preserved verbatim for
+> traceability; they are no longer maintained or edited. Current changes
+> belong to the 5.0.0 section above.
 
 A JDK 25-focused major release: virtual-thread hardening, an HTTP/2
 overhaul (8 protocol defects fixed), large allocation/GC reductions, and

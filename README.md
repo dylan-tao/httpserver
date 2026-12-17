@@ -121,7 +121,7 @@ public class Test {
 
 | 包 | 内容 |
 |---|---|
-| `com.beeico.httpserver.api` | 自有 API：`HttpServer`、`HttpsServer`、`ServerRuntime`、`ServerBuilder`、`ServerOptions`、`ServerConfig`、`HeaderMap`、`Response`、`Filter`/`Middleware`、`AuthFilter`、认证与 exchange 类型 |
+| `com.beeico.httpserver.api` | 自有 API：`HttpServer`、`HttpsServer`、`ServerRuntime`、`ServerBuilder`、`ServerOptions`、`ServerConfig`、`HeaderMap`、`Response`、`Filter`、`AuthFilter`、认证与 exchange 类型 |
 | `com.beeico.httpserver.extras` | 工具：`Sendfile`（零拷贝）、`FormParser`、`MultipartFormParser`、`QueryParameters`、`ContentTypeCharset`、`ProxyHandler` |
 | `com.beeico.httpserver.websockets` | RFC 6455：`WebSocketHandler`、`WebSocket`、`BufferedWebSocket`、`WebSocketFrame`、`CloseFrame`、`CloseCode`、`OpCode`、`WebSocketException` |
 | `com.beeico.httpserver.http2` | h2 类型：`Http2ErrorCode`（错误码枚举）、`Http2Exception` |
@@ -139,7 +139,7 @@ ServerBuilder.http()
     .build();
 ```
 
-`AuthFilter` 继承自有 `Middleware`：通过认证后直接把 `Principal` 设置到 exchange 上，业务 handler 可用 `getPrincipal()` 读取。认证失败时按自有 `Authenticator` 语义返回重试响应（如 401 + WWW-Authenticate）。
+`AuthFilter` 继承自有 `Filter`：通过认证后直接把 `Principal` 设置到 exchange 上，业务 handler 可用 `getPrincipal()` 读取。认证失败时按自有 `Authenticator` 语义返回重试响应（如 401 + WWW-Authenticate）。
 
 ### 表单解析（extras）
 

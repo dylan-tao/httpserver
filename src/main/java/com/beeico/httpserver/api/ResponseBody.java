@@ -23,9 +23,6 @@ public interface ResponseBody {
   /** Commits a response with no body. */
   ResponseBody noBody() throws IOException;
 
-  /** Legacy h1-only alias for {@link #streamed()}. */
-  ResponseBody chunked() throws IOException;
-
   /** Writes buffers in order, advancing each buffer by the bytes consumed. */
   void write(ByteBuffer[] buffers) throws IOException;
 
@@ -35,12 +32,6 @@ public interface ResponseBody {
   OutputStream asOutputStream();
 
   void close() throws IOException;
-
-  /** Legacy adapter over an OutputStream-based exchange; built-in exchanges use protocol-specific implementations. */
-  static ResponseBody of(HttpExchange exchange) {
-    Objects.requireNonNull(exchange, "null exchange");
-    return new DefaultResponseBody(exchange);
-  }
 
   static void writeBuffers(OutputStream out, ByteBuffer[] buffers) throws IOException {
     Objects.requireNonNull(out, "null output stream");

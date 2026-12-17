@@ -36,7 +36,7 @@ import java.io.IOException;
  * {@code HttpContext.setAuthenticator(...)} and can also be registered
  * explicitly through {@code ServerBuilder.middleware(...)}.
  */
-public class AuthFilter extends Middleware {
+public class AuthFilter extends Filter {
 
   // volatile: setAuthenticator runs on admin threads while request threads
   // read the field - without the happens-before edge an in-flight

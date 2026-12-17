@@ -47,9 +47,6 @@ public abstract class DelegatingExchange implements HttpExchange {
   public URI getRequestURI() { return delegate.getRequestURI(); }
 
   @Override
-  public RequestTarget getRequestTarget() { return delegate.getRequestTarget(); }
-
-  @Override
   public RequestTarget target() {
     return delegate.target();
   }

@@ -61,11 +61,6 @@ public abstract class AbstractResponseBody implements ResponseBody {
   }
 
   @Override
-  public ResponseBody chunked() throws IOException {
-    return streamed();
-  }
-
-  @Override
   public final void write(ByteBuffer[] buffers) throws IOException {
     ResponseBody.writeBuffers(outputStream(), buffers);
   }
