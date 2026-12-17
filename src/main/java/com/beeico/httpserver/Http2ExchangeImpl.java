@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.function.UnaryOperator;
 import javax.net.ssl.SSLSession;
+import com.beeico.httpserver.api.AbstractResponseBody;
 import com.beeico.httpserver.api.AttributeStore;
 import com.beeico.httpserver.api.BodyMode;
 import com.beeico.httpserver.api.HeaderMap;
@@ -90,70 +91,36 @@ class Http2ExchangeImpl implements HttpsExchange {
     return body;
   }
 
-  private final class Http2ResponseBody implements ResponseBody {
-
-    private int pendingStatus = -1;
+  private final class Http2ResponseBody extends AbstractResponseBody {
 
     @Override
-    public ResponseBody status(int status) {
-      if (status < 100 || status > 599) {
-        throw new IllegalArgumentException("invalid response status: " + status);
-      }
-      pendingStatus = status;
-      return this;
-    }
-
-    private int status() {
-      return pendingStatus >= 100 ? pendingStatus : (responseCode >= 200 ? responseCode : 200);
+    protected int currentStatus() {
+      return responseCode;
     }
 
     @Override
-    public ResponseBody length(long contentLength) throws IOException {
-      commitResponse(status(), contentLength);
-      return this;
+    protected void commit(int status, long contentLength) throws IOException {
+      commitResponse(status, contentLength);
+    }
+
+    @Override
+    protected OutputStream outputStream() {
+      return out;
     }
 
     @Override
     public ResponseBody streamed() throws IOException {
-      // h2 has no Content-Length and no chunked encoding; length 0 keeps
-      // END_STREAM open and lets DATA frames carry the body.
-      commitResponse(status(), 0);
+      // h2 has no chunked encoding; length 0 keeps END_STREAM open and
+      // lets DATA frames carry the body.
+      commit(status(), 0);
       return this;
-    }
-
-    @Override
-    public ResponseBody noBody() throws IOException {
-      commitResponse(status(), -1);
-      return this;
-    }
-
-    @Override
-    public ResponseBody chunked() throws IOException {
-      return streamed();
-    }
-
-    @Override
-    public void write(ByteBuffer[] buffers) throws IOException {
-      ResponseBody.writeBuffers(out, buffers);
     }
 
     @Override
     public void sendFile(Path file) throws IOException {
       long len = Files.size(file);
-      commitResponse(status(), len);
-      try (InputStream in = Files.newInputStream(file)) {
-        in.transferTo(out);
-      }
-    }
-
-    @Override
-    public OutputStream asOutputStream() {
-      return out;
-    }
-
-    @Override
-    public void close() throws IOException {
-      out.close();
+      commit(status(), len);
+      transferFile(file);
     }
 
   }

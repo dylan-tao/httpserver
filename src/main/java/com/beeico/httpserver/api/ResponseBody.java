@@ -66,41 +66,32 @@ public interface ResponseBody {
     }
   }
 
-  final class DefaultResponseBody implements ResponseBody {
+  final class DefaultResponseBody extends AbstractResponseBody {
 
     private final HttpExchange exchange;
-
-    private int pendingStatus = -1;
 
     DefaultResponseBody(HttpExchange exchange) {
       this.exchange = exchange;
     }
 
     @Override
-    public ResponseBody status(int status) {
-      if (status < 100 || status > 599) {
-        throw new IllegalArgumentException("invalid response status: " + status);
-      }
-      pendingStatus = status;
-      return this;
+    protected int currentStatus() {
+      return exchange.getResponseCode();
     }
 
-    private int status() {
-      if (pendingStatus >= 100) {
-        return pendingStatus;
-      }
-      int code = exchange.getResponseCode();
-      return code >= 200 ? code : 200;
+    @Override
+    protected void commit(int status, long contentLength) throws IOException {
+      exchange.sendResponseHeaders(status, contentLength);
     }
 
-    private OutputStream out() {
+    @Override
+    protected OutputStream outputStream() {
       return exchange.getResponseBody();
     }
 
     @Override
-    public ResponseBody length(long contentLength) throws IOException {
-      exchange.sendResponseHeaders(status(), contentLength);
-      return this;
+    protected boolean headRequest() {
+      return "HEAD".equals(exchange.getRequestMethod());
     }
 
     @Override
@@ -108,24 +99,7 @@ public interface ResponseBody {
       if ("HTTP/2".equals(exchange.getProtocol())) {
         throw new UnsupportedOperationException("legacy stream adapter cannot express h2 streamed bodies");
       }
-      exchange.sendResponseHeaders(status(), -1);
-      return this;
-    }
-
-    @Override
-    public ResponseBody noBody() throws IOException {
-      exchange.sendResponseHeaders(status(), -1);
-      return this;
-    }
-
-    @Override
-    public ResponseBody chunked() throws IOException {
-      return streamed();
-    }
-
-    @Override
-    public void write(ByteBuffer[] buffers) throws IOException {
-      writeBuffers(out(), buffers);
+      return noBody();
     }
 
     @Override
@@ -133,22 +107,9 @@ public interface ResponseBody {
       Objects.requireNonNull(file, "null file");
       long len = Files.size(file);
       exchange.sendResponseHeaders(status(), len);
-      if ("HEAD".equals(exchange.getRequestMethod())) {
-        return;
+      if (!headRequest()) {
+        transferFile(file);
       }
-      try (InputStream in = Files.newInputStream(file)) {
-        in.transferTo(out());
-      }
-    }
-
-    @Override
-    public OutputStream asOutputStream() {
-      return out();
-    }
-
-    @Override
-    public void close() throws IOException {
-      out().close();
     }
 
   }

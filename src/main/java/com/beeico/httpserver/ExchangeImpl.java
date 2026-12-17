@@ -43,6 +43,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.UnaryOperator;
 import javax.net.ssl.SSLSession;
+import com.beeico.httpserver.api.AbstractResponseBody;
 import com.beeico.httpserver.api.AttributeStore;
 import com.beeico.httpserver.api.HeaderMap;
 import com.beeico.httpserver.api.HttpExchange;
@@ -317,75 +318,41 @@ class ExchangeImpl implements HttpsExchange {
     return body;
   }
 
-  private final class Http1ResponseBody implements ResponseBody {
-
-    private int pendingStatus = -1;
+  private final class Http1ResponseBody extends AbstractResponseBody {
 
     @Override
-    public ResponseBody status(int status) {
-      if (status < 100 || status > 599) {
-        throw new IllegalArgumentException("invalid response status: " + status);
-      }
-      pendingStatus = status;
-      return this;
-    }
-
-    private int status() {
-      if (pendingStatus >= 100) {
-        return pendingStatus;
-      }
-      return rcode >= 200 ? rcode : 200;
+    protected int currentStatus() {
+      return rcode;
     }
 
     @Override
-    public ResponseBody length(long contentLength) throws IOException {
-      commitResponse(status(), contentLength);
-      return this;
+    protected void commit(int status, long contentLength) throws IOException {
+      commitResponse(status, contentLength);
+    }
+
+    @Override
+    protected OutputStream outputStream() {
+      return getResponseBody();
+    }
+
+    @Override
+    protected boolean headRequest() {
+      return HEAD.equals(getRequestMethod());
     }
 
     @Override
     public ResponseBody streamed() throws IOException {
-      commitResponse(status(), -1);
-      return this;
-    }
-
-    @Override
-    public ResponseBody noBody() throws IOException {
-      commitResponse(status(), -1);
-      return this;
-    }
-
-    @Override
-    public ResponseBody chunked() throws IOException {
-      return streamed();
-    }
-
-    @Override
-    public void write(ByteBuffer[] buffers) throws IOException {
-      ResponseBody.writeBuffers(getResponseBody(), buffers);
+      return noBody();
     }
 
     @Override
     public void sendFile(Path file) throws IOException {
       long len = Files.size(file);
       setSendfilePath(file);
-      commitResponse(status(), len);
-      if (claimSendfilePath() == null || HEAD.equals(getRequestMethod())) {
-        return;
+      commit(status(), len);
+      if (claimSendfilePath() != null && !headRequest()) {
+        transferFile(file);
       }
-      try (InputStream in = Files.newInputStream(file)) {
-        in.transferTo(getResponseBody());
-      }
-    }
-
-    @Override
-    public OutputStream asOutputStream() {
-      return getResponseBody();
-    }
-
-    @Override
-    public void close() throws IOException {
-      getResponseBody().close();
     }
 
   }
