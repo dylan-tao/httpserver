@@ -36,6 +36,9 @@ public interface ResponseBody {
   static void writeBuffers(OutputStream out, ByteBuffer[] buffers) throws IOException {
     Objects.requireNonNull(out, "null output stream");
     Objects.requireNonNull(buffers, "null buffer array");
+    // reused scratch: a non-array buffer (mmap, off-heap, native slice) used
+    // to allocate a fresh heap array on every writeBuffers call
+    byte[] scratch = null;
     for (ByteBuffer buffer : buffers) {
       if (buffer == null || !buffer.hasRemaining()) {
         continue;
@@ -46,9 +49,11 @@ public interface ResponseBody {
         buffer.position(buffer.position() + n);
       } else {
         ByteBuffer view = buffer.duplicate();
-        byte[] scratch = new byte[Math.min(8192, view.remaining())];
         while (view.hasRemaining()) {
-          int n = Math.min(scratch.length, view.remaining());
+          int n = Math.min(8192, view.remaining());
+          if (scratch == null) {
+            scratch = new byte[8192];
+          }
           view.get(scratch, 0, n);
           out.write(scratch, 0, n);
         }

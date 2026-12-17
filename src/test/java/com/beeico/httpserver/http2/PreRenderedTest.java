@@ -106,4 +106,30 @@ public class PreRenderedTest {
     }
   }
 
+  /**
+   * the serving path hands the response's shared body array straight to the
+   * output stream instead of copying it per request: a stream that wrote
+   * through the array would corrupt every later response, so a repeated serve
+   * and the public accessor must still see the original bytes
+   */
+  @Test
+  public void repeatedServesReturnTheSameBytes() throws Exception {
+    HttpServer server = TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    PreRendered pr = PreRendered.of(200, HeaderMap.of("Content-Type", "text/plain"), "shared-body");
+    server.createPreRendered("/shared", pr);
+    server.start();
+    try {
+      HttpClient client = HttpClient.newHttpClient();
+      HttpRequest request = HttpRequest.newBuilder()
+          .uri(URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/shared")).GET().build();
+      for (int i = 0; i < 2; i++) {
+        HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+        Assert.assertEquals(response.body(), "shared-body", "serve " + i);
+      }
+      Assert.assertEquals(new String(pr.body(), StandardCharsets.UTF_8), "shared-body");
+    } finally {
+      server.stop(0);
+    }
+  }
+
 }

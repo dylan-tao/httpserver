@@ -61,6 +61,16 @@ public final class PreRendered {
     return body.clone();
   }
 
+  /**
+   * The shared body array, for the server's own serving path. The field is
+   * final, never mutated and only ever handed to an output stream that copies
+   * it onward, so the per-request clone a public {@link #body()} must do is
+   * pure waste on the hot path.
+   */
+  byte[] bodyDirect() {
+    return body;
+  }
+
   /** The body length in bytes; {@code 0} means no response body. */
   public int bodyLength() {
     return body.length;

@@ -97,6 +97,41 @@ public class ServerListenerTest {
     }
   }
 
+  /**
+   * the builder no longer installs an empty Multicast: every event site must
+   * tolerate a null listener, including the rejection path a 404 takes
+   */
+  @Test
+  public void testServerWithoutListenersStillServes() throws Exception {
+    var server = ServerBuilder.http().port(0).context("/only", exchange -> {
+      byte[] body = "ok".getBytes(StandardCharsets.UTF_8);
+      exchange.sendResponseHeaders(200, body.length);
+      try (var os = exchange.getResponseBody()) {
+        os.write(body);
+      }
+    }).build();
+    server.start();
+    try {
+      int port = ((InetSocketAddress) server.address()).getPort();
+      try (Socket s = new Socket("127.0.0.1", port)) {
+        s.setSoTimeout(5000);
+        s.getOutputStream()
+            .write("GET /only HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
+        s.getOutputStream().flush();
+        Assert.assertTrue(readHead(s.getInputStream()).startsWith("HTTP/1.1 200"), "the served request must be unaffected");
+      }
+      try (Socket s = new Socket("127.0.0.1", port)) {
+        s.setSoTimeout(5000);
+        s.getOutputStream()
+            .write("GET /none HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
+        s.getOutputStream().flush();
+        Assert.assertTrue(readHead(s.getInputStream()).startsWith("HTTP/1.1 404"), "the rejection path must not fail");
+      }
+    } finally {
+      server.stop();
+    }
+  }
+
   private static String readHead(InputStream in) throws IOException {
     StringBuilder sb = new StringBuilder();
     int c;

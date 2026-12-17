@@ -150,17 +150,19 @@ public final class ServerBuilder {
    */
   public ServerRuntime build() throws IOException {
     InetSocketAddress address = resolveAddress();
+    // an empty Multicast still allocates a consumer lambda per event on the
+    // request path, and every event site already null-checks the listener
+    ServerListener listener = listeners.isEmpty() ? null : new ServerListener.Multicast(listeners);
     HttpServer server;
     if (scheme == Scheme.HTTPS) {
       if (configurator == null) {
         throw new IllegalStateException("HttpsConfigurator required for HTTPS server");
       }
-      HttpsServer https =
-          ServerInstances.createHttpsServer(address, backlog, options, config, new ServerListener.Multicast(listeners));
+      HttpsServer https = ServerInstances.createHttpsServer(address, backlog, options, config, listener);
       https.setHttpsConfigurator(configurator);
       server = https;
     } else {
-      server = ServerInstances.createHttpServer(address, backlog, options, config, new ServerListener.Multicast(listeners));
+      server = ServerInstances.createHttpServer(address, backlog, options, config, listener);
     }
     if (executor != null) {
       server.setExecutor(executor);

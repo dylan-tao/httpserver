@@ -1058,8 +1058,10 @@ class ServerImpl {
     try {
       chain.doFilter(exchange);
       // h2 has no ExchangeImpl logging hook: the shared request entry point
-      // is the only place both protocols can emit an access-log record
-      if (exchange.getProtocol().contains("2")) {
+      // is the only place both protocols can emit an access-log record. the
+      // level check is done HERE because logReply's own guard runs only after
+      // the call site has already paid for the "METHOD target" concatenation
+      if (protocol.contains("2") && logger.isLoggable(Level.DEBUG)) {
         logReply(exchange.getResponseCode(), exchange.getRequestMethod() + " " + exchange.target().rawTarget(), "");
       }
       if (listener != null) {

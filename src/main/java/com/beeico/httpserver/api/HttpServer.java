@@ -65,7 +65,7 @@ public abstract class HttpServer implements ServerRuntime {
       int len = response.bodyLength();
       exchange.sendResponseHeaders(response.status(), len == 0 ? -1 : len);
       if (len != 0) {
-        exchange.getResponseBody().write(response.body());
+        exchange.getResponseBody().write(response.bodyDirect());
       }
       exchange.close();
     };
