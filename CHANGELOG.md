@@ -225,7 +225,7 @@ strict proxy in front of it read the same bytes as two different messages:
 
 ### Internal
 - Structural diet: ServerImpl 1662 -> 1113 -> 877 lines and ExchangeImpl
-  884 -> 772. `Http2ConnectionHandler` (the whole h2 connection loop plus
+  884 -> 772 -> 744. `Http2ConnectionHandler` (the whole h2 connection loop plus
   stream dispatch, previously a nested class of ServerImpl) and
   `Http1ResponseHead` (status-line / digit-string caches, ISO-8859-1 encoding
   and the response-splitting validation pass) are now separate classes; the h2
@@ -258,6 +258,12 @@ strict proxy in front of it read the same bytes as two different messages:
 - `OpenAddressMap` gained the capacity floor `HeaderMapTable` already had: a
   zero-capacity table - reachable from `BloomSet.of()` with no values - produced
   mask `-1` and indexed out of bounds on the first probe.
+- the PMD gate parsed at the plugin's own language floor (this pom sets
+  `maven.compiler.source`, never `maven.compiler.target`, which is what
+  `targetJdk` defaults to), so six files were silently dropped from analysis:
+  every one that uses record patterns or flexible constructor bodies. The
+  plugin now pins `targetJdk` 25 and every source is analyzed (measured: four
+  files unparseable at level 21, zero at 25).
 
 ## [2.0.0] - frozen (historical)
 

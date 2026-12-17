@@ -279,6 +279,11 @@
                     <rulesets>
                         <ruleset>${project.basedir}/config/pmd-ruleset.xml</ruleset>
                     </rulesets>
+                    <!-- the plugin defaults this to ${maven.compiler.target}, which
+                         this pom never sets, so PMD parsed at its own floor and
+                         silently skipped every file using Java 21/25 syntax
+                         (record patterns, flexible constructor bodies) -->
+                    <targetJdk>25</targetJdk>
                     <minimumPriority>4</minimumPriority>
                     <failOnViolation>true</failOnViolation>
                     <printFailingErrors>true</printFailingErrors>
