@@ -1,5 +1,8 @@
 package com.beeico.httpserver.api;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 import java.util.Properties;
 
 /**
@@ -148,6 +151,11 @@ public final class ServerConfig {
 
   private final boolean poolRequestHeaders;
 
+  /** folded Origin allow-list for websocket handshakes; empty disables the policy */
+  private final List<String> webSocketAllowedOrigins;
+
+  private final boolean webSocketAllowMissingOrigin;
+
   private static long positiveOrDefault(long value, long fallback) {
     return value > 0 ? value : fallback;
   }
@@ -201,6 +209,25 @@ public final class ServerConfig {
   private static boolean boolProp(Properties props, String key, boolean fallback) {
     String value = props.getProperty(PREFIX + "." + key);
     return value == null ? fallback : Boolean.parseBoolean(value);
+  }
+
+  /**
+   * the Origin allow-list arrives as a comma separated property. entries are
+   * folded because an authoritative origin (RFC 6454) compares scheme and host
+   * case insensitively
+   */
+  private static List<String> parseOrigins(String value) {
+    if (value == null || value.isBlank()) {
+      return List.of();
+    }
+    List<String> origins = new ArrayList<>();
+    for (String token : value.split(",")) {
+      String origin = token.trim().toLowerCase(Locale.ROOT);
+      if (!origin.isEmpty() && !origins.contains(origin)) {
+        origins.add(origin);
+      }
+    }
+    return List.copyOf(origins);
   }
 
   private ServerConfig() {
@@ -258,6 +285,8 @@ public final class ServerConfig {
         positiveOrDefault(longProp(props, "sslHandshakeTimeout", DEFAULT_SSL_HANDSHAKE_TIMEOUT_SECS) * 1000,
             DEFAULT_SSL_HANDSHAKE_TIMEOUT_SECS * 1000);
     poolRequestHeaders = boolProp(props, "poolRequestHeaders", DEFAULT_POOL_REQUEST_HEADERS);
+    webSocketAllowedOrigins = parseOrigins(props.getProperty(PREFIX + ".websocketAllowedOrigins"));
+    webSocketAllowMissingOrigin = boolProp(props, "websocketAllowMissingOrigin", true);
   }
 
   /** Returns the process-wide snapshot used when no per-server config is supplied. */
@@ -535,5 +564,36 @@ public final class ServerConfig {
   public long getSslHandshakeTimeoutMillis() { return sslHandshakeTimeoutMillis; }
 
   public boolean getPoolRequestHeaders() { return poolRequestHeaders; }
+
+  public List<String> getWebSocketAllowedOrigins() { return webSocketAllowedOrigins; }
+
+  public boolean getWebSocketAllowMissingOrigin() { return webSocketAllowMissingOrigin; }
+
+  /**
+   * Whether a websocket handshake carrying {@code Origin: origin} may upgrade
+   * (RFC 6455 10.2). An empty allow-list - the default - accepts every
+   * handshake, which is the historical behaviour: a browser opens this socket
+   * from any page, so an endpoint that trusts cookies or session state is
+   * reachable cross-site unless a list is configured.
+   * <p>{@code *} accepts any origin that is PRESENT; combined with
+   * {@code websocketAllowMissingOrigin=false} that requires an Origin header
+   * without restricting which one. A handshake with no Origin header is a
+   * non-browser client and follows {@code websocketAllowMissingOrigin} (default
+   * true). Comparison folds the whole token: an authoritative origin (RFC 6454)
+   * is case-insensitive in scheme and host, and the rest of a well-formed origin
+   * is already lowercase.
+   */
+  public boolean isWebSocketOriginAllowed(String origin) {
+    if (webSocketAllowedOrigins.isEmpty()) {
+      return true;
+    }
+    if (origin == null || origin.isBlank()) {
+      return webSocketAllowMissingOrigin;
+    }
+    if (webSocketAllowedOrigins.contains("*")) {
+      return true;
+    }
+    return webSocketAllowedOrigins.contains(origin.trim().toLowerCase(Locale.ROOT));
+  }
 
 }

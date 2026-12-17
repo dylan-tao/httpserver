@@ -92,6 +92,7 @@
       <class name="com.beeico.httpserver.extras.ProxyUpstreamHeaderCapTest"/>
       <class name="com.beeico.httpserver.AuthFilterNullResultTest"/>
       <class name="com.beeico.httpserver.ServerConfigHardeningTest"/>
+      <class name="com.beeico.httpserver.websockets.WebSocketOriginPolicyTest"/>
     </classes>
   </test>
 </suite>

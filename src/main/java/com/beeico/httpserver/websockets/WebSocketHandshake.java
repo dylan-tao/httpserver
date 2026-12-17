@@ -40,6 +40,8 @@ public final class WebSocketHandshake {
 
   public static final String NORM_PROTOCOL = "Sec-websocket-protocol";
 
+  public static final String NORM_ORIGIN = "Origin";
+
   private final static String WEBSOCKET_KEY_MAGIC = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 
   private static String encodeBase64(byte[] buf) {
