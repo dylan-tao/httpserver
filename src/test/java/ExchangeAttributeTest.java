@@ -39,6 +39,7 @@ import java.util.logging.Logger;
 import com.beeico.httpserver.testutil.URIBuilder;
 import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
+import com.beeico.httpserver.api.AttributeKey;
 import com.beeico.httpserver.api.HttpExchange;
 import com.beeico.httpserver.api.HttpHandler;
 import com.beeico.httpserver.api.HttpServer;
@@ -88,13 +89,15 @@ public class ExchangeAttributeTest {
    */
   static class AttribHandler implements HttpHandler {
 
+    static final AttributeKey<String> ATTR = new AttributeKey<>("attr");
+
     @java.lang.Override
     public void handle(HttpExchange exchange) throws IOException {
       try {
-        exchange.setAttribute("attr", "val");
-        assertEquals("val", exchange.getAttribute("attr"));
-        exchange.setAttribute("attr", null);
-        assertNull(exchange.getAttribute("attr"));
+        exchange.setAttribute(ATTR, "val");
+        assertEquals("val", exchange.getAttribute(ATTR));
+        exchange.setAttribute(ATTR, null);
+        assertNull(exchange.getAttribute(ATTR));
         exchange.sendResponseHeaders(200, -1);
       } catch (Throwable t) {
         t.printStackTrace();

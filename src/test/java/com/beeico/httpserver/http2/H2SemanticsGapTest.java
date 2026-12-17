@@ -14,16 +14,20 @@ import org.testng.Assert;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
+import com.beeico.httpserver.api.AttributeKey;
 import com.beeico.httpserver.api.HttpsConfigurator;
 import com.beeico.httpserver.api.HttpsServer;
 
 /**
  * the h2 semantic deltas that had ZERO test coverage (third review pass):
- * HEAD/304 body suppression, setAttribute(name, null) removal.
+ * HEAD/304 body suppression, setAttribute(key, null) removal.
  * (the 101-over-h2 rejection is covered separately: any WebSocketHandler
  * over ALPN-h2 would hit it, and the h2c prior-knowledge tests send no 101)
  */
 public class H2SemanticsGapTest {
+
+  /** identity-compared, so it must be one shared static instance */
+  private static final AttributeKey<String> KEY = new AttributeKey<>("k");
 
   private HttpsServer server;
 
@@ -47,9 +51,9 @@ public class H2SemanticsGapTest {
     server.createContext("/notmod", ex -> ex.sendResponseHeaders(304, 50));
     server.createContext("/attr", ex -> {
       // remove-then-read must yield null, not NPE or stale value
-      ex.setAttribute("k", "v");
-      ex.setAttribute("k", null);
-      attrValue.set(ex.getAttribute("k"));
+      ex.setAttribute(KEY, "v");
+      ex.setAttribute(KEY, null);
+      attrValue.set(ex.getAttribute(KEY));
       ex.sendResponseHeaders(200, -1);
     });
     server.start();
@@ -95,7 +99,7 @@ public class H2SemanticsGapTest {
         .connectTimeout(Duration.ofSeconds(10)).build()) {
       HttpResponse<String> r = send(client, "/attr", "GET");
       Assert.assertEquals(r.statusCode(), 200);
-      Assert.assertNull(attrValue.get(), "setAttribute(name, null) must remove (NPE on 1.x)");
+      Assert.assertNull(attrValue.get(), "setAttribute(key, null) must remove");
     }
   }
 

@@ -272,22 +272,6 @@ class Http2ExchangeImpl implements HttpsExchange {
   public String getProtocol() { return "HTTP/2"; }
 
   @Override
-  public Object getAttribute(String name) {
-    return ctx.getAttributes().get(name);
-  }
-
-  @Override
-  public void setAttribute(String name, Object value) {
-    // h1 parity: a null value REMOVES the attribute; the attributes map
-    // is a ConcurrentHashMap, whose put(name, null) throws NPE
-    if (value == null) {
-      ctx.getAttributes().remove(name);
-    } else {
-      ctx.getAttributes().put(name, value);
-    }
-  }
-
-  @Override
   public AttributeStore attributes() {
     return state.attributes();
   }

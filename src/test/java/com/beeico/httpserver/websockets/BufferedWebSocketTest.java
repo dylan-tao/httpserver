@@ -124,14 +124,6 @@ public class BufferedWebSocketTest {
       public String getProtocol() { return "HTTP/1.1"; }
 
       @Override
-      public Object getAttribute(String name) {
-        return null;
-      }
-
-      @Override
-      public void setAttribute(String name, Object value) {}
-
-      @Override
       public int getResponseCode() { return -1; }
 
     };

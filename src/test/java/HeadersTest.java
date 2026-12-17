@@ -481,14 +481,6 @@ public class HeadersTest {
     public InetSocketAddress getLocalAddress() { return null; }
 
     @Override
-    public Object getAttribute(String name) {
-      return null;
-    }
-
-    @Override
-    public void setAttribute(String name, Object value) {}
-
-    @Override
     public HttpPrincipal getPrincipal() { return null; }
 
     @Override

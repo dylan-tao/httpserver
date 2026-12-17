@@ -90,20 +90,6 @@ public interface HttpExchange extends AutoCloseable {
 
   InetSocketAddress getLocalAddress();
 
-  /**
-   * Legacy context-scoped attribute lookup; prefer {@link #context()} or {@link #attributes()}.
-   * @deprecated use the exchange-scoped {@link #attributes()} store
-   */
-  @Deprecated
-  Object getAttribute(String name);
-
-  /**
-   * Legacy context-scoped attribute mutation; prefer {@link #context()} or {@link #attributes()}.
-   * @deprecated use the exchange-scoped {@link #attributes()} store
-   */
-  @Deprecated
-  void setAttribute(String name, Object value);
-
   /** Exchange-scoped typed attribute store. */
   AttributeStore attributes();
 

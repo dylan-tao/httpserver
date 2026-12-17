@@ -35,12 +35,14 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   family are gone.
 - Legacy aliases: `ResponseBody.of(...)`, `ResponseBody.chunked()`,
   `Middleware`, and `HttpExchange.getRequestTarget()`.
+- The last deprecated exchange API: `HttpExchange.getRequestURI()` and the
+  String-keyed `getAttribute` / `setAttribute` pair. Those methods wrote into
+  the *context* attribute map, so a value set by one exchange was visible to
+  every other exchange on the same context. Use `getRequestPath()` /
+  `getRequestRawPath()` / `getRequestQuery()` or `target()` for the URI, and
+  the typed exchange-scoped `getAttribute(AttributeKey)` /
+  `setAttribute(AttributeKey, T)` / `attributes()` store for attributes.
 - Tracked `.pyc` / `.iml` build artifacts; CI now triggers for `5.*` branches.
-
-### Deprecated
-- `HttpExchange.getRequestURI()` (`forRemoval=true`) and the String-keyed
-  `getAttribute` / `setAttribute` methods (context-scoped; use
-  `HttpExchange.attributes()`).
 
 ### Changed
 - `HeaderMap` is no longer a `Map`: hot paths use normalized direct accessors
@@ -53,10 +55,11 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   instead of copied per request.
 - `Filter.Chain` allocates one cursor per exchange instead of one chain object
   per filter invocation.
-- `ServerConfig` is a process-wide immutable snapshot of the
-  `com.beeico.httpserver.*` system properties; all servers in a JVM share it.
-  `ServerOptions.withConfig(...)` is gone — isolate tuning by running separate
-  JVMs with their own properties.
+- `ServerConfig` is a per-server immutable snapshot built from the
+  `com.beeico.httpserver.*` system properties: `ServerConfig.from(Properties)`
+  plus `ServerBuilder.config(...)` tune one server without a JVM restart, and
+  `ServerConfig.defaults()` remains for context-free helpers.
+  `ServerOptions.withConfig(...)` is gone.
 - Middleware registration moved to `ServerBuilder.middleware(path, filter)` and
   `HttpContext.addFilter(filter)`; `ServerConfig` moved to the exported `api`
   package, and `com.beeico.httpserver` is no longer exported by the module.

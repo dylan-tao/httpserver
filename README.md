@@ -155,7 +155,7 @@ for (var part : parts.get("upload")) {
 }
 
 // 查询串
-QueryParameters qp = QueryParameters.decode(charset, exchange.getRequestURI().getQuery());
+QueryParameters qp = QueryParameters.decode(charset, exchange.getRequestQuery());
 String first = qp.getFirst("q");
 
 // 请求的 charset（Content-Type 头 + RFC 2046 默认规则）

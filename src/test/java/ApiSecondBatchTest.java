@@ -20,9 +20,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
-import java.util.IdentityHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
@@ -120,14 +118,8 @@ public class ApiSecondBatchTest {
     assertEquals(exchange.getAttribute(first), "v1");
     assertNull(exchange.getAttribute(second));
 
-    exchange.setAttribute(first.name(), "string-value");
-    assertEquals(exchange.getAttribute(first.name()), "string-value");
-    assertEquals(exchange.getAttribute(first), "v1");
-    exchange.setAttribute(first.name(), null);
-
     exchange.setAttribute(first, null);
     assertNull(exchange.getAttribute(first));
-    assertFalse(exchange.stringAttributes.containsKey("marker"));
   }
 
   @Test
@@ -506,8 +498,6 @@ public class ApiSecondBatchTest {
       return typedAttributes;
     }
 
-    private final Map<String, Object> stringAttributes = new IdentityHashMap<>();
-
     private final HeaderMap requestHeaders = new HeaderMap();
 
     private final HeaderMap responseHeaders = new HeaderMap();
@@ -573,20 +563,6 @@ public class ApiSecondBatchTest {
 
     @Override
     public InetSocketAddress getLocalAddress() { return null; }
-
-    @Override
-    public Object getAttribute(String name) {
-      return stringAttributes.get(name);
-    }
-
-    @Override
-    public void setAttribute(String name, Object value) {
-      if (value == null) {
-        stringAttributes.remove(name);
-      } else {
-        stringAttributes.put(name, value);
-      }
-    }
 
     @Override
     public HttpPrincipal getPrincipal() { return null; }

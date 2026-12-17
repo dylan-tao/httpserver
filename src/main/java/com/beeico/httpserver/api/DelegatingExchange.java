@@ -115,16 +115,6 @@ public abstract class DelegatingExchange implements HttpExchange {
   public InetSocketAddress getLocalAddress() { return delegate.getLocalAddress(); }
 
   @Override
-  public Object getAttribute(String name) {
-    return delegate.getAttribute(name);
-  }
-
-  @Override
-  public void setAttribute(String name, Object value) {
-    delegate.setAttribute(name, value);
-  }
-
-  @Override
   public <T> T getAttribute(AttributeKey<T> key) {
     return delegate.getAttribute(key);
   }

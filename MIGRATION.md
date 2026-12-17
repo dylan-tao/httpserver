@@ -7,6 +7,13 @@
 > 5.0 进一步将 `robaho.net.httpserver.*` 重命名为 `com.beeico.httpserver.*`，
 > 模块名与系统属性前缀同步改为 `com.beeico.httpserver`。
 >
+> 5.0 移除了最后一批废弃的 exchange API：`HttpExchange.getRequestURI()` 与
+> String 键的 `getAttribute(String)` / `setAttribute(String, Object)`。
+> 后者读写的是 **context** 属性表，同一 context 下所有 exchange 共享同一份值；
+> 请求路径/查询串用 `getRequestPath()` / `getRequestRawPath()` / `getRequestQuery()`
+> 或 `target()`，属性用类型化的 `AttributeKey`：
+> `setAttribute(AttributeKey<T>, T)` / `getAttribute(AttributeKey<T>)` / `attributes()`。
+>
 > **5.0 行为变更（升级必读）**：`com.beeico.httpserver.poolRequestHeaders` 现**默认 `true`**，
 > 请求头表在 exchange 关闭时回收复用，免除 keep-alive 每请求的表分配。若 handler 在
 > `close()` 之后仍持有 `getRequestHeaders()` 返回的对象，将看到被清空/复用的内容。

@@ -49,6 +49,7 @@ import java.util.logging.Logger;
 import org.testng.annotations.BeforeTest;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
+import com.beeico.httpserver.api.AttributeKey;
 import com.beeico.httpserver.api.Filter;
 import com.beeico.httpserver.api.HttpExchange;
 import com.beeico.httpserver.api.HttpHandler;
@@ -61,6 +62,9 @@ public class FilterTest {
   static final Class<IOException> IOE = IOException.class;
 
   static final InetAddress LOOPBACK_ADDR = InetAddress.getLoopbackAddress();
+
+  /** one key for every attribute assertion below: AttributeKey is identity-compared */
+  static final AttributeKey<String> ATTR = new AttributeKey<>("test-attr");
 
   static final boolean ENABLE_LOGGING = true;
 
@@ -233,8 +237,8 @@ public class FilterTest {
     var handler = new EchoHandler();
     var attr = new CompletableFuture<String>();
     final var value = "some value";
-    var filter1 = Filter.afterHandler("Set attribute", e -> e.setAttribute("test-attr", value));
-    var filter2 = Filter.afterHandler("Read attribute", e -> attr.complete((String) e.getAttribute("test-attr")));
+    var filter1 = Filter.afterHandler("Set attribute", e -> e.setAttribute(ATTR, value));
+    var filter2 = Filter.afterHandler("Read attribute", e -> attr.complete(e.getAttribute(ATTR)));
     var server = com.beeico.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
     var context = server.createContext("/", handler);
     context.addFilter(filter2);
@@ -337,7 +341,7 @@ public class FilterTest {
   public void testAdaptRequest() throws Exception {
     var handler = new CompareStateAndEchoHandler();
     var captureFilter = Filter.beforeHandler("capture exchange", e -> {
-      e.setAttribute("foo", "bar");
+      e.setAttribute(ATTR, "bar");
       originalExchange = e;
     });
     var adaptFilter = Filter.adaptRequest("Add x-foo request header", r -> {
@@ -405,11 +409,11 @@ public class FilterTest {
       assertEquals(exchange.getResponseHeaders(), originalExchange.getResponseHeaders());
       assertEquals(exchange.getResponseCode(), originalExchange.getResponseCode());
       assertEquals(exchange.getResponseBody(), originalExchange.getResponseBody());
-      assertEquals(exchange.getAttribute("foo"), originalExchange.getAttribute("foo"));
+      assertEquals(exchange.getAttribute(ATTR), originalExchange.getAttribute(ATTR));
       assertNotEquals(originalExchange.getRequestHeaders(), exchange.getRequestHeaders());
 
-      exchange.setAttribute("foo", "barbar");
-      assertEquals(exchange.getAttribute("foo"), originalExchange.getAttribute("foo"));
+      exchange.setAttribute(ATTR, "barbar");
+      assertEquals(exchange.getAttribute(ATTR), originalExchange.getAttribute(ATTR));
 
       try (InputStream is = exchange.getRequestBody(); OutputStream os = exchange.getResponseBody()) {
         is.readAllBytes();

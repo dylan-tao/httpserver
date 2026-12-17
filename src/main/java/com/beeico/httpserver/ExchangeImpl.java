@@ -117,8 +117,6 @@ class ExchangeImpl implements HttpsExchange {
   /* true after response headers sent */
   volatile boolean sentHeaders;
 
-  Map<String, Object> attributes;
-
   /** exchange-scoped sendfile claim used only by the h1 ResponseBody implementation */
   private Path sendfilePath;
 
@@ -640,32 +638,6 @@ class ExchangeImpl implements HttpsExchange {
 
   @Override
   public SSLSession getSSLSession() { return connection.getSSLSession(); }
-
-  @Override
-  public Object getAttribute(String name) {
-    if (name == null) {
-      throw new NullPointerException("null name parameter");
-    }
-    if (attributes == null) {
-      attributes = getHttpContext().getAttributes();
-    }
-    return attributes.get(name);
-  }
-
-  @Override
-  public void setAttribute(String name, Object value) {
-    if (name == null) {
-      throw new NullPointerException("null name parameter");
-    }
-    if (attributes == null) {
-      attributes = getHttpContext().getAttributes();
-    }
-    if (value != null) {
-      attributes.put(name, value);
-    } else {
-      attributes.remove(name);
-    }
-  }
 
   @Override
   public AttributeStore attributes() {
