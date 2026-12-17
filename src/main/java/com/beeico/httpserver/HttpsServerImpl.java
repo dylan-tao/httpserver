@@ -27,103 +27,17 @@ package com.beeico.httpserver;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
-import java.time.Duration;
-import java.util.concurrent.Executor;
-import com.beeico.httpserver.api.HttpContext;
-import com.beeico.httpserver.api.HttpHandler;
-import com.beeico.httpserver.api.HttpsConfigurator;
-import com.beeico.httpserver.api.HttpsServer;
 import com.beeico.httpserver.api.ServerOptions;
 
-class HttpsServerImpl extends HttpsServer {
-
-  final ServerImpl server;
+/** HTTPS facade: all server behavior is inherited from the shared implementation. */
+class HttpsServerImpl extends HttpServerImpl {
 
   HttpsServerImpl(InetSocketAddress addr, int backlog) throws IOException {
     this(addr, backlog, ServerOptions.defaults());
   }
 
   HttpsServerImpl(InetSocketAddress addr, int backlog, ServerOptions options) throws IOException {
-    server = new ServerImpl(this, "https", addr, backlog, options);
+    super(addr, backlog, options, "https");
   }
-
-  @Override
-  public void setHttpsConfigurator(HttpsConfigurator config) {
-    server.setHttpsConfigurator(config);
-  }
-
-  @Override
-  public HttpsConfigurator getHttpsConfigurator() { return server.getHttpsConfigurator(); }
-
-  @Override
-  public void bind(InetSocketAddress addr, int backlog) throws IOException {
-    server.bind(addr, backlog);
-  }
-
-  @Override
-  public void start() {
-    server.start();
-  }
-
-  @Override
-  public void setExecutor(Executor executor) {
-    server.setExecutor(executor);
-  }
-
-  @Override
-  public Executor getExecutor() { return server.getExecutor(); }
-
-  @Override
-  public void stop(int delay) {
-    server.stop(delay);
-  }
-
-  @Override
-  public void stop() {
-    server.stop();
-  }
-
-  @Override
-  public void stop(Duration delay) {
-    server.stop(delay);
-  }
-
-  @Override
-  public boolean isRunning() { return server.isRunning(); }
-
-  @Override
-  public void awaitTermination() throws InterruptedException {
-    server.awaitTermination();
-  }
-
-  @Override
-  public HttpContextImpl createContext(String path, HttpHandler handler) {
-    return server.createContext(path, handler);
-  }
-
-  @Override
-  public HttpContextImpl createContext(String path) {
-    return server.createContext(path);
-  }
-
-  @Override
-  public HttpContextImpl createPreRendered(String path, com.beeico.httpserver.api.PreRendered response) {
-    java.util.Objects.requireNonNull(path, "null path parameter");
-    java.util.Objects.requireNonNull(response, "null response parameter");
-    return server.createPreRendered(path, response, preRenderedHandler(response));
-  }
-
-  @Override
-  public void removeContext(String path) throws IllegalArgumentException {
-    server.removeContext(path);
-  }
-
-  @Override
-  public void removeContext(HttpContext context) throws IllegalArgumentException {
-    server.removeContext(context);
-  }
-
-  @Override
-  public InetSocketAddress getAddress() { return server.getAddress(); }
 
 }

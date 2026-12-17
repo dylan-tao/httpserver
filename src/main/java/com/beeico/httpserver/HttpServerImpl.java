@@ -32,9 +32,12 @@ import java.util.concurrent.Executor;
 import com.beeico.httpserver.api.HttpContext;
 import com.beeico.httpserver.api.HttpHandler;
 import com.beeico.httpserver.api.HttpServer;
+import com.beeico.httpserver.api.HttpsConfigurator;
+import com.beeico.httpserver.api.HttpsServer;
 import com.beeico.httpserver.api.ServerOptions;
 
-class HttpServerImpl extends HttpServer {
+/** Shared implementation for both server facades; {@link HttpsServerImpl} only picks the protocol. */
+class HttpServerImpl extends HttpsServer {
 
   final ServerImpl server;
 
@@ -43,8 +46,20 @@ class HttpServerImpl extends HttpServer {
   }
 
   HttpServerImpl(InetSocketAddress addr, int backlog, ServerOptions options) throws IOException {
-    server = new ServerImpl(this, "http", addr, backlog, options);
+    this(addr, backlog, options, "http");
   }
+
+  protected HttpServerImpl(InetSocketAddress addr, int backlog, ServerOptions options, String protocol) throws IOException {
+    server = new ServerImpl(this, protocol, addr, backlog, options);
+  }
+
+  @Override
+  public void setHttpsConfigurator(HttpsConfigurator config) {
+    server.setHttpsConfigurator(config);
+  }
+
+  @Override
+  public HttpsConfigurator getHttpsConfigurator() { return server.getHttpsConfigurator(); }
 
   @Override
   public void bind(InetSocketAddress addr, int backlog) throws IOException {
