@@ -183,6 +183,13 @@ strict proxy in front of it read the same bytes as two different messages:
 - Frame-flag table aliasing: the flags bitset mapped PRIORITY onto ACK, so
   a truncated PRIORITY-HEADERS test expected the wrong error code. The
   table is now indexed by the full 7-bit flag space.
+- both documented h1 sendfile entry points - `extras.Sendfile.serve(...)` and
+  `responseBody().sendFile(...)` - put a `Content-Length` on the wire and then
+  sent zero bytes. The kernel transfer runs from the response body's close and
+  h1 has no framework-side exchange close, so `sendFile` (which owns the whole
+  body) now closes it on both protocols; h2 was unaffected because its stream
+  close happens in the dispatch finally. This also made the h1 stall and
+  short-file guards reachable for the first time (`SendfileStallTest`).
 
 ### Performance
 - h1 bulk64k +15% (writev: header + direct body chunk in one gathering

@@ -379,6 +379,12 @@ class ExchangeImpl implements HttpsExchange {
       if (claimSendfilePath() != null && !headRequest()) {
         transferFile(file);
       }
+      // sendFile owns the entire body - the kernel transfer itself runs on
+      // close - and h1 has no framework-side exchange close, so leaving it
+      // open would put a Content-length on the wire with no bytes behind it.
+      // super.: the outer exchange has a close() too, and the response body
+      // one is the only correct target here
+      super.close();
     }
 
   }

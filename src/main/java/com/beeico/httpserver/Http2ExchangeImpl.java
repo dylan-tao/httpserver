@@ -121,6 +121,10 @@ class Http2ExchangeImpl implements HttpsExchange {
       long len = Files.size(file);
       commit(status(), len);
       transferFile(file);
+      // END_STREAM must ride on the file body: h2's stream close is normally
+      // done by the dispatch finally, but sendFile owns the whole body. The
+      // outer exchange also has a close(), so name the body one explicitly.
+      super.close();
     }
 
   }

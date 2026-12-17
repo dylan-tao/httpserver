@@ -26,7 +26,7 @@ public interface ResponseBody {
   /** Writes buffers in order, advancing each buffer by the bytes consumed. */
   void write(ByteBuffer[] buffers) throws IOException;
 
-  /** Sends a file as the body; the handler must not write afterwards. */
+  /** Sends a file as the body and closes it; the handler must not write afterwards. */
   void sendFile(Path file) throws IOException;
 
   OutputStream asOutputStream();
@@ -109,6 +109,7 @@ public interface ResponseBody {
       if (!headRequest()) {
         transferFile(file);
       }
+      close();
     }
 
   }

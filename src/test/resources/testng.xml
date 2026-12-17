@@ -93,6 +93,7 @@
       <class name="com.beeico.httpserver.AuthFilterNullResultTest"/>
       <class name="com.beeico.httpserver.ServerConfigHardeningTest"/>
       <class name="com.beeico.httpserver.websockets.WebSocketOriginPolicyTest"/>
+      <class name="com.beeico.httpserver.SendfileStallTest"/>
     </classes>
   </test>
 </suite>
