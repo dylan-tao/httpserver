@@ -12,6 +12,7 @@ import org.testng.annotations.Test;
 import com.beeico.httpserver.api.AttributeStore;
 import com.beeico.httpserver.api.HttpExchange;
 import com.beeico.httpserver.api.RequestTarget;
+import com.beeico.httpserver.testutil.Await;
 
 /**
  * First coverage for BufferedWebSocket
@@ -23,12 +24,17 @@ public class BufferedWebSocketTest {
   /**
    * a response stream that blocks forever on write: the drain task parks
    * on the first frame and the queue accumulates, exactly like a stalled
-   * network consumer
+   * network consumer. the latch is what makes "the drain took a frame" an
+   * observable state - pending() cannot say it, because a frame stays
+   * counted until its write returns
    */
   static final class BlockedOutputStream extends OutputStream {
 
+    final CountDownLatch firstWrite = new CountDownLatch(1);
+
     @Override
     public void write(int b) throws IOException {
+      firstWrite.countDown();
       try {
         Thread.sleep(Long.MAX_VALUE);
       } catch (InterruptedException e) {
@@ -49,6 +55,10 @@ public class BufferedWebSocketTest {
    * other abstract method is unreachable in this test
    */
   static HttpExchange stubExchange() {
+    return stubExchange(new BlockedOutputStream());
+  }
+
+  static HttpExchange stubExchange(OutputStream responseBody) {
     return new HttpExchange() {
 
       private final AttributeStore typedAttributes = AttributeStore.create();
@@ -67,7 +77,7 @@ public class BufferedWebSocketTest {
       public InputStream getRequestBody() { return new ByteArrayInputStream(new byte[0]); }
 
       @Override
-      public OutputStream getResponseBody() { return new BlockedOutputStream(); }
+      public OutputStream getResponseBody() { return responseBody; }
 
       @Override
       public void close() {}
@@ -217,9 +227,10 @@ public class BufferedWebSocketTest {
     });
     Assert.assertTrue(sending.await(5, TimeUnit.SECONDS));
 
-    // let the producer reach the full-queue park: 1088 frames against
-    // 1024 slots - any frame past 1024 parks in the offer/put wait
-    Thread.sleep(500);
+    // wait for the full-queue park instead of guessing when it happened: 1088
+    // frames against 1024 slots, so a pending count at the cap IS the park
+    Assert.assertTrue(Await.until(5000, () -> ws.pending() >= 1024),
+        "the producer never filled the queue, so the close raced an empty backlog");
 
     // the concurrent close: completes the close handshake (blocked output
     // throws in the drain, doCloseLocked runs, state -> CLOSED). the
@@ -254,7 +265,8 @@ public class BufferedWebSocketTest {
   @Test(timeOut = 20_000)
   public void testCloseReclaimsStrandedFrameAccounting() throws Exception {
     CountDownLatch closed = new CountDownLatch(1);
-    BufferedWebSocket ws = new BufferedWebSocket(stubExchange()) {
+    BlockedOutputStream blocked = new BlockedOutputStream();
+    BufferedWebSocket ws = new BufferedWebSocket(stubExchange(blocked)) {
 
       @Override
       protected void onClose(CloseCode code, String reason, boolean initiatedByRemote) {
@@ -272,7 +284,12 @@ public class BufferedWebSocketTest {
     for (int i = 0; i < 32; i++) {
       ws.sendFrame(new WebSocketFrame(OpCode.Binary, true, payload));
     }
-    Thread.sleep(200); // let the drain take (and strand on) frame 1
+    // the drain taking frame 1 - and stranding in the blocked write - is what
+    // leaves the rest queued, so wait on the write itself rather than on a
+    // 200ms guess. pending() still reports 32 here: an in-flight frame is
+    // refunded only once its write returns
+    Assert.assertTrue(blocked.firstWrite.await(5, TimeUnit.SECONDS),
+        "the drain never claimed frame 1, so no backlog was stranded");
 
     // the concurrent close: the drain write fails on the closed stream,
     // the drain exits, the close completes - the 31 queued frames are
@@ -281,12 +298,10 @@ public class BufferedWebSocketTest {
     Assert.assertTrue(closed.await(10, TimeUnit.SECONDS), "the close must complete");
 
     // the drain task runs its finally-sweep asynchronously of doClose's
-    // afterClosed hook: both are quick, but give the ledger a moment to
-    // settle before asserting zero
-    long deadline = System.currentTimeMillis() + 5_000;
-    while ((ws.pending() != 0 || ws.queuedBytesLeft() != 0) && System.currentTimeMillis() < deadline) {
-      Thread.sleep(50);
-    }
+    // afterClosed hook: both are quick, but the ledger only reaches zero once
+    // whichever exit won the race has refunded its frames
+    Assert.assertTrue(Await.until(5000, () -> ws.pending() == 0 && ws.queuedBytesLeft() == 0),
+        "the ledger never settled (pending=" + ws.pending() + ", queuedBytes=" + ws.queuedBytesLeft() + ")");
     Assert.assertEquals(ws.pending(), 0, "a closed websocket must not carry stranded-frame pending accounting");
     Assert.assertEquals(ws.queuedBytesLeft(), 0, "a closed websocket must not carry stranded queuedBytes accounting");
   }
