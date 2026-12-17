@@ -265,6 +265,34 @@ class ExchangeImpl implements HttpsExchange {
   LeftOverInputStream getOriginalInputStream() { return uisOrig; }
 
   /**
+   * true when the client may still be sending bytes for this request: the
+   * framing stream exists, has not reached EOF, and the request declared a
+   * positive Content-Length or a chunked Transfer-Encoding. an unread
+   * zero-length body is not pending, so a plain GET keeps the fast close
+   */
+  boolean requestBodyPending() {
+    LeftOverInputStream is = getOriginalInputStream();
+    if (is == null || is.isEOF()) {
+      return false;
+    }
+    HeaderMap hdrs = getRequestHeaders();
+    if (hdrs.countNormalized("Transfer-encoding") > 0) {
+      return true;
+    }
+    String cl = hdrs.getFirstNormalized("Content-length");
+    if (cl == null) {
+      return false;
+    }
+    try {
+      return Long.parseLong(cl.trim()) > 0;
+    } catch (NumberFormatException e) {
+      // a malformed length was already rejected by the request parser;
+      // treat it as nothing pending rather than as a drain trigger
+      return false;
+    }
+  }
+
+  /**
    * drain and close the request stream so the connection can be reused.
    * the original stream is null for upgrade/CONNECT requests (the request
    * body is the raw stream): nothing to drain, and dereferencing it would
@@ -490,12 +518,16 @@ class ExchangeImpl implements HttpsExchange {
       close = true;
     }
     if (close) {
-      // every path that lands here (client "Connection: close",
-      // HTTP/1.0 semantics, handler-requested close, upgrade/CONNECT)
-      // means the peer will send nothing after its request: tell the
-      // connection so its close() skips the RST-prevention input
-      // drain - for these exchanges the drain is pure latency
-      connection.peerIsDoneSending();
+      // telling the connection to skip its RST-prevention drain is only
+      // sound when the peer really has nothing queued. "Connection: close"
+      // is a promise about the NEXT request, not about the body of THIS one:
+      // a handler that answers a POST/PUT without consuming the declared
+      // body leaves those bytes unread, and closing over queued data sends
+      // RST, which erases the response the client is still entitled to read
+      // (RFC 9112 9.6). body-less requests keep the fast path
+      if (!requestBodyPending()) {
+        connection.peerIsDoneSending();
+      }
     }
 
     // body-less responses own their framing: RFC 9110 8.6 forbids

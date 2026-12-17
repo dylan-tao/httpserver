@@ -39,6 +39,13 @@ class Http1ConnectionHandler implements Runnable {
 
   private long targetClock;
 
+  /**
+   * the request currently being parsed declared a body (Content-Length or
+   * chunked). a rejection then leaves unread body bytes queued, so the
+   * RST-prevention drain in the connection close still has work to do
+   */
+  private boolean bodyDeclared;
+
   /** release the per-connection request-target memo on a quiet-idle shrink */
   private void clearTargetMemo() {
     for (int i = 0; i < TARGET_MEMO_SIZE; i++) {
@@ -280,6 +287,7 @@ class Http1ConnectionHandler implements Runnable {
     }
 
     connection.beginRequest();
+    bodyDeclared = false;
 
     if (requestLine.isEmpty()) {
       /* connection closed */
@@ -342,7 +350,32 @@ class Http1ConnectionHandler implements Runnable {
     // browser-shaped 15-20 field request does not resize 16 -> 32 again
     connection.observeRequestHeaderCount(headers.size());
 
-    long clen = resolveBodyLength(requestLine, headers);
+    // RFC 9112 3.2: an HTTP/1.1 request must carry exactly one Host field.
+    // h2 already rejects a Host that disagrees with :authority (ServerImpl's
+    // stream setup); leaving h1 permissive made the two protocols route the
+    // same bytes differently, which is the differential a front proxy caches
+    // on - an absolute-form target naming one authority while Host names
+    // another gets served/cached under the wrong key
+    if ("HTTP/1.1".equals(version)) {
+      java.util.List<String> hosts = headers.get("Host");
+      if (hosts == null || hosts.isEmpty()) {
+        throw new RequestRejectedException(HttpStatus.HTTP_BAD_REQUEST, requestLine, "Missing Host header");
+      }
+      if (hosts.size() > 1) {
+        throw new RequestRejectedException(HttpStatus.HTTP_BAD_REQUEST, requestLine, "Multiple Host headers");
+      }
+      String authority = target.authority();
+      if (authority != null && !hostOnly(authority).equalsIgnoreCase(hostOnly(hosts.get(0)))) {
+        // only the SITE identity is compared: an upstream proxy that rewrote
+        // the target through a port mapping legitimately carries a Host
+        // without that port, and RFC 9110 7.2 leaves the port question to the
+        // authority itself
+        throw new RequestRejectedException(HttpStatus.HTTP_BAD_REQUEST, requestLine,
+            "Host header does not match the request target authority");
+      }
+    }
+
+    long clen = resolveBodyLength(requestLine, version, headers);
 
     // a declared large body: switch to the full-size read buffer so
     // the body is consumed in 16KB reads, not 2KB
@@ -446,17 +479,44 @@ class Http1ConnectionHandler implements Runnable {
   }
 
   /**
+   * the host portion of an authority: userinfo and port dropped, brackets kept
+   * on an IPv6 literal
+   */
+  static String hostOnly(String authority) {
+    String value = authority.trim();
+    int at = value.lastIndexOf('@');
+    if (at >= 0) {
+      value = value.substring(at + 1);
+    }
+    if (value.startsWith("[")) {
+      int close = value.indexOf(']');
+      return close > 0 ? value.substring(0, close + 1) : value;
+    }
+    int colon = value.lastIndexOf(':');
+    return colon > 0 ? value.substring(0, colon) : value;
+  }
+
+  /**
    * resolve the request body length from the Content-Length /
    * Transfer-Encoding headers: 0 = none, -1 = chunked. throws
    * RequestRejectedException on conflicting or malformed values
    */
-  private long resolveBodyLength(String requestLine, HeaderMap headers) throws IOException {
+  private long resolveBodyLength(String requestLine, String version, HeaderMap headers) throws IOException {
     int clCount = headers.countNormalized("Content-length");
     int teCount = headers.countNormalized("Transfer-encoding");
+    bodyDeclared = clCount > 0 || teCount > 0;
     if (clCount > 0 && (teCount > 0 || clCount > 1)) {
       throw new RequestRejectedException(HttpStatus.HTTP_BAD_REQUEST, requestLine, "Conflicting or malformed headers detected");
     }
     if (teCount > 0) {
+      // RFC 9112 6.3: chunked is an HTTP/1.1 transfer coding. a 1.0 message
+      // carrying it has no defined framing, so a front entity that ignores the
+      // field and this server treating the same bytes as a body are two
+      // different messages - the rejection must happen here, at parse time
+      if (!"HTTP/1.1".equalsIgnoreCase(version)) {
+        throw new RequestRejectedException(HttpStatus.HTTP_BAD_REQUEST, requestLine,
+            "Transfer-Encoding is not valid for " + version);
+      }
       String teValue = headers.getFirstNormalized("Transfer-encoding");
       if (teCount == 1 && "chunked".equalsIgnoreCase(teValue)) {
         return -1L;
@@ -577,9 +637,13 @@ class Http1ConnectionHandler implements Runnable {
       rawout.flush();
       if (closeNow) {
         // a rejected request never has a tx: mark the connection
-        // directly - the peer's malformed request is the last
-        // thing it sent, so the close drain has nothing to do
-        connection.peerIsDoneSending();
+        // directly. only valid when the request carried no body -
+        // a length/chunked declaration means the client is still
+        // sending, and those queued bytes are exactly what the
+        // close drain exists to clear (RFC 9112 9.6)
+        if (!bodyDeclared) {
+          connection.peerIsDoneSending();
+        }
         server.closeConnection(connection);
       }
     } catch (IOException e) {

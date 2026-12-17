@@ -176,4 +176,89 @@ public class H1HardeningTest {
     }
   }
 
+  /**
+   * RFC 9112 6.3: chunked is an HTTP/1.1 transfer coding, so a 1.0 message
+   * carrying it has no defined framing. serving it would let this server and a
+   * front entity read two different messages out of the same bytes
+   */
+  @Test
+  public void testTransferEncodingOnHttp10Rejected() throws Exception {
+    try (Socket socket = new Socket("127.0.0.1", server.getAddress().getPort())) {
+      socket.setSoTimeout(8000);
+      String response = sendAndReadAll(socket, "POST /echo HTTP/1.0\r\nHost: x\r\nTransfer-encoding: chunked\r\n\r\n0\r\n\r\n");
+      Assert.assertTrue(response.startsWith("HTTP/1.1 400"), response);
+    }
+    // a 1.0 request that declares its length IS legitimately body-framed
+    try (Socket socket = new Socket("127.0.0.1", server.getAddress().getPort())) {
+      socket.setSoTimeout(8000);
+      String response = sendAndReadAll(socket, "POST /echo HTTP/1.0\r\nHost: x\r\nContent-length: 2\r\n\r\nhi");
+      Assert.assertTrue(response.startsWith("HTTP/1.1 200"), response);
+      Assert.assertTrue(response.endsWith("hi"), response);
+    }
+  }
+
+  /**
+   * "Connection: close" is the peer's promise about the NEXT request, not about
+   * the body of THIS one. a handler that answers without reading a declared
+   * body leaves those bytes queued (here: more than the request stream's
+   * bounded drain consumes), and the old unconditional skip-drain made the
+   * close send RST instead of FIN - which purges the response the client is
+   * still entitled to read (RFC 9112 9.6)
+   */
+  @Test
+  public void testResponseSurvivesUnreadBodyOnCloseMode() throws Exception {
+    server.createContext("/ignore-body", exchange -> {
+      exchange.sendResponseHeaders(200, 3);
+      try (var os = exchange.getResponseBody()) {
+        os.write("bye".getBytes(StandardCharsets.ISO_8859_1));
+      }
+    });
+    try (Socket socket = new Socket("127.0.0.1", server.getAddress().getPort())) {
+      socket.setSoTimeout(8000);
+      byte[] body = new byte[96 * 1024];
+      java.util.Arrays.fill(body, (byte) 'x');
+      String headers =
+          "POST /ignore-body HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-length: " + body.length + "\r\n\r\n";
+      socket.getOutputStream().write(headers.getBytes(StandardCharsets.ISO_8859_1));
+      socket.getOutputStream().write(body);
+      socket.getOutputStream().flush();
+      String response;
+      try {
+        response = readAll(socket);
+      } catch (java.net.SocketException e) {
+        Assert.fail("closing over the unread request body sent an RST instead of a FIN: " + e, e);
+        return;
+      }
+      Assert.assertTrue(response.startsWith("HTTP/1.1 200"), response);
+      Assert.assertTrue(response.endsWith("bye"), response);
+    }
+  }
+
+  /**
+   * same rule on the reject path, where there is no tx and therefore no
+   * request-stream drain at all: a malformed body-framing rejection arrives
+   * while the declared body is still in flight, so the close must still drain
+   * it or the client never reads its 400
+   */
+  @Test
+  public void testRejectSurvivesPendingBody() throws Exception {
+    try (Socket socket = new Socket("127.0.0.1", server.getAddress().getPort())) {
+      socket.setSoTimeout(8000);
+      byte[] body = new byte[96 * 1024];
+      java.util.Arrays.fill(body, (byte) 'y');
+      String headers = "POST /echo HTTP/1.1\r\nHost: x\r\nContent-length: 2\r\nContent-length: 2\r\n\r\n";
+      socket.getOutputStream().write(headers.getBytes(StandardCharsets.ISO_8859_1));
+      socket.getOutputStream().write(body);
+      socket.getOutputStream().flush();
+      String response;
+      try {
+        response = readAll(socket);
+      } catch (java.net.SocketException e) {
+        Assert.fail("closing over the rejected request body sent an RST instead of a FIN: " + e, e);
+        return;
+      }
+      Assert.assertTrue(response.startsWith("HTTP/1.1 400"), response);
+    }
+  }
+
 }

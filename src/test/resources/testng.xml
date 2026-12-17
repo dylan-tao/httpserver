@@ -82,6 +82,7 @@
       <class name="com.beeico.httpserver.http2.H2ProtocolHardeningTest"/>
       <class name="com.beeico.httpserver.http2.H2ListenerRejectionTest"/>
       <class name="com.beeico.httpserver.http2.hpack.HPackSizeAccountingTest"/>
+      <class name="com.beeico.httpserver.HostHeaderValidationTest"/>
     </classes>
   </test>
 </suite>
