@@ -32,6 +32,12 @@ class H2Client implements AutoCloseable {
 
   static final int TYPE_SETTINGS = 0x04;
 
+  /**
+   * type 0x5: this implementation never pushes and advertises
+   * SETTINGS_ENABLE_PUSH=0, so a client frame with this type is a violation
+   */
+  static final int TYPE_PUSH_PROMISE = 0x05;
+
   static final int TYPE_PING = 0x06;
 
   static final int TYPE_GOAWAY = 0x07;
@@ -523,6 +529,37 @@ class H2Client implements AutoCloseable {
       };
     }
     return -1;
+  }
+
+  /**
+   * read frames until the connection is gone (GOAWAY or EOF), answering
+   * keepalives on the way. false means {@code millis} elapsed with the
+   * connection still open. a stream frame is a test bug, not a teardown, so it
+   * surfaces as an IOException instead of a misleading false
+   */
+  boolean awaitConnectionTeardown(long millis) throws IOException {
+    long until = System.currentTimeMillis() + millis;
+    while (System.currentTimeMillis() < until) {
+      socket.setSoTimeout((int) Math.max(1, until - System.currentTimeMillis()));
+      Frame f;
+      try {
+        f = readFrame();
+      } catch (java.net.SocketTimeoutException stillOpen) {
+        return false;
+      } catch (java.io.IOException gone) {
+        // EOF, or the socket died mid-frame: either way the connection is gone
+        return true;
+      }
+      if (f.type() == TYPE_GOAWAY) {
+        recordGoaway(f);
+        return true;
+      }
+      if (f.type() == TYPE_HEADERS || f.type() == TYPE_DATA || f.type() == TYPE_RST_STREAM) {
+        throw new IOException("unexpected stream frame " + f.type() + " while waiting for the connection to die");
+      }
+      answerKeepalive(f);
+    }
+    return false;
   }
 
   private void recordGoaway(Frame f) {

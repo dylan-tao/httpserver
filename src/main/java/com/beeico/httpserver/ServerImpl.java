@@ -365,15 +365,16 @@ class ServerImpl {
       try {
         socket.close();
       } catch (IOException e) {}
-      if (executor instanceof DefaultExecutor de) {
-        // since we created it, shut it down when stopping because it is private
-        de.shutdown();
-      }
       if (h2ReaderExecutor != null) {
         // socket.close() above wakes blocked readers with EOF/SocketException;
         // shutdown lets reader tasks finish and frees their platform threads
         h2ReaderExecutor.shutdown();
       }
+      // the DefaultExecutor stays LIVE across the drain window below: h1
+      // keep-alive handling runs on the connection thread, but every h2
+      // stream is dispatched through it, so shutting it down first made each
+      // new stream throw RejectedExecutionException into the reader loop and
+      // tear the whole connection down instead of draining it
       long latest = System.currentTimeMillis() + delayMillis;
       while (System.currentTimeMillis() < latest) {
         if (activeExchanges.get() == 0 && noConnectionBusy()) {
@@ -434,6 +435,13 @@ class ServerImpl {
       }
       allConnections.clear();
       connectionCount.set(0);
+      if (executor instanceof DefaultExecutor de) {
+        // shut down only after the drain window and the connection sweep: the
+        // private executor must not outlive a stopped server, but stopping it
+        // EARLIER made every h2 stream that arrived during the drain throw
+        // RejectedExecutionException into its connection's reader loop
+        de.shutdown();
+      }
       // under cleanerTaskLock: connectionRegistered() re-checks finished
       // inside the same lock, so an accept racing this cancel either sees
       // finished (and skips) or its timer is covered by this cancel - a
@@ -631,8 +639,13 @@ class ServerImpl {
               // further socket activity that re-updates the
               // timestamp, so this micro-race is accepted
               var before = exchange.connection.lastActivityTime;
-              exchange.http2.sendPing();
-              exchange.connection.lastActivityTime = before;
+              // non-blocking on purpose: this loop is ONE Timer thread for
+              // every h2 connection the server owns, so a connection whose
+              // write lock is held by a stalled frame write must be skipped
+              // rather than queue the whole keepalive round behind it
+              if (exchange.http2.sendKeepalivePing()) {
+                exchange.connection.lastActivityTime = before;
+              }
             } catch (IOException ex) {
               // ping failed - the connection is dead. closing
               // the socket unblocks the reader thread, whose

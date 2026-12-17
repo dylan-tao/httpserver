@@ -36,13 +36,18 @@ public class HPackSizeAccountingTest {
         "dynamic table size must count UTF-8 wire bytes, not UTF-16 code units");
   }
 
-  /** the decoded-size limit throws ENHANCE_YOUR_CALM once exceeded */
+  /**
+   * the decoded-size limit surfaces ENHANCE_YOUR_CALM once exceeded. it is
+   * recorded rather than thrown from addHeaderField so the HPACK block still
+   * decodes to its end (the dynamic table is connection-wide state)
+   */
   @Test
   public void decodedHeaderListLimitEnforced() {
     HeaderFieldList list = new HeaderFieldList(80);
     try {
       list.addHeaderField(field("a", "x")); // 35 bytes
       list.addHeaderField(field("b", "a".repeat(60))); // 93 bytes -> 128 total
+      list.validate();
       Assert.fail("decoded header list over the limit must be rejected");
     } catch (Http2Exception e) {
       Assert.assertEquals(e.getErrorCode(), Http2ErrorCode.ENHANCE_YOUR_CALM);
@@ -51,7 +56,8 @@ public class HPackSizeAccountingTest {
 
   /**
    * a field that compresses below the limit but decodes above it must be
-   * rejected: the raw block is 64 bytes, the decoded field 93
+   * rejected: the raw block is 64 bytes, the decoded field 93. the block still
+   * decodes fully - only validate() reports it
    */
   @Test
   public void decodedSizeEnforcedBeyondCompressedBlock() throws Http2Exception {
@@ -60,8 +66,9 @@ public class HPackSizeAccountingTest {
     HPackContext ctx = new HPackContext(4096);
     HeaderFieldList list = new HeaderFieldList(80);
     list.reset();
+    ctx.decodeInto(block, list);
     try {
-      ctx.decodeInto(block, list);
+      list.validate();
       Assert.fail("a decoded list over the limit must be rejected even when compressed");
     } catch (Http2Exception e) {
       Assert.assertEquals(e.getErrorCode(), Http2ErrorCode.ENHANCE_YOUR_CALM);

@@ -83,6 +83,9 @@
       <class name="com.beeico.httpserver.http2.H2ListenerRejectionTest"/>
       <class name="com.beeico.httpserver.http2.hpack.HPackSizeAccountingTest"/>
       <class name="com.beeico.httpserver.HostHeaderValidationTest"/>
+      <class name="com.beeico.httpserver.http2.H2StreamErrorScopingTest"/>
+      <class name="com.beeico.httpserver.http2.StopDrainsHttp2Test"/>
+      <class name="com.beeico.httpserver.http2.H2StreamMaxReqTimeTest"/>
     </classes>
   </test>
 </suite>

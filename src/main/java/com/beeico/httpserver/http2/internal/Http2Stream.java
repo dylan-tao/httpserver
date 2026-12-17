@@ -8,6 +8,7 @@ import java.lang.System.Logger.Level;
 import java.net.InetSocketAddress;
 import java.util.Arrays;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
@@ -415,6 +416,23 @@ public class Http2Stream {
     return true;
   }
 
+  /**
+   * wall-clock time this stream began occupying the connection, read by the
+   * cleaner for the h2 maxReqTime bound (see oldestStreamAgeMillis). the same
+   * source as HttpConnection.lastActivityTime, never updated afterwards
+   */
+  final long createdAt = System.currentTimeMillis();
+
+  /**
+   * true while this stream still holds one of the connection's
+   * requestsInProgress slots. the cleaner judges request processing time
+   * against these only: a registered stream whose handler already finished
+   * (waiting on a slow client to read) is not a request in progress
+   */
+  boolean holdsRequestSlot() {
+    return !counted.get();
+  }
+
   public void processFrame(BaseFrame frame) throws Http2Exception, IOException {
 
     switch (frame.getHeader().type()) {
@@ -749,7 +767,15 @@ public class Http2Stream {
       return;
     }
 
-    handler.getExecutor().execute(() -> runRequest(in, false));
+    try {
+      handler.getExecutor().execute(() -> runRequest(in, false));
+    } catch (RejectedExecutionException shuttingDown) {
+      // a stopped server's executor must end THIS stream, not the connection:
+      // the exception used to escape into the reader loop, which turned it
+      // into a connection teardown and dropped every other in-flight stream
+      logger.log(Level.DEBUG, "http2 stream " + streamId + " refused, executor is shutting down");
+      connection.sendResetStream(Http2ErrorCode.REFUSED_STREAM, streamId);
+    }
   }
 
   /**

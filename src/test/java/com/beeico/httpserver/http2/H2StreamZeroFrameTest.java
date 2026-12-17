@@ -56,15 +56,19 @@ public class H2StreamZeroFrameTest {
     }
   }
 
+  /**
+   * RFC 9113 8.3.1: a malformed REQUEST is a stream error. one stream carrying
+   * a connection-specific field must not GOAWAY the connection
+   */
   @Test
-  public void testConnectionSpecificHeaderIsConnectionError() throws Exception {
+  public void testConnectionSpecificHeaderIsStreamError() throws Exception {
     try (H2Client client = new H2Client(server.getAddress().getPort())) {
       // "connection" itself was already prohibited; the sibling
       // connection-specific headers were not
-      int stream = client.sendRequest("GET", "/echo", true, "Upgrade", "websocket");
+      int stream = client.sendRequest("GET", "/echo", true, "upgrade", "websocket");
       var response = client.awaitResponse(stream);
-      Assert.assertTrue(response.goaway(), "an h2 request carrying 'Upgrade' must be a connection error");
-      Assert.assertEquals(client.goawayErrorCode, 0x1, "the GOAWAY must carry PROTOCOL_ERROR");
+      Assert.assertFalse(response.goaway(), "an h2 request carrying 'Upgrade' must stay stream-scoped");
+      Assert.assertEquals(response.rstErrorCode(), Integer.valueOf(H2Client.PROTOCOL_ERROR));
     }
   }
 

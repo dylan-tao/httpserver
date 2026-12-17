@@ -44,6 +44,19 @@ public class HeaderFieldList implements Iterable<Http2HeaderField> {
   /** running decoded size of the fields accepted so far */
   private int decodedBytes;
 
+  /**
+   * the first field-validation violation, recorded instead of thrown
+   * mid-block. RFC 9113 8.3.1 makes a malformed request a STREAM error, but
+   * throwing from addHeaderField aborts the HPACK decode and leaves the rest
+   * of the block unconsumed - the dynamic table is connection-wide state, so
+   * the desync turns one bad stream into COMPRESSION_ERROR on every later
+   * request of the connection. validate() surfaces it once the block is done
+   */
+  private Http2Exception violation;
+
+  /** first Content-Length seen in the block, to catch a conflicting duplicate */
+  private String contentLength;
+
   public HeaderFieldList() {
     this(0);
   }
@@ -58,34 +71,65 @@ public class HeaderFieldList implements Iterable<Http2HeaderField> {
    */
   public void addHeaderField(Http2HeaderField source) throws Http2Exception {
     if (source.isPseudoHeader() && !pseudoHeadersIn.contains(source.getName())) {
-      throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, "invalid pseudo header " + source.getName());
+      recordViolation(Http2ErrorCode.PROTOCOL_ERROR, "invalid pseudo header " + source.getName());
+      return;
     }
     if (prohibitedHeaderFields.contains(source.getName())) {
-      throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, "prohibited header field " + source.getName());
+      recordViolation(Http2ErrorCode.PROTOCOL_ERROR, "prohibited header field " + source.getName());
+      return;
     }
     if (source.getName().equals("te") && !source.getValue().equals("trailers")) {
-      throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, "prohibited header field " + source.getName());
+      recordViolation(Http2ErrorCode.PROTOCOL_ERROR, "prohibited header field " + source.getName());
+      return;
+    }
+    // RFC 9110 6.3.5 via RFC 9113 8.3.1: duplicated Content-Length is a
+    // malformed request. the first value is the one the body accounting used
+    // to trust, so a second different value is a request-smuggling
+    // differential between this server and anything in front of it
+    if (source.getName().equals("content-length")) {
+      if (contentLength == null) {
+        contentLength = source.getValue();
+      } else if (!contentLength.equals(source.getValue())) {
+        recordViolation(Http2ErrorCode.PROTOCOL_ERROR, "conflicting content-length values");
+        return;
+      }
     }
     if (!source.isPseudoHeader()) {
       hasNonPseudoHeader = true;
     }
     if (source.isPseudoHeader() && hasNonPseudoHeader) {
-      throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, "pseudo-header fields must appear before regular header fields");
+      recordViolation(Http2ErrorCode.PROTOCOL_ERROR, "pseudo-header fields must appear before regular header fields");
+      return;
     }
     Http2HeaderField field = borrowField(source);
     if (maxListBytes > 0) {
       decodedBytes += HPackContext.utf8Length(field.getName())
           + (field.getValue() == null ? 0 : HPackContext.utf8Length(field.getValue())) + 32;
       if (decodedBytes > maxListBytes) {
-        throw new Http2Exception(Http2ErrorCode.ENHANCE_YOUR_CALM, "decoded header list exceeds " + maxListBytes + " bytes");
+        recordViolation(Http2ErrorCode.ENHANCE_YOUR_CALM, "decoded header list exceeds " + maxListBytes + " bytes");
+        return;
       }
     }
     if (field.isPseudoHeader()) {
-      if (pseudoHeaders.put(field.getName(), field) != null && requiredHeaderFields.contains(field.getName())) {
-        throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, "invalid duplicate header " + field.getName());
+      Object previous = pseudoHeaders.put(field.getName(), field);
+      // RFC 9113 8.3: every request pseudo-header appears at most once. the
+      // required trio is caught by validate() either way, but a duplicated
+      // :authority is the smuggling differential this must not serve: the
+      // routing here reads the FIRST value, a front entity that trusts the
+      // last sends the same bytes to another site
+      if (previous != null && (requiredHeaderFields.contains(field.getName()) || ":authority".equals(field.getName()))) {
+        recordViolation(Http2ErrorCode.PROTOCOL_ERROR, "invalid duplicate header " + field.getName());
+        return;
       }
     }
     fields.add(field);
+  }
+
+  /** keep the first violation: it is the client's actual mistake */
+  private void recordViolation(Http2ErrorCode code, String message) {
+    if (violation == null) {
+      violation = new Http2Exception(code, message);
+    }
   }
 
   private Http2HeaderField borrowField(Http2HeaderField source) {
@@ -140,6 +184,8 @@ public class HeaderFieldList implements Iterable<Http2HeaderField> {
     hasNonPseudoHeader = false;
     poolIndex = 0;
     decodedBytes = 0;
+    violation = null;
+    contentLength = null;
   }
 
   @Override
@@ -151,10 +197,28 @@ public class HeaderFieldList implements Iterable<Http2HeaderField> {
    * perform the multi-field validation of the collection of header fields
    */
   public void validate() throws Http2Exception {
+    if (violation != null) {
+      throw violation;
+    }
     for (var fieldName : requiredHeaderFields.values()) {
       var ph = pseudoHeaders.get(fieldName);
       if (ph == null || isEmpty(((Http2HeaderField) ph).getValue())) {
         throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, "missing required header field " + fieldName);
+      }
+    }
+    // RFC 9113 8.3.1: an h2 request target is ALWAYS origin-form. an
+    // absolute-form (":path: http://host/x") or scheme-relative path is a
+    // malformed request, and the one this server routes on is not the one a
+    // front entity that re-reads the authority would forward
+    Object pathField = pseudoHeaders.get(":path");
+    if (pathField != null) {
+      String path = ((Http2HeaderField) pathField).getValue();
+      int start = 0;
+      while (start < path.length() && (path.charAt(start) == ' ' || path.charAt(start) == '\t')) {
+        start++;
+      }
+      if (start == path.length() || path.charAt(start) != '/') {
+        throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, ":path must be in origin form");
       }
     }
   }

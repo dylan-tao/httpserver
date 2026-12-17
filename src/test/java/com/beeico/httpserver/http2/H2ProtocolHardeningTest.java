@@ -166,6 +166,61 @@ public class H2ProtocolHardeningTest {
     }
   }
 
+  /**
+   * RFC 9113 8.3: every request pseudo-header appears at most once. routing on
+   * the first :authority while a front entity trusts the last is the same
+   * caching/smuggling differential the Host check above closes
+   */
+  @Test
+  public void testDuplicateAuthorityIsStreamError() throws Exception {
+    try (H2Client client = new H2Client(server.getAddress().getPort())) {
+      int stream = client.sendRawRequest(":method", "GET", ":scheme", "http", ":path", "/echo", ":authority", "127.0.0.1",
+          ":authority", "other.example.com");
+      var response = client.awaitResponse(stream);
+      Assert.assertFalse(response.goaway(), "a malformed request is scoped to its stream");
+      Assert.assertEquals(response.rstErrorCode(), Integer.valueOf(H2Client.PROTOCOL_ERROR),
+          "a duplicated :authority must reset the stream, not be served");
+    }
+  }
+
+  /**
+   * RFC 9113 8.3.1: an h2 request target is always origin-form. an
+   * absolute-form :path is a malformed request, not a path named "http:"
+   */
+  @Test
+  public void testNonOriginFormPathIsStreamError() throws Exception {
+    try (H2Client client = new H2Client(server.getAddress().getPort())) {
+      int stream = client.sendRawRequest(":method", "GET", ":scheme", "http", ":path", "http://127.0.0.1/echo", ":authority",
+          "127.0.0.1");
+      var response = client.awaitResponse(stream);
+      Assert.assertFalse(response.goaway());
+      Assert.assertEquals(response.rstErrorCode(), Integer.valueOf(H2Client.PROTOCOL_ERROR),
+          ":path must be origin-form: " + response.rstErrorCode());
+    }
+  }
+
+  /**
+   * a client-originated PUSH_PROMISE carries a header block no other branch
+   * decodes. skipping it (the old path) desynced the connection-wide HPACK
+   * dynamic table, so every LATER request on the connection was indexed
+   * against entries the client never inserted. RFC 9113 6.7 makes it a
+   * connection error, which also makes the desync moot
+   */
+  @Test
+  public void testClientPushPromiseIsConnectionError() throws Exception {
+    try (H2Client client = new H2Client(server.getAddress().getPort())) {
+      byte[] block = H2Client.encodeHeaders("x-promise", "1");
+      byte[] payload = new byte[4 + block.length];
+      payload[3] = 2; // promised stream id (server ids are even)
+      System.arraycopy(block, 0, payload, 4, block.length);
+      client.writeRawFrame(H2Client.TYPE_PUSH_PROMISE, H2Client.FLAG_END_HEADERS, 3, payload);
+      int stream = client.sendRequest("GET", "/echo", true);
+      var response = client.awaitResponse(stream);
+      Assert.assertTrue(response.goaway(), "PUSH_PROMISE must GOAWAY rather than be skipped undecoded");
+      Assert.assertEquals(client.goawayErrorCode, H2Client.PROTOCOL_ERROR);
+    }
+  }
+
   /** handler-set hop-by-hop headers (and Connection-named fields) must not reach the wire */
   @Test
   public void testHopByHopHeadersStripped() throws Exception {

@@ -378,6 +378,10 @@ public class Http2Connection {
     localSettings.set(new SettingParameter(SettingIdentifier.SETTINGS_HEADER_TABLE_SIZE, config.getHttp2HeaderTableSize()));
     localSettings
         .set(new SettingParameter(SettingIdentifier.SETTINGS_MAX_HEADER_LIST_SIZE, config.getHttp2MaxHeaderListSize()));
+    // this implementation never pushes. RFC 9113 6.9.2: ENABLE_PUSH is the
+    // sender's permission for its PEER to push, so advertising 0 is what makes
+    // a client-originated PUSH_PROMISE an unambiguous violation
+    localSettings.set(new SettingParameter(SettingIdentifier.SETTINGS_ENABLE_PUSH, 0));
 
     // enforce the stream limit from the start: previously it was only
     // assigned when the client's SETTINGS ack arrived, so a client that
@@ -399,6 +403,23 @@ public class Http2Connection {
 
   public boolean tryLock() {
     return lock.tryLock();
+  }
+
+  /**
+   * age of the oldest stream still holding a request slot, 0 when none does.
+   * the cleaner needs this to enforce maxReqTime on h2: the CONNECTION's
+   * activity clock moves with every frame, so a peer that keeps trickling
+   * PING / WINDOW_UPDATE / small DATA would otherwise keep one stalled stream -
+   * and the connection holding it - alive past the limit indefinitely
+   */
+  public long oldestStreamAgeMillis(long now) {
+    long oldest = Long.MAX_VALUE;
+    for (var stream : http2Streams.values()) {
+      if (stream.holdsRequestSlot() && stream.createdAt < oldest) {
+        oldest = stream.createdAt;
+      }
+    }
+    return oldest == Long.MAX_VALUE ? 0 : Math.max(0, now - oldest);
   }
 
   void lock() {
@@ -505,6 +526,12 @@ public class Http2Connection {
   private void completeTrailer(Http2Stream stream, boolean endStream) throws Http2Exception {
     decodedHeaderBlockScratch = BinaryCodec.concat(headerBlockFragments, decodedHeaderBlockScratch);
     hpack.decodeInto(decodedHeaderBlockScratch, rawFieldsScratch);
+    // the decoded fields are discarded (a trailer has no consumer here), but
+    // the list is per-connection scratch: a block packed with tiny fields grows
+    // its backing array to tens of thousands of slots, and clear() alone keeps
+    // that array alive for the life of the connection
+    rawFieldsScratch.clear();
+    rawFieldsScratch.trimToSize();
     headerBlockFragments.clear();
     headerBlockBytes = 0;
     pendingTrailerEndStream = false;
@@ -884,9 +911,19 @@ public class Http2Connection {
             throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR,
                 frame.getHeader().type() + " frame received during headers receive");
           }
-          // unknown or unsupported frame types (e.g. PUSH_PROMISE from a
-          // client, extension frames) must not reach the stream dispatch
-          // below: they would create a phantom stream from nothing
+          // RFC 9113 6.7: only a peer that recommended push receives a
+          // PUSH_PROMISE, and this server advertises SETTINGS_ENABLE_PUSH=0.
+          // unlike an extension frame it cannot be skipped: the frame carries a
+          // header block no other branch decodes, and the HPACK dynamic table
+          // is connection-wide - an undecoded block desyncs every later request
+          // on this connection. ending the connection is the specified response
+          // and makes the desync moot
+          if (frame.getHeader().type() == FrameType.PUSH_PROMISE) {
+            throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, "client-initiated PUSH_PROMISE is not permitted");
+          }
+          // unknown or unsupported frame types (e.g. extension frames) must not
+          // reach the stream dispatch below: they would create a phantom stream
+          // from nothing
           continue;
       }
 
@@ -919,6 +956,10 @@ public class Http2Connection {
           sendResetStream(Http2ErrorCode.REFUSED_STREAM, streamId);
           completeTrailer(null, false);
           inHeaders = false;
+          // the refused block's END_STREAM belongs to a stream that no
+          // longer exists: leaving it set hands a spurious end-of-body to
+          // the NEXT stream whose block completes via CONTINUATION
+          pendingEndStream = false;
           // the refusal PROCESSED this id: advance lastSeenStreamId so the
           // refused stream's later in-flight frames (DATA/WU the client sent
           // before seeing the RST) hit the closed-stream ignore branch below.
@@ -940,6 +981,7 @@ public class Http2Connection {
           // retry (RFC 7540 5.1.2 invites retry after REFUSED_STREAM)
           // hits the inHeaders guard and kills ALL streams with GOAWAY
           inHeaders = false;
+          pendingEndStream = false;
           // same lastSeenStreamId advance as the GOAWAY refusal above: the
           // refused stream's in-flight frames must not re-enter the creation
           // branch once the registry dips back below the limit
@@ -957,7 +999,26 @@ public class Http2Connection {
         hpack.decodeInto(headerBlock, fields);
         // streamID is not present and has to be greater than all
         // the stream IDs present
-        fields.validate();
+        try {
+          fields.validate();
+        } catch (Http2Exception e) {
+          // RFC 9113 8.3.1: a malformed request (prohibited connection
+          // field, bad pseudo-header order or duplicate, te other than
+          // trailers, a missing required pseudo-header, an oversized
+          // decoded list) is a STREAM error. the block was already decoded
+          // to its end, so the connection-wide dynamic table stays in sync
+          // and only this request dies instead of every multiplexed stream
+          logger.log(Level.DEBUG, "http2 rejecting stream " + streamId + " as malformed: " + e.getMessage());
+          sendResetStream(e.getErrorCode(), streamId);
+          headerBlockFragments.clear();
+          headerBlockBytes = 0;
+          inHeaders = false;
+          pendingEndStream = false;
+          // this id was processed: its in-flight frames must fall into the
+          // closed-stream ignore branch rather than re-enter creation
+          lastSeenStreamId = streamId;
+          continue;
+        }
         // one slot is injected later (ServerImpl adds "Host" from :authority),
         // so size for that too: otherwise a 4-field HEADERS block allocates a
         // capacity-8 table and immediately resizes to 16 on every stream
@@ -1178,10 +1239,31 @@ public class Http2Connection {
     logger.log(Level.TRACE, () -> "Sent ResetStream " + errorCode);
   }
 
-  public void sendPing() throws IOException {
-    PingFrame frame = new PingFrame();
-    writeFrame(frame.encode());
-    logger.log(Level.TRACE, () -> "Sent Ping ");
+  /**
+   * the per-server keepalive ping. Unlike every other frame write this one
+   * runs on the SINGLE shared h2-keepalive-ping timer thread and must never
+   * queue behind a writer: a peer that grants a large window and then stops
+   * reading leaves a handler thread parked inside {@code outputStream.write}
+   * WITH the connection lock held, and blocking here would stop keepalive
+   * detection for every other h2 connection this server owns (the same reason
+   * the idle cleaner uses tryLock). a skipped round costs nothing: the stalled
+   * connection's activity clock goes stale and the cleaner reaps it
+   * @return true if the ping went out, false if the write lock was contended
+   */
+  public boolean sendKeepalivePing() throws IOException {
+    if (!lock.tryLock()) {
+      logger.log(Level.TRACE, "keepalive ping skipped, connection write lock is held");
+      return false;
+    }
+    try {
+      PingFrame frame = new PingFrame();
+      outputStream.write(frame.encode());
+      outputStream.flush();
+    } finally {
+      unlock();
+    }
+    logger.log(Level.TRACE, "Sent Ping ");
+    return true;
   }
 
   private void sendPingAck(PingFrame ping) throws IOException {
