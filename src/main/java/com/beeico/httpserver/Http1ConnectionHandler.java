@@ -273,7 +273,7 @@ class Http1ConnectionHandler implements Runnable {
       }
       // protocol-specific TCP_NODELAY (see ServerConfig.http2NoDelay)
       connection.getSocket().setTcpNoDelay(server.config().getHttp2NoDelay());
-      ServerImpl.Http2ConnectionHandler exchange = server.newHttp2Handler(connection);
+      Http2ConnectionHandler exchange = server.newHttp2Handler(connection);
       // clear the upgrade-window marker: the h2 connection is now
       // registered, and its busy state is tracked by
       // requestsInProgress (the cleaner's h2 branch). leaving

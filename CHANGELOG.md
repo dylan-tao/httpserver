@@ -221,7 +221,13 @@ strict proxy in front of it read the same bytes as two different messages:
   write path (384 -> ~1200 rps for 1MB responses).
 
 ### Internal
-- Structural diet: ServerImpl 1662 -> 1113 lines. Dispatcher,
+- Structural diet: ServerImpl 1662 -> 1113 -> 877 lines and ExchangeImpl
+  884 -> 772. `Http2ConnectionHandler` (the whole h2 connection loop plus
+  stream dispatch, previously a nested class of ServerImpl) and
+  `Http1ResponseHead` (status-line / digit-string caches, ISO-8859-1 encoding
+  and the response-splitting validation pass) are now separate classes; the h2
+  exchange reads the shared caches from `Http1ResponseHead` instead of reaching
+  into the h1 exchange. Dispatcher,
   Http1ConnectionHandler, ConnectionCleanerTask, and the stats/debug
   handlers are now separate classes; HttpConnection's volatile
   lifecycle state is written only through named methods

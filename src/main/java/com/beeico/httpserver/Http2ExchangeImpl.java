@@ -182,7 +182,7 @@ class Http2ExchangeImpl implements HttpsExchange {
       throw new IOException("headers already sent");
     }
     if (rCode >= 100 && rCode < 200) {
-      response.setNormalized(":status", ExchangeImpl.statusCodeString(rCode));
+      response.setNormalized(":status", Http1ResponseHead.statusCodeString(rCode));
       stream.writeInterimResponseHeaders();
       return;
     }
@@ -201,11 +201,11 @@ class Http2ExchangeImpl implements HttpsExchange {
       response.removeNormalized("Transfer-encoding");
     }
     if (responseDescriptor.bodyMode() == BodyMode.FIXED_LENGTH && !responseDescriptor.suppressesContentLength()) {
-      response.setNormalized("Content-length", ExchangeImpl.contentLengthString(responseLength));
+      response.setNormalized("Content-length", Http1ResponseHead.contentLengthString(responseLength));
     }
     // 0: no body, no chunked encoding in h2; -1: no data will be sent,
     // END_STREAM is set via closeStream below
-    response.setNormalized(":status", ExchangeImpl.statusCodeString(rCode));
+    response.setNormalized(":status", Http1ResponseHead.statusCodeString(rCode));
     // h1/h2 parity: h1 sends Date for every non-1xx response (RFC 9110
     // 6.5.1 SHOULD) and skips informational ones - match that here.
     // HPACK has 'date' in its static table so encoding is cheap

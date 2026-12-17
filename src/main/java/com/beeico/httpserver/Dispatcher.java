@@ -243,7 +243,7 @@ class Dispatcher implements Runnable {
           if (c.getInputStream() instanceof NoSyncBufferedInputStream nis) {
             nis.growBuffer();
           }
-          ServerImpl.Http2ConnectionHandler t = server.newHttp2Handler(c);
+          Http2ConnectionHandler t = server.newHttp2Handler(c);
           t.run();
         } else {
           Http1ConnectionHandler t = new Http1ConnectionHandler(server, c);

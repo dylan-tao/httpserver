@@ -33,8 +33,6 @@ import java.lang.System.Logger.Level;
 import java.net.InetSocketAddress;
 import java.net.StandardSocketOptions;
 import java.nio.ByteBuffer;
-import java.nio.charset.Charset;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -502,7 +500,7 @@ class ExchangeImpl implements HttpsExchange {
         // next to our Content-length is a CL/TE conflict
         rspHdrs.removeNormalized("Transfer-encoding");
         if (!noContentLengthHeader) {
-          rspHdrs.setNormalized("Content-length", contentLengthString(contentLen));
+          rspHdrs.setNormalized("Content-length", Http1ResponseHead.contentLengthString(contentLen));
         }
         // the sendfile attribute swaps the body stream for a
         // library-managed file transfer (kernel zero-copy on plain h1)
@@ -544,7 +542,7 @@ class ExchangeImpl implements HttpsExchange {
       rspHdrs.removeNormalized("Transfer-encoding");
     }
 
-    writeHeaders(statusLineBytes(rCode), rspHdrs, ros);
+    writeHeaders(Http1ResponseHead.statusLineBytes(rCode), rspHdrs, ros);
     sentHeaders = !informational;
     if (logger.isLoggable(Level.TRACE)) {
       logger.log(Level.TRACE,
@@ -559,85 +557,6 @@ class ExchangeImpl implements HttpsExchange {
     getServerImpl().logReply(rCode, req.requestLine(), null);
   }
 
-  static final Charset ISO_CHARSET = StandardCharsets.ISO_8859_1;
-
-  /**
-   * digit strings for the common small content lengths: the
-   * Content-Length header was the last per-response String allocation on
-   * the hot path (Long.toString). shared immutable Strings are safe in
-   * the headers map; lengths beyond the table (large bodies) fall back
-   * to Long.toString, where one small String is noise next to the body
-   */
-  private static final String[] SMALL_LENGTHS = new String[1024];
-  static {
-    for (int i = 0; i < SMALL_LENGTHS.length; i++) {
-      SMALL_LENGTHS[i] = Integer.toString(i);
-    }
-  }
-
-  static String contentLengthString(long len) {
-    return len >= 0 && len < SMALL_LENGTHS.length ? SMALL_LENGTHS[(int) len] : Long.toString(len);
-  }
-
-  private static final String[] STATUS_CODES = new String[600];
-  static {
-    for (int i = 0; i < STATUS_CODES.length; i++) {
-      STATUS_CODES[i] = Integer.toString(i);
-    }
-  }
-
-  static String statusCodeString(int code) {
-    return code >= 0 && code < STATUS_CODES.length ? STATUS_CODES[code] : Integer.toString(code);
-  }
-
-  private static final byte[] STATUS_101 = "HTTP/1.1 101 Switching Protocols\r\n".getBytes(ISO_CHARSET);
-
-  /**
-   * status lines are immutable per code: cache the encoded bytes instead of
-   * rebuilding the String (and re-encoding it) on every response. a plain
-   * array indexed by code, not a ConcurrentHashMap: the map boxed the int
-   * key on every response (all real codes are above the Integer cache
-   * range), and codes are dense in [100, 599]. the racy store is benign:
-   * both racers encode the same immutable value. the release store +
-   * acquire load pair is REQUIRED for safe publication: a plain array
-   * store has no happens-before edge, so under a weak memory model a
-   * reader could observe the non-null reference while the array ELEMENTS
-   * still read as zero - a corrupted status line on the wire
-   */
-  private static final byte[][] STATUS_LINES = new byte[600][];
-
-  private static final java.lang.invoke.VarHandle STATUS_LINES_HANDLE =
-      java.lang.invoke.MethodHandles.arrayElementVarHandle(byte[][].class);
-
-  private static byte[] statusLineBytes(int code) {
-    if (code == 101) {
-      return STATUS_101;
-    }
-    if (code < 100 || code >= STATUS_LINES.length) {
-      // out of range (sendResponseHeaders validates >= 100, but a
-      // custom exchange could bypass): fall back to per-call encoding
-      return ("HTTP/1.1 " + code + HttpStatus.msg(code) + "\r\n").getBytes(ISO_CHARSET);
-    }
-    byte[] line = (byte[]) STATUS_LINES_HANDLE.getAcquire(STATUS_LINES, code);
-    if (line == null) {
-      line = ("HTTP/1.1 " + code + HttpStatus.msg(code) + "\r\n").getBytes(ISO_CHARSET);
-      STATUS_LINES_HANDLE.setRelease(STATUS_LINES, code, line);
-    }
-    return line;
-  }
-
-  /**
-   * encode a String as ISO-8859-1 directly into the target buffer (zero
-   * allocation; unmappable chars become '?' exactly like the charset)
-   */
-  private static int writeAscii(String s, byte[] buffer, int pos) {
-    for (int i = 0; i < s.length(); i++) {
-      char c = s.charAt(i);
-      buffer[pos++] = (byte) (c > 0xFF ? '?' : c);
-    }
-    return pos;
-  }
-
   void writeHeaders(byte[] statusLine, HeaderMap map, OutputStream os) throws IOException {
     // assemble the status line and the whole head into ONE buffer and
     // write it once: the old per-header 4-write pattern cost ~18 virtual
@@ -645,7 +564,7 @@ class ExchangeImpl implements HttpsExchange {
     // one byte per char, so the char counts size the buffer exactly.
     // including the status line here gives all-or-nothing semantics: a
     // validation failure leaves nothing on the wire
-    int total = getTotal(statusLine, map);
+    int total = Http1ResponseHead.headSize(statusLine, map);
     // per-connection scratch: the h1 response head is written on the
     // connection's single VT, so the assembly buffer is reused across
     // responses (this was a per-response allocation)
@@ -661,7 +580,7 @@ class ExchangeImpl implements HttpsExchange {
     System.arraycopy(statusLine, 0, buf, pos, statusLine.length);
     pos += statusLine.length;
     // raw slot scan of the parallel arrays: no entrySet wrappers and no
-    // lambda captures. values were validated by getTotal's pass
+    // lambda captures. values were validated by Http1ResponseHead.headSize's pass
     for (int slot = map.nextEntry(0); slot >= 0; slot = map.nextEntry(slot + 1)) {
       String key = map.keyAt(slot);
       Object raw = map.rawValueAt(slot);
@@ -693,7 +612,7 @@ class ExchangeImpl implements HttpsExchange {
       pos += encodedName.length;
     } else {
       int nameStart = pos;
-      pos = writeAscii(key, head, pos);
+      pos = Http1ResponseHead.writeAscii(key, head, pos);
       connection.cacheHeaderNameBytes(key, head, nameStart, pos - nameStart);
     }
     head[pos++] = ':';
@@ -703,42 +622,11 @@ class ExchangeImpl implements HttpsExchange {
       System.arraycopy(dateBytes, 0, head, pos, dateBytes.length);
       pos += dateBytes.length;
     } else {
-      pos = writeAscii(val, head, pos);
+      pos = Http1ResponseHead.writeAscii(val, head, pos);
     }
     head[pos++] = '\r';
     head[pos++] = '\n';
     return pos;
-  }
-
-  private static int getTotal(byte[] statusLine, HeaderMap map) throws IOException {
-    int total = statusLine.length + 2; // trailing CRLF
-    // raw slot scan: validation and sizing share ONE pass
-    for (int slot = map.nextEntry(0); slot >= 0; slot = map.nextEntry(slot + 1)) {
-      String key = map.keyAt(slot);
-      Object raw = map.rawValueAt(slot);
-      if (raw instanceof String single) {
-        total += checkedLineLen(key, single);
-      } else if (raw instanceof List<?> list) {
-        for (int li = 0; li < list.size(); li++) {
-          total += checkedLineLen(key, (String) list.get(li));
-        }
-      } else {
-        throw new IOException("illegal response header value for " + key);
-      }
-    }
-    return total;
-  }
-
-  /**
-   * validated "Key: value CRLF" line length: a null or a CR/LF in a
-   * response header value would split the response (response
-   * splitting); refuse rather than write it through
-   */
-  private static int checkedLineLen(String key, String val) throws IOException {
-    if (val == null || val.indexOf('\r') >= 0 || val.indexOf('\n') >= 0) {
-      throw new IOException("illegal response header value for " + key);
-    }
-    return key.length() + 2 + val.length() + 2;
   }
 
   @Override
