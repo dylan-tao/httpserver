@@ -264,6 +264,10 @@ strict proxy in front of it read the same bytes as two different messages:
   every one that uses record patterns or flexible constructor bodies. The
   plugin now pins `targetJdk` 25 and every source is analyzed (measured: four
   files unparseable at level 21, zero at 25).
+- `H2Client.awaitResponse` bounds its socket read by the caller's own timeout
+  instead of the connection's fixed 10s: a test asking for 30s was cut off after
+  10s of silence and reported a merely slow response as a stall (the wall-clock
+  deadline it also checks could never win the race).
 
 ## [2.0.0] - frozen (historical)
 

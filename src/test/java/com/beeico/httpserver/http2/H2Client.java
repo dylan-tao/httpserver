@@ -63,6 +63,13 @@ class H2Client implements AutoCloseable {
 
   private static final String PREFACE = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
 
+  /**
+   * the socket read timeout the connection starts and ends with: a helper that
+   * carries its own wall-clock budget overwrites it per read (a pinned 10s would
+   * silently cut a 30s wait short) and restores this on the way out
+   */
+  private static final int DEFAULT_SO_TIMEOUT = 10_000;
+
   private final Socket socket;
 
   private final OutputStream out;
@@ -98,7 +105,7 @@ class H2Client implements AutoCloseable {
 
   H2Client(int port) throws IOException {
     socket = new Socket("127.0.0.1", port);
-    socket.setSoTimeout(10_000);
+    socket.setSoTimeout(DEFAULT_SO_TIMEOUT);
     socket.setTcpNoDelay(true);
     out = socket.getOutputStream();
     in = new DataInputStream(socket.getInputStream());
@@ -143,15 +150,6 @@ class H2Client implements AutoCloseable {
   }
 
   /**
-   * Read frames until the response for {@code streamId} completes (END_STREAM
-   * or RST_STREAM). SETTINGS / PING are answered, WINDOW_UPDATE is skipped.
-   * Frames for other streams are held back locally and re-queued on exit -
-   * putting them straight back into {@code pending} would make readFrame()
-   * re-poll them forever. The deadline is wall-clock: the server's 1s idle
-   * pings keep resetting the socket read timeout, so a socket timeout alone
-   * would never fire.
-   */
-  /**
    * answer the server's 1s idle keepalives: a non-ACK SETTINGS gets an
    * ACK, a non-ACK PING gets a PONG with the same payload
    */
@@ -195,6 +193,18 @@ class H2Client implements AutoCloseable {
     b[off + 3] = (byte) value;
   }
 
+  /**
+   * Read frames until the response for {@code streamId} completes (END_STREAM
+   * or RST_STREAM). SETTINGS / PING are answered, WINDOW_UPDATE is held back.
+   * Frames for other streams are held back locally and re-queued on exit -
+   * putting them straight back into {@code pending} would make readFrame()
+   * re-poll them forever. {@code timeoutMillis} bounds the wait on two clocks:
+   * the wall-clock check in the loop (the server's 1s idle pings keep resetting
+   * the socket, so a socket timeout alone would never fire) and the read
+   * timeout itself, re-derived from the remaining budget - the connection's
+   * default 10s would end a 30s wait after 10s of silence and report a merely
+   * slow response as a stall.
+   */
   Response awaitResponse(int streamId, long timeoutMillis) throws IOException {
     long deadline = System.currentTimeMillis() + timeoutMillis;
     ByteArrayOutputStream headers = new ByteArrayOutputStream();
@@ -208,6 +218,7 @@ class H2Client implements AutoCloseable {
         }
         Frame f;
         try {
+          socket.setSoTimeout((int) Math.max(1, deadline - System.currentTimeMillis()));
           f = readFrame();
         } catch (SocketTimeoutException e) {
           throw new IOException("timed out waiting for response on stream " + streamId + " (goaway=" + goawayReceived + ")", e);
@@ -269,6 +280,7 @@ class H2Client implements AutoCloseable {
         }
       }
     } finally {
+      socket.setSoTimeout(DEFAULT_SO_TIMEOUT);
       requeueHeldBack(heldBack);
     }
   }
