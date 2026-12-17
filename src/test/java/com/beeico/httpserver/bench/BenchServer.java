@@ -28,7 +28,10 @@ public class BenchServer {
           out.write(chunk); // 160 * 64KB = 10MB
       }
     }
-    HttpServer server = com.beeico.httpserver.TestServers.create(new InetSocketAddress("127.0.0.1", port), 1024);
+    // createH2c, not create: the class advertises "(h1 + h2)" and the cleartext-h2
+    // gate is read from the server's own config, so a plain server here answers the
+    // h2c preface with 505 and the h2 paths never get exercised
+    HttpServer server = com.beeico.httpserver.TestServers.createH2c(new InetSocketAddress("127.0.0.1", port), 1024);
     byte[] helloBody = new byte[128];
     Arrays.fill(helloBody, (byte) 'h');
     server.createPreRendered("/hello", com.beeico.httpserver.api.PreRendered.of(200,
