@@ -1,13 +1,17 @@
 package com.beeico.httpserver.api;
 
+import java.util.Properties;
+
 /**
- * Process-wide immutable settings derived from system properties.
- * <p>Values are snapshotted when this class is initialized; changing a system
- * property afterwards has no effect. Every server instance in the same JVM
- * shares this snapshot. To isolate tuning between deployments, run separate
- * JVMs with their own {@code -Dcom.beeico.httpserver.*} properties.</p>
+ * Immutable server settings. {@link #defaults()} snapshots the process-wide
+ * system properties; {@link #from(Properties)} builds an independent snapshot
+ * with overrides, so each server can be tuned separately via {@code ServerBuilder.config(...)}.
+ * Helpers without a server context (WebSocket, h2 frame codec, multipart parser)
+ * continue to read {@link #defaults()}.
  */
 public final class ServerConfig {
+
+  private static final String PREFIX = "com.beeico.httpserver";
 
   private static final int DEFAULT_IDLE_TIMER_SCHEDULE_MILLIS = 10000;
 
@@ -144,58 +148,101 @@ public final class ServerConfig {
     return value > 0 ? value : fallback;
   }
 
+  private static Properties systemProperties() {
+    Properties snapshot = new Properties();
+    synchronized (System.getProperties()) {
+      snapshot.putAll(System.getProperties());
+    }
+    return snapshot;
+  }
+
+  private static long longProp(Properties props, String key, long fallback) {
+    String value = props.getProperty(PREFIX + "." + key);
+    return value == null ? fallback : Long.parseLong(value);
+  }
+
+  private static int intProp(Properties props, String key, int fallback) {
+    String value = props.getProperty(PREFIX + "." + key);
+    return value == null ? fallback : Integer.parseInt(value);
+  }
+
+  private static boolean boolProp(Properties props, String key) {
+    return boolProp(props, key, false);
+  }
+
+  private static boolean boolProp(Properties props, String key, boolean fallback) {
+    String value = props.getProperty(PREFIX + "." + key);
+    return value == null ? fallback : Boolean.parseBoolean(value);
+  }
+
   private ServerConfig() {
-    final String pkg = "com.beeico.httpserver";
-    idleIntervalMillis = positiveOrDefault(Long.getLong(pkg + ".idleInterval", DEFAULT_IDLE_INTERVAL_IN_SECS) * 1000,
+    this(systemProperties());
+  }
+
+  private ServerConfig(Properties props) {
+    idleIntervalMillis = positiveOrDefault(longProp(props, "idleInterval", DEFAULT_IDLE_INTERVAL_IN_SECS) * 1000,
         DEFAULT_IDLE_INTERVAL_IN_SECS * 1000);
-    idleTimerScheduleMillis = positiveOrDefault(Long.getLong(pkg + ".clockTick", DEFAULT_IDLE_TIMER_SCHEDULE_MILLIS),
-        DEFAULT_IDLE_TIMER_SCHEDULE_MILLIS);
-    maxConnections = Integer.getInteger(pkg + ".maxConnections", DEFAULT_MAX_CONNECTIONS);
-    maxIdleConnections = Integer.getInteger(pkg + ".maxIdleConnections", DEFAULT_MAX_IDLE_CONNECTIONS);
-    drainAmount = Math.max(Long.getLong(pkg + ".drainAmount", DEFAULT_DRAIN_AMOUNT), 0);
-    maxReqHeaders =
-        positiveOrDefault(Integer.getInteger(pkg + ".maxReqHeaders", DEFAULT_MAX_REQ_HEADERS), DEFAULT_MAX_REQ_HEADERS);
-    maxReqHeaderSize = Math.max(Integer.getInteger(pkg + ".maxReqHeaderSize", DEFAULT_MAX_REQ_HEADER_SIZE), 0);
-    maxRequestBodySize = Long.getLong(pkg + ".maxRequestBodySize", DEFAULT_MAX_REQUEST_BODY_SIZE);
-    long maxReqTimeSecs = Long.getLong(pkg + ".maxReqTime", DEFAULT_MAX_REQ_TIME_SECS);
+    idleTimerScheduleMillis =
+        positiveOrDefault(longProp(props, "clockTick", DEFAULT_IDLE_TIMER_SCHEDULE_MILLIS), DEFAULT_IDLE_TIMER_SCHEDULE_MILLIS);
+    maxConnections = intProp(props, "maxConnections", DEFAULT_MAX_CONNECTIONS);
+    maxIdleConnections = intProp(props, "maxIdleConnections", DEFAULT_MAX_IDLE_CONNECTIONS);
+    drainAmount = Math.max(longProp(props, "drainAmount", DEFAULT_DRAIN_AMOUNT), 0);
+    maxReqHeaders = positiveOrDefault(intProp(props, "maxReqHeaders", DEFAULT_MAX_REQ_HEADERS), DEFAULT_MAX_REQ_HEADERS);
+    maxReqHeaderSize = Math.max(intProp(props, "maxReqHeaderSize", DEFAULT_MAX_REQ_HEADER_SIZE), 0);
+    maxRequestBodySize = longProp(props, "maxRequestBodySize", DEFAULT_MAX_REQUEST_BODY_SIZE);
+    long maxReqTimeSecs = longProp(props, "maxReqTime", DEFAULT_MAX_REQ_TIME_SECS);
     maxReqTimeMillis = maxReqTimeSecs < 0 ? -1 : Math.min(maxReqTimeSecs, Long.MAX_VALUE / 1000) * 1000;
-    noDelay = Boolean.parseBoolean(System.getProperty(pkg + ".nodelay", "true"));
-    http2NoDelay = Boolean.parseBoolean(System.getProperty(pkg + ".http2Nodelay", "false"));
-    virtualThreads = Boolean.parseBoolean(System.getProperty(pkg + ".virtualThreads", "true"));
-    http2PlatformReader = Boolean.getBoolean(pkg + ".http2PlatformReader");
-    bufferSize = Math.max(Integer.getInteger(pkg + ".bufferSize", 16384), 512);
-    maxBufferedWebSocketBytes = Integer.getInteger(pkg + ".maxBufferedWebSocketBytes", 16 * 1024 * 1024);
-    http2OverSSL = Boolean.getBoolean(pkg + ".http2OverSSL");
-    http2OverNonSSL = Boolean.getBoolean(pkg + ".http2OverNonSSL");
+    noDelay = boolProp(props, "nodelay", true);
+    http2NoDelay = boolProp(props, "http2Nodelay", false);
+    virtualThreads = boolProp(props, "virtualThreads", true);
+    http2PlatformReader = boolProp(props, "http2PlatformReader");
+    bufferSize = Math.max(intProp(props, "bufferSize", 16384), 512);
+    maxBufferedWebSocketBytes = intProp(props, "maxBufferedWebSocketBytes", 16 * 1024 * 1024);
+    http2OverSSL = boolProp(props, "http2OverSSL");
+    http2OverNonSSL = boolProp(props, "http2OverNonSSL");
     http2MaxFrameSize =
-        Math.min(Math.max(Integer.getInteger(pkg + ".http2MaxFrameSize", DEFAULT_HTTP2_MAX_FRAME_SIZE), 16384), 16_777_215);
-    http2InitialWindowSize = Math.min(
-        Math.max(Integer.getInteger(pkg + ".http2InitialWindowSize", DEFAULT_HTTP2_INITIAL_WINDOW_SIZE), 0), Integer.MAX_VALUE);
+        Math.min(Math.max(intProp(props, "http2MaxFrameSize", DEFAULT_HTTP2_MAX_FRAME_SIZE), 16384), 16_777_215);
+    http2InitialWindowSize =
+        Math.min(Math.max(intProp(props, "http2InitialWindowSize", DEFAULT_HTTP2_INITIAL_WINDOW_SIZE), 0), Integer.MAX_VALUE);
     http2ConnectionWindowSize =
-        Math.max(Integer.getInteger(pkg + ".http2ConnectionWindowSize", DEFAULT_HTTP2_CONNECTION_WINDOW_SIZE), 65535);
-    http2MaxConcurrentStreams =
-        Math.max(Integer.getInteger(pkg + ".http2MaxConcurrentStreams", DEFAULT_HTTP2_MAX_CONCURRENT_STREAMS), -1);
-    http2DisableFlushDelay = Boolean.getBoolean(pkg + ".http2DisableFlushDelay");
-    http2AutoTuneMaxWindow =
-        Math.max(Integer.getInteger(pkg + ".http2AutoTuneMaxWindow", DEFAULT_HTTP2_AUTO_TUNE_MAX_WINDOW), 0);
-    http2PingIntervalMillis = Long.getLong(pkg + ".http2PingIntervalMillis", DEFAULT_HTTP2_PING_INTERVAL_MILLIS);
-    http2MaxHeaderBlockSize =
-        positiveOrDefault(Integer.getInteger(pkg + ".http2MaxHeaderBlockSize", DEFAULT_HTTP2_MAX_HEADER_BLOCK_SIZE),
-            DEFAULT_HTTP2_MAX_HEADER_BLOCK_SIZE);
-    http2HeaderTableSize = Math.max(Integer.getInteger(pkg + ".http2HeaderTableSize", DEFAULT_HTTP2_HEADER_TABLE_SIZE), 0);
-    http2MaxHeaderListSize =
-        Math.max(Integer.getInteger(pkg + ".http2MaxHeaderListSize", DEFAULT_HTTP2_MAX_HEADER_LIST_SIZE), 0);
-    maxReqLineSize =
-        positiveOrDefault(Integer.getInteger(pkg + ".maxReqLineSize", DEFAULT_MAX_REQ_LINE_SIZE), DEFAULT_MAX_REQ_LINE_SIZE);
-    maxWebSocketFrameSize = positiveOrDefault(Integer.getInteger(pkg + ".maxWebSocketFrameSize", DEFAULT_MAX_WS_FRAME_SIZE),
-        DEFAULT_MAX_WS_FRAME_SIZE);
-    maxWebSocketMessageSize = positiveOrDefault(
-        Integer.getInteger(pkg + ".maxWebSocketMessageSize", DEFAULT_MAX_WS_MESSAGE_SIZE), DEFAULT_MAX_WS_MESSAGE_SIZE);
+        Math.max(intProp(props, "http2ConnectionWindowSize", DEFAULT_HTTP2_CONNECTION_WINDOW_SIZE), 65535);
+    http2MaxConcurrentStreams = Math.max(intProp(props, "http2MaxConcurrentStreams", DEFAULT_HTTP2_MAX_CONCURRENT_STREAMS), -1);
+    http2DisableFlushDelay = boolProp(props, "http2DisableFlushDelay");
+    http2AutoTuneMaxWindow = Math.max(intProp(props, "http2AutoTuneMaxWindow", DEFAULT_HTTP2_AUTO_TUNE_MAX_WINDOW), 0);
+    http2PingIntervalMillis = longProp(props, "http2PingIntervalMillis", DEFAULT_HTTP2_PING_INTERVAL_MILLIS);
+    http2MaxHeaderBlockSize = positiveOrDefault(intProp(props, "http2MaxHeaderBlockSize", DEFAULT_HTTP2_MAX_HEADER_BLOCK_SIZE),
+        DEFAULT_HTTP2_MAX_HEADER_BLOCK_SIZE);
+    http2HeaderTableSize = Math.max(intProp(props, "http2HeaderTableSize", DEFAULT_HTTP2_HEADER_TABLE_SIZE), 0);
+    http2MaxHeaderListSize = Math.max(intProp(props, "http2MaxHeaderListSize", DEFAULT_HTTP2_MAX_HEADER_LIST_SIZE), 0);
+    maxReqLineSize = positiveOrDefault(intProp(props, "maxReqLineSize", DEFAULT_MAX_REQ_LINE_SIZE), DEFAULT_MAX_REQ_LINE_SIZE);
+    maxWebSocketFrameSize =
+        positiveOrDefault(intProp(props, "maxWebSocketFrameSize", DEFAULT_MAX_WS_FRAME_SIZE), DEFAULT_MAX_WS_FRAME_SIZE);
+    maxWebSocketMessageSize =
+        positiveOrDefault(intProp(props, "maxWebSocketMessageSize", DEFAULT_MAX_WS_MESSAGE_SIZE), DEFAULT_MAX_WS_MESSAGE_SIZE);
     sslHandshakeTimeoutMillis =
-        positiveOrDefault(Long.getLong(pkg + ".sslHandshakeTimeout", DEFAULT_SSL_HANDSHAKE_TIMEOUT_SECS) * 1000,
+        positiveOrDefault(longProp(props, "sslHandshakeTimeout", DEFAULT_SSL_HANDSHAKE_TIMEOUT_SECS) * 1000,
             DEFAULT_SSL_HANDSHAKE_TIMEOUT_SECS * 1000);
-    poolRequestHeaders =
-        Boolean.parseBoolean(System.getProperty(pkg + ".poolRequestHeaders", Boolean.toString(DEFAULT_POOL_REQUEST_HEADERS)));
+    poolRequestHeaders = boolProp(props, "poolRequestHeaders", DEFAULT_POOL_REQUEST_HEADERS);
+  }
+
+  /** Returns the process-wide snapshot used when no per-server config is supplied. */
+  public static ServerConfig defaults() {
+    return DEFAULT;
+  }
+
+  /**
+   * Builds an independent snapshot from the current system properties with
+   * the supplied overrides. Keys may be simple names ({@code bufferSize}) or
+   * fully qualified ({@code com.beeico.httpserver.bufferSize}).
+   */
+  public static ServerConfig from(Properties overrides) {
+    Properties merged = systemProperties();
+    if (overrides != null) {
+      for (String name : overrides.stringPropertyNames()) {
+        merged.setProperty(name.startsWith(PREFIX + ".") ? name : PREFIX + "." + name, overrides.getProperty(name));
+      }
+    }
+    return new ServerConfig(merged);
   }
 
   /** Returns the process-wide {@code com.beeico.httpserver.idleInterval} value. */
@@ -379,5 +426,71 @@ public final class ServerConfig {
   public static boolean poolRequestHeaders() {
     return DEFAULT.poolRequestHeaders;
   }
+
+  // Per-instance view used by ServerBuilder.config(...). The static getters
+  // above remain the process-wide default and are kept for compatibility.
+  public long getIdleIntervalMillis() { return idleIntervalMillis; }
+
+  public long getIdleTimerScheduleMillis() { return idleTimerScheduleMillis; }
+
+  public long getDrainAmount() { return drainAmount; }
+
+  public int getMaxConnections() { return maxConnections; }
+
+  public int getMaxIdleConnections() { return maxIdleConnections; }
+
+  public int getMaxReqHeaders() { return maxReqHeaders; }
+
+  public int getMaxReqHeaderSize() { return maxReqHeaderSize; }
+
+  public long getMaxRequestBodySize() { return maxRequestBodySize; }
+
+  public long getMaxReqTimeMillis() { return maxReqTimeMillis; }
+
+  public boolean getNoDelay() { return noDelay; }
+
+  public boolean getHttp2NoDelay() { return http2NoDelay; }
+
+  public boolean getVirtualThreads() { return virtualThreads; }
+
+  public boolean getHttp2PlatformReader() { return http2PlatformReader; }
+
+  public int getBufferSize() { return bufferSize; }
+
+  public int getMaxBufferedWebSocketBytes() { return maxBufferedWebSocketBytes; }
+
+  public boolean getHttp2OverSSL() { return http2OverSSL; }
+
+  public boolean getHttp2OverNonSSL() { return http2OverNonSSL; }
+
+  public int getHttp2MaxFrameSize() { return http2MaxFrameSize; }
+
+  public int getHttp2InitialWindowSize() { return http2InitialWindowSize; }
+
+  public int getHttp2ConnectionWindowSize() { return http2ConnectionWindowSize; }
+
+  public int getHttp2MaxConcurrentStreams() { return http2MaxConcurrentStreams; }
+
+  public boolean getHttp2DisableFlushDelay() { return http2DisableFlushDelay; }
+
+  public int getHttp2AutoTuneMaxWindow() { return http2AutoTuneMaxWindow; }
+
+  public int getHttp2MaxHeaderBlockSize() { return http2MaxHeaderBlockSize; }
+
+  public int getHttp2HeaderTableSize() { return http2HeaderTableSize; }
+
+  public int getHttp2MaxHeaderListSize() { return http2MaxHeaderListSize; }
+
+  public long getHttp2PingIntervalMillis() { return http2PingIntervalMillis; }
+
+  public int getMaxReqLineSize() { return maxReqLineSize; }
+
+  public int getMaxWebSocketFrameSize() { return maxWebSocketFrameSize; }
+
+  public int getMaxWebSocketMessageSize() { return maxWebSocketMessageSize; }
+
+  public long getSslHandshakeTimeoutMillis() { return sslHandshakeTimeoutMillis; }
+
+  public boolean getPoolRequestHeaders() { return poolRequestHeaders; }
 
 }

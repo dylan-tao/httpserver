@@ -69,11 +69,18 @@ class Request {
    */
   private final String protocol;
 
+  private final ServerConfig config;
+
   Request(InputStream rawInputStream, OutputStream rawout) throws IOException {
-    this(rawInputStream, rawout, new ParseBuffers());
+    this(rawInputStream, rawout, new ParseBuffers(), ServerConfig.defaults());
   }
 
   Request(InputStream rawInputStream, OutputStream rawout, ParseBuffers buffers) throws IOException {
+    this(rawInputStream, rawout, buffers, ServerConfig.defaults());
+  }
+
+  Request(InputStream rawInputStream, OutputStream rawout, ParseBuffers buffers, ServerConfig config) throws IOException {
+    this.config = config;
     // the bulk line reader needs the internal buffer access; production
     // always passes the connection's NoSyncBufferedInputStream, other
     // callers (unit tests) get wrapped
@@ -86,7 +93,7 @@ class Request {
     // nginx-style boundary: the request line is charged to the header block
     // budget, but an over-long request line is a 414, not a 431. readLine's
     // own 64KB cap already produces 414; this catches the 8KB..64KB range
-    int headerBudget = ServerConfig.maxReqHeaderSize();
+    int headerBudget = config.getMaxReqHeaderSize();
     if (headerBudget > 0 && requestLine.length() + 2L > headerBudget) {
       throw new RequestLineTooLongException("request line too long (limit " + headerBudget + " bytes)");
     }
@@ -257,7 +264,7 @@ class Request {
     while (true) {
       int len;
       try {
-        len = is.readLine(ServerConfig.maxReqLineSize());
+        len = is.readLine(config.getMaxReqLineSize());
       } catch (RequestLineTooLongException e) {
         throw e;
       } catch (IOException e) {
@@ -337,7 +344,7 @@ class Request {
    */
   private static final int HEADER_BLOCK_GROW_THRESHOLD = 2048;
 
-  /** header block exceeds ServerConfig.maxReqHeaderSize(): reply 431 */
+  /** header block exceeds config.getMaxReqHeaderSize(): reply 431 */
   static final class HeaderTooLargeException extends IOException {
 
     private static final long serialVersionUID = 1L;
@@ -348,7 +355,7 @@ class Request {
 
   }
 
-  /** request line exceeds ServerConfig.maxReqLineSize(): reply 414 */
+  /** request line exceeds config.getMaxReqLineSize(): reply 414 */
   static final class RequestLineTooLongException extends IOException {
 
     private static final long serialVersionUID = 1L;
@@ -539,7 +546,7 @@ class Request {
       return new HeaderMap(buffers.headerTableCapacityHint);
     }
     HeaderMap next = null;
-    if (ServerConfig.poolRequestHeaders() && buffers.pooledHeaderTable != null) {
+    if (config.getPoolRequestHeaders() && buffers.pooledHeaderTable != null) {
       next = buffers.pooledHeaderTable;
       buffers.pooledHeaderTable = null;
     }
@@ -550,7 +557,7 @@ class Request {
 
   /** opt-in: an exchange that promises not to retain its request headers can return the table here */
   void recycleRequestHeaders(HeaderMap map) {
-    if (!ServerConfig.poolRequestHeaders() || map == null || map.size() > HEADER_TABLE_RETAIN_LIMIT) {
+    if (!config.getPoolRequestHeaders() || map == null || map.size() > HEADER_TABLE_RETAIN_LIMIT) {
       return;
     }
     map.clear();
@@ -576,7 +583,7 @@ class Request {
     key.reset();
     value.reset();
     int headerCount = 0;
-    int limit = ServerConfig.maxReqLineSize();
+    int limit = config.getMaxReqLineSize();
     // the raw line cap: key(limit) + ':' + value(limit) is the largest
     // line the per-builder checks accept. the old per-byte parser let
     // whitespace runs (obs-fold leading, post-colon) grow unbounded; the
@@ -586,7 +593,7 @@ class Request {
     // total header block budget (RFC 9113 SETTINGS_MAX_HEADER_LIST_SIZE
     // accounting): request line + every raw line + 32 per pair. without
     // it the per-line and count limits alone allow ~25MB per request
-    int budget = ServerConfig.maxReqHeaderSize();
+    int budget = config.getMaxReqHeaderSize();
     long consumed = (requestLine == null ? 0 : requestLine.length()) + 32L;
 
     while (true) {
@@ -722,8 +729,8 @@ class Request {
    * normalize scan in add() is skipped (addNormalized)
    */
   private void addHeader(HeaderMap table, BufferedBuilder key, BufferedBuilder value, int count) throws IOException {
-    if (count > ServerConfig.maxReqHeaders()) {
-      throw new IOException("too many request headers (limit " + ServerConfig.maxReqHeaders() + ")");
+    if (count > config.getMaxReqHeaders()) {
+      throw new IOException("too many request headers (limit " + config.getMaxReqHeaders() + ")");
     }
     table.addNormalized(key.trimmedHeaderName(), value.trimmedValue(buffers));
   }

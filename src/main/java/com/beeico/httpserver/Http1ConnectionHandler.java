@@ -232,7 +232,7 @@ class Http1ConnectionHandler implements Runnable {
     try {
       // the connection's parse buffers: reused across its requests (the
       // per-connection state the static ThreadLocals used to hold)
-      req = new Request(rawin, rawout, connection.parseBuffers());
+      req = new Request(rawin, rawout, connection.parseBuffers(), server.config());
       requestLine = req.requestLine();
     } catch (IOException e) {
       // mark in-request before the error write: with inRequest false
@@ -247,7 +247,7 @@ class Http1ConnectionHandler implements Runnable {
       throw new RequestRejectedException(code, "-", e.getMessage() == null ? "malformed request" : e.getMessage(), e);
     }
 
-    if ("PRI * HTTP/2.0".equals(requestLine) && ServerConfig.http2OverNonSSL()) {
+    if ("PRI * HTTP/2.0".equals(requestLine) && server.config().getHttp2OverNonSSL()) {
       // mark busy BEFORE the handoff: between the request line and
       // the h2 connection construction no busy marker existed, so
       // stop(delay)'s sweep could close a connection mid-upgrade
@@ -259,7 +259,7 @@ class Http1ConnectionHandler implements Runnable {
         nis.growBuffer();
       }
       // protocol-specific TCP_NODELAY (see ServerConfig.http2NoDelay)
-      connection.getSocket().setTcpNoDelay(ServerConfig.http2NoDelay());
+      connection.getSocket().setTcpNoDelay(server.config().getHttp2NoDelay());
       ServerImpl.Http2ConnectionHandler exchange = server.newHttp2Handler(connection);
       // clear the upgrade-window marker: the h2 connection is now
       // registered, and its busy state is tracked by
@@ -343,7 +343,7 @@ class Http1ConnectionHandler implements Runnable {
     if (clen > NoSyncBufferedInputStream.GROW_BODY_THRESHOLD && rawin instanceof NoSyncBufferedInputStream nis) {
       nis.growBuffer();
     }
-    long bodySizeLimit = ServerConfig.maxRequestBodySize();
+    long bodySizeLimit = server.config().getMaxRequestBodySize();
     if (bodySizeLimit > 0 && clen > bodySizeLimit) {
       // declared Content-Length over the opt-in body cap. chunked
       // bodies without a declared length are bounded incrementally
@@ -390,7 +390,7 @@ class Http1ConnectionHandler implements Runnable {
         tx.close = true;
       } else if (connectionKeepAlive) {
         rheaders.setNormalized("Connection", "keep-alive");
-        int idleSeconds = (int) (ServerConfig.idleIntervalMillis() / 1000);
+        int idleSeconds = (int) (server.config().getIdleIntervalMillis() / 1000);
         String val = "timeout=" + idleSeconds;
         rheaders.setNormalized("Keep-alive", val);
       }

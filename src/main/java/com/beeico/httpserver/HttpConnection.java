@@ -34,6 +34,7 @@ import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
 import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicLong;
 import javax.net.ssl.SSLSession;
 import javax.net.ssl.SSLSocket;
@@ -113,7 +114,7 @@ class HttpConnection implements com.beeico.httpserver.internal.Http2ConnectionHa
 
   /** opt-in: return the table after headers are written, gated like request-header pooling */
   void recycleResponseHeaders(HeaderMap map) {
-    if (!ServerConfig.poolRequestHeaders() || map == null || map.size() > RESPONSE_HEADER_RETAIN_LIMIT) {
+    if (!config.getPoolRequestHeaders() || map == null || map.size() > RESPONSE_HEADER_RETAIN_LIMIT) {
       return;
     }
     map.clear();
@@ -311,17 +312,24 @@ class HttpConnection implements com.beeico.httpserver.internal.Http2ConnectionHa
   @Override
   public boolean isClosed() { return closed; }
 
-  HttpConnection(Socket socket) throws IOException {
+  @Override
+  public ServerConfig config() {
+    return config;
+  }
+
+  private final ServerConfig config;
+
+  HttpConnection(Socket socket, ServerConfig config) throws IOException {
     this.socket = socket;
-    this.is =
-        new NoSyncBufferedInputStream(new ActivityTrackingInputStream(socket.getInputStream()), ServerConfig.bufferSize());
+    this.config = Objects.requireNonNull(config, "null config");
+    this.is = new NoSyncBufferedInputStream(new ActivityTrackingInputStream(socket.getInputStream()), config.getBufferSize());
     // configured size + 64: a full 16KB h2 DATA frame plus its 9-byte
     // frame header accumulate and flush as ONE write/packet. with a plain
     // 16KB buffer the payload bypasses the buffer and the header is
     // flushed as a separate 9-byte syscall (and, with TCP_NODELAY on, a
     // separate packet) per frame
-    this.os = new NoSyncBufferedOutputStream(new ActivityTrackingOutputStream(socket.getOutputStream()),
-        ServerConfig.bufferSize() + 64);
+    this.os =
+        new NoSyncBufferedOutputStream(new ActivityTrackingOutputStream(socket.getOutputStream()), config.getBufferSize() + 64);
     // writev fast path: on a plain (non-TLS) channel-backed socket, a body
     // chunk that bypasses the buffer coalesces with the pending response
     // head in ONE gathering write instead of flush+write. TLS ciphertext

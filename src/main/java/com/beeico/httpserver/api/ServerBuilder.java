@@ -41,6 +41,8 @@ public final class ServerBuilder {
 
   private ServerOptions options = ServerOptions.defaults();
 
+  private ServerConfig config = ServerConfig.defaults();
+
   private Executor executor;
 
   private HttpsConfigurator configurator;
@@ -92,6 +94,12 @@ public final class ServerBuilder {
     return this;
   }
 
+  /** Sets per-server tuning; defaults to the process-wide system properties. */
+  public ServerBuilder config(ServerConfig config) {
+    this.config = Objects.requireNonNull(config, "null config");
+    return this;
+  }
+
   /** Sets the executor used for connection handling. */
   public ServerBuilder executor(Executor executor) {
     this.executor = Objects.requireNonNull(executor, "null executor");
@@ -139,11 +147,11 @@ public final class ServerBuilder {
       if (configurator == null) {
         throw new IllegalStateException("HttpsConfigurator required for HTTPS server");
       }
-      HttpsServer https = ServerInstances.createHttpsServer(address, backlog, options);
+      HttpsServer https = ServerInstances.createHttpsServer(address, backlog, options, config);
       https.setHttpsConfigurator(configurator);
       server = https;
     } else {
-      server = ServerInstances.createHttpServer(address, backlog, options);
+      server = ServerInstances.createHttpServer(address, backlog, options, config);
     }
     if (executor != null) {
       server.setExecutor(executor);

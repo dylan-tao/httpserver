@@ -1,6 +1,7 @@
 package com.beeico.httpserver.internal;
 
 import javax.net.ssl.SSLSession;
+import com.beeico.httpserver.api.ServerConfig;
 
 /**
  * The connection-level state the h2 engine needs from its owning
@@ -9,6 +10,9 @@ import javax.net.ssl.SSLSession;
  * while the http2 package can still reach it.
  */
 public interface Http2ConnectionHandle {
+
+  /** effective per-server configuration for this connection */
+  ServerConfig config();
 
   /** true when the connection runs over TLS */
   boolean isSSL();

@@ -138,7 +138,7 @@ class Dispatcher implements Runnable {
     // the count drifted one lower per closed connection on every default
     // deployment
     int reserved = server.connectionCount().incrementAndGet();
-    int maxConnections = ServerConfig.maxConnections();
+    int maxConnections = server.config().getMaxConnections();
     if (maxConnections > 0 && reserved > maxConnections) {
       // we've hit max limit of current open connections, so we go
       // ahead and close this connection without processing it
@@ -154,7 +154,7 @@ class Dispatcher implements Runnable {
     boolean registered = false;
     try {
 
-      if (ServerConfig.noDelay()) {
+      if (server.config().getNoDelay()) {
         s.setTcpNoDelay(true);
       }
 
@@ -172,12 +172,12 @@ class Dispatcher implements Runnable {
         SSLSocket sslSocket = (SSLSocket) ssf.createSocket(s, null, true);
         SSLConfigurator.configure(sslSocket, server.httpsConfig());
 
-        sslSocket.setHandshakeApplicationProtocolSelector(ServerConfig.http2OverSSL() ? ALPN_H2 : ALPN_H1);
+        sslSocket.setHandshakeApplicationProtocolSelector(server.config().getHttp2OverSSL() ? ALPN_H2 : ALPN_H1);
         // the following forces the SSL handshake to complete in order to determine the negotiated protocol.
         // the handshake is bounded so a stalled client cannot hold the connection thread indefinitely
         // clamp before the int cast: a huge configured timeout
         // overflowed to negative and made every https accept throw
-        sslSocket.setSoTimeout((int) Math.min(Math.max(ServerConfig.sslHandshakeTimeoutMillis(), 1), Integer.MAX_VALUE));
+        sslSocket.setSoTimeout((int) Math.min(Math.max(server.config().getSslHandshakeTimeoutMillis(), 1), Integer.MAX_VALUE));
         try {
           // getSession() SWALLOWS IOExceptions and returns a dummy
           // invalid session on handshake failure (the JDK closes the
@@ -200,14 +200,14 @@ class Dispatcher implements Runnable {
           server.logger().log(Level.DEBUG, () -> "http2 connection " + sslSocket);
           http2 = true;
           // protocol-specific TCP_NODELAY (see ServerConfig.http2NoDelay)
-          sslSocket.setTcpNoDelay(ServerConfig.http2NoDelay());
+          sslSocket.setTcpNoDelay(server.config().getHttp2NoDelay());
         } else {
           server.logger().log(Level.DEBUG, () -> "http/1.1 connection " + sslSocket);
         }
         s = sslSocket;
       }
 
-      HttpConnection c = new HttpConnection(s);
+      HttpConnection c = new HttpConnection(s, server.config());
       try {
         server.allConnections().add(c);
         // the reservation now belongs to the connection: its close path

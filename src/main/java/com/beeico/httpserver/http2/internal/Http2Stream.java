@@ -69,11 +69,11 @@ public class Http2Stream {
   /** cached replenish threshold; recomputed only when streamWindowTarget grows */
   private volatile int replenishThreshold;
 
-  /** process-wide auto-tune cap, read once instead of per DATA frame */
-  private final int autoTuneCap = ServerConfig.http2AutoTuneMaxWindow();
+  /** per-server auto-tune cap, read once instead of per DATA frame */
+  private final int autoTuneCap;
 
-  private static int replenishThresholdFor(int target) {
-    return Math.min(Math.max(target / 2, ServerConfig.http2MaxFrameSize()), target);
+  private int replenishThresholdFor(int target) {
+    return Math.min(Math.max(target / 2, connection.config.getHttp2MaxFrameSize()), target);
   }
 
   /** DATA payload bytes received since the last growth; reader-thread-confined */
@@ -162,6 +162,7 @@ public class Http2Stream {
     this.streamId = streamId;
     this.registryKey = Integer.valueOf(streamId);
     this.connection = connection;
+    this.autoTuneCap = connection.config.getHttp2AutoTuneMaxWindow();
     this.logger = connection.logger;
     this.requestHeaders = requestHeaders;
     this.handler = handler;
@@ -469,7 +470,7 @@ public class Http2Stream {
         // opt-in request body cap, enforced incrementally for bodies
         // without a declared Content-Length (a declared length is
         // rejected up front at dispatch with a 413)
-        long bodySizeLimit = ServerConfig.maxRequestBodySize();
+        long bodySizeLimit = connection.config.getMaxRequestBodySize();
         if (bodySizeLimit > 0 && dataInSize > bodySizeLimit) {
           resetAndClose(Http2ErrorCode.ENHANCE_YOUR_CALM);
           return;
@@ -1040,7 +1041,7 @@ public class Http2Stream {
           FrameHeader.encodeInto(connection.frameHeaderScratch, _len, FrameType.DATA, FrameFlag.NONE, streamId);
           connection.outputStream.write(connection.frameHeaderScratch, 0, FrameHeader.LENGTH);
           connection.outputStream.write(b, off, _len);
-          if (ServerConfig.http2DisableFlushDelay()) {
+          if (connection.config.getHttp2DisableFlushDelay()) {
             connection.outputStream.flush();
           }
         } catch (IOException e) {

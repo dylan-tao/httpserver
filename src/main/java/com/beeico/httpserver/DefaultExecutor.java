@@ -20,10 +20,10 @@ final class DefaultExecutor implements Executor {
 
   private final ExecutorService executor;
 
-  DefaultExecutor() {
-    executor = ServerConfig.virtualThreads()
-        ? Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("httpserver-vt-", 0).factory())
-        : Executors.newCachedThreadPool();
+  DefaultExecutor(ServerConfig config) {
+    executor =
+        config.getVirtualThreads() ? Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("httpserver-vt-", 0).factory())
+            : Executors.newCachedThreadPool();
   }
 
   @Override

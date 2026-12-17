@@ -196,7 +196,7 @@ public class Http2Connection {
       pooledBufferCount.decrementAndGet();
       return buffer;
     }
-    return new byte[ServerConfig.bufferSize()];
+    return new byte[config.getBufferSize()];
   }
 
   void offerStreamBuffer(byte[] buffer) {
@@ -288,9 +288,11 @@ public class Http2Connection {
 
   final Http2ConnectionHandle httpConnection;
 
+  final ServerConfig config;
+
   final Logger logger;
 
-  final HPackContext hpack = new HPackContext(ServerConfig.http2HeaderTableSize());
+  final HPackContext hpack;
 
   final AtomicLong sendWindow = new AtomicLong(SettingParameter.INITIAL_WINDOW_SIZE);
 
@@ -319,11 +321,11 @@ public class Http2Connection {
   /** cached half-window threshold; recomputed only when windowTarget grows */
   private volatile int replenishThreshold;
 
-  /** process-wide auto-tune cap, read once instead of per DATA frame */
-  private final int autoTuneCap = ServerConfig.http2AutoTuneMaxWindow();
+  /** per-server auto-tune cap, read once instead of per DATA frame */
+  private final int autoTuneCap;
 
-  private static int replenishThresholdFor(int target) {
-    return Math.min(Math.max(target / 2, ServerConfig.http2MaxFrameSize()), target);
+  private int replenishThresholdFor(int target) {
+    return Math.min(Math.max(target / 2, config.getHttp2MaxFrameSize()), target);
   }
 
   /** DATA payload bytes received since the last window growth; reader-thread-confined */
@@ -356,26 +358,28 @@ public class Http2Connection {
    */
   public Http2Connection(Http2ConnectionHandle httpConnection, InputStream input, OutputStream output, StreamHandler handler) {
     this.httpConnection = httpConnection;
+    this.config = httpConnection.config();
     this.inputStream = input;
     this.outputStream = output;
     this.handler = handler;
     this.logger = System.getLogger("com.beeico.httpserver.http2");
+    this.hpack = new HPackContext(config.getHttp2HeaderTableSize());
+    this.autoTuneCap = config.getHttp2AutoTuneMaxWindow();
 
-    connectionWindowSize = ServerConfig.http2ConnectionWindowSize();
+    connectionWindowSize = config.getHttp2ConnectionWindowSize();
     windowTarget = connectionWindowSize;
     replenishThreshold = replenishThresholdFor(windowTarget);
 
-    localSettings.set(new SettingParameter(SettingIdentifier.SETTINGS_MAX_FRAME_SIZE, ServerConfig.http2MaxFrameSize()));
+    localSettings.set(new SettingParameter(SettingIdentifier.SETTINGS_MAX_FRAME_SIZE, config.getHttp2MaxFrameSize()));
+    localSettings.set(new SettingParameter(SettingIdentifier.SETTINGS_INITIAL_WINDOW_SIZE, config.getHttp2InitialWindowSize()));
+    localSettings.set(new SettingParameter(SettingIdentifier.SETTINGS_HEADER_TABLE_SIZE, config.getHttp2HeaderTableSize()));
     localSettings
-        .set(new SettingParameter(SettingIdentifier.SETTINGS_INITIAL_WINDOW_SIZE, ServerConfig.http2InitialWindowSize()));
-    localSettings.set(new SettingParameter(SettingIdentifier.SETTINGS_HEADER_TABLE_SIZE, ServerConfig.http2HeaderTableSize()));
-    localSettings
-        .set(new SettingParameter(SettingIdentifier.SETTINGS_MAX_HEADER_LIST_SIZE, ServerConfig.http2MaxHeaderListSize()));
+        .set(new SettingParameter(SettingIdentifier.SETTINGS_MAX_HEADER_LIST_SIZE, config.getHttp2MaxHeaderListSize()));
 
     // enforce the stream limit from the start: previously it was only
     // assigned when the client's SETTINGS ack arrived, so a client that
     // never acked could open unlimited streams
-    maxConcurrentStreams = ServerConfig.http2MaxConcurrentStreams();
+    maxConcurrentStreams = config.getHttp2MaxConcurrentStreams();
     if (maxConcurrentStreams != -1) {
       localSettings.set(new SettingParameter(SettingIdentifier.SETTINGS_MAX_CONCURRENT_STREAMS, maxConcurrentStreams));
     }
@@ -479,9 +483,9 @@ public class Http2Connection {
    */
   private void addHeaderFragment(byte[] block) throws Http2Exception {
     headerBlockBytes += block.length;
-    if (headerBlockBytes > ServerConfig.http2MaxHeaderBlockSize()) {
+    if (headerBlockBytes > config.getHttp2MaxHeaderBlockSize()) {
       throw new Http2Exception(Http2ErrorCode.ENHANCE_YOUR_CALM,
-          "header block exceeds " + ServerConfig.http2MaxHeaderBlockSize() + " bytes");
+          "header block exceeds " + config.getHttp2MaxHeaderBlockSize() + " bytes");
     }
     headerBlockFragments.add(block);
   }
@@ -528,7 +532,7 @@ public class Http2Connection {
       // the activity timestamp as of BEFORE this frame's bytes were
       // read: a PING ACK must not count as activity (see the PING case)
       long preFrameActivity = httpConnection.lastActivityTime();
-      BaseFrame frame = FrameParser.deserialize(inputStream, headerScratch, ServerConfig.http2MaxFrameSize());
+      BaseFrame frame = FrameParser.deserialize(inputStream, headerScratch, config.getHttp2MaxFrameSize());
 
       int streamId = frame.getHeader().streamIdentifier();
       // reuse a boxed id from the reader-owned ring: every registry

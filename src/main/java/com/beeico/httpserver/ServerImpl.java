@@ -123,6 +123,8 @@ class ServerImpl {
 
   private final ServerOptions options;
 
+  private final ServerConfig config;
+
   private final CountDownLatch terminated = new CountDownLatch(1);
 
   // lifecycle intervals snapshotted from the process-wide config
@@ -168,17 +170,23 @@ class ServerImpl {
   private Thread dispatcherThread;
 
   ServerImpl(HttpServer wrapper, String protocol, InetSocketAddress addr, int backlog) throws IOException {
-    this(wrapper, protocol, addr, backlog, ServerOptions.defaults());
+    this(wrapper, protocol, addr, backlog, ServerOptions.defaults(), ServerConfig.defaults());
   }
 
   ServerImpl(HttpServer wrapper, String protocol, InetSocketAddress addr, int backlog, ServerOptions options)
       throws IOException {
+    this(wrapper, protocol, addr, backlog, options, ServerConfig.defaults());
+  }
+
+  ServerImpl(HttpServer wrapper, String protocol, InetSocketAddress addr, int backlog, ServerOptions options,
+      ServerConfig config) throws IOException {
 
     this.protocol = protocol;
     this.wrapper = wrapper;
     this.options = Objects.requireNonNull(options, "null options");
-    this.idleTimerTaskSchedule = ServerConfig.idleTimerScheduleMillis();
-    this.h2PingIntervalMillis = ServerConfig.http2PingIntervalMillis();
+    this.config = Objects.requireNonNull(config, "null config");
+    this.idleTimerTaskSchedule = config.idleTimerScheduleMillis();
+    this.h2PingIntervalMillis = config.http2PingIntervalMillis();
 
     // channel-backed so accepted sockets expose a SocketChannel (the
     // sendfile fast path needs it for FileChannel.transferTo). all
@@ -232,9 +240,9 @@ class ServerImpl {
       throw new IllegalStateException("no HttpsConfigurator set on HttpsServer");
     }
     if (executor == null) {
-      executor = new DefaultExecutor();
+      executor = new DefaultExecutor(config);
     }
-    if (ServerConfig.http2PlatformReader()) {
+    if (config.getHttp2PlatformReader()) {
       h2ReaderExecutor = java.util.concurrent.Executors
           .newThreadPerTaskExecutor(Thread.ofPlatform().daemon(true).name("httpserver-h2-reader-", 0).factory());
       logger.log(Level.INFO, "h2 readers use dedicated platform threads");
@@ -253,6 +261,10 @@ class ServerImpl {
   }
 
   public Executor getExecutor() { return executor; }
+
+  ServerConfig config() {
+    return config;
+  }
 
   Executor h2ReaderExecutor() {
     return h2ReaderExecutor;
@@ -711,7 +723,7 @@ class ServerImpl {
 
     @Override
     public void run() {
-      if (ServerConfig.http2PlatformReader() && h2ReaderExecutor != null) {
+      if (config.getHttp2PlatformReader() && h2ReaderExecutor != null) {
         // hand the connection-reader lifetime to a dedicated platform thread;
         // return WITHOUT joining so the current VT is not parked (joining
         // would reintroduce the FJP park/unpark churn this removes).
@@ -807,7 +819,7 @@ class ServerImpl {
       // opt-in request body cap: reject a declared Content-Length up
       // front (bodies without a declared length are bounded
       // incrementally in the stream's DATA path)
-      long bodySizeLimit = ServerConfig.maxRequestBodySize();
+      long bodySizeLimit = config.getMaxRequestBodySize();
       if (bodySizeLimit > 0) {
         // normalized-form literal: a lowercase key would fold (allocate)
         // on every capped-request lookup, unlike the other lookups here

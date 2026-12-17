@@ -39,9 +39,9 @@ class ConnectionCleanerTask extends TimerTask {
     // which are plain wall-clock writes (see HttpConnection) - both
     // sides of the comparison must use the same source
     long now = System.currentTimeMillis();
-    int maxIdleConnections = ServerConfig.maxIdleConnections();
-    long idleInterval = ServerConfig.idleIntervalMillis();
-    long maxReqTime = ServerConfig.maxReqTime();
+    int maxIdleConnections = server.config().getMaxIdleConnections();
+    long idleInterval = server.config().getIdleIntervalMillis();
+    long maxReqTime = server.config().getMaxReqTimeMillis();
     idleKeep.clear();
     idleOverflow.clear();
 
