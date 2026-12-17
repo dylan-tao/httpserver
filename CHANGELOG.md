@@ -190,6 +190,15 @@ strict proxy in front of it read the same bytes as two different messages:
   body) now closes it on both protocols; h2 was unaffected because its stream
   close happens in the dispatch finally. This also made the h1 stall and
   short-file guards reachable for the first time (`SendfileStallTest`).
+- `NoSyncBufferedInputStream.close()` now clears the delegate reference it
+  inherits from `FilterInputStream` (whose `close()` is a bare `in.close()`).
+  The stream's own `available()` already documented a post-close `IOException`,
+  but the field stayed non-null, so a stream with buffered bytes kept reporting
+  a stale pending count instead - the branch was unreachable dead contract. The
+  clear runs after the delegate close: `read(byte[],int,int)` probes the
+  delegate's `available()` to decide whether to return buffered bytes, and
+  publishing the null first turned that probe into a throw that killed an h2
+  connection mid-read (`NoSyncBufferedInputStreamTest`).
 
 ### Performance
 - h1 bulk64k +15% (writev: header + direct body chunk in one gathering

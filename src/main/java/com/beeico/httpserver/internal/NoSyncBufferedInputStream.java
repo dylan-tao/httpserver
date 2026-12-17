@@ -658,7 +658,16 @@ public class NoSyncBufferedInputStream extends FilterInputStream {
   public void close() throws IOException {
     if (buf != null) {
       buf = null;
+      // FilterInputStream.close() is a bare in.close(): it never clears the
+      // field, so available()'s documented post-close IOException was
+      // unreachable - a stream with buffered bytes kept reporting a stale
+      // pending count after teardown. The clear goes AFTER the delegate
+      // close, not before: read(byte[],int,int) probes the delegate's
+      // available() to decide whether to return buffered bytes or keep
+      // looping, and a null published first turned that probe into a throw
+      // that killed a connection mid-read on the h2 reader thread
       super.close();
+      in = null;
     }
   }
 

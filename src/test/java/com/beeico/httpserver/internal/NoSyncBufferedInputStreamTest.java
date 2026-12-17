@@ -521,6 +521,9 @@ public class NoSyncBufferedInputStreamTest {
         Assert.expectThrows(IOException.class, () -> stream.transferTo(new ByteArrayOutputStream())).getMessage(),
         "Stream closed");
     Assert.assertEquals(Assert.expectThrows(IOException.class, () -> stream.readLine(10)).getMessage(), "Stream closed");
+    // buffered bytes are still counted in the delegate's terms: the closed flag
+    // has to win, or a drain loop reads "bytes pending" off a dead socket
+    Assert.assertEquals(Assert.expectThrows(IOException.class, () -> stream.available()).getMessage(), "Stream closed");
     stream.close();
     Assert.assertTrue(scripted.closed, "a second close is a no-op, not a failure");
   }
