@@ -67,6 +67,40 @@ public class ConnectionCountConservationTest {
     Assert.assertEquals(active, 0, "the live connection count must be conserved across connection cycles");
   }
 
+  /** the 503 reject path must release its reservation exactly once */
+  @Test
+  public void testRejectedConnectionConservesTheCount() throws Exception {
+    server.stop(0);
+    var props = new java.util.Properties();
+    props.setProperty("maxConnections", "1");
+    var limited = com.beeico.httpserver.api.ServerBuilder.http().config(com.beeico.httpserver.api.ServerConfig.from(props))
+        .port(0).context("/", exchange -> {
+          exchange.sendResponseHeaders(200, 2);
+          exchange.getResponseBody().write("ok".getBytes(StandardCharsets.UTF_8));
+          exchange.close();
+        }).build();
+    limited.start();
+    try {
+      int port = ((InetSocketAddress) limited.address()).getPort();
+      try (Socket hold = new Socket("127.0.0.1", port); Socket rejected = new Socket("127.0.0.1", port)) {
+        rejected.setSoTimeout(2000);
+        byte[] head = new byte[64];
+        int n = rejected.getInputStream().read(head);
+        Assert.assertTrue(n > 0 && new String(head, 0, n, StandardCharsets.ISO_8859_1).startsWith("HTTP/1.1 503"),
+            "the over-limit connection must be answered with 503");
+      }
+      long deadline = System.currentTimeMillis() + 5000;
+      int active = ((HttpServerImpl) limited).server.connectionCount().get();
+      while (active != 0 && System.currentTimeMillis() < deadline) {
+        Thread.sleep(50);
+        active = ((HttpServerImpl) limited).server.connectionCount().get();
+      }
+      Assert.assertEquals(active, 0, "a 503 reject must not drift the connection count");
+    } finally {
+      limited.stop();
+    }
+  }
+
   private int activeConnections() {
     return ((HttpServerImpl) server).server.connectionCount().get();
   }

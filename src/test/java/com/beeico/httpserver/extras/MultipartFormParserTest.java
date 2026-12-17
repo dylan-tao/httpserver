@@ -175,4 +175,29 @@ public class MultipartFormParserTest {
     Assert.assertNull(values.get(0).file(), "an empty filename must not create a file part");
   }
 
+  /** the 16KB block scanner must carry a boundary that straddles two reads */
+  @Test
+  public void testBoundaryStraddlesBlockBoundary() throws IOException {
+    // place the "\r\n--boundary" marker exactly across the 16384-byte read
+    byte[] data = new byte[16380];
+    Arrays.fill(data, (byte) 'x');
+    ByteArrayOutputStream body = new ByteArrayOutputStream();
+    body.write("--b\r\n".getBytes(StandardCharsets.UTF_8));
+    body.write("Content-Disposition: form-data; name=\"f\"; filename=\"big.bin\"\r\n\r\n".getBytes(StandardCharsets.UTF_8));
+    body.write(data);
+    body.write("\r\n--b\r\n".getBytes(StandardCharsets.UTF_8));
+    body.write("Content-Disposition: form-data; name=\"tail\"\r\n\r\nsecond".getBytes(StandardCharsets.UTF_8));
+    body.write("\r\n--b--\r\n".getBytes(StandardCharsets.UTF_8));
+
+    Path storage = Files.createTempDirectory("mp-block-test");
+    var results = parse("UTF-8", "multipart/form-data; boundary=b", new ByteArrayInputStream(body.toByteArray()), storage);
+    List<Part> files = results.get("f");
+    Assert.assertNotNull(files);
+    Assert.assertEquals(files.size(), 1);
+    Assert.assertNotNull(files.get(0).file(), "large part must be stored as a file");
+    Assert.assertTrue(Arrays.equals(Files.readAllBytes(files.get(0).file().toPath()), data),
+        "part data must survive the block boundary byte-for-byte");
+    Assert.assertEquals(results.get("tail").get(0).data(), "second", "headers after the boundary must still be parsed");
+  }
+
 }

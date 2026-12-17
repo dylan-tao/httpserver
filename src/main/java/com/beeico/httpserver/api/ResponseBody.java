@@ -90,7 +90,10 @@ public interface ResponseBody {
       if ("HTTP/2".equals(exchange.getProtocol())) {
         throw new UnsupportedOperationException("legacy stream adapter cannot express h2 streamed bodies");
       }
-      return noBody();
+      // length 0 commits as chunked framing (or close-delimited on
+      // HTTP/1.0), not a silent Content-length: 0
+      commit(status(), 0);
+      return this;
     }
 
     @Override

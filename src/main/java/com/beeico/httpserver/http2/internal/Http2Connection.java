@@ -139,10 +139,11 @@ public class Http2Connection {
    * reader-thread scratch for header-field aggregation: processFrames
    * (the only consumer) runs on this connection's single reader thread,
    * so the HeaderFieldList and its backing containers are recycled per
-   * request like h1's HEADER_TABLE (JFR: 22.9MB/30k in the list chain)
+   * request like h1's HEADER_TABLE (JFR: 22.9MB/30k in the list chain).
+   * carries the decoded-size limit matching the advertised
+   * SETTINGS_MAX_HEADER_LIST_SIZE
    */
-  private final com.beeico.httpserver.http2.hpack.HeaderFieldList headerFieldScratch =
-      new com.beeico.httpserver.http2.hpack.HeaderFieldList();
+  private final com.beeico.httpserver.http2.hpack.HeaderFieldList headerFieldScratch;
 
   /** reader-thread scratch the decoder appends into before validation */
   private final java.util.ArrayList<com.beeico.httpserver.http2.hpack.Http2HeaderField> rawFieldsScratch =
@@ -364,6 +365,8 @@ public class Http2Connection {
     this.handler = handler;
     this.logger = System.getLogger("com.beeico.httpserver.http2");
     this.hpack = new HPackContext(config.getHttp2HeaderTableSize());
+    // the decoded-size limit tracks the advertised SETTINGS_MAX_HEADER_LIST_SIZE
+    this.headerFieldScratch = new com.beeico.httpserver.http2.hpack.HeaderFieldList(config.getHttp2MaxHeaderListSize());
     this.autoTuneCap = config.getHttp2AutoTuneMaxWindow();
 
     connectionWindowSize = config.getHttp2ConnectionWindowSize();
@@ -556,7 +559,7 @@ public class Http2Connection {
           throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, frameType + " frame on stream 0");
         }
       } else {
-        // the re-audit W19 residual: the guard was one-directional. the
+        // the guard must cover both directions: the
         // connection-scoped frames must never carry a NON-zero stream id
         // (RFC 7540 6.5/6.7/6.8) - a stream-N SETTINGS used to walk the
         // whole stream registry and mutate every window
@@ -635,6 +638,11 @@ public class Http2Connection {
           }
           if (streamId == 0) {
             int windowSizeIncrement = ((WindowUpdateFrame) frame).getWindowSizeIncrement();
+            if (windowSizeIncrement == 0) {
+              // RFC 7540 6.9: a zero increment on the connection (stream 0)
+              // is a connection error - here the GOAWAY scope is correct
+              throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, "connection window size increment == 0");
+            }
             sendWindow.addAndGet(windowSizeIncrement);
             if (logger.isLoggable(Level.DEBUG)) {
               logger.log(Level.DEBUG,
@@ -853,7 +861,7 @@ public class Http2Connection {
           continue;
         case RST_STREAM:
           // RFC 7540 6.2: only CONTINUATION may follow an incomplete
-          // header block (the re-audit W19 residual: every other case
+          // header block (every other case
           // guards, this one did not)
           if (inHeaders) {
             throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, "RST_STREAM frame during incomplete header block");

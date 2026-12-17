@@ -32,11 +32,9 @@
              PMD only accepts specific empty-block forms -->
         <exclude name="EmptyCatchBlock"/>
         <!-- identity comparisons are the intended semantics (thread
-             identity, stream identity, reflection baseline, cache
-             sentinels) -->
+             identity, stream identity, cache sentinels) -->
         <exclude name="CompareObjectsWithEquals"/>
-        <!-- the JDK Headers.get() contract returns null for absent keys;
-             empty collections would break API parity -->
+        <!-- null-for-absent is the documented HeaderMap lookup contract -->
         <exclude name="ReturnEmptyCollectionRatherThanNull"/>
         <!-- connection lifecycle manages sockets/streams manually by
              design (drain-before-close ordering) -->
@@ -54,15 +52,9 @@
         <!-- accept-loop severity routing inspects the throwable type to
              keep client noise out of the WARNING stream -->
         <exclude name="AvoidInstanceofChecksInCatchClause"/>
-        <!-- the HeadersTest reflection contract (parent map swap) sets
-             accessible deliberately, behind a production-null field -->
-        <exclude name="AvoidAccessibilityAlteration"/>
         <!-- resource loading handles the null context-classloader case
              explicitly (module-path embedding) -->
         <exclude name="UseProperClassLoader"/>
-        <!-- the instance initializer captures the reflective parent-map
-             baseline per instance, before the constructor body runs -->
-        <exclude name="NonStaticInitializer"/>
     </rule>
 
     <rule ref="category/java/bestpractices.xml">
@@ -72,12 +64,14 @@
         <exclude name="ArrayIsStoredDirectly"/>
         <!-- OpenAddressMap iterators / zero-copy caches: same rationale -->
         <exclude name="MethodReturnsInternalArray"/>
+        <!-- public APIs intentionally expose concrete List/Queue/Map types
+             for mutation-friendly results; null-for-absent is the intended
+             contract on optional header lookups -->
+        <exclude name="LooseCoupling"/>
+        <exclude name="ReturnEmptyCollectionRatherThanNull"/>
         <!-- System.Logger with lambda suppliers / pre-checked isLoggable
              on hot paths -->
         <exclude name="GuardLogStatement"/>
-        <!-- Headers IS the JDK API type here, not an implementation
-             detail -->
-        <exclude name="LooseCoupling"/>
         <!-- indexed loops over Lists are the zero-iterator-allocation
              choice on the response hot path -->
         <exclude name="ForLoopCanBeForeach"/>

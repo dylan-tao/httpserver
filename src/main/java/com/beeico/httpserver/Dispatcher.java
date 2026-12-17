@@ -132,7 +132,7 @@ class Dispatcher implements Runnable {
     // late. the reservation counts the slot from accept; the registration
     // below no longer increments, and every path that fails before
     // registration releases its reservation.
-    // N1 (2026-11-23 re-audit): the increment runs UNCONDITIONALLY - on the
+    // the increment runs UNCONDITIONALLY - on the
     // right side of the && it was short-circuited away whenever the limit
     // is disabled (default -1), while closeConnection always decrements:
     // the count drifted one lower per closed connection on every default
@@ -144,7 +144,18 @@ class Dispatcher implements Runnable {
       // ahead and close this connection without processing it
       server.connectionCount().decrementAndGet();
       server.logger().log(Level.WARNING, "closing accepted connection due to too many connections");
+      // connection-level rejection before any request was parsed: the
+      // requestStarted/Completed pair fires with placeholder method/path
+      server.fireRejected("-", "-", "-", 503);
       try {
+        if (!server.isHttps()) {
+          // only plaintext can answer before the TLS handshake; a 503 here
+          // would be parsed as a TLS record and break the handshake
+          byte[] body = ("HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+              .getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+          s.getOutputStream().write(body);
+          s.getOutputStream().flush();
+        }
         s.close();
       } catch (IOException ignore) {}
       return;
@@ -214,7 +225,10 @@ class Dispatcher implements Runnable {
         // (closeConnection) is what releases the slot
         registered = true;
         server.connectionRegistered();
-        server.fireConnectionOpened((java.net.InetSocketAddress) s.getRemoteSocketAddress());
+        // the one-shot latch: even if a concurrent stop/cleaner close
+        // lands between the registration and here, the open event fires
+        // before (or from within) the close path
+        c.fireConnectionOpened();
         if (server.isFinishing()) {
           // stop()'s sweep may have completed between the entry
           // check and this registration (the SSL handshake can

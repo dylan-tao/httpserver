@@ -231,7 +231,10 @@ abstract class LeftOverInputStream extends FilterInputStream {
    */
   public boolean drain(long l) throws IOException {
     final long deadline = System.currentTimeMillis() + MAX_DRAIN_WAIT_MILLIS;
+    var socket = t.connection.getSocket();
+    int previousTimeout = socket.getSoTimeout();
     try {
+      socket.setSoTimeout((int) MAX_DRAIN_WAIT_MILLIS);
       while (l > 0) {
         if (server.isFinishing()) {
           break;
@@ -256,10 +259,8 @@ abstract class LeftOverInputStream extends FilterInputStream {
             break;
           }
           t.connection.markDraining();
-          var socket = t.connection.getSocket();
-          int previousTimeout = socket.getSoTimeout();
+          socket.setSoTimeout((int) Math.min(remaining, Integer.MAX_VALUE));
           try {
-            socket.setSoTimeout((int) Math.min(remaining, Integer.MAX_VALUE));
             byte[] buffer = drainBuffer();
             int len = readImpl(buffer, 0, (int) Math.min(buffer.length, l));
             if (len == -1) {
@@ -269,8 +270,6 @@ abstract class LeftOverInputStream extends FilterInputStream {
             l -= len;
           } catch (java.net.SocketTimeoutException e) {
             break;
-          } finally {
-            socket.setSoTimeout(previousTimeout);
           }
           continue;
         }
@@ -280,23 +279,19 @@ abstract class LeftOverInputStream extends FilterInputStream {
         // bound it with the same SoTimeout the empty branch uses,
         // or the documented 1s drain bound is bypassed and the
         // connection VT is pinned until the cleaner's 15s sweep
-        var socket = t.connection.getSocket();
-        int previousTimeout = socket.getSoTimeout();
         int len;
+        // the REMAINING budget (deadline already includes the
+        // wait): the old formula (remaining + MAX) went NEGATIVE
+        // once elapsed exceeded 2s (a drip-fed chunked body
+        // reaches that), and setSoTimeout(<0) throws
+        // IllegalArgumentException; clamp to >=1ms
+        socket.setSoTimeout((int) Math.max(deadline - System.currentTimeMillis(), 1));
         try {
-          // the REMAINING budget (deadline already includes the
-          // wait): the old formula (remaining + MAX) went NEGATIVE
-          // once elapsed exceeded 2s (a drip-fed chunked body
-          // reaches that), and setSoTimeout(<0) throws
-          // IllegalArgumentException; clamp to >=1ms
-          socket.setSoTimeout((int) Math.max(deadline - System.currentTimeMillis(), 1));
           byte[] buffer = drainBuffer();
           len = (int) Math.min(Math.min(buffer.length, available), l);
           len = readImpl(buffer, 0, len);
         } catch (java.net.SocketTimeoutException e) {
           break;
-        } finally {
-          socket.setSoTimeout(previousTimeout);
         }
         if (len == -1) {
           eof = true;
@@ -307,7 +302,11 @@ abstract class LeftOverInputStream extends FilterInputStream {
       }
       return false;
     } finally {
-      t.connection.clearDraining();
+      try {
+        socket.setSoTimeout(previousTimeout);
+      } finally {
+        t.connection.clearDraining();
+      }
     }
   }
 

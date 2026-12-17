@@ -4,7 +4,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
-import java.net.URI;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.UnaryOperator;
@@ -35,13 +34,6 @@ public interface HttpExchange extends AutoCloseable {
   /** Primary request target. URI is derived lazily from this value. */
   RequestTarget target();
 
-  /**
-   * Compatibility view; prefer {@link #target()} on handler hot paths.
-   * @deprecated derive the URI from {@link #target()} instead
-   */
-  @Deprecated(forRemoval = true)
-  default URI getRequestURI() { return target().toURI(); }
-
   default String getRequestPath() {
     String path = target().path();
     return path == null ? "/" : path;
@@ -65,6 +57,11 @@ public interface HttpExchange extends AutoCloseable {
   String getProtocol();
 
   HttpContext getHttpContext();
+
+  /** Effective per-server configuration for this exchange. */
+  default ServerConfig config() {
+    return ServerConfig.defaults();
+  }
 
   /** Primary facade alias for the routing context. */
   default HttpContext context() {

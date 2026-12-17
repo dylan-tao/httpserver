@@ -244,8 +244,9 @@ public abstract class BufferedWebSocket extends WebSocket {
       // identity remove: WebSocketFrame has no equals/hashCode, and a
       // value-equal frame could yank the wrong object out from under a
       // live producer's just-successful offer
-      queue.remove(f);
-      refund(f);
+      if (queue.remove(f)) {
+        refund(f);
+      }
     }
   }
 
@@ -282,7 +283,7 @@ public abstract class BufferedWebSocket extends WebSocket {
       }
     } catch (IOException ex) {
       // the frame whose write failed is never refunded by the loop's
-      // tail: refund it here (re-audit E5 residual - the accounting leak)
+      // tail: refund it here so the accounting does not leak
       if (inFlight != null) {
         refund(inFlight);
       }
@@ -324,7 +325,7 @@ public abstract class BufferedWebSocket extends WebSocket {
     }
     var payload = frame.getBinaryPayload();
     int frameBytes = payload == null ? 0 : payload.length;
-    int cap = ServerConfig.maxBufferedWebSocketBytes();
+    int cap = config.getMaxBufferedWebSocketBytes();
     if (cap > 0) {
       // bound the retained bytes, not just the frame count: a stalled
       // consumer with 1024 queued frames could otherwise pin
@@ -360,7 +361,7 @@ public abstract class BufferedWebSocket extends WebSocket {
       }
       // the close may have completed between the CLOSED check above and
       // this successful offer: the frame is now stranded behind a pill
-      // with nobody left to write it (re-audit E5 residual). identity
+      // with nobody left to write it. identity
       // remove - a concurrent sweep of the same CLOSED state must not
       // take a different, value-equal frame
       if (state == WebSocketLifecycle.CLOSED && queue.remove(frame)) {

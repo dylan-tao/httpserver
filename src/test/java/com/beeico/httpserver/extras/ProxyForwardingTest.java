@@ -215,6 +215,99 @@ public class ProxyForwardingTest {
     }
   }
 
+  /**
+   * the pooled upstream socket must be reused and its Content-Length framing
+   * copied exactly; a one-byte drift would desync the next borrow
+   */
+  @Test
+  public void testPooledUpstreamIsReusedWithExactContentLength() throws Exception {
+    var accepts = new java.util.concurrent.atomic.AtomicInteger();
+    try (var upstream = new java.net.ServerSocket(0, 0, java.net.InetAddress.getLoopbackAddress())) {
+      Thread serverThread = Thread.ofVirtual().start(() -> {
+        while (!upstream.isClosed()) {
+          try (Socket s = upstream.accept()) {
+            accepts.incrementAndGet();
+            var reader =
+                new java.io.BufferedReader(new java.io.InputStreamReader(s.getInputStream(), StandardCharsets.ISO_8859_1));
+            while (true) {
+              String line;
+              while ((line = reader.readLine()) != null && !line.isEmpty()) {
+                // consume the request head
+              }
+              if (line == null) {
+                break;
+              }
+              s.getOutputStream()
+                  .write("HTTP/1.1 200 OK\r\nContent-length: 11\r\n\r\nhello world".getBytes(StandardCharsets.ISO_8859_1));
+              s.getOutputStream().flush();
+            }
+          } catch (IOException ignored) {
+            return;
+          }
+        }
+      });
+      var target = new ProxyHandler.HostPort("127.0.0.1", upstream.getLocalPort(), "http");
+      HttpServer proxy = com.beeico.httpserver.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
+      proxy.createContext("/", new ProxyHandler(target));
+      proxy.start();
+      try {
+        for (int i = 0; i < 3; i++) {
+          String response = rawExchange(
+              "GET http://127.0.0.1:" + upstream.getLocalPort() + "/ HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+              proxy);
+          Assert.assertTrue(headOf(response).toLowerCase().contains("content-length: 11"), headOf(response));
+          Assert.assertTrue(response.endsWith("hello world"), "frame must be copied exactly: " + response);
+        }
+        Assert.assertEquals(accepts.get(), 1, "the upstream connection must be pooled across requests");
+      } finally {
+        proxy.stop(0);
+        upstream.close();
+        serverThread.join(5000);
+      }
+    }
+  }
+
+  /** RFC 9110 9.2.2: a bodyless non-idempotent request must not be replayed */
+  @Test
+  public void testBodylessPostIsNotReplayedOnStalePooledSocket() throws Exception {
+    var accepts = new java.util.concurrent.atomic.AtomicInteger();
+    try (var upstream = new java.net.ServerSocket(0, 0, java.net.InetAddress.getLoopbackAddress())) {
+      Thread serverThread = Thread.ofVirtual().start(() -> {
+        while (!upstream.isClosed()) {
+          try (Socket s = upstream.accept()) {
+            accepts.incrementAndGet();
+            var reader =
+                new java.io.BufferedReader(new java.io.InputStreamReader(s.getInputStream(), StandardCharsets.ISO_8859_1));
+            String line;
+            while ((line = reader.readLine()) != null && !line.isEmpty()) {
+              // drain the request head
+            }
+            // accept a request and immediately close without answering
+          } catch (IOException ignored) {
+            return;
+          }
+        }
+      });
+      var target = new ProxyHandler.HostPort("127.0.0.1", upstream.getLocalPort(), "http");
+      HttpServer proxy = com.beeico.httpserver.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
+      proxy.createContext("/", new ProxyHandler(target));
+      proxy.start();
+      try {
+        rawExchange(
+            "GET http://127.0.0.1:" + upstream.getLocalPort() + "/ HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+            proxy);
+        int before = accepts.get();
+        rawExchange("POST http://127.0.0.1:" + upstream.getLocalPort()
+            + "/ HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-length: 0\r\nConnection: close\r\n\r\n", proxy);
+        Assert.assertEquals(accepts.get() - before, 1, "a bodyless POST must reach the upstream at most once");
+      } finally {
+        proxy.stop(0);
+        upstream.close();
+        serverThread.join(5000);
+      }
+    }
+  }
+
   /** send an absolute-form GET through the proxy and return the raw response */
   private String proxyGet(String extraHeaders) throws IOException {
     return proxyGet(extraHeaders, "/");
@@ -235,7 +328,11 @@ public class ProxyForwardingTest {
 
   /** write the raw request to the proxy and read to EOF */
   private String rawExchange(String request) throws IOException {
-    try (Socket socket = new Socket("127.0.0.1", front.getAddress().getPort())) {
+    return rawExchange(request, front);
+  }
+
+  private String rawExchange(String request, HttpServer target) throws IOException {
+    try (Socket socket = new Socket("127.0.0.1", target.getAddress().getPort())) {
       socket.setSoTimeout(10_000);
       OutputStream out = socket.getOutputStream();
       out.write(request.getBytes(StandardCharsets.ISO_8859_1));

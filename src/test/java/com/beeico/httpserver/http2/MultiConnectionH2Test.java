@@ -28,7 +28,7 @@ public class MultiConnectionH2Test {
     server = com.beeico.httpserver.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext("/echo", exchange -> {
       // echo the request path as a marker: /echo/conn0-stream3 style
-      String marker = exchange.getRequestURI().getPath();
+      String marker = exchange.getRequestPath();
       byte[] body = marker.getBytes(java.nio.charset.StandardCharsets.UTF_8);
       exchange.sendResponseHeaders(200, body.length);
       try (var os = exchange.getResponseBody()) {

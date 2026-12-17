@@ -208,9 +208,24 @@ public class HPackContext {
     evict();
   }
 
-  /** the size of a field entry, in bytes, as defined by RFC 7541 section 4.1 */
+  /**
+   * the size of a field entry, in bytes, as defined by RFC 7541 section 4.1.
+   * the byte count is the UTF-8 wire length, NOT String.length()'s UTF-16
+   * code units: undercounting a multibyte entry evicted later than the
+   * peer's own accounting and permanently desynced the dynamic table
+   */
   private static int fieldSize(Http2HeaderField field) {
-    return field.name.length() + (field.value == null ? 0 : field.value.length()) + 32;
+    return utf8Length(field.name) + (field.value == null ? 0 : utf8Length(field.value)) + 32;
+  }
+
+  /** UTF-8 byte length: length() for ASCII, a full encode only when multibyte */
+  static int utf8Length(String s) {
+    for (int i = 0; i < s.length(); i++) {
+      if (s.charAt(i) > 0x7F) {
+        return s.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+      }
+    }
+    return s.length();
   }
 
   /** evict entries from the end of the table until it fits the configured maximum */

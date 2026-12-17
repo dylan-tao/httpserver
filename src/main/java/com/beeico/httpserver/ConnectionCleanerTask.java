@@ -24,9 +24,20 @@ class ConnectionCleanerTask extends TimerTask {
   // reused across timer passes: a bounded min-heap of the NEWEST idle
   // connections to keep, plus the overflow to close. avoids rebuilding a
   // full ArrayList and sorting it on every sweep
-  private final PriorityQueue<HttpConnection> idleKeep = new PriorityQueue<>(Comparator.comparingLong(c -> c.lastActivityTime));
+  private final PriorityQueue<IdleCandidate> idleKeep =
+      new PriorityQueue<>(Comparator.comparingLong(IdleCandidate::lastActivityTime));
 
   private final List<HttpConnection> idleOverflow = new ArrayList<>();
+
+  /**
+   * an idle-connection heap entry: the activity time is a SNAPSHOT taken at
+   * offer time, not the live field. request threads bump
+   * {@code lastActivityTime} concurrently, and a PriorityQueue keyed on a
+   * mutable field loses its invariant when entries mutate in place - peek()
+   * can then return a newer connection as the "oldest" and the idle cap
+   * closes the wrong connections
+   */
+  record IdleCandidate(HttpConnection connection, long lastActivityTime) {}
 
   ConnectionCleanerTask(ServerImpl server) {
     this.server = server;
@@ -123,14 +134,25 @@ class ConnectionCleanerTask extends TimerTask {
   }
 
   private void offerIdle(HttpConnection candidate, int maxIdleConnections) {
+    offerIdle(idleKeep, idleOverflow, candidate, maxIdleConnections);
+  }
+
+  /**
+   * static so the snapshot-vs-live-key regression test can drive the cap
+   * logic directly: the candidate's activity time is read ONCE into the
+   * heap entry, and every comparison uses heap snapshots
+   */
+  static void offerIdle(PriorityQueue<IdleCandidate> idleKeep, List<HttpConnection> idleOverflow, HttpConnection candidate,
+      int maxIdleConnections) {
+    IdleCandidate entry = new IdleCandidate(candidate, candidate.lastActivityTime);
     if (idleKeep.size() < maxIdleConnections) {
-      idleKeep.add(candidate);
+      idleKeep.add(entry);
       return;
     }
-    HttpConnection oldestKept = idleKeep.peek();
-    if (oldestKept != null && candidate.lastActivityTime > oldestKept.lastActivityTime) {
-      idleOverflow.add(idleKeep.poll());
-      idleKeep.add(candidate);
+    IdleCandidate oldestKept = idleKeep.peek();
+    if (entry.lastActivityTime > oldestKept.lastActivityTime) {
+      idleOverflow.add(idleKeep.poll().connection);
+      idleKeep.add(entry);
     } else {
       idleOverflow.add(candidate);
     }

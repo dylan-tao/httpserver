@@ -11,6 +11,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.List;
 import org.testng.annotations.Test;
+import com.beeico.httpserver.api.HeaderMap;
 
 public class RequestHeadersTest {
 
@@ -27,41 +28,22 @@ public class RequestHeadersTest {
 
   @Test
   public void TestNormalizeUnicodeFallback() {
-    // the normalize() fast path folds ASCII in one byte[] pass; names
-    // containing >0xFF chars must fall back to the unicode-aware
-    // slowFold with identical results
+    // the tchar validation (RFC 9110 5.1) rejects any name containing a
+    // non-ASCII char: a field name is a pure-ASCII token on the wire, so
+    // the old unicode-fold fallback (including the 'ÿ' -> "Ÿx" fix) is
+    // superseded by a hard rejection
     var h = new com.beeico.httpserver.api.HeaderMap();
-    // 'ž' (0x17E) exceeds one byte: a fix-path name carrying it takes
-    // the slowFold branch (fix triggered by the lowercase first char)
-    h.add("x-ž", "v");
-    assertEquals(h.getFirst("X-ž"), "v");
-    assertEquals(h.getFirst("x-ž"), "v");
-    // non-ASCII first char is NOT case-folded (ASCII-only rule): the
-    // name stores as-is and lookups with the exact form hit
-    h.add("ünicode-key", "u");
-    assertEquals(h.getFirst("ünicode-key"), "u");
-    // REGRESSION: a first char whose Unicode uppercase exceeds one byte
-    // ('ÿ' U+00FF -> U+0178) used to truncate in the byte cast, storing
-    // "xx" instead of the old fold's "Ÿx". the fix restores the exact
-    // pre-fold expression's behavior (unicode-aware, lookup by the
-    // stored normalized form)
-    h.add("ÿX", "y");
-    assertEquals(h.getFirst("Ÿx"), "y");
-    // and the truncation is gone: the stored key is no longer "xx"
-    final boolean[] foundXx = {false};
-    h.forEachRaw((key, value) -> {
-      if (key.equals("xx")) {
-        foundXx[0] = true;
-      }
-    });
-    assertFalse(foundXx[0]);
+    assertThrows(IllegalArgumentException.class, () -> h.add("x-ž", "v"));
+    assertThrows(IllegalArgumentException.class, () -> h.add("ünicode-key", "u"));
+    assertThrows(IllegalArgumentException.class, () -> h.add("ÿX", "y"));
+    assertTrue(h.isEmpty());
     // pure ASCII mixed case: the fast fold, one slot per name
     h.add("set-cookie", "c1");
     assertEquals(h.getFirst("Set-Cookie"), "c1");
     assertEquals(h.getFirst("set-cookie"), "c1");
     final int[] slots = {0};
     h.forEachRaw((key, value) -> slots[0]++);
-    assertEquals(slots[0], 4);
+    assertEquals(slots[0], 1);
   }
 
   @Test
@@ -263,6 +245,19 @@ public class RequestHeadersTest {
     var r = new Request(new ByteArrayInputStream(request.getBytes()), new ByteArrayOutputStream());
     assertEquals("GET blah", r.requestLine());
     assertThrows(IOException.class, () -> r.headers());
+  }
+
+  /**
+   * a null header name is an explicit contract violation (NPE by design),
+   * and a name outside the RFC 9110 5.1 tchar set is rejected so a handler
+   * cannot write an unparseable head through the user-facing API
+   */
+  @Test
+  public void TestHeaderNameTokenValidation() {
+    assertThrows(NullPointerException.class, () -> HeaderMap.normalize(null));
+    assertThrows(IllegalArgumentException.class, () -> new HeaderMap().set("X@Bad", "v"));
+    assertThrows(IllegalArgumentException.class, () -> new HeaderMap().set("Bad Header", "v"));
+    assertEquals(HeaderMap.normalize("valid-token_1.~"), "Valid-token_1.~");
   }
 
 }

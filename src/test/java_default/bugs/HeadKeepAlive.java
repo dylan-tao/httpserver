@@ -98,7 +98,7 @@ public class HeadKeepAlive
         volatile int port1;
         @Override
         public void handle(HttpExchange t) throws IOException {
-            String path = t.getRequestURI().getPath();
+            String path = t.getRequestPath();
             if (path.equals("/firstCall")) {
                 port1 = t.getRemoteAddress().getPort();
                 System.out.println("First connection on client port = " + port1);

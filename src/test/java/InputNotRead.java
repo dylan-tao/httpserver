@@ -82,7 +82,7 @@ public class InputNotRead {
 
         @Override
         public void handle(HttpExchange msg) throws IOException {
-          System.err.println("Handling request: " + msg.getRequestURI());
+          System.err.println("Handling request: " + msg.target().rawTarget());
           byte[] reply = new byte[0];
           try {
             msg.getRequestBody().read();
@@ -94,7 +94,7 @@ public class InputNotRead {
           } finally {
             // don't close the exchange and don't close any stream
             // to trigger the assertion.
-            System.err.println("Request handled: " + msg.getRequestURI());
+            System.err.println("Request handled: " + msg.target().rawTarget());
           }
         }
 
@@ -123,7 +123,7 @@ public class InputNotRead {
 
         @Override
         public void handle(HttpExchange msg) throws IOException {
-          System.err.println("Handling request: " + msg.getRequestURI());
+          System.err.println("Handling request: " + msg.target().rawTarget());
           byte[] reply = "Here is my reply!".getBytes(UTF_8);
           try {
             BufferedReader r = new BufferedReader(new InputStreamReader(msg.getRequestBody()));
@@ -137,7 +137,7 @@ public class InputNotRead {
               ie.printStackTrace();
             }
           } finally {
-            System.err.println("Request handled: " + msg.getRequestURI());
+            System.err.println("Request handled: " + msg.target().rawTarget());
           }
         }
 

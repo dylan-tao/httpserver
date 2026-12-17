@@ -85,7 +85,9 @@ public class ApiSecondBatchTest {
 
     body.status(202).streamed();
     assertEquals(exchange.responseCode, 202);
-    assertEquals(exchange.responseLength, -1L);
+    // streamed commits length 0: chunked framing on h1, not a silent
+    // Content-length: 0
+    assertEquals(exchange.responseLength, 0L);
 
     body.status(204).noBody();
     assertEquals(exchange.responseCode, 204);
@@ -425,7 +427,7 @@ public class ApiSecondBatchTest {
     assertEquals(origin.getRequestRawQuery(), "q=1");
     assertNull(origin.getRequestScheme());
     assertNull(origin.getRequestAuthority());
-    assertEquals(origin.getRequestURI().getPath(), "/a/b");
+    assertEquals(origin.getRequestPath(), "/a/b");
 
     TestExchange absolute = new TestExchange(new byte[0], RequestTarget.ofRaw("https://example.com/x?y=2"));
     assertEquals(absolute.getRequestScheme(), "https");
@@ -438,10 +440,10 @@ public class ApiSecondBatchTest {
     assertEquals(connect.getRequestPath(), "/");
     assertEquals(connect.getRequestRawPath(), "/");
     assertNull(connect.getRequestQuery());
-    assertEquals(connect.getRequestURI().getSchemeSpecificPart(), "443");
+    assertEquals(connect.target().toURI().getSchemeSpecificPart(), "443");
 
     TestExchange ipv6 = new TestExchange(new byte[0], RequestTarget.ofRaw("[::1]:80"));
-    assertEquals(ipv6.getRequestURI().toString(), "//[::1]:80");
+    assertEquals(ipv6.target().toURI().toString(), "//[::1]:80");
   }
 
   @Test

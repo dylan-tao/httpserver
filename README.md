@@ -1,4 +1,4 @@
-# robaho httpserver
+# httpserver (com.beeico)
 
 > 本文档为中文版。英文使用文档见 [README.en.md](README.en.md)。
 > This README is in Chinese; see [README.en.md](README.en.md) for English.
@@ -11,7 +11,7 @@
 - **HTTP/1.1**：完整实现，支持 keep-alive、pipelining、chunked、trailer
 - **HTTP/2**：[RFC 9113](https://www.rfc-editor.org/rfc/rfc9113.html) 合规（h2c + ALPN），含 HPACK Huffman 编解码、流控、多路复用
 - **WebSocket**：基于 nanohttpd 修改的 RFC 6455 实现
-- **代理**：[ProxyHandler](https://github.com/robaho/httpserver/blob/main/src/main/java/com/beeico/httpserver/extras/ProxyHandler.java) 支持 HTTP 转发（含 chunked 请求体）、HTTPS 上游与 CONNECT 隧道；上游响应 trailer 不转发（服务端无 trailer 发射 API，缓冲会引入内存/延迟成本）
+- **代理**：[ProxyHandler](https://github.com/dylan-tao/httpserver/blob/main/src/main/java/com/beeico/httpserver/extras/ProxyHandler.java) 支持 HTTP 转发（含 chunked 请求体）、HTTPS 上游与 CONNECT 隧道；上游响应 trailer 不转发（服务端无 trailer 发射 API，缓冲会引入内存/延迟成本）
 - **虚拟线程原生**：默认执行器即虚拟线程；JEP 491 后 monitor 锁不再 pin 虚拟线程，连接/请求热路径以无锁 CAS 与短临界区的 `synchronized` 为主，无阻塞的全局锁
 - **零依赖**：仅 200KB jar，无任何第三方库
 
@@ -195,7 +195,7 @@ HttpHandler h = new EchoWebSocketHandler();
 HttpContext c = server.createContext("/ws", h);
 ```
 
-更多示例见 [websocket 测试目录](https://github.com/robaho/httpserver/tree/main/src/test/java/com/beeico/httpserver/websockets)。底层 API 来自 [nanohttpd](https://github.com/NanoHttpd/nanohttpd)。
+更多示例见 [websocket 测试目录](https://github.com/dylan-tao/httpserver/tree/main/src/test/java/com/beeico/httpserver/websockets)。底层 API 来自 [nanohttpd](https://github.com/NanoHttpd/nanohttpd)。
 
 ### 回调契约（WebSocket）
 
@@ -271,6 +271,7 @@ HttpContext c = server.createContext("/ws", h);
 | `com.beeico.httpserver.http2HeaderTableSize` | int | `4096` | 本端通告的 SETTINGS_HEADER_TABLE_SIZE（对端 HPACK 动态表大小）。增大可降低头压缩率开销但增加对端内存 |
 | `com.beeico.httpserver.http2MaxHeaderListSize` | int | `65536`（64KB） | 本端通告的 SETTINGS_MAX_HEADER_LIST_SIZE（对端允许发送的头列表上限） |
 | `com.beeico.httpserver.http2DisableFlushDelay` | boolean | `false` | 每帧写后立即 flush（低延迟模式）。默认 false（批量冲刷，吞吐更高）。SSE 场景建议 `true` |
+| `com.beeico.httpserver.http2DisablePreRenderedInline` | boolean | `false` | A/B 开关：禁用 h2 预渲染内联响应快路径（压测用），默认关闭 |
 | `com.beeico.httpserver.http2PingIntervalMillis` | long | `5000`（毫秒） | 空闲 h2 连接的 keepalive PING 间隔（同时是死连接探测：PING 失败即关闭连接）。`<= 0` 禁用（死连接由空闲清理器兜底，行为同 h1）。原默认 1000，因空闲唤醒成本改为 5000（旧行为可显式配置恢复） |
 
 ### WebSocket

@@ -32,6 +32,9 @@ public interface RequestBody {
 
     private final long contentLength;
 
+    /** lazily allocated: most exchanges never call transferTo/discard */
+    private byte[] bulkScratch;
+
     DefaultRequestBody(InputStream in, long contentLength) {
       this.in = in;
       this.contentLength = contentLength;
@@ -66,7 +69,7 @@ public interface RequestBody {
     @Override
     public long transferTo(OutputStream out) throws IOException {
       Objects.requireNonNull(out, "null output stream");
-      byte[] scratch = new byte[8192];
+      byte[] scratch = bulkScratch();
       long total = 0;
       int n;
       while ((n = in.read(scratch)) >= 0) {
@@ -80,10 +83,19 @@ public interface RequestBody {
 
     @Override
     public void discard() throws IOException {
-      byte[] scratch = new byte[8192];
+      byte[] scratch = bulkScratch();
       while (in.read(scratch) >= 0) {
         // drain to EOF
       }
+    }
+
+    private byte[] bulkScratch() {
+      byte[] scratch = bulkScratch;
+      if (scratch == null) {
+        scratch = new byte[8192];
+        bulkScratch = scratch;
+      }
+      return scratch;
     }
 
   }

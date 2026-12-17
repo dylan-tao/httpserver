@@ -49,6 +49,7 @@ import com.beeico.httpserver.api.HeaderMap;
 import com.beeico.httpserver.api.HttpExchange;
 import com.beeico.httpserver.api.HttpPrincipal;
 import com.beeico.httpserver.api.HttpsExchange;
+import com.beeico.httpserver.api.ServerConfig;
 import com.beeico.httpserver.api.RequestBody;
 import com.beeico.httpserver.api.RequestTarget;
 import com.beeico.httpserver.api.Response;
@@ -285,13 +286,6 @@ class ExchangeImpl implements HttpsExchange {
 
   @Override
   public OutputStream getResponseBody() {
-    /*
-     * TODO. Change spec to remove restriction below. Filters
-     * cannot work with this restriction
-     * if (!sentHeaders) {
-     * throw new IllegalStateException ("headers not sent");
-     * }
-     */
     if (uos == null) {
       uosOrig = connection.borrowPlaceholder();
       uos = uosOrig;
@@ -342,7 +336,11 @@ class ExchangeImpl implements HttpsExchange {
 
     @Override
     public ResponseBody streamed() throws IOException {
-      return noBody();
+      // length 0 commits as chunked framing (or connection-close framing
+      // on HTTP/1.0), not a silent Content-length: 0 - matches the h2
+      // DATA-frame semantics and the "h1 may use chunked framing" contract
+      commit(status(), 0);
+      return this;
     }
 
     @Override
@@ -403,6 +401,7 @@ class ExchangeImpl implements HttpsExchange {
       }
       noContentLengthHeader = true; // the Content-length header must not be set for interim responses as they cannot have a body
     } else if ((rCode == 204) /* no content */
+        || (rCode == 205) /* reset content: MUST NOT carry a body */
         || (rCode == 304)) /* not modified */
     {
       if (requestedContentLen != -1) {
@@ -454,6 +453,9 @@ class ExchangeImpl implements HttpsExchange {
           bindResponseBody(o, new UndefinedLengthOutputStream(this, ros));
           close = true;
         } else {
+          // the framework owns framing: a handler-set Content-length
+          // next to our chunked framing is a CL/TE conflict
+          rspHdrs.removeNormalized("Content-length");
           rspHdrs.setNormalized("Transfer-encoding", "chunked");
           bindResponseBody(o, new ChunkedOutputStream(this, ros));
         }
@@ -462,6 +464,9 @@ class ExchangeImpl implements HttpsExchange {
           noContentToSend = true;
           contentLen = 0;
         }
+        // the framework owns framing: a handler-set Transfer-encoding
+        // next to our Content-length is a CL/TE conflict
+        rspHdrs.removeNormalized("Transfer-encoding");
         if (!noContentLengthHeader) {
           rspHdrs.setNormalized("Content-length", contentLengthString(contentLen));
         }
@@ -491,6 +496,14 @@ class ExchangeImpl implements HttpsExchange {
       // connection so its close() skips the RST-prevention input
       // drain - for these exchanges the drain is pure latency
       connection.peerIsDoneSending();
+    }
+
+    // body-less responses own their framing: RFC 9110 8.6 forbids
+    // Content-Length on 1xx/204/205, and Transfer-encoding is always
+    // meaningless there - a handler setting either must not win
+    if (informational || rCode == 204 || rCode == 205 || rCode == 304) {
+      rspHdrs.removeNormalized("Content-length");
+      rspHdrs.removeNormalized("Transfer-encoding");
     }
 
     writeHeaders(statusLineBytes(rCode), rspHdrs, ros);
@@ -761,6 +774,11 @@ class ExchangeImpl implements HttpsExchange {
   HttpConnection getConnection() { return connection; }
 
   ServerImpl getServerImpl() { return getHttpContext().getServerImpl(); }
+
+  @Override
+  public ServerConfig config() {
+    return getServerImpl().config();
+  }
 
   @Override
   public HttpPrincipal getPrincipal() { return principal; }

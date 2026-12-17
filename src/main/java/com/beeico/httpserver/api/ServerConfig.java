@@ -69,7 +69,7 @@ public final class ServerConfig {
    * request. Handlers must not retain getRequestHeaders() or
    * getResponseHeaders() past exchange close; both tables are cleared and
    * reused. Set -Dcom.beeico.httpserver.poolRequestHeaders=false to disable
-   * both pools (JDK-compatible no-reuse behaviour).
+   * both pools (no-reuse: header views are not recycled).
    */
   private static final boolean DEFAULT_POOL_REQUEST_HEADERS = true;
 
@@ -101,6 +101,14 @@ public final class ServerConfig {
 
   /** h2 connection reader runs on a platform thread instead of the server VT executor. */
   private final boolean http2PlatformReader;
+
+  private final boolean http2DisablePreRenderedInline;
+
+  private final int maxFormParams;
+
+  private final int maxFormBytes;
+
+  private final int maxMultipartFieldBytes;
 
   private final int bufferSize;
 
@@ -196,6 +204,10 @@ public final class ServerConfig {
     http2NoDelay = boolProp(props, "http2Nodelay", false);
     virtualThreads = boolProp(props, "virtualThreads", true);
     http2PlatformReader = boolProp(props, "http2PlatformReader");
+    http2DisablePreRenderedInline = boolProp(props, "http2DisablePreRenderedInline");
+    maxFormParams = Math.max(intProp(props, "max_form_params", 1000), 0);
+    maxFormBytes = Math.max(intProp(props, "max_form_bytes", 10 * 1024 * 1024), 0);
+    maxMultipartFieldBytes = Math.max(intProp(props, "max_multipart_field_bytes", 1024 * 1024), 0);
     bufferSize = Math.max(intProp(props, "bufferSize", 16384), 512);
     maxBufferedWebSocketBytes = intProp(props, "maxBufferedWebSocketBytes", 16 * 1024 * 1024);
     http2OverSSL = boolProp(props, "http2OverSSL");
@@ -420,8 +432,8 @@ public final class ServerConfig {
   /**
    * Returns the process-wide {@code com.beeico.httpserver.poolRequestHeaders}
    * value. Enabled by default in 5.0; handlers must not retain header views
-   * past exchange close. Set the property to {@code false} to restore the
-   * JDK-compatible no-reuse behaviour.
+   * past exchange close. Set the property to {@code false} to keep header
+   * views uncached.
    */
   public static boolean poolRequestHeaders() {
     return DEFAULT.poolRequestHeaders;
@@ -456,6 +468,14 @@ public final class ServerConfig {
   public boolean getHttp2PlatformReader() { return http2PlatformReader; }
 
   public int getBufferSize() { return bufferSize; }
+
+  public boolean getHttp2DisablePreRenderedInline() { return http2DisablePreRenderedInline; }
+
+  public int getMaxFormParams() { return maxFormParams; }
+
+  public int getMaxFormBytes() { return maxFormBytes; }
+
+  public int getMaxMultipartFieldBytes() { return maxMultipartFieldBytes; }
 
   public int getMaxBufferedWebSocketBytes() { return maxBufferedWebSocketBytes; }
 

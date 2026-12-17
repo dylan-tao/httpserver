@@ -68,7 +68,7 @@ public class ProxyHandler implements HttpHandler {
       if (!authorizeConnect(exchange))
         return;
       try (Socket s = SocketFactory.getDefault().createSocket()) {
-        var uri = exchange.getRequestURI();
+        var uri = exchange.target().toURI();
         int port;
         try {
           port = Integer.parseInt(uri.getSchemeSpecificPart());
@@ -113,8 +113,9 @@ public class ProxyHandler implements HttpHandler {
       // finished tunnel errored into the proxy-forwarding code)
       return;
     }
-    var proxy = proxyTo(exchange).orElseThrow(() -> new IOException("proxy not configured for " + exchange.getRequestURI()));
-    var uri = exchange.getRequestURI();
+    var proxy =
+        proxyTo(exchange).orElseThrow(() -> new IOException("proxy not configured for " + exchange.target().rawTarget()));
+    var uri = exchange.target().toURI();
     if (uri.getScheme() == null) {
       try {
         // rebuild from RAW components: getPath()/getQuery() return
@@ -152,6 +153,10 @@ public class ProxyHandler implements HttpHandler {
     boolean hasRequestBody = incomingChunked || (contentLength != null && !"0".equals(contentLength.trim()));
     String requestTarget = proxy != null && !https ? uri.toString() : originForm(uri);
     String hostHeader = targetHost + (uri.getPort() > 0 ? ":" + uri.getPort() : "");
+    String method = exchange.getRequestMethod();
+    // RFC 9110 9.2.2: never replay a non-idempotent request - the upstream
+    // may already have executed it before closing the pooled idle socket
+    boolean replayable = "GET".equals(method) || "HEAD".equals(method) || "OPTIONS".equals(method) || "TRACE".equals(method);
 
     PoolKey key = new PoolKey(connectHost, connectPort, https);
     Pooled upstream = acquire(key, https);
@@ -202,11 +207,25 @@ public class ProxyHandler implements HttpHandler {
         BufferedInputStream in = upstream.input;
         int status;
         try {
-          status = readStatus(in);
+          // interim responses are forwarded as interim; only the final
+          // status line decides how the body is framed
+          boolean interimOnly;
+          do {
+            status = readStatus(in);
+            interimOnly = status < 200;
+            if (interimOnly) {
+              HeaderMap interim = readResponseHeaders(in);
+              for (String h : hopByHopUnion(interim)) {
+                interim.remove(h);
+              }
+              interim.copyInto(exchange.getResponseHeaders());
+              exchange.sendResponseHeaders(status, -1);
+            }
+          } while (interimOnly);
         } catch (EOFException stale) {
           // an upstream may have closed a pooled idle socket while it sat
           // in the pool; replay an idempotent bodyless request once
-          if (upstream.fromPool && !hasRequestBody && !retried) {
+          if (upstream.fromPool && !hasRequestBody && replayable && !retried) {
             discard(upstream);
             upstream = acquire(key, https);
             retried = true;
@@ -222,7 +241,14 @@ public class ProxyHandler implements HttpHandler {
         for (String h : hopByHopUnion(exchange.getResponseHeaders())) {
           exchange.getResponseHeaders().remove(h);
         }
-        if (chunked) {
+        // RFC 9110 9.3.2 / 15.3.x: HEAD, 1xx, 204 and 304 never carry a
+        // message body. reading one here would block until the response
+        // timeout and desync the pooled upstream socket
+        boolean noResponseBody = "HEAD".equals(method) || status == 204 || status == 304 || (status >= 100 && status < 200);
+        if (noResponseBody) {
+          exchange.sendResponseHeaders(status, -1);
+          reusable = !upstreamClose;
+        } else if (chunked) {
           exchange.sendResponseHeaders(status, 0);
           try (InputStream body = new ChunkedDecoder(in); OutputStream os = exchange.getResponseBody()) {
             transfer(body, os);
@@ -282,7 +308,7 @@ public class ProxyHandler implements HttpHandler {
 
   /**
    * read-silence bound for the tunnel drain after the client half-closed
-   * (re-audit N2): one idle interval - the response direction gets this
+   * one idle interval - the response direction gets this
    * long per read to make progress before its pump fails. bounds silence,
    * not duration: a slowly streaming response resets the clock on every
    * read. package-private and non-final so the regression tests can shrink
@@ -469,7 +495,7 @@ public class ProxyHandler implements HttpHandler {
    * delivers EOF to the client - closing the response body from the pump
    * would bypass that drain and could purge undelivered bytes with an RST.
    * <p>
-   * bounded drain (re-audit N2, 2026-11-23): the unbounded await let a
+   * bounded drain: the unbounded await let a
    * silent upstream park the tunnel forever - the client half-closed, the
    * upstream neither answered nor closed, and the handler VT + executor VT
    * + fd sat there permanently (the idle cleaner exempts handed-off

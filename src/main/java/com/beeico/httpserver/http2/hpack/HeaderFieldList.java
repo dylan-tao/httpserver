@@ -34,6 +34,26 @@ public class HeaderFieldList implements Iterable<Http2HeaderField> {
   private int poolIndex;
 
   /**
+   * decoded-field size limit (our advertised SETTINGS_MAX_HEADER_LIST_SIZE):
+   * name + value octets + 32 per field, counted AFTER decoding. 0 =
+   * unlimited. the compressed-block byte cap alone does not bound this - a
+   * field that compresses to a few bytes may decode to megabytes
+   */
+  private final int maxListBytes;
+
+  /** running decoded size of the fields accepted so far */
+  private int decodedBytes;
+
+  public HeaderFieldList() {
+    this(0);
+  }
+
+  /** @param maxListBytes the decoded size limit; 0 disables the check */
+  public HeaderFieldList(int maxListBytes) {
+    this.maxListBytes = maxListBytes;
+  }
+
+  /**
    * add a Http2HeaderField to the collection performing any per field validation
    */
   public void addHeaderField(Http2HeaderField source) throws Http2Exception {
@@ -53,6 +73,13 @@ public class HeaderFieldList implements Iterable<Http2HeaderField> {
       throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, "pseudo-header fields must appear before regular header fields");
     }
     Http2HeaderField field = borrowField(source);
+    if (maxListBytes > 0) {
+      decodedBytes += HPackContext.utf8Length(field.getName())
+          + (field.getValue() == null ? 0 : HPackContext.utf8Length(field.getValue())) + 32;
+      if (decodedBytes > maxListBytes) {
+        throw new Http2Exception(Http2ErrorCode.ENHANCE_YOUR_CALM, "decoded header list exceeds " + maxListBytes + " bytes");
+      }
+    }
     if (field.isPseudoHeader()) {
       if (pseudoHeaders.put(field.getName(), field) != null && requiredHeaderFields.contains(field.getName())) {
         throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, "invalid duplicate header " + field.getName());
@@ -112,6 +139,7 @@ public class HeaderFieldList implements Iterable<Http2HeaderField> {
     pseudoHeaders.clear();
     hasNonPseudoHeader = false;
     poolIndex = 0;
+    decodedBytes = 0;
   }
 
   @Override

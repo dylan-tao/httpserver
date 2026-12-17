@@ -11,7 +11,7 @@
 
     <name>HttpServer</name>
     <description>A zero-dependency HTTP server with its own API, designed for virtual threads. Includes HTTP/1.1, HTTP/2 and WebSocket support.</description>
-    <url>https://github.com/robaho/httpserver</url>
+    <url>https://github.com/dylan-tao/httpserver</url>
 
     <licenses>
         <license>
@@ -30,16 +30,15 @@
 
     <developers>
         <developer>
-            <id>robaho</id>
-            <name>Robert Engels</name>
-            <email>robaho@me.com</email>
+            <id>dylan-tao</id>
+            <name>Dylan Tao</name>
         </developer>
     </developers>
 
     <scm>
-        <url>https://github.com/robaho/httpserver.git</url>
-        <connection>scm:git:https://github.com/robaho/httpserver.git</connection>
-        <developerConnection>scm:git:git@github.com:robaho/httpserver.git</developerConnection>
+        <url>https://github.com/dylan-tao/httpserver.git</url>
+        <connection>scm:git:https://github.com/dylan-tao/httpserver.git</connection>
+        <developerConnection>scm:git:git@github.com:dylan-tao/httpserver.git</developerConnection>
     </scm>
 
     <properties>
@@ -257,8 +256,8 @@
                 </configuration>
                 <executions>
                     <execution>
-                        <id>format-sources</id>
-                        <goals><goal>format</goal></goals>
+                        <id>validate-formatting</id>
+                        <goals><goal>validate</goal></goals>
                         <phase>process-sources</phase>
                     </execution>
                 </executions>

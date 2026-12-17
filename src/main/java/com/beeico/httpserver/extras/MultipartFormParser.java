@@ -29,9 +29,6 @@ public class MultipartFormParser {
 
   private static final int BUFFER_SIZE = 16 * 1024;
 
-  // maximum size in bytes of a non-file form field - protection against memory exhaustion
-  private static final int MAX_FIELD_SIZE = Integer.getInteger("com.beeico.httpserver.max_multipart_field_bytes", 1024 * 1024); // 0 == no limit
-
   /**
    * a multipart part.
    * either data or file will be non-null, but not both.
@@ -86,7 +83,7 @@ public class MultipartFormParser {
   }
 
   /**
-   * release a path the abort cleanup already deleted (re-audit E4 residual):
+   * release a path the abort cleanup already deleted:
    * frees the tracking slot so cumulative aborts cannot exhaust the
    * shutdown-hook backstop. removes BEFORE decrementing: a path that was
    * never offered (over the cap at track time) never held a slot
@@ -108,6 +105,12 @@ public class MultipartFormParser {
    */
   public static Map<String, List<Part>> parse(String encoding, String contentType, InputStream is, Path storage)
       throws IOException {
+    return parse(encoding, contentType, is, storage, ServerConfig.defaults());
+  }
+
+  /** parse with the effective per-server configuration */
+  public static Map<String, List<Part>> parse(String encoding, String contentType, InputStream is, Path storage,
+      ServerConfig config) throws IOException {
     Charset charset = encoding == null ? StandardCharsets.ISO_8859_1 : Charset.forName(encoding);
 
     String boundary = parseBoundary(contentType);
@@ -117,12 +120,12 @@ public class MultipartFormParser {
     // the configured connection buffer size: this wrap exists to amortize
     // the LeftOver lock across single-byte reads, so it follows the same
     // sizing knob as the connection buffers
-    is = new NoSyncBufferedInputStream(is, ServerConfig.bufferSize());
+    is = new NoSyncBufferedInputStream(is, config.getBufferSize());
     // every byte of the body - the preamble scan, part headers, and part
     // data - counts against the total cap (audit E4): the old accounting
     // covered only part DATA, so a boundary-less or header-heavy body
     // streamed unbounded preamble/header bytes while never tripping the cap
-    is = new BoundedInputStream(is, MAX_TOTAL_BYTES);
+    is = new BoundedInputStream(is, config.getMaxFormBytes());
 
     Map<String, List<Part>> results = new HashMap<>();
     // files this parse already created: an aborted parse never returns
@@ -132,12 +135,13 @@ public class MultipartFormParser {
     java.util.List<Path> created = new java.util.ArrayList<>();
     // part count cap: the per-field cap was bypassable by splitting into
     // many parts (100 x 1MB fields OOM'd a 64MB heap)
-    int maxParts = MAX_PARTS;
+    int maxParts = config.getMaxFormParams();
 
     try {
       // the block reader can see past a boundary into the next part's
       // headers; those bytes are pushed back instead of being discarded
-      return parseBody(charset, boundary, new PushbackInputStream(is, BUFFER_SIZE), results, created, storage, maxParts);
+      return parseBody(charset, boundary, new PushbackInputStream(is, BUFFER_SIZE), results, created, storage, maxParts,
+          config);
     } catch (IOException | RuntimeException | Error t) {
       // an aborted parse (truncation, the part-count cap, the total-bytes
       // cap, an IO error) must not leave its already-created files on disk
@@ -151,7 +155,7 @@ public class MultipartFormParser {
         } catch (IOException ignored) {
           // best effort: a locked file stays for the exit hook
         }
-        // release the exit-hook tracking too (re-audit E4 residual): the
+        // release the exit-hook tracking too: the
         // abort left the path in CREATED_FILES with the count still up, so
         // 10k cumulative aborts quietly disabled the shutdown-hook
         // backstop for every later successful parse
@@ -162,7 +166,8 @@ public class MultipartFormParser {
   }
 
   private static Map<String, List<Part>> parseBody(Charset charset, String boundary, PushbackInputStream is,
-      Map<String, List<Part>> results, java.util.List<Path> created, Path storage, int maxParts) throws IOException {
+      Map<String, List<Part>> results, java.util.List<Path> created, Path storage, int maxParts, ServerConfig config)
+      throws IOException {
     int partCount = 0;
     // the CRLF is considered part of the boundary
     byte[] boundaryCheck = ("\r\n--" + boundary).getBytes(charset);
@@ -239,13 +244,13 @@ public class MultipartFormParser {
       // left empty: treat it as a plain field instead of crashing the
       // whole upload in sanitizeFilename
       if (meta.filename == null || meta.filename.isEmpty()) {
-        var bos = new BoundedOutputStream(MAX_FIELD_SIZE);
+        var bos = new BoundedOutputStream(config.getMaxMultipartFieldBytes());
         os = bos;
         addToResults = () -> results.computeIfAbsent(meta.name, k -> new LinkedList<Part>())
             .add(new Part(meta.contentType, null, bos.toString(charset), null));
       } else {
-        // ATOMIC creation + registration AFTER the file exists (re-audit
-        // E4 residual): uniqueTarget's exists() probe + FileOutputStream was
+        // ATOMIC creation + registration AFTER the file exists:
+        // uniqueTarget's exists() probe + FileOutputStream was
         // check-then-act - two concurrent parses of the same filename could
         // open the SAME path (the second truncating the first's upload) and
         // one abort's deleteIfExists could remove the other's in-use file.
@@ -339,10 +344,6 @@ public class MultipartFormParser {
    * part count / total data caps: the same properties FormParser uses,
    * closing the split-into-many-parts bypass of the per-field cap
    */
-  private static final int MAX_PARTS = Integer.getInteger("com.beeico.httpserver.max_form_params", 1000); // 0 == no limit
-
-  private static final long MAX_TOTAL_BYTES = Long.getLong("com.beeico.httpserver.max_form_bytes", 10L * 1024 * 1024); // 0 == no limit
-
   // leading \s* (not \s): "form-data;name=\"f\"" (no space after the
   // semicolon, legal per RFC 6266) must still match
   private static final Pattern optionPattern = Pattern.compile("\\s*(?<key>[^=\\s\"]+)\\s*=\\s*\"(?<value>.*)\"");
@@ -376,7 +377,7 @@ public class MultipartFormParser {
   private record OpenedTarget(Path path, OutputStream out) {}
 
   /**
-   * atomically create the storage target (re-audit E4 residual): the old
+   * atomically create the storage target: the old
    * uniqueTarget probed exists() then opened a plain FileOutputStream -
    * check-then-act across parses, so two concurrent uploads of the same
    * filename could open the SAME path (the second truncating the first's
@@ -407,11 +408,13 @@ public class MultipartFormParser {
    * handling quoted values and parameters following it
    * (RFC 2046 section 5.1.1)
    */
+  private static final java.util.regex.Pattern BOUNDARY_PATTERN = java.util.regex.Pattern.compile("(?i)(?:^|[;\\s])boundary=");
+
   private static String parseBoundary(String contentType) {
     // case-insensitive parameter name with a word boundary: the old
     // indexOf matched "xboundary=" (grabbing the wrong value) and missed
     // "BOUNDARY=" (RFC 2045 parameter names are case-insensitive)
-    java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?i)(?:^|[;\\s])boundary=").matcher(contentType);
+    java.util.regex.Matcher m = BOUNDARY_PATTERN.matcher(contentType);
     if (!m.find()) {
       throw new IllegalStateException("content type does not contain boundary");
     }

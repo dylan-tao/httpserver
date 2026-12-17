@@ -9,6 +9,13 @@ A performance-focused major release: the h2 flow-control rewrite (parse-site
 stream credit), the allocation campaign (writev, HPACK interning, per-request
 scratch reuse, frame header pooling), and structural cleanup of the God class.
 
+### Added
+- `ServerListener` (`ServerBuilder.listener(...)`) observes connection open/close
+  and request start/completion/failure on both h1 and h2 paths.
+- Per-server configuration: `ServerConfig.from(Properties)` plus
+  `ServerBuilder.config(...)`; process-wide `ServerConfig.defaults()` is kept
+  for context-free helpers.
+
 ### Removed
 - JDK-compatibility leftovers: `AccessController` wrapper, `jdk.httpserver.maxConnections`
   property (renamed to `com.beeico.httpserver.maxConnections`), JDK logger names,
@@ -19,6 +26,14 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   `HttpServer.create(...)`, `HttpsServer.create(...)`, mutable
   `HttpContext.getFilters()` and the `HttpsParameters` per-item setter/getter
   family are gone.
+- Legacy aliases: `ResponseBody.of(...)`, `ResponseBody.chunked()`,
+  `Middleware`, and `HttpExchange.getRequestTarget()`.
+- Tracked `.pyc` / `.iml` build artifacts; CI now triggers for `5.*` branches.
+
+### Deprecated
+- `HttpExchange.getRequestURI()` (`forRemoval=true`) and the String-keyed
+  `getAttribute` / `setAttribute` methods (context-scoped; use
+  `HttpExchange.attributes()`).
 
 ### Changed
 - `HeaderMap` is no longer a `Map`: hot paths use normalized direct accessors
@@ -79,6 +94,10 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   the window) never count; the deliberate idle-close exemption for
   websockets (a quiet session is legal) is unchanged.
 
+- `ServerConfig.maxReqTime` is parsed as seconds and exposed in milliseconds;
+  structural cleanup shares response-body mechanics in `AbstractResponseBody`
+  and merges the HTTPS facade into `HttpServerImpl`.
+
 ### Fixed
 - `LeftOverInputStream` allocates its drain buffer lazily. Bodyless and
   fully-consumed requests no longer allocate a 16KB `byte[]` per exchange;
@@ -116,6 +135,12 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
 - The response-head scratch, the frame-header scratch, and the HPACK
   name intern (bounded 256) eliminate the remaining per-request
   allocations on the keep-alive path.
+- Multipart part data is copied in 16KB blocks with boundary carry/pushback
+  (9MB upload: ~32 -> ~100-117 rps).
+- `ProxyHandler` pools upstream keep-alive connections, batches the request
+  head into one write, and forwards Content-Length (3815 -> ~9500 rps).
+- h1 chunked writes of 64KB or more emit one chunk and reach the direct
+  write path (384 -> ~1200 rps for 1MB responses).
 
 ### Internal
 - Structural diet: ServerImpl 1662 -> 946 lines. Dispatcher,
@@ -127,36 +152,6 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
 - Hot-path TRACE loggers gated by isLoggable checks (zero allocation
   at disabled levels); per-request lambda captures removed from the
   R1 logging sites.
-
-### Added
-- `ServerListener` (`ServerBuilder.listener(...)`) observes connection open/close
-  and request start/completion/failure on both h1 and h2 paths.
-- Per-server configuration: `ServerConfig.from(Properties)` plus
-  `ServerBuilder.config(...)`; process-wide `ServerConfig.defaults()` is kept
-  for context-free helpers.
-
-### Removed
-- Legacy aliases: `ResponseBody.of(...)`, `ResponseBody.chunked()`,
-  `Middleware`, and `HttpExchange.getRequestTarget()`.
-- Tracked `.pyc` / `.iml` build artifacts; CI now triggers for `5.*` branches.
-
-### Deprecated
-- `HttpExchange.getRequestURI()` (`forRemoval=true`) and the String-keyed
-  `getAttribute` / `setAttribute` methods (context-scoped; use
-  `HttpExchange.attributes()`).
-
-### Changed
-- `ServerConfig.maxReqTime` is parsed as seconds and exposed in milliseconds;
-  structural cleanup shares response-body mechanics in `AbstractResponseBody`
-  and merges the HTTPS facade into `HttpServerImpl`.
-
-### Performance
-- Multipart part data is copied in 16KB blocks with boundary carry/pushback
-  (9MB upload: ~32 -> ~100-117 rps).
-- `ProxyHandler` pools upstream keep-alive connections, batches the request
-  head into one write, and forwards Content-Length (3815 -> ~9500 rps).
-- h1 chunked writes of 64KB or more emit one chunk and reach the direct
-  write path (384 -> ~1200 rps for 1MB responses).
 
 ## [2.0.0] - frozen (historical)
 

@@ -95,6 +95,11 @@ public class WebSocketFrame {
    * rejected here. a Close frame is returned as a {@link CloseFrame}
    */
   public static WebSocketFrame read(InputStream in) throws IOException {
+    return read(in, ServerConfig.defaults());
+  }
+
+  /** read a frame using the effective per-server configuration */
+  public static WebSocketFrame read(InputStream in, ServerConfig config) throws IOException {
     byte head = (byte) checkedRead(in.read());
     boolean fin = (head & 0x80) != 0;
     OpCode opCode = OpCode.find((byte) (head & 0x0F));
@@ -111,6 +116,11 @@ public class WebSocketFrame {
 
     WebSocketFrame frame = new WebSocketFrame(opCode, fin);
     frame.readPayloadInfo(in);
+    // bound the frame size before the payload buffer is allocated
+    if (frame._payloadLength > config.getMaxWebSocketFrameSize()) {
+      throw new WebSocketException(CloseCode.MessageTooBig, "Frame payload of " + frame._payloadLength
+          + " bytes exceeds the configured maximum of " + config.getMaxWebSocketFrameSize() + " bytes.");
+    }
     frame.readPayload(in);
     if (frame.getOpCode() == OpCode.Close) {
       return new CloseFrame(frame);
@@ -356,12 +366,6 @@ public class WebSocketFrame {
       this._payloadLength = (int) _payloadLength;
     }
 
-    // bound the frame size before the payload buffer is allocated
-    if (this._payloadLength > ServerConfig.maxWebSocketFrameSize()) {
-      throw new WebSocketException(CloseCode.MessageTooBig, "Frame payload of " + this._payloadLength
-          + " bytes exceeds the configured maximum of " + ServerConfig.maxWebSocketFrameSize() + " bytes.");
-    }
-
     if (this.opCode.isControlFrame()) {
       if (this._payloadLength > 125) {
         throw new WebSocketException(CloseCode.ProtocolError, "Control frame with payload length > 125 bytes.");
@@ -434,7 +438,7 @@ public class WebSocketFrame {
 
     this._payloadLength = getBinaryPayload().length;
     // max fixed part: 1 opcode + 1 length + 8 extended + 4 mask = 14
-    byte[] fixed = new byte[14];
+    byte[] fixed = new byte[14]; // stack-confined: scalar-replaced by JIT
     int n = 0;
     fixed[n++] = header;
     if (this._payloadLength <= 125) {

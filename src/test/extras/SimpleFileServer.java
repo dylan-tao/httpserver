@@ -120,7 +120,7 @@ public class SimpleFileServer {
 
         @Override
         public void handle(HttpExchange exchange) throws IOException {
-            QueryParameters qp = QueryParameters.decode(ContentTypeCharset.charset(exchange.getRequestHeaders()), exchange.getRequestURI().getQuery());
+            QueryParameters qp = QueryParameters.decode(ContentTypeCharset.charset(exchange.getRequestHeaders()), exchange.getRequestQuery());
             long size = Long.parseLong(qp.getFirst("size"));
             byte[] buffer = new byte[1024 * 1024];
             exchange.getResponseHeaders().set("content-type", "application/octet-stream");
@@ -138,7 +138,7 @@ public class SimpleFileServer {
     private static class HelloWorldHandler implements HttpHandler {
         private static final byte[] bytes = "Hello World".getBytes();
         public void handle(HttpExchange exchange) throws IOException {
-            QueryParameters qp = QueryParameters.decode(ContentTypeCharset.charset(exchange.getRequestHeaders()), exchange.getRequestURI().getQuery());
+            QueryParameters qp = QueryParameters.decode(ContentTypeCharset.charset(exchange.getRequestHeaders()), exchange.getRequestQuery());
             long size = bytes.length;
             exchange.sendResponseHeaders(200, size);
             OutputStream os = exchange.getResponseBody();

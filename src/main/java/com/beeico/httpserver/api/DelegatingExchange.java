@@ -4,7 +4,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
-import java.net.URI;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.UnaryOperator;
@@ -44,9 +43,6 @@ public abstract class DelegatingExchange implements HttpExchange {
   }
 
   @Override
-  public URI getRequestURI() { return delegate.getRequestURI(); }
-
-  @Override
   public RequestTarget target() {
     return delegate.target();
   }
@@ -77,6 +73,11 @@ public abstract class DelegatingExchange implements HttpExchange {
 
   @Override
   public HttpContext getHttpContext() { return delegate.getHttpContext(); }
+
+  @Override
+  public ServerConfig config() {
+    return delegate.config();
+  }
 
   @Override
   public HttpContext context() {

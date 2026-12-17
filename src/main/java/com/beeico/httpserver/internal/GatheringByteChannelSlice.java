@@ -37,29 +37,13 @@ public final class GatheringByteChannelSlice implements GatheringByteChannel {
 
   @Override
   public long write(ByteBuffer[] srcs, int offset, int length) throws IOException {
-    // SocketChannel (unlike its abstract Gather base contract) accepts
-    // GatheringByteChannel's spread form via this overload
-    if (channel instanceof GatheringByteChannel gathering) {
-      long n = gathering.write(srcs, offset, length);
-      if (n > 0 && activityStamp != null) {
-        activityStamp.run();
-      }
-      return n;
-    }
-    long total = 0;
-    for (int i = 0; i < length; i++) {
-      while (srcs[offset + i].hasRemaining()) {
-        long n = channel.write(srcs[offset + i]);
-        if (n <= 0) {
-          return total == 0 ? n : total;
-        }
-        total += n;
-      }
-    }
-    if (total > 0 && activityStamp != null) {
+    // the only production caller passes a SocketChannel, which implements
+    // GatheringByteChannel; the generic fallback was unreachable
+    long n = ((GatheringByteChannel) channel).write(srcs, offset, length);
+    if (n > 0 && activityStamp != null) {
       activityStamp.run();
     }
-    return total;
+    return n;
   }
 
   @Override

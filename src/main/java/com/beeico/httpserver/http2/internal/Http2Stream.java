@@ -198,6 +198,10 @@ public class Http2Stream {
     }
   }
 
+  public ServerConfig serverConfig() {
+    return connection.config;
+  }
+
   public HeaderMap getRequestHeaders() { return requestHeaders; }
 
   public HeaderMap getResponseHeaders() { return responseHeaders; }
@@ -428,6 +432,17 @@ public class Http2Stream {
         // END_STREAM of a split block is preserved via pendingEndStream
         // in the connection's block assembly
         halfClosed = frame.getHeader().type() == FrameType.HEADERS && frame.getHeader().flags().contains(FrameFlag.END_STREAM);
+        if (halfClosed) {
+          // RFC 7540 8.1.2.6: a HEADERS frame carrying END_STREAM IS the
+          // end of the request - a declared Content-length with no DATA
+          // frames is a mismatch (request-smuggling differential), same
+          // check the DATA and trailer paths run
+          long expected = expectedSize;
+          if (expected != -1 && dataInSize != expected) {
+            resetAndClose(Http2ErrorCode.PROTOCOL_ERROR);
+            return;
+          }
+        }
         performRequest();
         break;
       case DATA:
@@ -516,6 +531,13 @@ public class Http2Stream {
         break;
       case WINDOW_UPDATE:
         int windowSizeIncrement = ((WindowUpdateFrame) frame).getWindowSizeIncrement();
+        if (windowSizeIncrement == 0) {
+          // RFC 7540 6.9: a zero increment on a stream is a STREAM error -
+          // resetting this stream only (the old parse-phase throw escalated
+          // it to a connection GOAWAY, killing every concurrent stream)
+          resetAndClose(Http2ErrorCode.PROTOCOL_ERROR);
+          break;
+        }
         if (sendWindow.addAndGet(windowSizeIncrement) > Integer.MAX_VALUE) {
           // resetAndClose (not sendResetStream+close): rstReceived must
           // be set BEFORE close() so the reader-thread close neither
@@ -697,15 +719,6 @@ public class Http2Stream {
     LockSupport.unpark(writerThread);
   }
 
-  /**
-   * A/B switch: when set, the pre-rendered inline fast path is disabled and
-   * such responses take the ordinary executor path (phase-1 behaviour).
-   * Default off so the optimized path is active; the bench harness sets it
-   * to measure the delta.
-   */
-  private static final boolean DISABLE_PRE_RENDERED_INLINE =
-      Boolean.getBoolean("com.beeico.httpserver.http2DisablePreRenderedInline");
-
   private void performRequest() throws IOException, Http2Exception {
     if (handlingRequest) {
       throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, "already received headers for stream " + streamId);
@@ -725,7 +738,8 @@ public class Http2Stream {
     // `thread` stays null so close()/RST cannot interrupt the reader. Any
     // reservation failure or a body-less request that still needs the VT
     // semantics falls through to the ordinary executor path unchanged.
-    PreRendered pre = halfClosed && !DISABLE_PRE_RENDERED_INLINE ? handler.preRenderedFor(requestPath) : null;
+    PreRendered pre =
+        halfClosed && !connection.config.getHttp2DisablePreRenderedInline() ? handler.preRenderedFor(requestPath) : null;
     if (pre != null && tryReserveInline(pre.bodyLength())) {
       try {
         runRequest(in, true);
@@ -826,7 +840,7 @@ public class Http2Stream {
     }
   }
 
-  /** true when the request method was HEAD (body suppression parity) */
+  /** true when the request method was HEAD (body must be suppressed) */
   public boolean isHeadRequest() { return headRequest; }
 
   /**
@@ -1160,7 +1174,7 @@ public class Http2Stream {
     private volatile boolean closed = false;
 
     /**
-     * exclusive queue ownership (re-audit N4, 2026-11-23): null = unclaimed,
+     * exclusive queue ownership: null = unclaimed,
      * the consuming reader thread = claimed, {@link #CLOSE_DRAIN} = the close
      * side claimed and drained. a reader claims before its FIRST peek; the
      * close() drain may only run while the queue is UNclaimed, so a
@@ -1233,7 +1247,7 @@ public class Http2Stream {
       // would then see null. a parked reader parks only on an empty queue,
       // so the skip strands nothing in the common cancel case
       closed = true;
-      // claim the queue atomically (re-audit N4): the old reader==null
+      // claim the queue atomically: a plain reader==null
       // check-then-act raced a reader ENTERING read() - the close-side
       // drain polled the very buffer the reader had peeked and was
       // copying from (tainted body bytes once the pool re-lent it; the
@@ -1290,8 +1304,8 @@ public class Http2Stream {
         if (reader != Thread.currentThread()) {
           reader = Thread.currentThread();
         }
-        // claim exclusive queue ownership BEFORE the first peek (re-audit
-        // N4): see the queueClaim javadoc. the first read pays the CAS;
+        // claim exclusive queue ownership BEFORE the first peek; see the
+        // queueClaim javadoc. the first read pays the CAS;
         // later reads already hold their own claim. a lost CAS means the
         // close side drained (the sentinel) or another consumer holds it -
         // both mean this reader owns nothing to drain at its exit, and the
@@ -1338,7 +1352,7 @@ public class Http2Stream {
             // byte: full-size DATA bodies go back to the pool,
             // everything else is GC'd. null is belt-only - with the
             // queue claimed no other poller exists - but a future
-            // double-poll must not NPE (re-audit N4 asked for the guard)
+            // double-poll must not NPE, hence the null guard
             byte[] released = queue.poll();
             offset = 0;
             if (released != null) {
@@ -1351,9 +1365,9 @@ public class Http2Stream {
         return read;
       } catch (IOException | RuntimeException e) {
         // the consumer failed (interrupted by an RST close, tainted
-        // stream): this reader is done - return the remainder (re-audit
-        // N4: a claimed queue must not wait for a closer that lost the
-        // claim to the failed reader)
+        // stream): this reader is done - return the remainder; a claimed
+        // queue must not wait for a closer that lost the claim to the
+        // failed reader
         drainAtEof();
         throw e;
       }

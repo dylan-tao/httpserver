@@ -35,7 +35,7 @@ public class InputRead100Test {
     HttpServer server = com.beeico.httpserver.TestServers.create(new InetSocketAddress(loopback, 0), 0);
     try {
       server.createContext(someContext, msg -> {
-        System.err.println("Handling request: " + msg.getRequestURI());
+        System.err.println("Handling request: " + msg.target().rawTarget());
         byte[] reply = "Here is my reply!".getBytes(UTF_8);
         try {
           msg.getRequestBody().readAllBytes();
@@ -43,7 +43,7 @@ public class InputRead100Test {
           msg.getResponseBody().write(reply);
           msg.getResponseBody().close();
         } finally {
-          System.err.println("Request handled: " + msg.getRequestURI());
+          System.err.println("Request handled: " + msg.target().rawTarget());
         }
       });
       server.start();

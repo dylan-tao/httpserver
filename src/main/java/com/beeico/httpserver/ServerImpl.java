@@ -281,7 +281,7 @@ class ServerImpl {
     }
     try {
       listener.connectionOpened(remote);
-    } catch (RuntimeException e) {
+    } catch (Throwable e) {
       logger.log(Level.WARNING, () -> "connectionOpened listener failed: " + e);
     }
   }
@@ -292,8 +292,26 @@ class ServerImpl {
     }
     try {
       listener.connectionClosed(remote);
-    } catch (RuntimeException e) {
+    } catch (Throwable e) {
       logger.log(Level.WARNING, () -> "connectionClosed listener failed: " + e);
+    }
+  }
+
+  /**
+   * rejected requests never reach the filter chain, but are still observable:
+   * the event shape matches dispatched requests (method, path) so a listener
+   * sees the same fields everywhere - h1 passes the parsed request line, h2
+   * the pseudo-header values, "-" when nothing parsable exists
+   */
+  void fireRejected(String method, String path, String protocol, int status) {
+    if (listener == null) {
+      return;
+    }
+    try {
+      listener.requestStarted(method, path, protocol);
+      listener.requestCompleted(method, path, status, 0L);
+    } catch (Throwable e) {
+      logger.log(Level.WARNING, () -> "rejection listener failed: " + e);
     }
   }
 
@@ -371,6 +389,9 @@ class ServerImpl {
         // sleep the remaining interval (in coarse steps) instead of a
         // fixed yield+sleep that overshoots the deadline
         long remaining = latest - System.currentTimeMillis();
+        if (remaining <= 0) {
+          break;
+        }
         try {
           Thread.sleep(Math.min(remaining, 200));
         } catch (InterruptedException e) {
@@ -821,8 +842,23 @@ class ServerImpl {
         logger.log(Level.TRACE, "http2 stream started " + stream);
       }
 
+      // RFC 9113 8.3.1: a request lacking a required pseudo-header is
+      // malformed - reject the stream cleanly with 400 (the old IOException
+      // surfaced as an INTERNAL_ERROR stream reset, hiding the client's
+      // actual mistake)
       if (authority == null || path == null) {
-        throw new IOException("Invalid HTTP/2 headers: missing :authority or :path");
+        logger.log(Level.DEBUG, "http2 stream missing :authority or :path, rejecting as bad request");
+        rejectStream(stream, out, "400");
+        return;
+      }
+      // RFC 9113 8.3.1: :authority is the only authority. a Host header
+      // that disagrees with it is a malformed request - a CL/TE-style
+      // differential for proxies that trust Host over :authority
+      String hostHeader = request.getFirstNormalized("Host");
+      if (hostHeader != null && !hostHeader.equals(authority)) {
+        logger.log(Level.DEBUG, "http2 stream Host header disagrees with :authority, rejecting as bad request");
+        rejectStream(stream, out, "400");
+        return;
       }
 
       // :path carries the query inline (RFC 7540 8.1.2.3); the split into
@@ -840,9 +876,8 @@ class ServerImpl {
       // Validate Transfer-Encoding headers for HTTP/2: it is a
       // connection-specific header in h2 (RFC 9113 8.1.2.1 - the framing
       // is the transport's own, a hop-by-hop TE is a CL/TE parsing
-      // differential against strict front proxies). the re-audit W19
-      // residual: the old code let a lone 'TE: chunked' through to the
-      // handler
+      // differential against strict front proxies). a lone 'TE: chunked'
+      // must not reach the handler
       if (request.containsNormalized("Transfer-encoding")) {
         throw new IOException("Transfer-Encoding is prohibited in HTTP/2");
       }
@@ -997,22 +1032,27 @@ class ServerImpl {
   void doFilterTracked(Filter.Chain chain, com.beeico.httpserver.api.HttpExchange exchange) throws IOException {
     long started = System.nanoTime();
     String method = exchange.getRequestMethod();
-    String path = String.valueOf(exchange.getRequestURI());
+    String path = exchange.target().rawTarget();
     String protocol = exchange.getProtocol();
     if (listener != null) {
       try {
         listener.requestStarted(method, path, protocol);
-      } catch (RuntimeException e) {
+      } catch (Throwable e) {
         logger.log(Level.WARNING, () -> "requestStarted listener failed: " + e);
       }
     }
     activeExchanges.incrementAndGet();
     try {
       chain.doFilter(exchange);
+      // h2 has no ExchangeImpl logging hook: the shared request entry point
+      // is the only place both protocols can emit an access-log record
+      if (exchange.getProtocol().contains("2")) {
+        logReply(exchange.getResponseCode(), exchange.getRequestMethod() + " " + exchange.target().rawTarget(), "");
+      }
       if (listener != null) {
         try {
           listener.requestCompleted(method, path, exchange.getResponseCode(), System.nanoTime() - started);
-        } catch (RuntimeException e) {
+        } catch (Throwable e) {
           logger.log(Level.WARNING, () -> "requestCompleted listener failed: " + e);
         }
       }
@@ -1020,7 +1060,7 @@ class ServerImpl {
       if (listener != null) {
         try {
           listener.requestFailed(method, path, e);
-        } catch (RuntimeException le) {
+        } catch (Throwable le) {
           logger.log(Level.WARNING, () -> "requestFailed listener failed: " + le);
         }
       }
@@ -1034,11 +1074,25 @@ class ServerImpl {
    * reject an h2 stream with a bare status response: the h2 counterpart of
    * the h1 reject() helper (h1/h2 error paths must not drift apart)
    */
-  private static void rejectStream(com.beeico.httpserver.http2.internal.Http2Stream stream, java.io.OutputStream out,
-      String status) throws IOException {
+  private void rejectStream(com.beeico.httpserver.http2.internal.Http2Stream stream, java.io.OutputStream out, String status)
+      throws IOException {
     stream.getResponseHeaders().setNormalized(":status", status);
-    stream.writeResponseHeaders(true);
-    out.close();
+    byte[] body = ErrorPage.html(Integer.parseInt(status), null);
+    stream.getResponseHeaders().setNormalized("Content-length", Integer.toString(body.length));
+    stream.getResponseHeaders().setNormalized("Content-type", "text/html; charset=utf-8");
+    // RFC 9110 9.3.2: a HEAD response carries the same headers as the GET
+    // would, but MUST NOT carry content. the Content-length stays
+    // truthful; the body bytes are suppressed and END_STREAM rides on the
+    // HEADERS frame (the h1 reject() sendReply(head) counterpart)
+    boolean head = stream.isHeadRequest();
+    stream.writeResponseHeaders(head);
+    if (!head) {
+      out.write(body);
+      out.close();
+    }
+    String path = stream.getRequestHeaders().getFirstNormalized(":path");
+    String method = stream.getRequestHeaders().getFirstNormalized(":method");
+    fireRejected(method != null ? method : "-", path != null ? path : "-", "HTTP/2", Integer.parseInt(status));
   }
 
 }

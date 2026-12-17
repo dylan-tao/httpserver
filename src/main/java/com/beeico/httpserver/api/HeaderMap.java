@@ -65,10 +65,22 @@ public final class HeaderMap {
     return overlay;
   }
 
+  /**
+   * Returns the normalized (canonical-case) form of a header name.
+   * <p>A null name is a contract violation and fails fast with NPE. A name
+   * that is not a valid field token (RFC 9110 5.1 tchar) is rejected with
+   * IllegalArgumentException: such a name cannot appear on the wire as a
+   * field name, and accepting it lets a handler write an unparseable
+   * response head. h2 pseudo-header names (:status, :authority...) are
+   * exempt: they are valid names in h2's grammar and live in the same map.
+   */
   public static String normalize(String key) {
     Objects.requireNonNull(key, "null header name");
     if (key.isEmpty()) {
       return key;
+    }
+    if (key.charAt(0) != ':' && !isToken(key)) {
+      throw new IllegalArgumentException("illegal header name: " + key);
     }
     char first = key.charAt(0);
     if (first == '\r' || first == '\n') {
@@ -111,6 +123,20 @@ public final class HeaderMap {
     if (value.indexOf('\r') >= 0 || value.indexOf('\n') >= 0) {
       throw new IllegalArgumentException("illegal header value");
     }
+  }
+
+  /** RFC 9110 5.1 field-token test over the tchar set */
+  private static boolean isToken(String key) {
+    for (int i = 0; i < key.length(); i++) {
+      char c = key.charAt(i);
+      boolean valid = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '!' || c == '#'
+          || c == '$' || c == '%' || c == '&' || c == '\'' || c == '*' || c == '+' || c == '-' || c == '.' || c == '^'
+          || c == '_' || c == '`' || c == '|' || c == '~';
+      if (!valid) {
+        return false;
+      }
+    }
+    return true;
   }
 
   private static void checkList(List<String> values) {

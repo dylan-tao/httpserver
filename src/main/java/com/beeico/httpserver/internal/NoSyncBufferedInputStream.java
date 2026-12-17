@@ -145,7 +145,7 @@ public class NoSyncBufferedInputStream extends FilterInputStream {
   private volatile boolean shrinkRequested;
 
   /**
-   * the idle cleaner's OUTPUT-side shrink request (re-audit N3): consumed by
+   * the idle cleaner's OUTPUT-side shrink request, consumed by
    * this stream's owning connection at the fill() safe point below - the
    * h1 request boundary never reached a parked idle connection, and letting
    * the flag bypass the boundary's QUIET threshold churned every
@@ -228,7 +228,7 @@ public class NoSyncBufferedInputStream extends FilterInputStream {
       // out first (a no-op when the output buffer is empty)
       flushHook.run();
     }
-    // the cleaner's output-shrink request lands here (re-audit N3): fill
+    // the cleaner's output-shrink request lands here: fill
     // is the same reader-thread safe point as the input shrink above -
     // no request processing is in flight (pos >= count), so the h1
     // output buffers are the VT's alone. one-shot; the parked-idle case
@@ -441,7 +441,7 @@ public class NoSyncBufferedInputStream extends FilterInputStream {
         fill();
       } catch (IOException e) {
         // the connection is failing: the partial-line mark would leak a
-        // busy signal on a dying connection (the re-audit's opt note)
+        // avoid leaking a busy signal on a dying connection
         clearPartialLine();
         throw e;
       }

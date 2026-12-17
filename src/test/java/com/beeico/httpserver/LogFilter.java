@@ -74,7 +74,7 @@ public class LogFilter extends Filter {
     sb.append(" ");
     sb.append(t.getRequestMethod());
     sb.append(" ");
-    sb.append(t.getRequestURI());
+    sb.append(t.target().rawTarget());
     sb.append(" ");
     sb.append(t.getResponseCode());
     sb.append(" ");

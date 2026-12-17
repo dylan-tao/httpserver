@@ -25,7 +25,7 @@ public class LoggingFilter extends Filter {
   public void doFilter(HttpExchange t, Filter.Chain chain) throws IOException {
     chain.doFilter(t);
     String s = df.format(new Date());
-    s = s + " " + t.getRequestMethod() + " " + t.getRequestURI() + " ";
+    s = s + " " + t.getRequestMethod() + " " + t.target().rawTarget() + " ";
     s = s + " " + t.getResponseCode() + " " + t.getRemoteAddress();
     logger.info(s);
   }

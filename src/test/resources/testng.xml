@@ -74,6 +74,14 @@
       <class name="com.beeico.httpserver.websockets.WebSocketLifecycleHardeningTest"/>
       <class name="com.beeico.httpserver.websockets.TokenListConnectionUpgradeTest"/>
       <class name="com.beeico.httpserver.websockets.WebSocketDoubleCloseTest"/>
+      <class name="com.beeico.httpserver.ServerListenerTest"/>
+      <class name="com.beeico.httpserver.H1HardeningTest"/>
+      <class name="com.beeico.httpserver.ConnectionCleanerSnapshotTest"/>
+      <class name="com.beeico.httpserver.ServerListenerRejectionTest"/>
+      <class name="com.beeico.httpserver.ConnectionEventOrderingTest"/>
+      <class name="com.beeico.httpserver.http2.H2ProtocolHardeningTest"/>
+      <class name="com.beeico.httpserver.http2.H2ListenerRejectionTest"/>
+      <class name="com.beeico.httpserver.http2.hpack.HPackSizeAccountingTest"/>
     </classes>
   </test>
 </suite>

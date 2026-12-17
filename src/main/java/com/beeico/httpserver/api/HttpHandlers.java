@@ -2,7 +2,7 @@ package com.beeico.httpserver.api;
 
 import java.nio.charset.StandardCharsets;
 
-/** Minimal project-owned replacement for com.beeico.httpserver.api.HttpHandlers. */
+/** Minimal built-in handlers for fixed responses. */
 public final class HttpHandlers {
 
   private HttpHandlers() {}

@@ -110,9 +110,10 @@ module users:
   (default unlimited). When set: a declared over-cap Content-Length gets
   413 (h1 and h2); an over-cap chunked/h2-DATA body kills the exchange
   (h1) or RSTs the stream with ENHANCE_YOUR_CALM (h2).
-- **`Expect: 100-continue` is supported on h1 only.** h2 does not emit
-  1xx informational HEADERS; clients that wait for a 100 over h2 will
-  fall back to their own timeout.
+- **`Expect: 100-continue` is supported on h1 only.** h2 can emit interim
+  informational HEADERS frames (`sendResponseHeaders` with a 1xx status),
+  but it does not translate the h1 `Expect` header into a 100; an h2 client
+  waiting specifically for a 100 must use its own timeout.
 - **Pipelined responses are coalesced** (flush deferred until the input
   drains). Handlers that relied on an immediate per-response flush still
   work - a pre-read flush hook guarantees delivery before the next
@@ -160,5 +161,5 @@ No renames, no removals: the 2.x API surface is unchanged. Read the
 - `HttpServer.stop(delay)` takes SECONDS (JDK-compatible) — code that
   passed milliseconds must be corrected.
 - Late reads of request headers (after the response completed and the
-  connection served the next request) return an EMPTY Headers view, not
+  connection served the next request) return an empty `HeaderMap` view, not
   a stale snapshot (see README's known-differences section).

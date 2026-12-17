@@ -35,12 +35,12 @@ public class WindowUpdateFrame extends BaseFrame {
     }
     // the payload is [reserved bit][31-bit increment]: RFC 7540 4.1 says
     // the reserved bit MUST be ignored when receiving - mask it off rather
-    // than erroring. a zero INCREMENT (after masking) is still a
-    // PROTOCOL_ERROR per RFC 7540 6.9
+    // than erroring. a zero INCREMENT is still a PROTOCOL_ERROR per RFC
+    // 7540 6.9, but its SCOPE differs: on a stream it is a stream error
+    // (RST_STREAM), on the connection a connection error (GOAWAY) - so it
+    // is checked by the consumers, not here (a parse-phase throw always
+    // escalated to a connection-level GOAWAY)
     frame.windowSizeIncrement &= 0x7FFFFFFF;
-    if (frame.windowSizeIncrement == 0) {
-      throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, "window size increment == 0");
-    }
     return frame;
   }
 

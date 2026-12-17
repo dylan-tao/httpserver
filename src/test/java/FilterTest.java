@@ -310,7 +310,7 @@ public class FilterTest {
     var handler = new EchoHandler();
     var inspectedURI = new AtomicReference<URI>();
     var filter = Filter.adaptRequest("Inspect request URI", r -> {
-      inspectedURI.set(r.getRequestURI());
+      inspectedURI.set(r.target().toURI());
       return r;
     });
     var server = com.beeico.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
@@ -343,7 +343,7 @@ public class FilterTest {
     var adaptFilter = Filter.adaptRequest("Add x-foo request header", r -> {
       // Confirm request state is unchanged
       assertEquals(r.getRequestHeaders(), originalExchange.getRequestHeaders());
-      assertEquals(r.getRequestURI(), originalExchange.getRequestURI());
+      assertEquals(r.target().toURI(), originalExchange.target().toURI());
       assertEquals(r.getRequestMethod(), originalExchange.getRequestMethod());
       return r.with("x-foo", List.of("bar"));
     });
@@ -400,7 +400,7 @@ public class FilterTest {
       assertEquals(exchange.getPrincipal(), originalExchange.getPrincipal());
       assertEquals(exchange.getHttpContext(), originalExchange.getHttpContext());
       assertEquals(exchange.getRequestMethod(), originalExchange.getRequestMethod());
-      assertEquals(exchange.getRequestURI(), originalExchange.getRequestURI());
+      assertEquals(exchange.target().toURI(), originalExchange.target().toURI());
       assertEquals(exchange.getRequestBody(), originalExchange.getRequestBody());
       assertEquals(exchange.getResponseHeaders(), originalExchange.getResponseHeaders());
       assertEquals(exchange.getResponseCode(), originalExchange.getResponseCode());

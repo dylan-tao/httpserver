@@ -26,7 +26,6 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.PrintStream;
-import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import com.beeico.httpserver.api.HeaderMap;
@@ -51,8 +50,7 @@ public class FileServerHandler implements HttpHandler {
   public void handle(HttpExchange t) throws IOException {
     HeaderMap map = t.getRequestHeaders();
     HeaderMap rmap = t.getResponseHeaders();
-    URI uri = t.getRequestURI();
-    String path = uri.getPath();
+    String path = t.getRequestPath();
 
     // GET/HEAD never need the body; leave unread bytes to the core drain
     // path instead of materialising them into a byte[]
@@ -129,9 +127,8 @@ public class FileServerHandler implements HttpHandler {
   void moved(HttpExchange t) throws IOException {
     HeaderMap req = t.getRequestHeaders();
     HeaderMap map = t.getResponseHeaders();
-    URI uri = t.getRequestURI();
     String host = req.getFirst("Host");
-    String location = "http://" + host + uri.getPath() + "/";
+    String location = "http://" + host + t.getRequestPath() + "/";
     map.set("Content-Type", "text/html");
     map.set("Location", location);
     t.sendResponseHeaders(301, -1);

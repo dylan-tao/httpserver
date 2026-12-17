@@ -49,6 +49,8 @@ class H2Client implements AutoCloseable {
   static final int FLAG_PADDED = 0x08;
 
   /** error codes used by the tests (RFC 7540 7) */
+  static final int PROTOCOL_ERROR = 1;
+
   static final int REFUSED_STREAM = 7;
 
   static final int CANCEL = 8;
@@ -122,11 +124,13 @@ class H2Client implements AutoCloseable {
   /**
    * the collected outcome for one stream
    * @param status decoded :status, -1 when absent/undecoded
+   * @param headers the raw HPACK response HEADERS block (null before any
+   *          response headers arrived)
    * @param data concatenated DATA payloads
    * @param rstErrorCode RST_STREAM error code for this stream, if any
    * @param goaway the connection saw a GOAWAY
    */
-  record Response(int status, byte[] data, Integer rstErrorCode, boolean goaway) {}
+  record Response(int status, byte[] headers, byte[] data, Integer rstErrorCode, boolean goaway) {}
 
   Response awaitResponse(int streamId) throws IOException {
     return awaitResponse(streamId, 15_000);
@@ -218,10 +222,10 @@ class H2Client implements AutoCloseable {
             break;
           case TYPE_GOAWAY:
             recordGoaway(f);
-            return new Response(-1, data.toByteArray(), null, true);
+            return new Response(-1, headers.toByteArray(), data.toByteArray(), null, true);
           case TYPE_RST_STREAM:
             if (f.streamId == streamId) {
-              return new Response(-1, data.toByteArray(), readInt32(f.payload, 0), goawayReceived);
+              return new Response(-1, headers.toByteArray(), data.toByteArray(), readInt32(f.payload, 0), goawayReceived);
             }
             heldBack.add(f);
             break;
@@ -229,7 +233,8 @@ class H2Client implements AutoCloseable {
             if (f.streamId == streamId) {
               headers.writeBytes(f.payload);
               if (f.has(FLAG_END_STREAM)) {
-                return new Response(decodeStatus(headers.toByteArray()), data.toByteArray(), null, goawayReceived);
+                return new Response(decodeStatus(headers.toByteArray()), headers.toByteArray(), data.toByteArray(), null,
+                    goawayReceived);
               }
             } else {
               heldBack.add(f);
@@ -246,7 +251,8 @@ class H2Client implements AutoCloseable {
             if (f.streamId == streamId) {
               data.writeBytes(f.payload);
               if (f.has(FLAG_END_STREAM)) {
-                return new Response(decodeStatus(headers.toByteArray()), data.toByteArray(), null, goawayReceived);
+                return new Response(decodeStatus(headers.toByteArray()), headers.toByteArray(), data.toByteArray(), null,
+                    goawayReceived);
               }
             } else {
               heldBack.add(f);
@@ -320,6 +326,28 @@ class H2Client implements AutoCloseable {
   /** raw frame write, for hand-built HEADERS+CONTINUATION sequences */
   void writeRawFrame(int type, int flags, int streamId, byte[] payload) throws IOException {
     writeFrame(type, flags, streamId, payload);
+  }
+
+  /**
+   * open a stream with a hand-built literal-without-indexing header block
+   * (no Huffman): for tests that need request shapes the typed helpers
+   * cannot express (missing pseudo-headers, arbitrary regular fields)
+   */
+  int sendRawRequest(String... nameValuePairs) throws IOException {
+    var block = new java.io.ByteArrayOutputStream();
+    for (int i = 0; i < nameValuePairs.length; i += 2) {
+      byte[] name = nameValuePairs[i].getBytes(StandardCharsets.US_ASCII);
+      byte[] value = nameValuePairs[i + 1].getBytes(StandardCharsets.US_ASCII);
+      block.write(0x00); // literal, never indexed, new name, no huffman
+      block.write(name.length);
+      block.write(name);
+      block.write(value.length);
+      block.write(value);
+    }
+    int streamId = nextStreamId;
+    nextStreamId += 2;
+    writeFrame(TYPE_HEADERS, FLAG_END_HEADERS | FLAG_END_STREAM, streamId, block.toByteArray());
+    return streamId;
   }
 
   /**

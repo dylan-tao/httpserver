@@ -110,7 +110,7 @@ class ContextList {
       String cpath = ctx.getPath();
       if (exact && !cpath.equals(path)) {
         continue;
-      } else if (!exact && !path.startsWith(cpath)) {
+      } else if (!exact && !pathStartsWithSegment(path, cpath)) {
         continue;
       }
       if (cpath.length() > longest.length()) {
@@ -119,6 +119,25 @@ class ContextList {
       }
     }
     return lc;
+  }
+
+  /**
+   * Prefix match on path-segment boundaries: a context of "/foo" must not
+   * capture "/foobar". The root context "/" matches every path.
+   */
+  private static boolean pathStartsWithSegment(String path, String contextPath) {
+    if (contextPath.equals("/")) {
+      return true;
+    }
+    String base = contextPath.endsWith("/") ? contextPath.substring(0, contextPath.length() - 1) : contextPath;
+    if (path.equals(base)) {
+      return true;
+    }
+    if (!path.startsWith(base)) {
+      return false;
+    }
+    char next = path.charAt(base.length());
+    return next == '/' || next == '?' || next == '#';
   }
 
   public void remove(String protocol, String path) throws IllegalArgumentException {

@@ -89,7 +89,11 @@ public abstract class WebSocket {
 
   /** package-private: the fragment-limit regression test sends exactly this many frames */
   static int maxFragments() {
-    long derived = (long) Math.ceil(ServerConfig.maxWebSocketMessageSize() / (double) MIN_FRAGMENT_BYTES);
+    return maxFragments(ServerConfig.defaults());
+  }
+
+  private static int maxFragments(com.beeico.httpserver.api.ServerConfig config) {
+    long derived = (long) Math.ceil(config.getMaxWebSocketMessageSize() / (double) MIN_FRAGMENT_BYTES);
     return (int) Math.max(1024, Math.min(derived, ABS_MAX_FRAGMENTS));
   }
 
@@ -146,8 +150,11 @@ public abstract class WebSocket {
 
   private final URI uri;
 
+  protected final com.beeico.httpserver.api.ServerConfig config;
+
   protected WebSocket(HttpExchange exchange) {
-    this.uri = exchange.getRequestURI();
+    this.config = exchange.config();
+    this.uri = exchange.target().toURI();
 
     logger.log(INFO, "connecting websocket {0}", uri);
 
@@ -178,7 +185,9 @@ public abstract class WebSocket {
   }
 
   protected void onFrameReceived(WebSocketFrame frame) {
-    logger.log(TRACE, "frame received: {0}", frame);
+    if (logger.isLoggable(TRACE)) {
+      logger.log(TRACE, "frame received: {0}", frame);
+    }
   }
 
   /**
@@ -188,7 +197,9 @@ public abstract class WebSocket {
    *          The sent WebSocket Frame.
    */
   protected void onFrameSent(WebSocketFrame frame) {
-    logger.log(TRACE, "frame sent: {0}", frame);
+    if (logger.isLoggable(TRACE)) {
+      logger.log(TRACE, "frame sent: {0}", frame);
+    }
   }
 
   /**
@@ -351,7 +362,7 @@ public abstract class WebSocket {
     // subclass hook AFTER the CLOSED store: BufferedWebSocket's drain task
     // is on its way out by now, so frames stranded between sendFrame's
     // CLOSED check and its enqueue have no consumer left - their queue
-    // accounting must be reclaimed here (re-audit E5 residual). runs under
+    // accounting must be reclaimed here. runs under
     // the lock; the default is a no-op
     afterClosed();
     onClose(code, reason, initiatedByRemote);
@@ -453,16 +464,17 @@ public abstract class WebSocket {
 
   /** reject a fragment flood: see maxFragments() */
   private void checkFragmentCount() throws WebSocketException {
-    if (continuousFrames.size() >= maxFragments()) {
-      throw new WebSocketException(CloseCode.MessageTooBig, "fragmented message exceeds " + maxFragments() + " fragments");
+    int limit = maxFragments(config);
+    if (continuousFrames.size() >= limit) {
+      throw new WebSocketException(CloseCode.MessageTooBig, "fragmented message exceeds " + limit + " fragments");
     }
   }
 
   /** reject a fragmented message whose total size exceeds the configured maximum */
   private void checkMessageSize(WebSocketFrame frame) throws WebSocketException {
-    if (continuousBytes + frame.getBinaryPayload().length > ServerConfig.maxWebSocketMessageSize()) {
-      throw new WebSocketException(CloseCode.MessageTooBig,
-          "aggregated message exceeds " + ServerConfig.maxWebSocketMessageSize() + " bytes");
+    long max = config.getMaxWebSocketMessageSize();
+    if (continuousBytes + frame.getBinaryPayload().length > max) {
+      throw new WebSocketException(CloseCode.MessageTooBig, "aggregated message exceeds " + max + " bytes");
     }
   }
 
@@ -520,7 +532,7 @@ public abstract class WebSocket {
       logger.log(DEBUG, "websocket open {0}", uri);
       onOpen();
       while (this.state == WebSocketLifecycle.OPEN) {
-        WebSocketFrame frame = WebSocketFrame.read(in);
+        WebSocketFrame frame = WebSocketFrame.read(in, config);
         if (!frame.wasClientMasked()) {
           // all client-to-server frames must be masked (RFC 6455 5.1).
           // wasClientMasked, not isMasked: a received frame's key is

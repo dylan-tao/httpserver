@@ -185,11 +185,11 @@ class Http1ConnectionHandler implements Runnable {
         reject(e.code, e.requestLine, e.getMessage());
       } catch (IOException e) {
         // these are common with clients breaking connections etc
-        server.logger().log(Level.TRACE, "ServerImpl IOException", e);
+        server.logger().log(Level.TRACE, "h1 connection IOException", e);
         server.closeConnection(connection);
         break;
       } catch (Exception e) {
-        server.logger().log(Level.WARNING, "ServerImpl unexpected exception", e);
+        server.logger().log(Level.WARNING, "h1 connection unexpected exception", e);
         if (tx == null || !tx.sentHeaders || !tx.closed) {
           server.closeConnection(connection);
           break;
@@ -211,9 +211,15 @@ class Http1ConnectionHandler implements Runnable {
         tx = null;
       } catch (Throwable t) {
         server.closeConnection(connection);
-        server.logger().log(Level.ERROR, "ServerImpl critical error", t);
+        server.logger().log(Level.ERROR, "h1 connection critical error", t);
         throw t;
       }
+    }
+    // a handler may call exchange.close() without sending response headers;
+    // that path calls HttpConnection.close() directly, bypassing the registry
+    // and the connection-count decrement. closeConnection is idempotent
+    if (connection.closed) {
+      server.closeConnection(connection);
     }
     if (server.logger().isLoggable(Level.TRACE)) {
       server.logger().log(Level.TRACE, "exchange finished " + connection);
@@ -299,7 +305,7 @@ class Http1ConnectionHandler implements Runnable {
       throw new RequestRejectedException(HttpStatus.HTTP_BAD_REQUEST, requestLine, "Bad request line");
     }
     // reject authority-form ambiguity: "//" can be parsed as an
-    // authority component rather than a path (JDK parity)
+    // authority component rather than a path (RFC 9110 ambiguity)
     if (space - start >= 2 && requestLine.charAt(start) == '/' && requestLine.charAt(start + 1) == '/') {
       throw new RequestRejectedException(HttpStatus.HTTP_BAD_REQUEST, requestLine, "Bad request URI");
     }
@@ -406,11 +412,13 @@ class Http1ConnectionHandler implements Runnable {
      * In future API may be modified to allow app to
      * be involved in this process.
      */
-    String exp = headers.getFirstNormalized("Expect");
+    // RFC 9110 10.1.1: the expectation is a token that may appear in any
+    // value or position of a multi-valued Expect header - containsToken
+    // scans every value's comma-separated tokens, not just the first
     // HTTP/1.0 clients have no 1xx concept (RFC 7231 5.1.1: the
     // expectation MUST be ignored): the interim 100 was parsed as
     // the final response and desynced the connection
-    if (exp != null && exp.equalsIgnoreCase("100-continue") && req.protocol().endsWith("1.1")) {
+    if (req.protocol().endsWith("1.1") && headers.containsTokenNormalized("Expect", "100-continue")) {
       server.logReply(100, requestLine, null);
       sendReply(HttpStatus.HTTP_CONTINUE, false, null);
     }
@@ -513,10 +521,35 @@ class Http1ConnectionHandler implements Runnable {
 
   void reject(int code, String requestStr, String message) {
     server.logReply(code, requestStr, message);
-    sendReply(code, true, "<h1>" + code + HttpStatus.msg(code) + "</h1>" + message);
+    // the rejected-request listener events must match the dispatched
+    // request shape (method, path, protocol): split the raw (possibly
+    // garbage) request line, "-" for anything unparsable
+    String method = "-";
+    String path = "-";
+    String protocol = "-";
+    if (requestStr != null) {
+      String[] tokens = requestStr.split(" ");
+      if (tokens.length >= 2 && !tokens[0].isEmpty() && !tokens[1].isEmpty()) {
+        method = tokens[0];
+        path = tokens[1];
+        if (tokens.length >= 3 && tokens[2].startsWith("HTTP/")) {
+          protocol = tokens[2];
+        }
+      }
+    }
+    server.fireRejected(method, path, protocol, code);
+    // RFC 9110 9.3.2: a HEAD response carries the same headers as the GET
+    // would, but MUST NOT carry content. the reject page is built so the
+    // Content-length stays truthful; only the body bytes are suppressed.
+    boolean head = requestStr != null && requestStr.startsWith("HEAD ");
+    sendReply(code, true, "<h1>" + code + HttpStatus.msg(code) + "</h1>" + ErrorPage.escape(message), head);
   }
 
   void sendReply(int code, boolean closeNow, String text) {
+    sendReply(code, closeNow, text, false);
+  }
+
+  void sendReply(int code, boolean closeNow, String text, boolean head) {
     try {
       StringBuilder builder = new StringBuilder(512);
       builder.append("HTTP/1.1 ").append(code).append(HttpStatus.msg(code)).append("\r\n");
@@ -535,8 +568,12 @@ class Http1ConnectionHandler implements Runnable {
       if (closeNow) {
         builder.append("Connection: close\r\n");
       }
-      builder.append("\r\n").append(text);
+      builder.append("\r\n");
       rawout.write(builder.toString().getBytes(ISO_8859_1));
+      // a HEAD response carries the same headers but no body bytes
+      if (!head && text.length() != 0) {
+        rawout.write(text.getBytes(ISO_8859_1));
+      }
       rawout.flush();
       if (closeNow) {
         // a rejected request never has a tx: mark the connection
@@ -546,7 +583,7 @@ class Http1ConnectionHandler implements Runnable {
         server.closeConnection(connection);
       }
     } catch (IOException e) {
-      server.logger().log(Level.TRACE, "ServerImpl.sendReply", e);
+      server.logger().log(Level.TRACE, "h1 sendReply", e);
       server.closeConnection(connection);
     }
   }

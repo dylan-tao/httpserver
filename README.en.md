@@ -1,4 +1,6 @@
-# robaho httpserver
+# httpserver (com.beeico)
+
+This file is a short summary. The Chinese README is the complete reference.
 
 A zero-dependency HTTP server with its own API, designed for virtual threads.
 Includes HTTP/1.1, HTTP/2 (ALPN + h2c prior-knowledge) and WebSocket support.
@@ -12,7 +14,8 @@ required.
 
 See [README.md](README.md) for the full Chinese documentation
 (configuration table, benchmark results, tuning guide) and
-[MIGRATION.md](MIGRATION.md) for the 1.x -> 2.0 migration.
+[MIGRATION.md](MIGRATION.md) for historical migration notes (1.x -> 2.0,
+then 2.0 -> 5.0).
 
 ## Quick start
 

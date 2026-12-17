@@ -48,7 +48,7 @@ public final class Response {
       return new Response(status, requestedLength, BodyMode.INFORMATIONAL);
     }
     boolean cached = status >= 0 && status < NO_BODY.length;
-    if (status == 204 || status == 304) {
+    if (status == 204 || status == 205 || status == 304) {
       return cached ? NO_BODY[status] : new Response(status, -1, BodyMode.NO_BODY);
     }
     if (connect && !h2) {
@@ -84,7 +84,7 @@ public final class Response {
   public boolean isInformational() { return bodyMode == BodyMode.INFORMATIONAL || status == 101; }
 
   public boolean suppressesContentLength() {
-    return status == 101 || (status >= 100 && status < 200) || status == 204 || status == 304;
+    return status == 101 || (status >= 100 && status < 200) || status == 204 || status == 205 || status == 304;
   }
 
   public boolean suppressesBody() {

@@ -35,6 +35,7 @@ import java.lang.System.Logger.Level;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import javax.net.ssl.SSLSession;
 import javax.net.ssl.SSLSocket;
@@ -358,7 +359,7 @@ class HttpConnection implements com.beeico.httpserver.internal.Http2ConnectionHa
         }
       }
     });
-    // the cleaner's output-shrink request executes here (re-audit N3):
+    // the cleaner's output-shrink request executes here:
     // fill()'s pre-read safe point runs on this connection's own VT (the
     // guard mirrors the cleaner's h1 branch - h2 shrinks directly under
     // its own locks). see requestOutputShrink
@@ -465,7 +466,7 @@ class HttpConnection implements com.beeico.httpserver.internal.Http2ConnectionHa
   }
 
   /**
-   * the idle cleaner's h1 shrink request (re-audit N3): rides the input
+   * the idle cleaner's h1 shrink request: rides the input
    * stream's shrink-request flag - fill() consumes it at its pre-read safe
    * point (the M2 requestInputShrink mechanism) together with the input
    * shrink. the connection's own VT executes the output-side shrink there
@@ -585,6 +586,21 @@ class HttpConnection implements com.beeico.httpserver.internal.Http2ConnectionHa
    */
   private final Object closeLock = new Object();
 
+  /**
+   * one-shot latch for the connectionOpened listener event: a concurrent
+   * stop()/cleaner close can win the race against the dispatcher's
+   * post-registration fire, and the listener must never see closed before
+   * opened - close() falls back to firing the open event itself
+   */
+  private final AtomicBoolean openedFired = new AtomicBoolean();
+
+  /** fires connectionOpened exactly once per connection */
+  void fireConnectionOpened() {
+    if (openedFired.compareAndSet(false, true)) {
+      server.fireConnectionOpened(getRemoteAddress());
+    }
+  }
+
   void close() {
     close(true);
   }
@@ -603,6 +619,7 @@ class HttpConnection implements com.beeico.httpserver.internal.Http2ConnectionHa
         return;
       }
       closed = true;
+      fireConnectionOpened();
       server.fireConnectionClosed(getRemoteAddress());
 
       if (requestCount.get() == 0) {

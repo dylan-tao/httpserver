@@ -137,6 +137,11 @@ class Http2ExchangeImpl implements HttpsExchange {
   public HttpContext getHttpContext() { return ctx; }
 
   @Override
+  public com.beeico.httpserver.api.ServerConfig config() {
+    return stream.serverConfig();
+  }
+
+  @Override
   public void close() {
     stream.close();
   }
@@ -155,31 +160,42 @@ class Http2ExchangeImpl implements HttpsExchange {
       throw new java.io.IOException("HTTP/2 does not support 101 Switching Protocols (use RFC 8441 extended CONNECT)");
     }
     Response responseDescriptor = Response.of(rCode, responseLength, getRequestMethod(), getProtocol());
+    // RFC 9113 8.1: h2 responses must not carry hop-by-hop headers, and a
+    // handler-set Connection header names further fields that must go too
+    // (the inbound HeaderFieldList prohibition does not cover the outbound
+    // commit path)
+    stripHopByHopHeaders(response);
     // interim response (100/102/103...): h1 supports the documented
     // 1xx-then-final pattern (sentHeaders stays false), h2 must too.
     // the old path consumed the one-shot headersSent latch here, so
     // the FINAL response was silently swallowed - the client got a
     // 1xx with the body attached. interim frames never END_STREAM
-    // (RFC 7540 8.1) and carry no body. 1xx stays repeatable even after
-    // the FINAL response, so this branch precedes the one-shot guard.
+    // (RFC 7540 8.1) and carry no body. 1xx is repeatable until the
+    // FINAL response is sent, never afterwards.
     // writeInterimResponseHeaders reads :status from the shared response
     // table, so that one field must be set before the branch.
+    if (finalHeadersSent) {
+      throw new IOException("headers already sent");
+    }
     if (rCode >= 100 && rCode < 200) {
       response.setNormalized(":status", ExchangeImpl.statusCodeString(rCode));
       stream.writeInterimResponseHeaders();
       return;
     }
-    // guard the one-shot FINAL latch BEFORE touching the shared response
-    // HeaderMap: a rejected second send must not leave :status/content-length
-    // /Date overwritten with the discarded response's values.
-    // h1 throws IOException on a second final sendResponseHeaders; h2's
-    // one-shot CAS silently no-op'd, losing the new status/headers. match h1
-    if (finalHeadersSent) {
-      throw new IOException("headers already sent");
-    }
+    // the one-shot FINAL latch was checked above, before the interim
+    // branch: an interim response after a final one is rejected, and a
+    // second final send cannot overwrite :status/content-length/Date
     // RFC 9110 8.6: a server MUST NOT send Content-Length with 1xx or
     // 204 (h1 suppresses it for the same codes; the body suppression
-    // alone was only half the parity)
+    // alone was only half the parity). 205 is body-less too, and a
+    // handler-set Transfer-encoding must not survive the commit on any
+    // framing the framework owns
+    if (responseDescriptor.suppressesContentLength()) {
+      response.removeNormalized("Content-length");
+      response.removeNormalized("Transfer-encoding");
+    } else if (responseDescriptor.bodyMode() == BodyMode.FIXED_LENGTH) {
+      response.removeNormalized("Transfer-encoding");
+    }
     if (responseDescriptor.bodyMode() == BodyMode.FIXED_LENGTH && !responseDescriptor.suppressesContentLength()) {
       response.setNormalized("Content-length", ExchangeImpl.contentLengthString(responseLength));
     }
@@ -199,6 +215,44 @@ class Http2ExchangeImpl implements HttpsExchange {
       responseLength = -1;
     }
     stream.writeResponseHeaders(responseLength == -1 || noBody);
+  }
+
+  /**
+   * remove the connection-specific header fields from a response about to
+   * be committed: the fixed set plus every field named by a handler-set
+   * Connection header. removing via put(null) does not shift slots, so the
+   * scan stays valid while mutating
+   */
+  private static void stripHopByHopHeaders(HeaderMap headers) {
+    String connectionValue = null;
+    for (int slot = headers.nextEntry(0); slot >= 0; slot = headers.nextEntry(slot + 1)) {
+      String name = headers.keyAt(slot);
+      if (name.charAt(0) == ':') {
+        continue;
+      }
+      // capture the Connection value BEFORE removal: Connection itself is
+      // in the hop-by-hop set, and its named fields go with it
+      if (name.equalsIgnoreCase("Connection")) {
+        connectionValue = headers.getFirstNormalized(name);
+      }
+      if (isHopByHop(name)) {
+        headers.removeNormalized(name);
+      }
+    }
+    if (connectionValue != null) {
+      for (String token : connectionValue.split(",")) {
+        String named = token.trim();
+        if (!named.isEmpty() && !named.equalsIgnoreCase("close") && !named.equalsIgnoreCase("keep-alive")) {
+          headers.removeNormalized(HeaderMap.normalize(named));
+        }
+      }
+    }
+  }
+
+  private static boolean isHopByHop(String name) {
+    return name.equalsIgnoreCase("Connection") || name.equalsIgnoreCase("Keep-alive")
+        || name.equalsIgnoreCase("Proxy-connection") || name.equalsIgnoreCase("Transfer-encoding")
+        || name.equalsIgnoreCase("Upgrade");
   }
 
   @Override
