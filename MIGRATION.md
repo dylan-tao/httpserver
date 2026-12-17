@@ -178,6 +178,9 @@ module users:
   `maxWebSocketFrameSize`, `maxWebSocketMessageSize`,
   `maxBufferedWebSocketBytes`, `sslHandshakeTimeout`. See README.md for
   the complete table.
+- New in 5.0: `websocketAllowedOrigins` and `websocketAllowMissingOrigin`, the
+  opt-in websocket Origin policy. With no list configured - the default -
+  behaviour is unchanged and every origin still upgrades.
 
 ## Build
 

@@ -281,6 +281,8 @@ HttpContext c = server.createContext("/ws", h);
 | `com.beeico.httpserver.maxWebSocketFrameSize` | int | `4194304`（4MB） | 单帧最大字节数。超过时以 1009（MessageTooBig）关闭 |
 | `com.beeico.httpserver.maxWebSocketMessageSize` | int | `4194304`（4MB） | 分片聚合后的消息最大字节数。超过时以 1009 关闭 |
 | `com.beeico.httpserver.maxBufferedWebSocketBytes` | int | `16777216`（16MB） | BufferedWebSocket 待发送队列的字节上限。消费端停滞时超过此值抛异常。`<= 0` 为不限（负数值等同关闭上限） |
+| `com.beeico.httpserver.websocketAllowedOrigins` | 逗号分隔列表 | 空（不校验） | WebSocket 握手的 Origin 白名单（RFC 6455 10.2）。命中或配 `*` 才继续 101，否则 403。比较做大小写折叠（RFC 6454 权威源）；可经 `ServerBuilder.config(...)` 按服务器设置 |
+| `com.beeico.httpserver.websocketAllowMissingOrigin` | boolean | `true` | 无 `Origin` 头（非浏览器客户端）是否放行，仅在白名单非空时生效。设 `false` 可强制要求握手带 Origin |
 
 ### 表单解析（extras）
 
@@ -383,7 +385,7 @@ HTTP/2 连接级发送窗口（服务端→客户端方向）初始为 65535 字
 
 ## 测试与合规
 
-- 几乎所有 JDK 原有测试均已包含（全部 TestNG 套件通过（当前 369 项，见 CI））
+- 几乎所有 JDK 原有测试均已包含（全部 TestNG 套件通过（当前 377 项，见 CI））
 - 额外的代理、WebSocket、HTTP/2 合规测试
 - HTTP/2 通过 [h2spec](https://github.com/summerwind/h2spec) 全部规范测试
 

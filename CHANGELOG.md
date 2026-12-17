@@ -15,6 +15,13 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
 - Per-server configuration: `ServerConfig.from(Properties)` plus
   `ServerBuilder.config(...)`; process-wide `ServerConfig.defaults()` is kept
   for context-free helpers.
+- Opt-in websocket Origin policy (RFC 6455 10.2):
+  `com.beeico.httpserver.websocketAllowedOrigins` (comma separated, case folded,
+  `*` accepts any origin that is present) answers a handshake from an unlisted
+  origin with 403 instead of 101, and
+  `com.beeico.httpserver.websocketAllowMissingOrigin=false` additionally refuses
+  a handshake that carries no Origin header. An empty list - the default - keeps
+  accepting every origin (`WebSocketOriginPolicyTest`).
 
 ### Removed
 - JDK-compatibility leftovers: `AccessController` wrapper, `jdk.httpserver.maxConnections`
