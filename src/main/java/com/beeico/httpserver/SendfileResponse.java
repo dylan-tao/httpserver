@@ -77,16 +77,29 @@ final class SendfileResponse extends OutputStream {
       try (FileChannel fc = FileChannel.open(file, StandardOpenOption.READ)) {
         long pos = 0;
         long parkNanos = 0;
+        long stalledSince = 0;
+        // a client that stops reading leaves transferTo returning 0 forever:
+        // the park loop is bounded so the connection cannot be pinned past the
+        // idle budget (maxReqTime cannot help here - the sendfile bypass kept
+        // the activity clock stale, which is also stamped below)
+        long stallLimit = Math.max(1000, t.config().getIdleIntervalMillis());
         while (pos < length) {
           long n = fc.transferTo(pos, length - pos, channel);
           if (n > 0) {
             pos += n;
             parkNanos = 0;
+            stalledSince = 0;
+            t.getConnection().setLastActivityTime(System.currentTimeMillis());
             continue;
           }
           if (pos >= fc.size()) {
             // the file is exhausted short of the declared length
             break;
+          }
+          if (stalledSince == 0) {
+            stalledSince = System.currentTimeMillis();
+          } else if (System.currentTimeMillis() - stalledSince > stallLimit) {
+            throw new IOException("sendfile: the client stopped reading for over " + stallLimit + "ms");
           }
           // zero bytes transferred with the file not exhausted: on a
           // virtual thread the socket fd is non-blocking (the VT
