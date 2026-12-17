@@ -202,6 +202,21 @@ strict proxy in front of it read the same bytes as two different messages:
   delegate's `available()` to decide whether to return buffered bytes, and
   publishing the null first turned that probe into a throw that killed an h2
   connection mid-read (`NoSyncBufferedInputStreamTest`).
+- a server bound to an ephemeral port on a wildcard address can no longer end up
+  owning nothing. On the dual-stack socket stack the bind succeeds even when
+  another process already listens on `127.0.0.1` with the same port number, and
+  the more specific IPv4 binding is what receives loopback connections: the
+  server accepts nothing and `bind()` reports no error. Because the allocator
+  hands out consecutive numbers and the resident IDE/agent listeners sit inside
+  the ephemeral range, this lands on real deployments and on the suite itself
+  (measured: a plain bind hit a shadowed port whenever the cursor was inside one,
+  a guarded bind returned zero unusable ports over 60 binds at 40% shadow
+  density). An OS-chosen port is now checked against the loopback address and
+  re-picked while it is shared; a caller-named port is kept, since there is no
+  other port to move to, and only reported. When a kernel folds IPv4 into the
+  wildcard bind the check would reject every port, so a bind that frees its
+  address on release turns the check off for the JVM
+  (`LoopbackOwnershipTest`).
 
 ### Performance
 - h1 bulk64k +15% (writev: header + direct body chunk in one gathering

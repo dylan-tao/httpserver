@@ -100,6 +100,7 @@
       <class name="com.beeico.httpserver.internal.BloomSetTest"/>
       <class name="com.beeico.httpserver.internal.GatheringByteChannelSliceTest"/>
       <class name="com.beeico.httpserver.internal.NoSyncBufferedInputStreamTest"/>
+      <class name="com.beeico.httpserver.LoopbackOwnershipTest"/>
     </classes>
   </test>
 </suite>

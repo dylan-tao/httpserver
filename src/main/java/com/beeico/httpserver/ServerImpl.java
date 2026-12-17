@@ -29,6 +29,7 @@ import java.io.OutputStream;
 import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
 import java.net.BindException;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.URI;
@@ -169,6 +170,46 @@ class ServerImpl {
 
   private Thread dispatcherThread;
 
+  /**
+   * how many OS-chosen ports to try before keeping one regardless. the
+   * allocator hands out consecutive numbers, so each attempt steps past one
+   * shadowed port rather than hopping away from it
+   */
+  private static final int LOOPBACK_SHADOW_ATTEMPTS = 10;
+
+  /**
+   * whether an IPv4-loopback probe says anything about a wildcard bind on this
+   * platform at all. null until a refused probe has been re-checked with our own
+   * bind released: if the port comes free then the refusal came from our own
+   * socket, meaning this kernel counts a wildcard bind as covering the v4
+   * address, and every port would look taken - so probing stops for the JVM
+   */
+  private static volatile Boolean loopbackProbeValid;
+
+  /** package-visible for the regression test: is a loopback probe meaningful here? */
+  static boolean shadowProbeValid() {
+    return !Boolean.FALSE.equals(loopbackProbeValid);
+  }
+
+  /**
+   * can 127.0.0.1:port still be claimed? asked while a wildcard bind of the same
+   * port is open, a refusal means either another process listens on the loopback
+   * address and is what receives loopback connections, or this kernel folds the
+   * two together - the caller releases its own bind and asks again to tell them
+   * apart
+   */
+  static boolean loopbackIsUnclaimed(int port) {
+    try {
+      InetAddress loopback = InetAddress.getByAddress("loopback", new byte[] {127, 0, 0, 1});
+      try (ServerSocket probe = new ServerSocket()) {
+        probe.bind(new InetSocketAddress(loopback, port));
+        return true;
+      }
+    } catch (IOException e) {
+      return false;
+    }
+  }
+
   ServerImpl(HttpServer wrapper, String protocol, InetSocketAddress addr, int backlog) throws IOException {
     this(wrapper, protocol, addr, backlog, ServerOptions.defaults(), ServerConfig.defaults(), null);
   }
@@ -194,12 +235,6 @@ class ServerImpl {
     this.idleTimerTaskSchedule = config.getIdleTimerScheduleMillis();
     this.h2PingIntervalMillis = config.getHttp2PingIntervalMillis();
 
-    // channel-backed so accepted sockets expose a SocketChannel (the
-    // sendfile fast path needs it for FileChannel.transferTo). all
-    // stream IO is unchanged - blocking semantics and the accept loop
-    // behave exactly as with a plain ServerSocket
-    socket = ServerSocketChannel.open().socket();
-
     // a single shared logger: per-instance logger names (identityHashCode)
     // accumulate in the LogManager forever when servers are created and
     // stopped repeatedly
@@ -207,8 +242,8 @@ class ServerImpl {
 
     https = protocol.equalsIgnoreCase("https");
     contexts = new ContextList();
+    socket = openListeningSocket(addr, backlog, logger);
     if (addr != null) {
-      socket.bind(addr, backlog);
       bound = true;
       logger.log(Level.INFO, "server bound to " + socket.getLocalSocketAddress() + " with backlog " + backlog);
     }
@@ -226,6 +261,69 @@ class ServerImpl {
     logger.log(Level.DEBUG, "HttpServer created " + protocol + " " + addr);
   }
 
+  /**
+   * open and bind the listening socket, keeping an OS-chosen port only if the
+   * wildcard bind actually receives loopback traffic
+   * channel-backed on purpose: accepted sockets must expose a SocketChannel
+   * (the sendfile fast path needs it for FileChannel.transferTo) while all
+   * stream IO keeps plain blocking semantics
+   * on the dual-stack socket stack a wildcard bind succeeds even when another
+   * process already listens on 127.0.0.1 with the same port number, and the
+   * more specific binding is the one that answers - bind() reports no error
+   * and the server quietly never accepts a loopback request. the ports that
+   * land there come from the ephemeral range, which is exactly where the
+   * resident dev-tool listeners sit, so a caller that asked for any port at
+   * all just takes the next one. a caller that named a port has nothing to
+   * move to and keeps it
+   * package-visible, not private, so the regression test can drive the bind
+   * directly instead of hoping the allocator hands out a shadowed port
+   */
+  static ServerSocket openListeningSocket(InetSocketAddress addr, int backlog, Logger logger) throws IOException {
+    if (addr == null) {
+      return ServerSocketChannel.open().socket();
+    }
+    boolean shadowable = addr.getPort() == 0 && (addr.getAddress() == null || addr.getAddress().isAnyLocalAddress())
+        && shadowProbeValid() && !Boolean.getBoolean("java.net.preferIPv4Stack");
+    for (int attempt = 1;; attempt++) {
+      ServerSocket bound = bindChannel(addr, backlog);
+      int port = bound.getLocalPort();
+      if (!shadowable) {
+        return bound;
+      }
+      if (loopbackIsUnclaimed(port)) {
+        loopbackProbeValid = Boolean.TRUE;
+        return bound;
+      }
+      bound.close();
+      if (loopbackIsUnclaimed(port)) {
+        // releasing our own bind freed the port, so the bind was the conflict and
+        // the probe cannot see a shadow on this platform: stop asking
+        loopbackProbeValid = Boolean.FALSE;
+        shadowable = false;
+        continue;
+      }
+      if (attempt >= LOOPBACK_SHADOW_ATTEMPTS) {
+        logger.log(Level.WARNING, "every ephemeral port offered is already served on the loopback address "
+            + "by another listener, taking " + port + " anyway");
+        return bindChannel(addr, backlog);
+      }
+    }
+  }
+
+  /** one bind, with the channel released if the bind itself fails */
+  private static ServerSocket bindChannel(InetSocketAddress addr, int backlog) throws IOException {
+    ServerSocketChannel channel = ServerSocketChannel.open();
+    try {
+      channel.socket().bind(addr, backlog);
+      return channel.socket();
+    } catch (IOException e) {
+      // without this the failed bind leaks the channel's fd: the constructor
+      // never reaches the assignment that would hand its caller a socket to close
+      channel.close();
+      throw e;
+    }
+  }
+
   public void bind(InetSocketAddress addr, int backlog) throws IOException {
     if (bound) {
       throw new BindException("HttpServer already bound");
@@ -234,6 +332,10 @@ class ServerImpl {
       throw new NullPointerException("null address");
     }
     socket.bind(addr, backlog);
+    if (shadowProbeValid() && !loopbackIsUnclaimed(socket.getLocalPort())) {
+      logger.log(Level.WARNING, socket.getLocalSocketAddress() + " is also bound on the loopback "
+          + "address by another process, which is what will answer loopback requests");
+    }
     logger.log(Level.INFO, "server bound to " + socket.getLocalSocketAddress() + " with backlog " + backlog);
     bound = true;
   }
