@@ -312,7 +312,7 @@ HttpContext c = server.createContext("/ws", h);
 6.0.0 定位为 h2 RPC 底座（长连接 + 多路复用 + 小消息 + 低延迟敏感）。以下约束来自已完成的实测与 JFR 结论，优先于任何代码级微优化：
 
 - **优先 h2c，不要在服务端 TLS 上抠性能**：本机配对 A/B（4 连接 × 8 流，20 万请求/轮 × 4 轮）h2c prior-knowledge **107,423 rps** vs h2 over TLS **29,573 rps**，TLS 慢 **3.63x**。该差距含客户端加解密开销，但远大于任何协议栈微优化。内网可信部署直接 h2c；服务网格 mTLS / 跨可用区场景 TLS 成本会重新出现，这是部署选择而非代码优化。详见 `PERFORMANCE_NOTES.md`。
-- **h2c 仅支持 prior-knowledge**：设 `-Dcom.beeico.httpserver.http2OverNonSSL=true`，客户端首帧直接发 h2 preface；RFC 9113 已弃用 upgrade，不支持 101 切换。
+- **h2c 仅支持 prior-knowledge**：h2c 是**按服务器**开关——`ServerBuilder.http().config(ServerConfig.from(props))` 里设 `http2OverNonSSL=true`（不设 JVM 属性也能只让这一个服务器启用），或用默认配置时设 `-Dcom.beeico.httpserver.http2OverNonSSL=true`；客户端首帧直接发 h2 preface，RFC 9113 已弃用 upgrade，不支持 101 切换。
 - **客户端必须主动发 connection-level WINDOW_UPDATE**：否则服务端 64KB 发送窗口耗尽后写线程阻塞（压测曾因此挂起）。配合 `http2InitialWindowSize` / `http2ConnectionWindowSize` / `http2AutoTuneMaxWindow` 调大，细节见下方“客户端流控窗口指引”。
 - **小消息默认合批，不要盲目开低延迟开关**：`http2Nodelay=false`、`http2DisableFlushDelay=false` 是吞吐最优；仅 RPC P99 硬 SLA 或 SSE 场景再打开。h1 与 h2 的 NODELAY 是两个独立开关。
 - **长连接才考虑 `http2PlatformReader=true`**：短连接 -28.6% rps，长连接 mux8 +9.3%，默认 off。RPC 若为每请求新建连接的形态，保持默认值。

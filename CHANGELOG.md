@@ -205,7 +205,7 @@ strict proxy in front of it read the same bytes as two different messages:
   write path (384 -> ~1200 rps for 1MB responses).
 
 ### Internal
-- Structural diet: ServerImpl 1662 -> 946 lines. Dispatcher,
+- Structural diet: ServerImpl 1662 -> 1113 lines. Dispatcher,
   Http1ConnectionHandler, ConnectionCleanerTask, and the stats/debug
   handlers are now separate classes; HttpConnection's volatile
   lifecycle state is written only through named methods
@@ -214,6 +214,13 @@ strict proxy in front of it read the same bytes as two different messages:
 - Hot-path TRACE loggers gated by isLoggable checks (zero allocation
   at disabled levels); per-request lambda captures removed from the
   R1 logging sites.
+- h2c tests build their own cleartext-h2 server (`TestServers.createH2c` /
+  `TestServers.h2cProperties`) instead of skipping on a JVM property, so an
+  overridden surefire `argLine` can no longer shrink the h2 suite to silent
+  skips. One such ungated test (`RequestBodyCapTest`) surfaced immediately.
+- `testutil.Await` polls an observable state where one exists in place of a
+  fixed sleep; sleeps that simulate latency (slow upstream, drip-fed body,
+  blocked writer) are the scenario and stay.
 
 ## [2.0.0] - frozen (historical)
 
