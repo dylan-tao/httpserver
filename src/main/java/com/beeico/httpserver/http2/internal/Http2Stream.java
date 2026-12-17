@@ -6,7 +6,6 @@ import java.io.OutputStream;
 import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
 import java.net.InetSocketAddress;
-import java.util.Arrays;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -210,18 +209,6 @@ public class Http2Stream {
   @Override
   public String toString() {
     return connection.httpConnection.toString() + " stream " + streamId;
-  }
-
-  public void debug() {
-    logger.log(Level.INFO, connection.toString() + ", stream " + streamId + " open " + streamOpen + " half closed " + halfClosed
-        + ", streamOutputClosed " + streamOutputClosed + ", thread " + thread);
-    logger.log(Level.INFO, connection + ", stream " + streamId + " data in size " + dataInSize + " expected " + expectedSize);
-    // thread is assigned inside the executor lambda: a stream reset
-    // before dispatch (or registered-but-not-yet-dispatched) has null
-    // here, and an NPE would abort the whole /debug dump
-    if (thread != null) {
-      logger.log(Level.INFO, Arrays.toString(thread.getStackTrace()));
-    }
   }
 
   public boolean isOpen() { return streamOpen; }

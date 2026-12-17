@@ -519,10 +519,6 @@ class HttpConnection implements com.beeico.httpserver.internal.Http2ConnectionHa
     return is.hasBufferedInput();
   }
 
-  public void debug() {
-    logger.log(Level.INFO, this + ", inRequest " + inRequest + ", request count " + requestCount.get());
-  }
-
   @Override
   public SSLSession getSSLSession() { return (socket instanceof SSLSocket ssl) ? ssl.getSession() : null; }
 

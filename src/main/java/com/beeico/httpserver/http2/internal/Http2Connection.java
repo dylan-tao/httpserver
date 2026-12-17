@@ -393,14 +393,6 @@ public class Http2Connection {
     logger.log(Level.DEBUG, "opened http2 connection " + httpConnection + ", max concurrent streams " + maxConcurrentStreams);
   }
 
-  public void debug() {
-    logger.log(Level.INFO, this + " receive window " + receiveWindow.get() + " send window " + sendWindow.get()
-        + " in progress " + requestsInProgress.get());
-    for (var stream : http2Streams.values()) {
-      stream.debug();
-    }
-  }
-
   public boolean tryLock() {
     return lock.tryLock();
   }

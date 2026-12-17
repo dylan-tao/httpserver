@@ -268,6 +268,10 @@ strict proxy in front of it read the same bytes as two different messages:
   instead of the connection's fixed 10s: a test asking for 30s was cut off after
   10s of silence and reported a merely slow response as a stall (the wall-clock
   deadline it also checks could never win the race).
+- the last `/__debug` leftovers are gone: `HttpConnection.debug()`,
+  `Http2Connection.debug()` and `Http2Stream.debug()` had no caller once the
+  endpoint and its counter chain were removed (the stream dump even carried a
+  null guard "so the /debug dump" would not abort).
 
 ## [2.0.0] - frozen (historical)
 
