@@ -90,6 +90,8 @@
       <class name="com.beeico.httpserver.websockets.WebSocketHandshakeStrictnessTest"/>
       <class name="com.beeico.httpserver.extras.ProxyStalePoolReplayTest"/>
       <class name="com.beeico.httpserver.extras.ProxyUpstreamHeaderCapTest"/>
+      <class name="com.beeico.httpserver.AuthFilterNullResultTest"/>
+      <class name="com.beeico.httpserver.ServerConfigHardeningTest"/>
     </classes>
   </test>
 </suite>

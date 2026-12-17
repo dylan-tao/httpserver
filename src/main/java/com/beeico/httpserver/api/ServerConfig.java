@@ -164,14 +164,34 @@ public final class ServerConfig {
     return snapshot;
   }
 
+  /**
+   * parse with a fallback. a malformed -D value must not be fatal: these
+   * reads happen inside the static DEFAULT initializer, so an uncaught
+   * NumberFormatException turned into ExceptionInInitializerError and
+   * bricked every use of the library for the whole JVM
+   */
   private static long longProp(Properties props, String key, long fallback) {
-    String value = props.getProperty(PREFIX + "." + key);
-    return value == null ? fallback : Long.parseLong(value);
+    return parseLong(props.getProperty(PREFIX + "." + key), fallback, key);
+  }
+
+  static long parseLong(String value, long fallback, String key) {
+    if (value == null) {
+      return fallback;
+    }
+    try {
+      return Long.parseLong(value.trim());
+    } catch (NumberFormatException e) {
+      System.getLogger(ServerConfig.class.getName()).log(System.Logger.Level.WARNING,
+          "ignoring invalid " + PREFIX + "." + key + "=\"" + value + "\"");
+      return fallback;
+    }
   }
 
   private static int intProp(Properties props, String key, int fallback) {
-    String value = props.getProperty(PREFIX + "." + key);
-    return value == null ? fallback : Integer.parseInt(value);
+    long value = parseLong(props.getProperty(PREFIX + "." + key), fallback, key);
+    // clamp rather than truncate: an out-of-range int property is a typo, and
+    // (int) of 7_000_000_000 silently produced a negative limit
+    return (int) Math.min(Math.max(value, Integer.MIN_VALUE), Integer.MAX_VALUE);
   }
 
   private static boolean boolProp(Properties props, String key) {
@@ -199,7 +219,10 @@ public final class ServerConfig {
     maxReqHeaderSize = Math.max(intProp(props, "maxReqHeaderSize", DEFAULT_MAX_REQ_HEADER_SIZE), 0);
     maxRequestBodySize = longProp(props, "maxRequestBodySize", DEFAULT_MAX_REQUEST_BODY_SIZE);
     long maxReqTimeSecs = longProp(props, "maxReqTime", DEFAULT_MAX_REQ_TIME_SECS);
-    maxReqTimeMillis = maxReqTimeSecs < 0 ? -1 : Math.min(maxReqTimeSecs, Long.MAX_VALUE / 1000) * 1000;
+    // only -1 is the "unlimited" sentinel; a 0 (or negative-but-non-sentinel)
+    // value used to land on maxReqTimeMillis=0, which the cleaner compares
+    // against -1 and therefore closed EVERY busy connection on every sweep
+    maxReqTimeMillis = maxReqTimeSecs <= 0 ? -1 : Math.min(maxReqTimeSecs, Long.MAX_VALUE / 1000) * 1000;
     noDelay = boolProp(props, "nodelay", true);
     http2NoDelay = boolProp(props, "http2Nodelay", false);
     virtualThreads = boolProp(props, "virtualThreads", true);
