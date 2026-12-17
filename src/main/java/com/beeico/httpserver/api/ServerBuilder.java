@@ -43,6 +43,8 @@ public final class ServerBuilder {
 
   private ServerConfig config = ServerConfig.defaults();
 
+  private ServerListener listener;
+
   private Executor executor;
 
   private HttpsConfigurator configurator;
@@ -91,6 +93,12 @@ public final class ServerBuilder {
   /** Sets the per-server lifecycle options. */
   public ServerBuilder options(ServerOptions options) {
     this.options = Objects.requireNonNull(options, "null options");
+    return this;
+  }
+
+  /** Registers an observability listener; calling again replaces the listener. */
+  public ServerBuilder listener(ServerListener listener) {
+    this.listener = Objects.requireNonNull(listener, "null listener");
     return this;
   }
 
@@ -147,11 +155,11 @@ public final class ServerBuilder {
       if (configurator == null) {
         throw new IllegalStateException("HttpsConfigurator required for HTTPS server");
       }
-      HttpsServer https = ServerInstances.createHttpsServer(address, backlog, options, config);
+      HttpsServer https = ServerInstances.createHttpsServer(address, backlog, options, config, listener);
       https.setHttpsConfigurator(configurator);
       server = https;
     } else {
-      server = ServerInstances.createHttpServer(address, backlog, options, config);
+      server = ServerInstances.createHttpServer(address, backlog, options, config, listener);
     }
     if (executor != null) {
       server.setExecutor(executor);

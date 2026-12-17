@@ -35,6 +35,7 @@ import com.beeico.httpserver.api.HttpServer;
 import com.beeico.httpserver.api.HttpsConfigurator;
 import com.beeico.httpserver.api.HttpsServer;
 import com.beeico.httpserver.api.ServerConfig;
+import com.beeico.httpserver.api.ServerListener;
 import com.beeico.httpserver.api.ServerOptions;
 
 /** Shared implementation for both server facades; {@link HttpsServerImpl} only picks the protocol. */
@@ -51,12 +52,22 @@ class HttpServerImpl extends HttpsServer {
   }
 
   HttpServerImpl(InetSocketAddress addr, int backlog, ServerOptions options, ServerConfig config) throws IOException {
-    this(addr, backlog, options, config, "http");
+    this(addr, backlog, options, config, null, "http");
+  }
+
+  HttpServerImpl(InetSocketAddress addr, int backlog, ServerOptions options, ServerConfig config, ServerListener listener)
+      throws IOException {
+    this(addr, backlog, options, config, listener, "http");
   }
 
   protected HttpServerImpl(InetSocketAddress addr, int backlog, ServerOptions options, ServerConfig config, String protocol)
       throws IOException {
-    server = new ServerImpl(this, protocol, addr, backlog, options, config);
+    this(addr, backlog, options, config, null, protocol);
+  }
+
+  protected HttpServerImpl(InetSocketAddress addr, int backlog, ServerOptions options, ServerConfig config,
+      ServerListener listener, String protocol) throws IOException {
+    server = new ServerImpl(this, protocol, addr, backlog, options, config, listener);
   }
 
   @Override

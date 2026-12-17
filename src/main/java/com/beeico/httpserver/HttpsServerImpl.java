@@ -28,6 +28,7 @@ package com.beeico.httpserver;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import com.beeico.httpserver.api.ServerConfig;
+import com.beeico.httpserver.api.ServerListener;
 import com.beeico.httpserver.api.ServerOptions;
 
 /** HTTPS facade: all server behavior is inherited from the shared implementation. */
@@ -42,7 +43,12 @@ class HttpsServerImpl extends HttpServerImpl {
   }
 
   HttpsServerImpl(InetSocketAddress addr, int backlog, ServerOptions options, ServerConfig config) throws IOException {
-    super(addr, backlog, options, config, "https");
+    this(addr, backlog, options, config, null);
+  }
+
+  HttpsServerImpl(InetSocketAddress addr, int backlog, ServerOptions options, ServerConfig config, ServerListener listener)
+      throws IOException {
+    super(addr, backlog, options, config, listener, "https");
   }
 
 }

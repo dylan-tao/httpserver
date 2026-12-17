@@ -52,6 +52,7 @@ import com.beeico.httpserver.api.HttpsConfigurator;
 import com.beeico.httpserver.api.PreRendered;
 import com.beeico.httpserver.api.RequestTarget;
 import com.beeico.httpserver.api.ServerConfig;
+import com.beeico.httpserver.api.ServerListener;
 import com.beeico.httpserver.api.ServerOptions;
 import com.beeico.httpserver.http2.Http2ErrorCode;
 import com.beeico.httpserver.http2.Http2Exception;
@@ -125,6 +126,8 @@ class ServerImpl {
 
   private final ServerConfig config;
 
+  private final ServerListener listener;
+
   private final CountDownLatch terminated = new CountDownLatch(1);
 
   // lifecycle intervals snapshotted from the process-wide config
@@ -170,23 +173,29 @@ class ServerImpl {
   private Thread dispatcherThread;
 
   ServerImpl(HttpServer wrapper, String protocol, InetSocketAddress addr, int backlog) throws IOException {
-    this(wrapper, protocol, addr, backlog, ServerOptions.defaults(), ServerConfig.defaults());
+    this(wrapper, protocol, addr, backlog, ServerOptions.defaults(), ServerConfig.defaults(), null);
   }
 
   ServerImpl(HttpServer wrapper, String protocol, InetSocketAddress addr, int backlog, ServerOptions options)
       throws IOException {
-    this(wrapper, protocol, addr, backlog, options, ServerConfig.defaults());
+    this(wrapper, protocol, addr, backlog, options, ServerConfig.defaults(), null);
   }
 
   ServerImpl(HttpServer wrapper, String protocol, InetSocketAddress addr, int backlog, ServerOptions options,
       ServerConfig config) throws IOException {
+    this(wrapper, protocol, addr, backlog, options, config, null);
+  }
+
+  ServerImpl(HttpServer wrapper, String protocol, InetSocketAddress addr, int backlog, ServerOptions options,
+      ServerConfig config, ServerListener listener) throws IOException {
 
     this.protocol = protocol;
     this.wrapper = wrapper;
     this.options = Objects.requireNonNull(options, "null options");
     this.config = Objects.requireNonNull(config, "null config");
-    this.idleTimerTaskSchedule = config.idleTimerScheduleMillis();
-    this.h2PingIntervalMillis = config.http2PingIntervalMillis();
+    this.listener = listener;
+    this.idleTimerTaskSchedule = config.getIdleTimerScheduleMillis();
+    this.h2PingIntervalMillis = config.getHttp2PingIntervalMillis();
 
     // channel-backed so accepted sockets expose a SocketChannel (the
     // sendfile fast path needs it for FileChannel.transferTo). all
@@ -264,6 +273,28 @@ class ServerImpl {
 
   ServerConfig config() {
     return config;
+  }
+
+  void fireConnectionOpened(InetSocketAddress remote) {
+    if (listener == null) {
+      return;
+    }
+    try {
+      listener.connectionOpened(remote);
+    } catch (RuntimeException e) {
+      logger.log(Level.WARNING, () -> "connectionOpened listener failed: " + e);
+    }
+  }
+
+  void fireConnectionClosed(InetSocketAddress remote) {
+    if (listener == null) {
+      return;
+    }
+    try {
+      listener.connectionClosed(remote);
+    } catch (RuntimeException e) {
+      logger.log(Level.WARNING, () -> "connectionClosed listener failed: " + e);
+    }
   }
 
   Executor h2ReaderExecutor() {
@@ -964,9 +995,36 @@ class ServerImpl {
    * shared by the h1 and h2 request paths so the counting cannot drift
    */
   void doFilterTracked(Filter.Chain chain, com.beeico.httpserver.api.HttpExchange exchange) throws IOException {
+    long started = System.nanoTime();
+    String method = exchange.getRequestMethod();
+    String path = String.valueOf(exchange.getRequestURI());
+    String protocol = exchange.getProtocol();
+    if (listener != null) {
+      try {
+        listener.requestStarted(method, path, protocol);
+      } catch (RuntimeException e) {
+        logger.log(Level.WARNING, () -> "requestStarted listener failed: " + e);
+      }
+    }
     activeExchanges.incrementAndGet();
     try {
       chain.doFilter(exchange);
+      if (listener != null) {
+        try {
+          listener.requestCompleted(method, path, exchange.getResponseCode(), System.nanoTime() - started);
+        } catch (RuntimeException e) {
+          logger.log(Level.WARNING, () -> "requestCompleted listener failed: " + e);
+        }
+      }
+    } catch (IOException | RuntimeException | Error e) {
+      if (listener != null) {
+        try {
+          listener.requestFailed(method, path, e);
+        } catch (RuntimeException le) {
+          logger.log(Level.WARNING, () -> "requestFailed listener failed: " + le);
+        }
+      }
+      throw e;
     } finally {
       activeExchanges.decrementAndGet();
     }

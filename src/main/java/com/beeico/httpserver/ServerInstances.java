@@ -5,6 +5,7 @@ import java.net.InetSocketAddress;
 import com.beeico.httpserver.api.HttpServer;
 import com.beeico.httpserver.api.HttpsServer;
 import com.beeico.httpserver.api.ServerConfig;
+import com.beeico.httpserver.api.ServerListener;
 import com.beeico.httpserver.api.ServerOptions;
 
 /**
@@ -15,14 +16,14 @@ public final class ServerInstances {
 
   private ServerInstances() {}
 
-  public static HttpServer createHttpServer(InetSocketAddress address, int backlog, ServerOptions options, ServerConfig config)
-      throws IOException {
-    return new HttpServerImpl(address, backlog, options, config);
+  public static HttpServer createHttpServer(InetSocketAddress address, int backlog, ServerOptions options, ServerConfig config,
+      ServerListener listener) throws IOException {
+    return new HttpServerImpl(address, backlog, options, config, listener);
   }
 
   public static HttpsServer createHttpsServer(InetSocketAddress address, int backlog, ServerOptions options,
-      ServerConfig config) throws IOException {
-    return new HttpsServerImpl(address, backlog, options, config);
+      ServerConfig config, ServerListener listener) throws IOException {
+    return new HttpsServerImpl(address, backlog, options, config, listener);
   }
 
 }

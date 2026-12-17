@@ -207,13 +207,14 @@ class Dispatcher implements Runnable {
         s = sslSocket;
       }
 
-      HttpConnection c = new HttpConnection(s, server.config());
+      HttpConnection c = new HttpConnection(s, server);
       try {
         server.allConnections().add(c);
         // the reservation now belongs to the connection: its close path
         // (closeConnection) is what releases the slot
         registered = true;
         server.connectionRegistered();
+        server.fireConnectionOpened((java.net.InetSocketAddress) s.getRemoteSocketAddress());
         if (server.isFinishing()) {
           // stop()'s sweep may have completed between the entry
           // check and this registration (the SSL handshake can

@@ -319,9 +319,12 @@ class HttpConnection implements com.beeico.httpserver.internal.Http2ConnectionHa
 
   private final ServerConfig config;
 
-  HttpConnection(Socket socket, ServerConfig config) throws IOException {
+  private final ServerImpl server;
+
+  HttpConnection(Socket socket, ServerImpl server) throws IOException {
     this.socket = socket;
-    this.config = Objects.requireNonNull(config, "null config");
+    this.server = Objects.requireNonNull(server, "null server");
+    this.config = server.config();
     this.is = new NoSyncBufferedInputStream(new ActivityTrackingInputStream(socket.getInputStream()), config.getBufferSize());
     // configured size + 64: a full 16KB h2 DATA frame plus its 9-byte
     // frame header accumulate and flush as ONE write/packet. with a plain
@@ -600,6 +603,7 @@ class HttpConnection implements com.beeico.httpserver.internal.Http2ConnectionHa
         return;
       }
       closed = true;
+      server.fireConnectionClosed(getRemoteAddress());
 
       if (requestCount.get() == 0) {
         // a client probing the port (connect + close) lands here - debug,
