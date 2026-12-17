@@ -59,7 +59,9 @@ public class RequestHeadersTest {
     h.add("set-cookie", "c1");
     assertEquals(h.getFirst("Set-Cookie"), "c1");
     assertEquals(h.getFirst("set-cookie"), "c1");
-    assertEquals(h.mapSizeForTest(), 4);
+    final int[] slots = {0};
+    h.forEachRaw((key, value) -> slots[0]++);
+    assertEquals(slots[0], 4);
   }
 
   @Test

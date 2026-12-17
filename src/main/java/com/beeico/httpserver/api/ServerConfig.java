@@ -17,7 +17,7 @@ public final class ServerConfig {
 
   private static final int DEFAULT_MAX_IDLE_CONNECTIONS = 200;
 
-  private static final long DEFAULT_MAX_REQ_TIME = -1;
+  private static final long DEFAULT_MAX_REQ_TIME_SECS = -1;
 
   private static final int DEFAULT_MAX_REQ_HEADERS = 200;
 
@@ -87,7 +87,7 @@ public final class ServerConfig {
 
   private final long maxRequestBodySize;
 
-  private final long maxReqTime;
+  private final long maxReqTimeMillis;
 
   private final boolean noDelay;
 
@@ -157,7 +157,8 @@ public final class ServerConfig {
         positiveOrDefault(Integer.getInteger(pkg + ".maxReqHeaders", DEFAULT_MAX_REQ_HEADERS), DEFAULT_MAX_REQ_HEADERS);
     maxReqHeaderSize = Math.max(Integer.getInteger(pkg + ".maxReqHeaderSize", DEFAULT_MAX_REQ_HEADER_SIZE), 0);
     maxRequestBodySize = Long.getLong(pkg + ".maxRequestBodySize", DEFAULT_MAX_REQUEST_BODY_SIZE);
-    maxReqTime = Long.getLong(pkg + ".maxReqTime", DEFAULT_MAX_REQ_TIME);
+    long maxReqTimeSecs = Long.getLong(pkg + ".maxReqTime", DEFAULT_MAX_REQ_TIME_SECS);
+    maxReqTimeMillis = maxReqTimeSecs < 0 ? -1 : Math.min(maxReqTimeSecs, Long.MAX_VALUE / 1000) * 1000;
     noDelay = Boolean.parseBoolean(System.getProperty(pkg + ".nodelay", "true"));
     http2NoDelay = Boolean.parseBoolean(System.getProperty(pkg + ".http2Nodelay", "false"));
     virtualThreads = Boolean.parseBoolean(System.getProperty(pkg + ".virtualThreads", "true"));
@@ -237,9 +238,13 @@ public final class ServerConfig {
     return DEFAULT.maxRequestBodySize;
   }
 
-  /** Returns the process-wide {@code com.beeico.httpserver.maxReqTime} value. */
+  /**
+   * Returns the request processing timeout in milliseconds. The
+   * {@code com.beeico.httpserver.maxReqTime} property is expressed in seconds;
+   * -1 means unlimited.
+   */
   public static long maxReqTime() {
-    return DEFAULT.maxReqTime;
+    return DEFAULT.maxReqTimeMillis;
   }
 
   /** Returns the process-wide {@code com.beeico.httpserver.nodelay} value. */

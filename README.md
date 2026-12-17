@@ -121,7 +121,7 @@ public class Test {
 
 | 包 | 内容 |
 |---|---|
-| `com.beeico.httpserver.api` | 自有 API：`HttpServer`、`HttpsServer`、`ServerRuntime`、`ServerBuilder`、`ServerOptions`、`ServerConfig`、`HeaderMap`、`Response`、`Filter`/`Middleware`、认证与 exchange 类型 |
+| `com.beeico.httpserver.api` | 自有 API：`HttpServer`、`HttpsServer`、`ServerRuntime`、`ServerBuilder`、`ServerOptions`、`ServerConfig`、`HeaderMap`、`Response`、`Filter`/`Middleware`、`AuthFilter`、认证与 exchange 类型 |
 | `com.beeico.httpserver.extras` | 工具：`Sendfile`（零拷贝）、`FormParser`、`MultipartFormParser`、`QueryParameters`、`ContentTypeCharset`、`ProxyHandler` |
 | `com.beeico.httpserver.websockets` | RFC 6455：`WebSocketHandler`、`WebSocket`、`BufferedWebSocket`、`WebSocketFrame`、`CloseFrame`、`CloseCode`、`OpCode`、`WebSocketException` |
 | `com.beeico.httpserver.http2` | h2 类型：`Http2ErrorCode`（错误码枚举）、`Http2Exception` |
@@ -181,8 +181,7 @@ mvn -q compile test-compile exec:java -Dexec.mainClass=SimpleFileServer -Dexec.c
 ```java
 // handler 内：
 Sendfile.serve(exchange, path, "application/octet-stream");
-// 或等价地：exchange.setAttribute(Sendfile.ATTRIBUTE, path) 后
-// sendResponseHeaders(200, Files.size(path))，再 close 响应流
+// 不走零拷贝时：exchange.responseBody().sendFile(path)
 ```
 
 约束：声明的 Content-Length 必须等于文件大小（`serve` 自动计算）；声明后 handler 不得再写响应体。h2 与 TLS 连接自动回退为常规流式发送（h2 的 DATA 帧封装无法直通 socket），语义不变。
@@ -215,7 +214,7 @@ HttpContext c = server.createContext("/ws", h);
 
 ### h2 公共类型
 
-`Http2ErrorCode` 是全部 RFC 9113 错误码枚举（`getValue()`/`getEnum(int)`），`Http2Exception` 携带错误码抛给 handler 捕获。
+`Http2ErrorCode` 是全部 RFC 9113 错误码枚举（`getValue()`/`getEnum(int)`）。`Http2Exception` 携带错误码，但只用于内部帧与 HPACK 解析失败，不会抛给 handler；handler 侧仍按 `IOException` / 运行时异常处理。
 
 ## 日志
 
@@ -389,7 +388,7 @@ HTTP/2 连接级发送窗口（服务端→客户端方向）初始为 65535 字
 
 ### 已知差异（vs JDK HttpServer）
 
-- **异步迟到读取请求头返回空表**：handler 从未调用 `getRequestHeaders()` 的交换，其请求头视图按需惰性物化；若应用代码在**响应完成且连接已服务下一请求之后**才首次读取该视图，得到的是空 `Headers`（而非 JDK 实现的过期快照）。任何时点在 handler 内正常读取（含异步 handler 在 doFilter 返回前获取引用）行为与 JDK 完全一致。此差异杜绝了跨请求头泄漏，是安全性取舍。
+- **异步迟到读取请求头返回空表**：handler 从未调用 `getRequestHeaders()` 的交换，其请求头视图按需惰性物化；若应用代码在**响应完成且连接已服务下一请求之后**才首次读取该视图，得到的是空 `HeaderMap`（而非 JDK 实现的过期快照）。任何时点在 handler 内正常读取（含异步 handler 在 doFilter 返回前获取引用）行为与 JDK 完全一致。此差异杜绝了跨请求头泄漏，是安全性取舍。
 
 ### h1/h2 行为一致性
 

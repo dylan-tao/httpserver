@@ -17,3 +17,8 @@ todo.md
 src/test/bench/regressN.log
 src/test/bench/final6_*.log
 src/test/bench/server_*.log
+
+# generated IDE / Python bytecode artifacts
+*.iml
+*.pyc
+__pycache__/

@@ -23,15 +23,9 @@
  * questions.
  */
 
-package com.beeico.httpserver;
+package com.beeico.httpserver.api;
 
 import java.io.IOException;
-import com.beeico.httpserver.api.AuthResult;
-import com.beeico.httpserver.api.Authenticator;
-import com.beeico.httpserver.api.Filter;
-import com.beeico.httpserver.api.HttpExchange;
-import com.beeico.httpserver.api.HttpPrincipal;
-import com.beeico.httpserver.api.Middleware;
 
 /**
  * Project-owned middleware that authenticates every request through an
@@ -39,7 +33,8 @@ import com.beeico.httpserver.api.Middleware;
  * {@link HttpPrincipal} is exposed via {@code HttpExchange.getPrincipal()};
  * on failure the middleware answers with the authenticator's 401/403 result
  * and the handler is never invoked. It is installed internally by
- * {@code HttpContext.setAuthenticator(...)}.
+ * {@code HttpContext.setAuthenticator(...)} and can also be registered
+ * explicitly through {@code ServerBuilder.middleware(...)}.
  */
 public class AuthFilter extends Middleware {
 

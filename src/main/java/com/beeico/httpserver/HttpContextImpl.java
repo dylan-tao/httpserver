@@ -31,6 +31,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import com.beeico.httpserver.api.AuthFilter;
 import com.beeico.httpserver.api.Authenticator;
 import com.beeico.httpserver.api.Filter;
 import com.beeico.httpserver.api.HttpContext;

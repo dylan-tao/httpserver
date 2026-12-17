@@ -444,11 +444,6 @@ public final class HeaderMap {
     }
   }
 
-  public int mapSizeForTest() {
-    materializeOverlay();
-    return map.size();
-  }
-
   @Override
   public String toString() {
     materializeOverlay();
