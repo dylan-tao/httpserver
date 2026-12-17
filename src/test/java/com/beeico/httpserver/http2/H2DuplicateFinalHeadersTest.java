@@ -23,6 +23,7 @@ public class H2DuplicateFinalHeadersTest {
       throw new SkipException("com.beeico.httpserver.http2OverNonSSL is not enabled");
     }
     AtomicReference<String> secondSendError = new AtomicReference<>();
+    AtomicReference<String> statusAfterRejectedSend = new AtomicReference<>();
     HttpServer server = TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext("/dup", exchange -> {
       exchange.sendResponseHeaders(200, 0);
@@ -32,6 +33,9 @@ public class H2DuplicateFinalHeadersTest {
       } catch (IOException e) {
         secondSendError.set(e.getMessage());
       }
+      // a rejected second final send must not overwrite the committed
+      // :status header with the discarded response's value
+      statusAfterRejectedSend.set(exchange.getResponseHeaders().getFirst(":status"));
     });
     server.start();
     try (H2Client client = new H2Client(server.getAddress().getPort())) {
@@ -40,6 +44,8 @@ public class H2DuplicateFinalHeadersTest {
       Assert.assertEquals(response.status(), 200, "first final response must be delivered");
       Assert.assertEquals(secondSendError.get(), "headers already sent",
           "a second final sendResponseHeaders on h2 must throw like h1");
+      Assert.assertEquals(statusAfterRejectedSend.get(), "200",
+          "a rejected second send must not overwrite the committed :status header");
     } finally {
       server.stop(0);
     }

@@ -152,7 +152,7 @@ public final class ServerConfig {
         DEFAULT_IDLE_TIMER_SCHEDULE_MILLIS);
     maxConnections = Integer.getInteger(pkg + ".maxConnections", DEFAULT_MAX_CONNECTIONS);
     maxIdleConnections = Integer.getInteger(pkg + ".maxIdleConnections", DEFAULT_MAX_IDLE_CONNECTIONS);
-    drainAmount = Long.getLong(pkg + ".drainAmount", DEFAULT_DRAIN_AMOUNT);
+    drainAmount = Math.max(Long.getLong(pkg + ".drainAmount", DEFAULT_DRAIN_AMOUNT), 0);
     maxReqHeaders =
         positiveOrDefault(Integer.getInteger(pkg + ".maxReqHeaders", DEFAULT_MAX_REQ_HEADERS), DEFAULT_MAX_REQ_HEADERS);
     maxReqHeaderSize = Math.max(Integer.getInteger(pkg + ".maxReqHeaderSize", DEFAULT_MAX_REQ_HEADER_SIZE), 0);
@@ -367,8 +367,9 @@ public final class ServerConfig {
 
   /**
    * Returns the process-wide {@code com.beeico.httpserver.poolRequestHeaders}
-   * value. opt-in because request headers may be retained by user code past
-   * exchange close.
+   * value. Enabled by default in 5.0; handlers must not retain header views
+   * past exchange close. Set the property to {@code false} to restore the
+   * JDK-compatible no-reuse behaviour.
    */
   public static boolean poolRequestHeaders() {
     return DEFAULT.poolRequestHeaders;

@@ -42,7 +42,10 @@ public final class HeaderMap {
     source.copyInto(this);
   }
 
-  /** immutable snapshot for callers that must retain headers past exchange close */
+  /**
+   * Independent copy for callers that must retain headers past exchange close.
+   * The returned map is mutable; mutating it does not affect this instance.
+   */
   public HeaderMap snapshot() {
     return new HeaderMap(this);
   }

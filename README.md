@@ -17,13 +17,18 @@
 
 ## 性能
 
-- 与 JDK 25 内建 `HttpServer` 对照（8 核 macOS、JDK 25、每臂 2 分钟预热、wrk t4/c64、240 项测试门禁的可复现剧本 `src/test/bench/`）：
+- 与 JDK 25 内建 `HttpServer` 对照（8 核 macOS、JDK 25、每臂 2 分钟预热、wrk t4/c64、311 项测试门禁的可复现剧本 `src/test/bench/`）：
   - h1 吞吐持平（回环已达平台 syscall 地板：裸 socket 无解析基线的 94–97%）
   - h1 bulk64k **+15%**（writev 合并路径）
   - **GC 暂停次数 -64%**（同负载 189 vs 530 次，256MB 堆）
   - 头块解析 2–3×、管道化 4.5×（历史战役数据，见 CHANGELOG）
 - 对上游 main 分支：h1 bulk64k +15%、h2 顺序（容器）+15%、h2 单流上传在容器环境 **3×**（流控修复）
 - 老基准（TechEmpower 10×、h2load vs Jetty 3×/5×）见上游项目页；本仓库的可复现数据以上表为准
+
+## 版本路线图
+
+- **5.0.0**（当前 `5.0.0-SNAPSHOT`）：性能与自有 API 大版本。h2 流控重写（parse-site credit）、分配战役（writev、HPACK interning、scratch 复用）、移除 JDK 兼容层、包名与系统属性前缀统一为 `com.beeico.httpserver`。协议栈微优化已触到测量噪声地板——9 项实验全部否决（见 `PERFORMANCE_NOTES.md`），不再作为后续主线。
+- **6.0.0**（规划）：定位为 **RPC 底座**，面向 h2 长连接、多路复用、小消息、低延迟的微服务调用。投入重点从协议栈 CPU 微优化转向功能层：流控/背压策略、stream 超时与取消（RST）语义、metadata 头预注册、多连接选路池，以及序列化与业务集成。部署与协议约束见下方「6.0.0 RPC 底座：协议注意事项」。
 
 ## Maven
 
@@ -232,7 +237,7 @@ HttpContext c = server.createContext("/ws", h);
 | `com.beeico.httpserver.maxIdleConnections` | int | `200` | 最大空闲连接数。超过时清理器关闭最旧的空闲连接 |
 | `com.beeico.httpserver.idleInterval` | long | `30`（秒） | 连接空闲判定间隔。超过此时间无活动且不在请求中的连接被清理器关闭 |
 | `com.beeico.httpserver.clockTick` | long | `10000`（毫秒，10 秒） | 清理器运行周期 |
-| `com.beeico.httpserver.drainAmount` | long | `65536`（字节） | handler 未读完请求体时，连接复用前最多排空的字节数。超过则关闭连接（防走私）。排空等待上限 1 秒 |
+| `com.beeico.httpserver.drainAmount` | long | `65536`（字节） | handler 未读完请求体时，连接复用前最多排空的字节数。超过则关闭连接（防走私）。排空等待上限 1 秒。负值按 `0` 处理（不排空、直接关闭连接） |
 | `com.beeico.httpserver.maxReqTime` | long | `-1`（无限） | 请求处理最长允许时间（秒）。超时的请求中连接被清理器关闭 |
 
 ### 请求限制（防 DoS）
@@ -257,6 +262,7 @@ HttpContext c = server.createContext("/ws", h);
 |---|---|---|---|
 | `com.beeico.httpserver.http2OverSSL` | boolean | `false` | 通过 SSL/ALPN 协商启用 HTTP/2 |
 | `com.beeico.httpserver.http2OverNonSSL` | boolean | `false` | 在非 SSL 连接上启用 HTTP/2（需客户端 prior-knowledge，即直接发送 h2 preface）。RFC 9113 已弃用 upgrade 机制故不支持 |
+| `com.beeico.httpserver.http2PlatformReader` | boolean | `false` | h2 连接 reader 使用独立平台线程执行器（handler 仍在常规执行器）。**仅适合长连接高多路复用**（mux8 A/B +9.3%）；短连接每连接新建 OS 线程，12 轮 A/B **-28.6% rps**，务必保持 off |
 | `com.beeico.httpserver.http2MaxFrameSize` | int | `16384` | 本端通告的 SETTINGS_MAX_FRAME_SIZE（字节）。出站帧按对端通告值拆分 |
 | `com.beeico.httpserver.http2InitialWindowSize` | int | `65535` | 流级流控初始窗口大小（字节）。影响单流上传吞吐 |
 | `com.beeico.httpserver.http2ConnectionWindowSize` | int | `65535` | 连接级流控窗口大小（字节） |
@@ -274,7 +280,7 @@ HttpContext c = server.createContext("/ws", h);
 |---|---|---|---|
 | `com.beeico.httpserver.maxWebSocketFrameSize` | int | `4194304`（4MB） | 单帧最大字节数。超过时以 1009（MessageTooBig）关闭 |
 | `com.beeico.httpserver.maxWebSocketMessageSize` | int | `4194304`（4MB） | 分片聚合后的消息最大字节数。超过时以 1009 关闭 |
-| `com.beeico.httpserver.maxBufferedWebSocketBytes` | int | `16777216`（16MB） | BufferedWebSocket 待发送队列的字节上限。消费端停滞时超过此值抛异常。`0` 为不限 |
+| `com.beeico.httpserver.maxBufferedWebSocketBytes` | int | `16777216`（16MB） | BufferedWebSocket 待发送队列的字节上限。消费端停滞时超过此值抛异常。`<= 0` 为不限（负数值等同关闭上限） |
 
 ### 表单解析（extras）
 
@@ -299,6 +305,19 @@ HttpContext c = server.createContext("/ws", h);
 | 大文件上传 | 增大 `http2InitialWindowSize`（如 1024000） |
 | CPU 密集 handler | `-Djdk.virtualThreadScheduler.parallelism=<核数>` |
 
+### 6.0.0 RPC 底座：协议注意事项
+
+6.0.0 定位为 h2 RPC 底座（长连接 + 多路复用 + 小消息 + 低延迟敏感）。以下约束来自已完成的实测与 JFR 结论，优先于任何代码级微优化：
+
+- **优先 h2c，不要在服务端 TLS 上抠性能**：本机配对 A/B（4 连接 × 8 流，20 万请求/轮 × 4 轮）h2c prior-knowledge **107,423 rps** vs h2 over TLS **29,573 rps**，TLS 慢 **3.63x**。该差距含客户端加解密开销，但远大于任何协议栈微优化。内网可信部署直接 h2c；服务网格 mTLS / 跨可用区场景 TLS 成本会重新出现，这是部署选择而非代码优化。详见 `PERFORMANCE_NOTES.md`。
+- **h2c 仅支持 prior-knowledge**：设 `-Dcom.beeico.httpserver.http2OverNonSSL=true`，客户端首帧直接发 h2 preface；RFC 9113 已弃用 upgrade，不支持 101 切换。
+- **客户端必须主动发 connection-level WINDOW_UPDATE**：否则服务端 64KB 发送窗口耗尽后写线程阻塞（压测曾因此挂起）。配合 `http2InitialWindowSize` / `http2ConnectionWindowSize` / `http2AutoTuneMaxWindow` 调大，细节见下方“客户端流控窗口指引”。
+- **小消息默认合批，不要盲目开低延迟开关**：`http2Nodelay=false`、`http2DisableFlushDelay=false` 是吞吐最优；仅 RPC P99 硬 SLA 或 SSE 场景再打开。h1 与 h2 的 NODELAY 是两个独立开关。
+- **长连接才考虑 `http2PlatformReader=true`**：短连接 -28.6% rps，长连接 mux8 +9.3%，默认 off。RPC 若为每请求新建连接的形态，保持默认值。
+- **HeaderMap 复用语义（RPC metadata 尤其注意）**：`poolRequestHeaders=true`（默认）下请求/响应头表在 exchange 关闭后被清空复用，handler 不得在 exchange 关闭后持有 `getRequestHeaders()` / `getResponseHeaders()` 引用。把 metadata 映射成业务对象时须在 handler 内拷贝；需要 JDK 快照语义时设 `false`。另见“已知差异”中异步迟到读取请求头返回空表的约束。
+- **预算投向功能层，而非协议栈微优化**：已否决 9 项微优化（收益在测量噪声内或只是热点搬家，见 `PERFORMANCE_NOTES.md`）。6.0.0 真正该投入的是流控/背压策略、stream 超时与取消（RST）语义、metadata 头预注册、多连接选路池，以及序列化/业务逻辑层。
+- **A/B 判定纪律**：优化统一走 `-Dcom.beeico.httpserver.<name>` 开关、默认 off；正反序配对，收益 <5% 或与机器漂移同量级即回退；短连接压测客户端需 `SO_LINGER(0)` 避免临时端口耗尽。
+
 ### 部署配方（实测数据）
 
 以下配方均在 8 核 macOS / JDK 25 / 本库 35k rps 负载下实测验证：
@@ -309,7 +328,7 @@ HttpContext c = server.createContext("/ws", h);
 java -XX:+UseCompactObjectHeaders ...
 ```
 
-本库每请求分配已压到 ~2KB，对象头 12B→8B 对小对象（String、ArrayList 节点）再省约 10% 脚印，等效减少 young GC 频率。测试套件默认在该模式下运行。
+本库 h1 路径每请求分配已压到 ~1KB（5.0.0 从 2.7KB 降下来），对象头 12B→8B 对小对象（String、ArrayList 节点）再省约 10% 脚印，等效减少 young GC 频率。测试套件默认在该模式下运行。
 
 **2. 闲时内存主动归还**（长连接服务空闲时把内存还给系统）：
 
@@ -364,10 +383,14 @@ HTTP/2 连接级发送窗口（服务端→客户端方向）初始为 65535 字
 
 ## 测试与合规
 
-- 几乎所有 JDK 原有测试均已包含（全部 TestNG 套件通过（当前 240 项，见 CI））
+- 几乎所有 JDK 原有测试均已包含（全部 TestNG 套件通过（当前 311 项，见 CI））
 - 额外的代理、WebSocket、HTTP/2 合规测试
 - HTTP/2 通过 [h2spec](https://github.com/summerwind/h2spec) 全部规范测试
 
 ### 已知差异（vs JDK HttpServer）
 
 - **异步迟到读取请求头返回空表**：handler 从未调用 `getRequestHeaders()` 的交换，其请求头视图按需惰性物化；若应用代码在**响应完成且连接已服务下一请求之后**才首次读取该视图，得到的是空 `Headers`（而非 JDK 实现的过期快照）。任何时点在 handler 内正常读取（含异步 handler 在 doFilter 返回前获取引用）行为与 JDK 完全一致。此差异杜绝了跨请求头泄漏，是安全性取舍。
+
+### h1/h2 行为一致性
+
+- **重复的 final `sendResponseHeaders` 抛异常**：h1 与 h2 在第二次发送 final 响应头时都抛 `IOException("headers already sent")`，且被拒绝的发送不会覆盖已提交的 `:status`/Content-Length/Date。1xx interim 响应（如 103 Early Hints）仍可在 final 前后重复发送，不受此约束。

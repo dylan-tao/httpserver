@@ -895,10 +895,6 @@ class ServerImpl {
   HttpServer getWrapper() { return wrapper; }
 
   /**
-   * Responsible for closing connections that have been idle or exceed other
-   * limits
-   */
-  /**
    * called when a connection is accepted: attaches the
    * connection-cleaner task on the first registration, creating the
    * timer if needed. the task is detached by connectionClosed() when the

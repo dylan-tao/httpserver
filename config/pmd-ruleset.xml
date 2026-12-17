@@ -19,9 +19,8 @@
         guard future code changes (string/buffer/collection hygiene).
     </description>
     <rule ref="category/java/errorprone.xml">
-        <!-- boundary dispatchers catch Exception/Throwable by design:
-             client code must not kill the accept/parse/dispatch loops -->
-        <exclude name="AvoidCatchingGenericException"/>
+        <!-- boundary dispatchers catch Throwable by design: client code
+             must not kill the accept/parse/dispatch loops -->
         <exclude name="AvoidCatchingThrowable"/>
         <!-- JDK-parity cleanup idiom (tx = null) and the OpenAddressMap
              tombstone protocol use null writes deliberately -->

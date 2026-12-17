@@ -188,6 +188,28 @@ class Http2ExchangeImpl implements HttpsExchange {
       throw new java.io.IOException("HTTP/2 does not support 101 Switching Protocols (use RFC 8441 extended CONNECT)");
     }
     Response responseDescriptor = Response.of(rCode, responseLength, getRequestMethod(), getProtocol());
+    // interim response (100/102/103...): h1 supports the documented
+    // 1xx-then-final pattern (sentHeaders stays false), h2 must too.
+    // the old path consumed the one-shot headersSent latch here, so
+    // the FINAL response was silently swallowed - the client got a
+    // 1xx with the body attached. interim frames never END_STREAM
+    // (RFC 7540 8.1) and carry no body. 1xx stays repeatable even after
+    // the FINAL response, so this branch precedes the one-shot guard.
+    // writeInterimResponseHeaders reads :status from the shared response
+    // table, so that one field must be set before the branch.
+    if (rCode >= 100 && rCode < 200) {
+      response.setNormalized(":status", ExchangeImpl.statusCodeString(rCode));
+      stream.writeInterimResponseHeaders();
+      return;
+    }
+    // guard the one-shot FINAL latch BEFORE touching the shared response
+    // HeaderMap: a rejected second send must not leave :status/content-length
+    // /Date overwritten with the discarded response's values.
+    // h1 throws IOException on a second final sendResponseHeaders; h2's
+    // one-shot CAS silently no-op'd, losing the new status/headers. match h1
+    if (finalHeadersSent) {
+      throw new IOException("headers already sent");
+    }
     // RFC 9110 8.6: a server MUST NOT send Content-Length with 1xx or
     // 204 (h1 suppresses it for the same codes; the body suppression
     // alone was only half the parity)
@@ -200,25 +222,8 @@ class Http2ExchangeImpl implements HttpsExchange {
     // h1/h2 parity: h1 sends Date for every non-1xx response (RFC 9110
     // 6.5.1 SHOULD) and skips informational ones - match that here.
     // HPACK has 'date' in its static table so encoding is cheap
-    if (rCode < 100 || rCode >= 200) {
-      response.setNormalized("Date", CachedClock.dateAndTime());
-    }
+    response.setNormalized("Date", CachedClock.dateAndTime());
     responseCode = rCode;
-    if (rCode >= 100 && rCode < 200) {
-      // interim response (100/102/103...): h1 supports the documented
-      // 1xx-then-final pattern (sentHeaders stays false), h2 must too.
-      // the old path consumed the one-shot headersSent latch here, so
-      // the FINAL response was silently swallowed - the client got a
-      // 1xx with the body attached. interim frames never END_STREAM
-      // (RFC 7540 8.1) and carry no body
-      stream.writeInterimResponseHeaders();
-      return;
-    }
-    // h1 throws IOException on a second final sendResponseHeaders; h2's
-    // one-shot CAS silently no-op'd, losing the new status/headers. match h1
-    if (finalHeadersSent) {
-      throw new IOException("headers already sent");
-    }
     finalHeadersSent = true;
     // HEAD/204/304 parity: h1 discards the body and forces no
     // content-length for these; h2 sent raw DATA on a HEAD stream

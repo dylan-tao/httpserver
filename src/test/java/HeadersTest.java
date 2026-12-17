@@ -169,6 +169,22 @@ public class HeadersTest {
   }
 
   @Test
+  public static void testSnapshotIsMutableAndIndependent() {
+    HeaderMap source = HeaderMap.of("Host", "example.com", "X-Test", "a");
+    HeaderMap snapshot = source.snapshot();
+
+    // snapshot is a mutable copy: mutating it is allowed and stays local
+    snapshot.set("Host", "changed.example");
+    snapshot.add("X-Snapshot-Only", "yes");
+    assertEquals(snapshot.getFirst("Host"), "changed.example");
+    assertEquals(snapshot.getFirst("X-Snapshot-Only"), "yes");
+
+    // the source is untouched
+    assertEquals(source.getFirst("Host"), "example.com");
+    assertFalse(source.containsKey("X-Snapshot-Only"));
+  }
+
+  @Test
   public static void testOverlayAddPutRemoveStayIsolated() {
     HeaderMap source = HeaderMap.of("Host", "example.com", "X-Test", "a");
     HeaderMap view = new HeaderOnlyExchange(source).with("x-test", List.of("b", "c")).requestHeaders();
