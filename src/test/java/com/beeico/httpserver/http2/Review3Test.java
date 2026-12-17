@@ -4,7 +4,6 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import org.testng.Assert;
-import org.testng.SkipException;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
@@ -23,7 +22,7 @@ public class Review3Test {
 
   @BeforeMethod
   void setUp() throws IOException {
-    server = com.beeico.httpserver.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server = com.beeico.httpserver.TestServers.createH2c(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext("/echo", Review3Test::echo);
     server.start();
   }
@@ -41,9 +40,6 @@ public class Review3Test {
    */
   @Test
   public void testInterleavedStreamTrailer() throws Exception {
-    if (!"true".equals(System.getProperty("com.beeico.httpserver.http2OverNonSSL"))) {
-      throw new SkipException("com.beeico.httpserver.http2OverNonSSL is not enabled");
-    }
     try (H2Client client = new H2Client(server.getAddress().getPort())) {
       int stream1 = client.sendRequest("POST", "/echo", false);
       int stream3 = client.sendRequest("GET", "/echo", true);

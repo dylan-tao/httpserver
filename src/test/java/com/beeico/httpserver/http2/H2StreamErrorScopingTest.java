@@ -6,9 +6,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.Properties;
 import java.util.concurrent.CountDownLatch;
 import org.testng.Assert;
-import org.testng.SkipException;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.Test;
+import com.beeico.httpserver.TestServers;
 import com.beeico.httpserver.api.ServerRuntime;
 import com.beeico.httpserver.api.ServerBuilder;
 import com.beeico.httpserver.api.ServerConfig;
@@ -27,10 +27,8 @@ public class H2StreamErrorScopingTest {
 
   private void start(int maxConcurrentStreams) throws IOException {
     hold = new CountDownLatch(1);
-    if (!"true".equals(System.getProperty("com.beeico.httpserver.http2OverNonSSL"))) {
-      throw new SkipException("com.beeico.httpserver.http2OverNonSSL is not enabled");
-    }
     Properties props = new Properties();
+    props.putAll(TestServers.h2cProperties());
     props.setProperty("http2MaxConcurrentStreams", String.valueOf(maxConcurrentStreams));
     server = ServerBuilder.http().config(ServerConfig.from(props)).port(0).context("/echo", exchange -> {
       byte[] body = exchange.getRequestBody().readAllBytes();

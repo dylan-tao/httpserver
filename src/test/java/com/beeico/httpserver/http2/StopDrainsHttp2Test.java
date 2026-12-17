@@ -4,9 +4,10 @@ import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.testng.Assert;
-import org.testng.SkipException;
 import org.testng.annotations.Test;
+import com.beeico.httpserver.TestServers;
 import com.beeico.httpserver.api.ServerBuilder;
+import com.beeico.httpserver.api.ServerConfig;
 import com.beeico.httpserver.api.ServerRuntime;
 
 /**
@@ -20,25 +21,23 @@ public class StopDrainsHttp2Test {
 
   @Test
   public void newStreamDuringGracefulDrainIsServed() throws Exception {
-    if (!"true".equals(System.getProperty("com.beeico.httpserver.http2OverNonSSL"))) {
-      throw new SkipException("com.beeico.httpserver.http2OverNonSSL is not enabled");
-    }
     CountDownLatch entered = new CountDownLatch(1);
     CountDownLatch release = new CountDownLatch(1);
-    ServerRuntime server = ServerBuilder.http().port(0).context("/hold", exchange -> {
-      entered.countDown();
-      try {
-        release.await();
-      } catch (InterruptedException e) {
-        Thread.currentThread().interrupt();
-      }
-      exchange.sendResponseHeaders(200, -1);
-    }).context("/echo", exchange -> {
-      exchange.sendResponseHeaders(200, 2);
-      try (var os = exchange.getResponseBody()) {
-        os.write("ok".getBytes(java.nio.charset.StandardCharsets.UTF_8));
-      }
-    }).build();
+    ServerRuntime server =
+        ServerBuilder.http().port(0).config(ServerConfig.from(TestServers.h2cProperties())).context("/hold", exchange -> {
+          entered.countDown();
+          try {
+            release.await();
+          } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+          }
+          exchange.sendResponseHeaders(200, -1);
+        }).context("/echo", exchange -> {
+          exchange.sendResponseHeaders(200, 2);
+          try (var os = exchange.getResponseBody()) {
+            os.write("ok".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+          }
+        }).build();
     server.start();
 
     // a generous window costs no wall-clock time: stopMillis() leaves the

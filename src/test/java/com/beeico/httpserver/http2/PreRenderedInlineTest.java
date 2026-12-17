@@ -4,7 +4,6 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.Executors;
 import org.testng.Assert;
-import org.testng.SkipException;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
@@ -24,10 +23,7 @@ public class PreRenderedInlineTest {
 
   @BeforeMethod
   void setUp() throws Exception {
-    if (!"true".equals(System.getProperty("com.beeico.httpserver.http2OverNonSSL"))) {
-      throw new SkipException("com.beeico.httpserver.http2OverNonSSL is not enabled");
-    }
-    server = TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server = TestServers.createH2c(new InetSocketAddress("127.0.0.1", 0), 0);
     server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
     server.createPreRendered("/pre", PreRendered.of(200, HeaderMap.of("X-Kind", "pre"), "PREBODY"));
     // an ordinary handler path on the same server, for mixed-stream checks

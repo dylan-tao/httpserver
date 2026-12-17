@@ -4,7 +4,6 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.util.concurrent.atomic.AtomicReference;
 import org.testng.Assert;
-import org.testng.SkipException;
 import org.testng.annotations.Test;
 import com.beeico.httpserver.TestServers;
 import com.beeico.httpserver.api.HttpServer;
@@ -19,12 +18,9 @@ public class H2DuplicateFinalHeadersTest {
 
   @Test
   public void secondFinalSendThrows() throws Exception {
-    if (!"true".equals(System.getProperty("com.beeico.httpserver.http2OverNonSSL"))) {
-      throw new SkipException("com.beeico.httpserver.http2OverNonSSL is not enabled");
-    }
     AtomicReference<String> secondSendError = new AtomicReference<>();
     AtomicReference<String> statusAfterRejectedSend = new AtomicReference<>();
-    HttpServer server = TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    HttpServer server = TestServers.createH2c(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext("/dup", exchange -> {
       exchange.sendResponseHeaders(200, 0);
       exchange.getResponseBody().close();

@@ -22,10 +22,7 @@ public class MultiConnectionH2Test {
 
   @BeforeMethod
   void setUp() throws IOException {
-    if (!"true".equals(System.getProperty("com.beeico.httpserver.http2OverNonSSL"))) {
-      throw new org.testng.SkipException("com.beeico.httpserver.http2OverNonSSL is not enabled");
-    }
-    server = com.beeico.httpserver.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server = com.beeico.httpserver.TestServers.createH2c(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext("/echo", exchange -> {
       // echo the request path as a marker: /echo/conn0-stream3 style
       String marker = exchange.getRequestPath();

@@ -70,10 +70,7 @@ public class SlowHandlerWindowGateTest {
 
   @BeforeMethod
   void setUp() throws IOException {
-    if (!"true".equals(System.getProperty("com.beeico.httpserver.http2OverNonSSL"))) {
-      throw new org.testng.SkipException("com.beeico.httpserver.http2OverNonSSL is not enabled");
-    }
-    server = com.beeico.httpserver.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server = com.beeico.httpserver.TestServers.createH2c(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext("/ok", ex -> {
       okRequests.incrementAndGet();
       ex.sendResponseHeaders(200, -1);

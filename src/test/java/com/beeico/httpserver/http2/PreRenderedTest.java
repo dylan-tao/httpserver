@@ -7,7 +7,6 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import org.testng.Assert;
-import org.testng.SkipException;
 import org.testng.annotations.Test;
 import com.beeico.httpserver.TestServers;
 import com.beeico.httpserver.api.HeaderMap;
@@ -71,10 +70,7 @@ public class PreRenderedTest {
   /** h2 must serve the same response through the ordinary handler path. */
   @Test
   public void servesOverHttp2() throws Exception {
-    if (!"true".equals(System.getProperty("com.beeico.httpserver.http2OverNonSSL"))) {
-      throw new SkipException("com.beeico.httpserver.http2OverNonSSL is not enabled");
-    }
-    HttpServer server = TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    HttpServer server = TestServers.createH2c(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createPreRendered("/hello", PreRendered.of(201, HeaderMap.of("Content-Type", "text/plain"), "h2-pre"));
     server.start();
     try (H2Client client = new H2Client(server.getAddress().getPort())) {

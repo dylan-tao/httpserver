@@ -4,8 +4,8 @@ import java.util.Properties;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.testng.Assert;
-import org.testng.SkipException;
 import org.testng.annotations.Test;
+import com.beeico.httpserver.TestServers;
 import com.beeico.httpserver.api.ServerBuilder;
 import com.beeico.httpserver.api.ServerConfig;
 import com.beeico.httpserver.api.ServerRuntime;
@@ -22,10 +22,8 @@ public class H2StreamMaxReqTimeTest {
 
   @Test
   public void stalledStreamIsReclaimedWhileThePeerKeepsTheConnectionActive() throws Exception {
-    if (!"true".equals(System.getProperty("com.beeico.httpserver.http2OverNonSSL"))) {
-      throw new SkipException("com.beeico.httpserver.http2OverNonSSL is not enabled");
-    }
     Properties props = new Properties();
+    props.putAll(TestServers.h2cProperties());
     props.setProperty("maxReqTime", "1");
     props.setProperty("clockTick", "200");
     CountDownLatch entered = new CountDownLatch(1);

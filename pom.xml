@@ -159,7 +159,11 @@
                     <systemPropertyVariables>
                         <java.util.logging.config.file>logging.properties</java.util.logging.config.file>
                         <com.beeico.httpserver.http2OverSSL>true</com.beeico.httpserver.http2OverSSL>
-                        <com.beeico.httpserver.http2OverNonSSL>true</com.beeico.httpserver.http2OverNonSSL>
+                        <!-- no http2OverNonSSL here: cleartext h2 is a PER-SERVER
+                             setting (Http1ConnectionHandler reads the server's own
+                             config), so the h2c tests enable it themselves through
+                             TestServers. A JVM property would let an overridden
+                             surefire argLine drop h2c coverage as silent skips -->
                         <!-- opt-in request body cap, exercised by
                              RequestBodyCapTest's four 413/kill paths. 1MB is
                              above every other test's request body (largest

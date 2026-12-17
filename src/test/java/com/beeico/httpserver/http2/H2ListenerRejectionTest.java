@@ -4,9 +4,10 @@ import java.net.InetSocketAddress;
 import java.util.ArrayList;
 import java.util.List;
 import org.testng.Assert;
-import org.testng.SkipException;
 import org.testng.annotations.Test;
+import com.beeico.httpserver.TestServers;
 import com.beeico.httpserver.api.ServerBuilder;
+import com.beeico.httpserver.api.ServerConfig;
 import com.beeico.httpserver.api.ServerListener;
 
 /**
@@ -41,15 +42,13 @@ public class H2ListenerRejectionTest {
 
   @Test
   public void testMissingAuthorityRejectEvents() throws Exception {
-    if (!"true".equals(System.getProperty("com.beeico.httpserver.http2OverNonSSL"))) {
-      throw new SkipException("com.beeico.httpserver.http2OverNonSSL is not enabled");
-    }
     Recorder recorder = new Recorder();
-    var server = ServerBuilder.http().port(0).listener(recorder).context("/", exchange -> {
-      exchange.sendResponseHeaders(200, 2);
-      exchange.getResponseBody().write("ok".getBytes());
-      exchange.close();
-    }).build();
+    var server = ServerBuilder.http().port(0).config(ServerConfig.from(TestServers.h2cProperties())).listener(recorder)
+        .context("/", exchange -> {
+          exchange.sendResponseHeaders(200, 2);
+          exchange.getResponseBody().write("ok".getBytes());
+          exchange.close();
+        }).build();
     server.start();
     try {
       try (H2Client client = new H2Client(((InetSocketAddress) server.address()).getPort())) {

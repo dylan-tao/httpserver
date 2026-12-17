@@ -31,7 +31,7 @@ public class RequestBodyCapTest {
 
   @BeforeMethod
   void setUp() throws IOException {
-    server = com.beeico.httpserver.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server = com.beeico.httpserver.TestServers.createH2c(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext("/echo", exchange -> {
       byte[] body = exchange.getRequestBody().readAllBytes();
       exchange.sendResponseHeaders(200, body.length);
