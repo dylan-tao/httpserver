@@ -59,6 +59,13 @@ class ChunkedOutputStream extends FilterOutputStream {
   /* allow 4 bytes for chunk-size plus 4 for CRLFs */
   static final int OFFSET = 6; /* initial <=4 bytes for len + CRLF */
 
+  /**
+   * a single chunk at or above this size goes straight to the connection's
+   * output stream: the 4KB chunks were all copied into its staging buffer
+   * and never reached the writev/zero-copy path
+   */
+  private static final int LARGE_CHUNK_THRESHOLD = 64 * 1024;
+
   private int pos = OFFSET;
 
   private int count = 0;
@@ -132,6 +139,13 @@ class ChunkedOutputStream extends FilterOutputStream {
     if (closed) {
       throw new StreamClosedException();
     }
+    if (len >= LARGE_CHUNK_THRESHOLD) {
+      if (count > 0) {
+        writeChunk();
+      }
+      writeLargeChunk(b, off, len);
+      return;
+    }
     int remain = CHUNK_SIZE - count;
     if (len > remain) {
       System.arraycopy(b, off, buf, pos, remain);
@@ -157,6 +171,22 @@ class ChunkedOutputStream extends FilterOutputStream {
     if (count == CHUNK_SIZE) {
       writeChunk();
     }
+  }
+
+  /** emit one large chunk without copying the body through the staging buffer */
+  private void writeLargeChunk(byte[] b, int off, int len) throws IOException {
+    byte[] header = new byte[12];
+    int start = 10;
+    int value = len;
+    do {
+      header[--start] = HEX_DIGITS[value & 0xF];
+      value >>>= 4;
+    } while (value != 0);
+    header[10] = '\r';
+    header[11] = '\n';
+    out.write(header, start, header.length - start);
+    out.write(b, off, len);
+    out.write(CRNL_BYTES);
   }
 
   /**
