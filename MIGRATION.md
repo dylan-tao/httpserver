@@ -106,6 +106,46 @@ module users:
   oversized request lines, header counts, and total header blocks are
   rejected with 400/431. Pathological obs-fold lines that 1.x accepted
   are now rejected.
+- **Host is mandatory on h1.** An HTTP/1.1 request without exactly one
+  `Host` gets 400, and an absolute-form target whose authority disagrees
+  with `Host` gets 400 (h2 already rejected the mismatch). Clients that
+  sent a bare `GET http://host/path HTTP/1.1` with no `Host` used to be
+  served and now are not.
+- **`Transfer-Encoding` requires HTTP/1.1.** A 1.0 request carrying it is
+  rejected (RFC 9112 6.3) instead of being framed by interpretation, and
+  unknown codings get 501 as before.
+- **h2 malformed requests are stream-scoped.** A prohibited connection
+  field, a bad pseudo-header order or duplicate (including a second
+  `:authority`), a non-origin-form `:path`, `TE` other than `trailers`, or
+  a conflicting `Content-Length` now resets ONE stream; one hostile stream
+  no longer GOAWAYs the connection and drops its multiplexed siblings.
+  The connection still ends for a connection-level violation.
+- **h2 push is fully disabled.** The server advertises
+  `SETTINGS_ENABLE_PUSH=0`; a client `SETTINGS ENABLE_PUSH=1` or a
+  `PUSH_PROMISE` frame is a connection error (`PUSH_PROMISE` used to be
+  skipped with its header block undecoded, which corrupted every later
+  request on that connection).
+- **Websocket handshakes are checked.** The upgrade must be an HTTP/1.1
+  GET, an `upgrade` token split over several `Connection` lines is accepted,
+  and a close frame with a code outside 1000-4999 is answered with 1002
+  instead of being echoed onto the wire (RFC 6455 4.2.1, 7.4.1).
+- **An `Authenticator` may return `null`.** `AuthFilter` now continues the
+  chain (and eventually 401/403 per its policy); 1.x left such an exchange
+  with zero bytes on a connection still marked reusable.
+- **`maxReqTime` also bounds an h2 stream.** The limit used to be measured
+  against the CONNECTION activity clock, which every frame refreshes: a peer
+  that kept the connection busy while one stream stayed parked in a handler
+  held that stream and its worker alive past the limit. Stream age is now
+  checked too, so an overdue stream is reclaimed (and its connection closed)
+  regardless of frame traffic.
+- **`ProxyHandler` bounds the upstream header block.** 256KB total and at most
+  `maxReqHeaders` fields: previously only a single header LINE was capped, so a
+  hostile or broken origin could stream an endless sequence of legal-sized
+  lines and the proxy would allocate all of them before the body started.
+- **A stalled sendfile transfer ends.** `transferTo` returning 0 to a client
+  that stopped reading used to park the loop indefinitely; it is now bounded by
+  the idle interval, and transferred progress refreshes the connection activity
+  clock that the bypass used to leave stale.
 - **Request body cap is opt-in.** `com.beeico.httpserver.maxRequestBodySize`
   (default unlimited). When set: a declared over-cap Content-Length gets
   413 (h1 and h2); an over-cap chunked/h2-DATA body kills the exchange

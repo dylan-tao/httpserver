@@ -98,7 +98,62 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   structural cleanup shares response-body mechanics in `AbstractResponseBody`
   and merges the HTTPS facade into `HttpServerImpl`.
 
+Request acceptance is stricter on every protocol, because a lax server and a
+strict proxy in front of it read the same bytes as two different messages:
+- h1 requires exactly one `Host` on an HTTP/1.1 request and, for an
+  absolute-form target, one that matches the target authority
+  (`HostHeaderValidationTest`); `Transfer-Encoding` on a pre-1.1 request is
+  rejected instead of being framed by interpretation (`H1HardeningTest`).
+- h2 keeps a malformed REQUEST stream-scoped (RST, not GOAWAY) so one hostile
+  stream cannot drop every multiplexed stream, rejects a duplicated
+  `:authority` and a `:path` that is not origin-form, advertises
+  `SETTINGS_ENABLE_PUSH=0`, and answers a client-originated `PUSH_PROMISE`
+  with a connection error instead of skipping its undecoded header block
+  (which desynced the connection-wide HPACK table).
+- the websocket handshake must be an HTTP/1.1 GET, an `upgrade` token split
+  across several `Connection` lines is accepted, and a close code outside
+  1000-4999 is answered with 1002 rather than written to the wire
+  (`WebSocketHandshakeStrictnessTest`, `WebSocketInvalidCloseCodeTest`).
+- `AuthFilter` treats an `Authenticator` that returns `null` as a legal
+  "no opinion" and continues the chain; the unhandled case previously sent
+  zero bytes on a connection that stayed marked reusable.
+- `ServerConfig` no longer aborts JVM startup on a malformed numeric
+  `-Dcom.beeico.httpserver.*` property, and a `maxReqTime=0` falls back to the
+  unlimited sentinel instead of closing every busy connection per sweep.
+
 ### Fixed
+- h1 `Connection: close` and rejected requests no longer skip the pre-close
+  input drain when the request still has unread body bytes in flight: closing
+  over queued data sends RST, which purges the response the client had not
+  read yet (RFC 9112 9.6).
+- the h2 keepalive ping takes the connection write lock with `tryLock` and
+  skips a busy connection: one Timer thread serves every h2 connection, so a
+  stalled frame writer used to park the whole keepalive loop.
+- `maxReqTime` on h2 now also measures each stream's own age. The connection
+  activity clock moves with every frame, so a peer that kept sending PINGs (or
+  window updates) while one stream sat parked in a handler held that stream, the
+  connection and its worker alive past the limit indefinitely
+  (`H2StreamMaxReqTimeTest`).
+- `ProxyHandler` bounds an upstream response header block at 256KB and at this
+  server's own `maxReqHeaders` field count. A single header LINE was capped at
+  16KB and nothing else, so an endless sequence of legal-sized lines allocated
+  as much as the origin liked before the body started
+  (`ProxyUpstreamHeaderCapTest`).
+- a sendfile transfer to a client that stopped reading is bounded by the idle
+  interval instead of parking in the `transferTo` loop forever, and transferred
+  progress stamps the connection activity clock that the bypass left stale, so
+  the idle budget can actually see the transfer.
+- graceful `stop(Duration)` keeps dispatching through the drain window. The
+  executor was shut down BEFORE the wait, and every h2 stream dispatches
+  through it: a stream opened during the drain threw
+  `RejectedExecutionException` into its connection's reader loop and tore down
+  every other in-flight stream on that connection.
+- `ProxyHandler` replays an idempotent request when a pooled upstream socket
+  was closed by the far end; the replay branch caught `EOFException` while the
+  status-line reader throws plain `IOException`, so it was unreachable.
+- a websocket `close()` that arrives between the 101 and the read loop (session
+  cap, revoked auth) is no longer dropped: the refused session came up `OPEN`
+  with no `onClose` and an undrained receive task.
 - `LeftOverInputStream` allocates its drain buffer lazily. Bodyless and
   fully-consumed requests no longer allocate a 16KB `byte[]` per exchange;
   JFR attributed 1.66GB/10s of request-thread `byte[]` allocation to that

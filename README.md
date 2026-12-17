@@ -383,7 +383,7 @@ HTTP/2 连接级发送窗口（服务端→客户端方向）初始为 65535 字
 
 ## 测试与合规
 
-- 几乎所有 JDK 原有测试均已包含（全部 TestNG 套件通过（当前 311 项，见 CI））
+- 几乎所有 JDK 原有测试均已包含（全部 TestNG 套件通过（当前 369 项，见 CI））
 - 额外的代理、WebSocket、HTTP/2 合规测试
 - HTTP/2 通过 [h2spec](https://github.com/summerwind/h2spec) 全部规范测试
 
@@ -394,3 +394,22 @@ HTTP/2 连接级发送窗口（服务端→客户端方向）初始为 65535 字
 ### h1/h2 行为一致性
 
 - **重复的 final `sendResponseHeaders` 抛异常**：h1 与 h2 在第二次发送 final 响应头时都抛 `IOException("headers already sent")`，且被拒绝的发送不会覆盖已提交的 `:status`/Content-Length/Date。1xx interim 响应（如 103 Early Hints）仍可在 final 前后重复发送，不受此约束。
+
+### 协议严格性（5.0 收紧）
+
+前置代理与本服务器必须把同一批字节读成同一个报文，否则就是缓存/走私差异，因此以下请求不再被服务：
+
+- **h1 `Host` 必需且唯一**：HTTP/1.1 缺少或多于一个 `Host` 返回 400；absolute-form 目标的 authority 与 `Host` 不一致同样 400（h2 原本已拒绝）。
+- **`Transfer-Encoding` 属于 HTTP/1.1**：1.0 请求携带它返回 400（RFC 9112 6.3），未知编码仍为 501。
+- **h2 畸形请求只影响单条流**：连接级首部字段、伪头部顺序错误、重复的必需伪头部或第二个 `:authority`、非 origin-form 的 `:path`、`TE` 非 `trailers`、冲突的 `Content-Length`，都只 RST 该流；一条恶意流不再 GOAWAY 整条连接、连带杀死其它复用流。
+- **h2 完全禁用推送**：服务端通告 `SETTINGS_ENABLE_PUSH=0`；客户端 `ENABLE_PUSH=1` 或 `PUSH_PROMISE` 帧按连接错误处理（此前 `PUSH_PROMISE` 会被跳过且其头部块不解码，导致全连接 HPACK 动态表错位）。
+- **WebSocket 握手法更严**：升级必须是 HTTP/1.1 GET；跨多行 `Connection` 的 `upgrade` token 现在被接受；越界关闭码以 1002 回应而非写回线上（RFC 6455 4.2.1、7.4.1）。
+- **`Authenticator` 返回 `null` 合法**：`AuthFilter` 继续走链，不再出现零字节响应且连接仍被标记可复用。
+- **h2 的 `maxReqTime` 按流计**：连接活动时钟每帧都会刷新，过去只要对端持续 PING，一条卡在 handler 的流就能无限占住工作线程；现在同时检查流自身年龄。
+
+### 资源上限（5.0 补齐）
+
+- **h2 头部块**：超限的 ENHANCE_YOUR_CALM 延迟到整块解完之后报告，因为 HPACK 动态表是连接级状态，跳过不解码会让后续所有请求错位。
+- **`ProxyHandler` 上游响应头**：整块上限 256KB，字段数沿用本服务器入站策略（`maxReqHeaders`）；此前只限单行 16KB，一串合法长度的行仍能无界吃内存。
+- **sendfile 停滞**：客户端停止读取时 `transferTo` 持续返回 0，过去无限 park；现在受 idle 间隔约束，且已传输进度会刷新连接活动时钟。
+- **h1 关闭语义**：`Connection: close` 与被拒绝的请求不再在未读完的请求体上直接关连接——那会发 RST 并清掉客户端尚未读取的响应（RFC 9112 9.6）。
