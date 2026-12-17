@@ -2,6 +2,7 @@ package com.beeico.httpserver.extras;
 
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -10,8 +11,11 @@ import java.net.Socket;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -29,6 +33,15 @@ public class ProxyHandler implements HttpHandler {
   public record HostPort(String server, int port, String scheme) {}
 
   private final Optional<HostPort> defaultProxy;
+
+  /** idle upstream keep-alive sockets, bounded per target and swept on acquire */
+  private final Map<PoolKey, ArrayDeque<Pooled>> pool = new HashMap<>();
+
+  private static final int MAX_IDLE_PER_KEY = 8;
+
+  private static final int MAX_IDLE_KEYS = 64;
+
+  private static final long IDLE_TTL_MS = 30_000;
 
   protected final System.Logger logger = System.getLogger("com.beeico.httpserver.ProxyHandler");
 
@@ -140,56 +153,105 @@ public class ProxyHandler implements HttpHandler {
     String requestTarget = proxy != null && !https ? uri.toString() : originForm(uri);
     String hostHeader = targetHost + (uri.getPort() > 0 ? ":" + uri.getPort() : "");
 
-    try (Socket raw = https ? sslSocketFactory().createSocket() : SocketFactory.getDefault().createSocket()) {
-      Socket upstream = raw;
-      upstream.connect(new InetSocketAddress(connectHost, connectPort), CONNECT_TIMEOUT_MILLIS);
-
-      try (upstream) {
-        // a bodyful forward is bounded by its own upload and the operator's
-        // limits; only a bodyless forward gets the response-arrival bound
-        if (!hasRequestBody) {
-          upstream.setSoTimeout((int) upstreamResponseTimeout.toMillis());
-        }
-
-        OutputStream out = upstream.getOutputStream();
-        writeAscii(out, exchange.getRequestMethod() + " " + requestTarget + " HTTP/1.1\r\n");
-        writeAscii(out, "Host: " + hostHeader + "\r\n");
-        writeAscii(out, "Connection: close\r\n");
+    PoolKey key = new PoolKey(connectHost, connectPort, https);
+    Pooled upstream = acquire(key, https);
+    boolean reusable = false;
+    boolean retried = false;
+    try {
+      boolean done = false;
+      while (!done) {
+        Socket socket = upstream.socket;
+        OutputStream out = socket.getOutputStream();
+        ByteArrayOutputStream head = new ByteArrayOutputStream(512);
+        writeAscii(head, exchange.getRequestMethod() + " " + requestTarget + " HTTP/1.1\r\n");
+        writeAscii(head, "Host: " + hostHeader + "\r\n");
+        writeAscii(head, "Connection: keep-alive\r\n");
         String[] forwarded = headers(exchange.getRequestHeaders());
         for (int i = 0; i < forwarded.length; i += 2) {
-          writeAscii(out, forwarded[i] + ": " + forwarded[i + 1] + "\r\n");
+          writeAscii(head, forwarded[i] + ": " + forwarded[i + 1] + "\r\n");
         }
         if (incomingChunked) {
           // the decoded client body has no framing; re-chunk it for the
           // upstream so a chunked upload keeps a bounded memory profile
-          writeAscii(out, "Transfer-encoding: chunked\r\n");
+          writeAscii(head, "Transfer-encoding: chunked\r\n");
         } else if (contentLength != null) {
           // Content-length is not hop-by-hop for the request direction
-          writeAscii(out, "Content-length: " + contentLength + "\r\n");
+          writeAscii(head, "Content-length: " + contentLength + "\r\n");
         }
-        writeAscii(out, "\r\n");
-        try (InputStream requestBody = exchange.getRequestBody()) {
-          if (incomingChunked) {
-            writeChunkedBody(requestBody, out);
-          } else {
-            transfer(requestBody, out);
+        writeAscii(head, "\r\n");
+        // one write for the whole request head: the old per-line writes cost
+        // one syscall and one String->byte[] per header
+        head.writeTo(out);
+
+        if (hasRequestBody) {
+          try (InputStream requestBody = exchange.getRequestBody()) {
+            if (incomingChunked) {
+              writeChunkedBody(requestBody, out);
+            } else {
+              transfer(requestBody, out);
+            }
           }
         }
         out.flush();
-        upstream.shutdownOutput();
+        // a bodyful forward is bounded by its own upload and the operator's
+        // limits; only a bodyless forward gets the response-arrival bound
+        if (!hasRequestBody) {
+          socket.setSoTimeout((int) upstreamResponseTimeout.toMillis());
+        }
 
-        BufferedInputStream in = new BufferedInputStream(upstream.getInputStream());
-        int status = readStatus(in);
+        BufferedInputStream in = upstream.input;
+        int status;
+        try {
+          status = readStatus(in);
+        } catch (EOFException stale) {
+          // an upstream may have closed a pooled idle socket while it sat
+          // in the pool; replay an idempotent bodyless request once
+          if (upstream.fromPool && !hasRequestBody && !retried) {
+            discard(upstream);
+            upstream = acquire(key, https);
+            retried = true;
+            continue;
+          }
+          throw stale;
+        }
         HeaderMap responseHeaders = readResponseHeaders(in);
+        boolean upstreamClose = responseHeaders.containsTokenNormalized("Connection", "close");
+        String responseLength = responseHeaders.getFirstNormalized("Content-length");
         boolean chunked = isChunked(responseHeaders);
         responseHeaders.copyInto(exchange.getResponseHeaders());
         for (String h : hopByHopUnion(exchange.getResponseHeaders())) {
           exchange.getResponseHeaders().remove(h);
         }
-        exchange.sendResponseHeaders(status, 0);
-        try (InputStream body = chunked ? new ChunkedDecoder(in) : in; OutputStream os = exchange.getResponseBody()) {
-          transfer(body, os);
+        if (chunked) {
+          exchange.sendResponseHeaders(status, 0);
+          try (InputStream body = new ChunkedDecoder(in); OutputStream os = exchange.getResponseBody()) {
+            transfer(body, os);
+          }
+          reusable = !upstreamClose;
+        } else if (responseLength != null) {
+          // keeping the upstream socket aligned requires consuming exactly
+          // the declared body; forwarding the length also avoids re-chunking
+          long len = Long.parseLong(responseLength.trim());
+          exchange.sendResponseHeaders(status, len);
+          try (OutputStream os = exchange.getResponseBody()) {
+            copyFully(in, os, len);
+          }
+          reusable = !upstreamClose;
+        } else {
+          // unframed response: EOF is the only boundary, so the socket
+          // cannot be reused
+          exchange.sendResponseHeaders(status, 0);
+          try (OutputStream os = exchange.getResponseBody()) {
+            transfer(in, os);
+          }
         }
+        done = true;
+      }
+    } finally {
+      if (reusable) {
+        release(key, upstream);
+      } else {
+        discard(upstream);
       }
     }
   }
@@ -489,6 +551,91 @@ public class ProxyHandler implements HttpHandler {
     }, tunnelDrainSilenceMillis, java.util.concurrent.TimeUnit.MILLISECONDS);
   }
 
+  private record PoolKey(String host, int port, boolean tls) {}
+
+  /** one upstream socket plus the buffered reader bound to it */
+  private static final class Pooled {
+
+    final Socket socket;
+
+    final BufferedInputStream input;
+
+    boolean fromPool;
+
+    long lastUsed;
+
+    Pooled(Socket socket) throws IOException {
+      this.socket = socket;
+      this.input = new BufferedInputStream(socket.getInputStream(), DEFAULT_BUFFER_SIZE);
+    }
+
+  }
+
+  private Pooled acquire(PoolKey key, boolean tls) throws IOException {
+    long now = System.currentTimeMillis();
+    synchronized (pool) {
+      ArrayDeque<Pooled> queue = pool.get(key);
+      while (queue != null && !queue.isEmpty()) {
+        Pooled pooled = queue.pollLast();
+        if (now - pooled.lastUsed <= IDLE_TTL_MS && pooled.socket.isConnected() && !pooled.socket.isClosed()) {
+          pooled.fromPool = true;
+          return pooled;
+        }
+        closeQuietly(pooled.socket);
+      }
+    }
+    Socket socket = tls ? sslSocketFactory().createSocket() : SocketFactory.getDefault().createSocket();
+    try {
+      socket.setTcpNoDelay(true);
+      socket.connect(new InetSocketAddress(key.host(), key.port()), CONNECT_TIMEOUT_MILLIS);
+      return new Pooled(socket);
+    } catch (IOException | RuntimeException e) {
+      closeQuietly(socket);
+      throw e;
+    }
+  }
+
+  private void release(PoolKey key, Pooled pooled) {
+    if (pooled.socket.isClosed()) {
+      return;
+    }
+    try {
+      // a pooled socket waits without a read deadline; the next borrow
+      // restores the response timeout before it is used
+      pooled.socket.setSoTimeout(0);
+    } catch (IOException e) {
+      closeQuietly(pooled.socket);
+      return;
+    }
+    pooled.lastUsed = System.currentTimeMillis();
+    pooled.fromPool = true;
+    synchronized (pool) {
+      if (pool.size() >= MAX_IDLE_KEYS) {
+        closeAllIdle();
+      }
+      ArrayDeque<Pooled> queue = pool.computeIfAbsent(key, k -> new ArrayDeque<>());
+      while (queue.size() >= MAX_IDLE_PER_KEY) {
+        closeQuietly(queue.pollFirst().socket);
+      }
+      queue.addLast(pooled);
+    }
+  }
+
+  private void discard(Pooled pooled) {
+    if (pooled != null) {
+      closeQuietly(pooled.socket);
+    }
+  }
+
+  private void closeAllIdle() {
+    for (ArrayDeque<Pooled> queue : pool.values()) {
+      while (!queue.isEmpty()) {
+        closeQuietly(queue.pollFirst().socket);
+      }
+    }
+    pool.clear();
+  }
+
   private static void closeQuietly(Socket s) {
     try {
       s.close();
@@ -497,6 +644,20 @@ public class ProxyHandler implements HttpHandler {
 
   private static void transfer(InputStream in, OutputStream out) throws IOException {
     transfer(in, out, null);
+  }
+
+  /** copy exactly {@code length} bytes so a keep-alive upstream stays framed */
+  private static void copyFully(InputStream in, OutputStream out, long length) throws IOException {
+    byte[] buffer = new byte[DEFAULT_BUFFER_SIZE];
+    long remaining = length;
+    while (remaining > 0) {
+      int n = in.read(buffer, 0, (int) Math.min(buffer.length, remaining));
+      if (n < 0) {
+        throw new IOException("truncated upstream response: expected " + length + " bytes");
+      }
+      out.write(buffer, 0, n);
+      remaining -= n;
+    }
   }
 
   /** a tunneled copy; {@code progress} (when non-null) marks each read+write as tunnel progress */
@@ -515,10 +676,10 @@ public class ProxyHandler implements HttpHandler {
 
   /**
    * hop-by-hop headers that must not be forwarded in either direction (RFC 7230 6.1).
-   * CONTENT-LENGTH is not hop-by-hop, but must be dropped all the same: this
-   * server re-frames the proxied body (sendResponseHeaders(status,0) switches
-   * to chunked), so a forwarded Content-length would coexist with the
-   * Transfer-encoding header, which RFC 7230 5.1 forbids
+   * CONTENT-LENGTH is not hop-by-hop, but is stripped from the copied headers
+   * here: framing is re-declared through sendResponseHeaders (fixed length when
+   * the upstream supplied one, chunked otherwise), so copying it as well would
+   * produce two conflicting length declarations
    */
   private static final Set<String> HOP_BY_HOP_HEADERS = Set.of("Connection", "Content-length", "Keep-alive",
       "Proxy-authenticate", "Proxy-authorization", "Te", "Trailer", "Transfer-encoding", "Upgrade");
