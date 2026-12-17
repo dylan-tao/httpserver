@@ -88,6 +88,8 @@
       <class name="com.beeico.httpserver.http2.H2StreamMaxReqTimeTest"/>
       <class name="com.beeico.httpserver.websockets.WebSocketCloseBeforeOpenTest"/>
       <class name="com.beeico.httpserver.websockets.WebSocketHandshakeStrictnessTest"/>
+      <class name="com.beeico.httpserver.extras.ProxyStalePoolReplayTest"/>
+      <class name="com.beeico.httpserver.extras.ProxyUpstreamHeaderCapTest"/>
     </classes>
   </test>
 </suite>

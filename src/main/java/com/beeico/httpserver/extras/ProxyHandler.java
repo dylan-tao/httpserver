@@ -368,15 +368,33 @@ public class ProxyHandler implements HttpHandler {
     }
   }
 
+  /**
+   * bound on one upstream response's header block. readAsciiLine already caps a
+   * SINGLE line at 16KB, but an endless sequence of legal-sized lines was still
+   * unbounded memory per exchange: a hostile or broken origin could make the
+   * proxy allocate as much as it liked before the body even started. the field
+   * count limit reuses this server's own inbound header policy
+   */
+  private static final int MAX_UPSTREAM_HEADER_BLOCK_BYTES = 256 * 1024;
+
   private static HeaderMap readResponseHeaders(BufferedInputStream in) throws IOException {
     HeaderMap headers = new HeaderMap();
+    int maxFields = com.beeico.httpserver.api.ServerConfig.maxReqHeaders();
+    int blockBytes = 0;
     while (true) {
       String line = readAsciiLine(in);
       if (line.isEmpty()) {
         return headers;
       }
+      blockBytes += line.length() + 2;
+      if (blockBytes > MAX_UPSTREAM_HEADER_BLOCK_BYTES) {
+        throw new IOException("upstream header block exceeds " + MAX_UPSTREAM_HEADER_BLOCK_BYTES + " bytes");
+      }
       int colon = line.indexOf(':');
       if (colon > 0) {
+        if (headers.size() >= maxFields) {
+          throw new IOException("upstream sent more than " + maxFields + " response headers");
+        }
         headers.add(line.substring(0, colon).trim(), line.substring(colon + 1).trim());
       }
     }
@@ -393,8 +411,12 @@ public class ProxyHandler implements HttpHandler {
         throw new IOException("upstream header line too long");
       }
     }
-    if (c < 0 && line.size() == 0) {
-      throw new IOException("unexpected EOF from upstream");
+    if (c < 0) {
+      // EOFException, not plain IOException: the retry below only catches
+      // EOFException, so a pooled socket the upstream had already closed
+      // failed an idempotent bodyless request instead of replaying it
+      throw line.size() == 0 ? new EOFException("unexpected EOF from upstream")
+          : new java.io.IOException("truncated header line from upstream");
     }
     return line.toString(StandardCharsets.ISO_8859_1);
   }
