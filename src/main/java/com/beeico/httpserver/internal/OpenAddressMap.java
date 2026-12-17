@@ -35,7 +35,10 @@ public class OpenAddressMap<K, V> {
   }
 
   public OpenAddressMap(int capacity) {
-    // round up to next power of 2
+    // round up to next power of 2. the floor mirrors HeaderMapTable: without
+    // it, capacity 0 (BloomSet.of() with no values) yields a zero-length table
+    // whose mask is -1, so the first probe indexes out of bounds
+    capacity = Math.max(1, capacity);
     capacity--;
     capacity |= capacity >> 1;
     capacity |= capacity >> 2;

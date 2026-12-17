@@ -228,6 +228,18 @@ strict proxy in front of it read the same bytes as two different messages:
 - `testutil.Await` polls an observable state where one exists in place of a
   fixed sleep; sleeps that simulate latency (slow upstream, drip-fed body,
   blocked writer) are the scenario and stay.
+- direct unit coverage for the internal structures that request traffic never
+  exercises: `OpenAddressMapTest` (tombstone revival accounting, forced-hash
+  collision chains, resize under tombstones), `HeaderMapTableTest` (the slot
+  walk the multi-pass response-head assembly depends on), `BloomSetTest` (the
+  mask-piercing probe and the empty set), `GatheringByteChannelSliceTest`
+  (activity stamped on progress only, `close()` stays inert),
+  `CachedClockTest` (no mixed Date generations across a second boundary) and
+  `NoSyncBufferedInputStreamTest` (zero-copy versus accumulated line views, the
+  safe-point shrinks, the partial-line busy flag).
+- `OpenAddressMap` gained the capacity floor `HeaderMapTable` already had: a
+  zero-capacity table - reachable from `BloomSet.of()` with no values - produced
+  mask `-1` and indexed out of bounds on the first probe.
 
 ## [2.0.0] - frozen (historical)
 

@@ -94,6 +94,12 @@
       <class name="com.beeico.httpserver.ServerConfigHardeningTest"/>
       <class name="com.beeico.httpserver.websockets.WebSocketOriginPolicyTest"/>
       <class name="com.beeico.httpserver.SendfileStallTest"/>
+      <class name="com.beeico.httpserver.CachedClockTest"/>
+      <class name="com.beeico.httpserver.internal.OpenAddressMapTest"/>
+      <class name="com.beeico.httpserver.internal.HeaderMapTableTest"/>
+      <class name="com.beeico.httpserver.internal.BloomSetTest"/>
+      <class name="com.beeico.httpserver.internal.GatheringByteChannelSliceTest"/>
+      <class name="com.beeico.httpserver.internal.NoSyncBufferedInputStreamTest"/>
     </classes>
   </test>
 </suite>
