@@ -7,6 +7,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.PushbackInputStream;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -25,6 +26,8 @@ import com.beeico.httpserver.internal.NoSyncBufferedOutputStream;
 public class MultipartFormParser {
 
   static final System.Logger logger = System.getLogger("com.beeico.httpserver.MultipartFormParser");
+
+  private static final int BUFFER_SIZE = 16 * 1024;
 
   // maximum size in bytes of a non-file form field - protection against memory exhaustion
   private static final int MAX_FIELD_SIZE = Integer.getInteger("com.beeico.httpserver.max_multipart_field_bytes", 1024 * 1024); // 0 == no limit
@@ -132,7 +135,9 @@ public class MultipartFormParser {
     int maxParts = MAX_PARTS;
 
     try {
-      return parseBody(charset, boundary, is, results, created, storage, maxParts);
+      // the block reader can see past a boundary into the next part's
+      // headers; those bytes are pushed back instead of being discarded
+      return parseBody(charset, boundary, new PushbackInputStream(is, BUFFER_SIZE), results, created, storage, maxParts);
     } catch (IOException | RuntimeException | Error t) {
       // an aborted parse (truncation, the part-count cap, the total-bytes
       // cap, an IO error) must not leave its already-created files on disk
@@ -156,7 +161,7 @@ public class MultipartFormParser {
     }
   }
 
-  private static Map<String, List<Part>> parseBody(Charset charset, String boundary, InputStream is,
+  private static Map<String, List<Part>> parseBody(Charset charset, String boundary, PushbackInputStream is,
       Map<String, List<Part>> results, java.util.List<Path> created, Path storage, int maxParts) throws IOException {
     int partCount = 0;
     // the CRLF is considered part of the boundary
@@ -258,31 +263,7 @@ public class MultipartFormParser {
       partCount++;
 
       try (os) {
-        matchCount = 0;
-        while (true) {
-          int c = is.read();
-          if (c == -1) {
-            throw new IOException("truncated multipart body: EOF in part data");
-          }
-          // the total-bytes cap lives in BoundedInputStream: preamble,
-          // part headers, and part data all count against it
-          if (c == boundaryCheck[matchCount]) {
-            matchCount++;
-            if (matchCount == boundaryCheck.length) {
-              break;
-            }
-          } else {
-            if (matchCount > 0) {
-              os.write(boundaryCheck, 0, matchCount);
-              matchCount = 0;
-            }
-            if (c == boundaryCheck[matchCount]) {
-              matchCount++;
-            } else {
-              os.write(c);
-            }
-          }
-        }
+        copyPartData(is, boundaryCheck, os);
       }
 
       addToResults.run();
@@ -293,6 +274,59 @@ public class MultipartFormParser {
         return results;
       }
     }
+  }
+
+  /**
+   * Stream part data up to (but not including) the next boundary marker.
+   * Reads and writes in blocks: the previous byte-at-a-time loop cost
+   * two virtual calls and an output write per body byte. A boundary that
+   * straddles two reads is carried into the next block instead of being
+   * emitted as data.
+   */
+  private static void copyPartData(PushbackInputStream is, byte[] boundary, OutputStream os) throws IOException {
+    byte[] block = new byte[BUFFER_SIZE];
+    int carry = 0;
+    while (true) {
+      int n = is.read(block, carry, block.length - carry);
+      if (n < 0) {
+        throw new IOException("truncated multipart body: EOF in part data");
+      }
+      if (n == 0) {
+        continue;
+      }
+      int end = carry + n;
+      int marker = indexOfBoundary(block, end, boundary);
+      if (marker >= 0) {
+        int consumed = marker + boundary.length;
+        if (end > consumed) {
+          is.unread(block, consumed, end - consumed);
+        }
+        os.write(block, 0, marker);
+        return;
+      }
+      int keep = Math.min(boundary.length - 1, end);
+      os.write(block, 0, end - keep);
+      System.arraycopy(block, end - keep, block, 0, keep);
+      carry = keep;
+    }
+  }
+
+  /** first occurrence of {@code boundary} in block[0..end), or -1 */
+  private static int indexOfBoundary(byte[] block, int end, byte[] boundary) {
+    int last = end - boundary.length;
+    for (int i = 0; i <= last; i++) {
+      if (block[i] != boundary[0]) {
+        continue;
+      }
+      int j = 1;
+      while (j < boundary.length && block[i + j] == boundary[j]) {
+        j++;
+      }
+      if (j == boundary.length) {
+        return i;
+      }
+    }
+    return -1;
   }
 
   /**
