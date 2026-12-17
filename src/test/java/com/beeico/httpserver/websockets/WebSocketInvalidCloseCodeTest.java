@@ -86,6 +86,36 @@ public class WebSocketInvalidCloseCodeTest {
     }
   }
 
+  /**
+   * RFC 6455 5.5.1 reserves the whole 1000-4999 range: a code below 1000 (or
+   * above 4999) is no status at all and must fail the connection, not be
+   * treated as a codeless close
+   */
+  @Test
+  public void testOutOfRangeCloseCodeAnsweredWith1002() throws Exception {
+    try (Socket socket = new Socket("127.0.0.1", server.getAddress().getPort())) {
+      socket.setSoTimeout(5000);
+      OutputStream out = socket.getOutputStream();
+      out.write(("GET /ws HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+          + "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n")
+              .getBytes(StandardCharsets.ISO_8859_1));
+      out.flush();
+      Assert.assertTrue(readResponseHead(socket).startsWith("HTTP/1.1 101"), "the websocket handshake must succeed");
+
+      byte[] key = {1, 2, 3, 4};
+      // a masked Close frame carrying the non-status code 999
+      WebSocketFrame close = new WebSocketFrame(OpCode.Close, true, new byte[] {0x03, (byte) 0xE7});
+      close.setMaskingKey(key);
+      close.write(out);
+
+      WebSocketFrame reply = WebSocketFrame.read(socket.getInputStream());
+      Assert.assertEquals(reply.getOpCode(), OpCode.Close, "the reply must be a Close frame");
+      var replyClose = new CloseFrame(reply);
+      Assert.assertEquals(replyClose.getCloseCode(), CloseCode.ProtocolError,
+          "a close code outside 1000-4999 must be answered with 1002, got: " + replyClose.getCloseCode());
+    }
+  }
+
   private static String readResponseHead(Socket socket) throws IOException {
     ByteArrayOutputStream bos = new ByteArrayOutputStream();
     byte[] buf = new byte[1024];

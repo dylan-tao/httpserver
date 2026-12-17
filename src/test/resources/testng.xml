@@ -86,6 +86,8 @@
       <class name="com.beeico.httpserver.http2.H2StreamErrorScopingTest"/>
       <class name="com.beeico.httpserver.http2.StopDrainsHttp2Test"/>
       <class name="com.beeico.httpserver.http2.H2StreamMaxReqTimeTest"/>
+      <class name="com.beeico.httpserver.websockets.WebSocketCloseBeforeOpenTest"/>
+      <class name="com.beeico.httpserver.websockets.WebSocketHandshakeStrictnessTest"/>
     </classes>
   </test>
 </suite>

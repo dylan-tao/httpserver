@@ -225,6 +225,19 @@ public abstract class WebSocket {
         return;
       }
       WebSocketLifecycle oldState = this.state;
+      if (oldState == WebSocketLifecycle.CONNECTING) {
+        // a close requested between the 101 and the read loop (session cap,
+        // revoked auth) used to be dropped on the floor: readWebsocket only
+        // bails out on state != CONNECTING, and nothing here ever left
+        // CONNECTING, so the refused session came up OPEN with no onClose.
+        // record it and mark CLOSING - readWebsocket's finally then completes
+        // the close (onClose plus BufferedWebSocket's drain teardown). no Close
+        // frame is queued: the handshake failed from the app's point of view,
+        // and RFC 6455 7.1.1 permits dropping the connection without one
+        this.state = WebSocketLifecycle.CLOSING;
+        pendingClose = new CloseInfo(code, reason, initiatedByRemote, true);
+        return;
+      }
       if (oldState != WebSocketLifecycle.OPEN) {
         // only the first close() has an effect. a second call while
         // CLOSING must not force doClose(): the close echo is still in
@@ -392,7 +405,11 @@ public abstract class WebSocket {
     // value decides - the enum mapping is null for every unmapped value,
     // which cannot distinguish an illegal code from a legal private-use
     // one (3000-4999, which surface codeless by the tested design)
-    if (rawCode == 1005 || rawCode == 1006 || rawCode == 1015 || (rawCode >= 1016 && rawCode < 3000)) {
+    if (rawCode >= 0 && (rawCode < 1000 || rawCode > 4999 || rawCode == 1005 || rawCode == 1006 || rawCode == 1015
+        || (rawCode >= 1016 && rawCode < 3000))) {
+      // -1 is a codeless close (legal); RFC 6455 5.5.1 reserves the whole
+      // 1000-4999 range, so anything outside it - 0-999 and 5000+ included -
+      // is no status at all and must fail the connection with 1002
       code = CloseCode.ProtocolError;
       reason = "invalid close code in close frame";
     }

@@ -21,6 +21,15 @@ public abstract class WebSocketHandler implements HttpHandler {
       return;
     }
 
+    // RFC 6455 4.2.1: the handshake is an HTTP/1.1 GET - a 1.0 request has no
+    // tunnel semantics to switch into. a null protocol only comes from a
+    // stubbed exchange, so it is not rejected (same shape as the method check)
+    String requestVersion = exchange.getProtocol();
+    if (requestVersion != null && !"HTTP/1.1".equalsIgnoreCase(requestVersion)) {
+      WebSocketHandshake.sendResponseHeaders(exchange, HttpStatus.HTTP_BAD_REQUEST, "websocket handshake requires HTTP/1.1");
+      return;
+    }
+
     if (!isWebsocketRequested(headers)) {
       WebSocketHandshake.sendResponseHeaders(exchange, HttpStatus.HTTP_BAD_REQUEST, "not a websocket upgrade request");
       return;
@@ -103,20 +112,12 @@ public abstract class WebSocketHandler implements HttpHandler {
   }
 
   public static boolean isWebsocketRequested(HeaderMap headers) {
-    // the Connection header is a comma separated token list: "X-UpgradeFoo"
-    // must not match an "Upgrade" token
-    String connection = headers.getFirstNormalized(WebSocketHandshake.HEADER_CONNECTION);
-    if (connection == null) {
-      return false;
-    }
-    boolean connectionUpgrade = false;
-    for (String token : connection.split(",")) {
-      if (WebSocketHandshake.HEADER_CONNECTION_VALUE.equalsIgnoreCase(token.trim())) {
-        connectionUpgrade = true;
-        break;
-      }
-    }
-    if (!connectionUpgrade) {
+    // Connection is a comma separated token list (an "X-UpgradeFoo" value must
+    // not match an "Upgrade" token) AND it may span several field lines
+    // (RFC 9112 7.6.1): reading only the first value rejected a valid
+    // "Connection: keep-alive" + "Connection: Upgrade" pair, while the h1 core
+    // accepted that very shape when looking for the close/keep-alive tokens
+    if (!headers.containsTokenNormalized(WebSocketHandshake.HEADER_CONNECTION, WebSocketHandshake.HEADER_CONNECTION_VALUE)) {
       return false;
     }
     // check for proper upgrade type
