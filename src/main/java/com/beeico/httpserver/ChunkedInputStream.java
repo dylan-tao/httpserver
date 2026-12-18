@@ -176,7 +176,7 @@ class ChunkedInputStream extends LeftOverInputStream {
     // per-line length cap: the line COUNT was bounded but each line's
     // length was not, so a client streaming an endless trailer line
     // (no LF) pinned the connection VT on an already-completed response
-    int maxLineLength = server.config().getMaxReqLineBytes();
+    int maxLineLength = server.config().getRequestMaxLineSize();
     while (maxTrailerLines-- > 0) {
       boolean sawCR = false;
       boolean emptyLine = true;

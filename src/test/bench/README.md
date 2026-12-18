@@ -33,8 +33,8 @@ mvn -q compile test-compile
 
 # 1. start the bench server (any port)
 J=$JAVA_HOME/bin/java
-$J -Dcom.beeico.httpserver.http2OverNonSSL=true \
-   -Dcom.beeico.httpserver.maxRequestBodyBytes=1048576 \
+$J -Dcom.beeico.httpserver.http2.overPlaintextEnabled=true \
+   -Dcom.beeico.httpserver.request.maxBodySize=1mb \
    -cp target/test-classes:target/classes com.beeico.httpserver.bench.BenchServer 18080
 
 # 2. boundary regression (20/60 rounds)

@@ -13,7 +13,7 @@ import com.beeico.httpserver.api.HttpServer;
 
 /**
  * Direct assertions for all four request-body-cap enforcement paths
- * (com.beeico.httpserver.maxRequestBodyBytes, set to 1MB for the test JVM):
+ * (com.beeico.httpserver.request.maxBodySize, set to 1MB for the test JVM):
  * 1. h1 + declared Content-Length -> 413 response (RequestRejectedException)
  * 2. h1 + chunked (no declared length) -> the incremental cap in
  * LeftOverInputStream kills the exchange mid-body (5xx/connection

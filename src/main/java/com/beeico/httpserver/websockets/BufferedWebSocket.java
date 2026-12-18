@@ -78,7 +78,7 @@ public abstract class BufferedWebSocket extends WebSocket {
     EXECUTOR_LOCK.lock();
     try {
       if (executor == null) {
-        executor = ServerConfig.virtualThreads()
+        executor = ServerConfig.virtualThreadEnabled()
             ? Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("buffered-ws-", 0).factory())
             : Executors.newCachedThreadPool();
       }
@@ -311,7 +311,7 @@ public abstract class BufferedWebSocket extends WebSocket {
    * enqueue a frame for asynchronous delivery by the drain task instead
    * of writing it synchronously: producers never block on a slow
    * consumer. the queue is bounded by both frame count (1024) and total
-   * bytes (maxBufferedWebSocketBytes, exceeding it throws MessageTooBig);
+   * bytes (webSocket.maxBufferedSize, exceeding it throws MessageTooBig);
    * a FULL queue parks the producer only for bounded offer windows, and
    * the park exits as soon as the websocket closes. close() flushes
    * queued frames before the streams are closed
@@ -325,7 +325,7 @@ public abstract class BufferedWebSocket extends WebSocket {
     }
     var payload = frame.getBinaryPayload();
     int frameBytes = payload == null ? 0 : payload.length;
-    long cap = config.getMaxBufferedWebSocketBytes();
+    long cap = config.getWebSocketMaxBufferedSize();
     if (cap != ServerConfig.UNLIMITED) {
       // bound the retained bytes, not just the frame count: a stalled
       // consumer with 1024 queued frames could otherwise pin

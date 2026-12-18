@@ -10,7 +10,7 @@ LABEL=$1; CL=$2; ROUNDS=${3:-6}
 OUT="$DIR/final6_$LABEL.log"
 : > $OUT
 pkill -f "BenchServer $PORT" 2>/dev/null; sleep 1
-nohup $J -Dcom.beeico.httpserver.http2OverNonSSL=true -Dcom.beeico.httpserver.maxRequestBodyBytes=1048576 \
+nohup $J -Dcom.beeico.httpserver.http2.overPlaintextEnabled=true -Dcom.beeico.httpserver.request.maxBodySize=1mb \
   -cp "$DIR/classes:$CL" com.beeico.httpserver.bench.BenchServer $PORT > "$DIR/server_f6_$LABEL.log" 2>&1 &
 SPID=$!
 sleep 3

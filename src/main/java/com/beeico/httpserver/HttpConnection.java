@@ -115,7 +115,7 @@ class HttpConnection implements com.beeico.httpserver.internal.Http2ConnectionHa
 
   /** opt-in: return the table after headers are written, gated like request-header pooling */
   void recycleResponseHeaders(HeaderMap map) {
-    if (!config.getPoolRequestHeaders() || map == null || map.size() > RESPONSE_HEADER_RETAIN_LIMIT) {
+    if (!config.getConnectionHeaderPoolingEnabled() || map == null || map.size() > RESPONSE_HEADER_RETAIN_LIMIT) {
       return;
     }
     map.clear();
@@ -326,14 +326,15 @@ class HttpConnection implements com.beeico.httpserver.internal.Http2ConnectionHa
     this.socket = socket;
     this.server = Objects.requireNonNull(server, "null server");
     this.config = server.config();
-    this.is = new NoSyncBufferedInputStream(new ActivityTrackingInputStream(socket.getInputStream()), config.getBufferBytes());
+    this.is = new NoSyncBufferedInputStream(new ActivityTrackingInputStream(socket.getInputStream()),
+        config.getConnectionBufferSize());
     // configured size + 64: a full 16KB h2 DATA frame plus its 9-byte
     // frame header accumulate and flush as ONE write/packet. with a plain
     // 16KB buffer the payload bypasses the buffer and the header is
     // flushed as a separate 9-byte syscall (and, with TCP_NODELAY on, a
     // separate packet) per frame
     this.os = new NoSyncBufferedOutputStream(new ActivityTrackingOutputStream(socket.getOutputStream()),
-        config.getBufferBytes() + 64);
+        config.getConnectionBufferSize() + 64);
     // writev fast path: on a plain (non-TLS) channel-backed socket, a body
     // chunk that bypasses the buffer coalesces with the pending response
     // head in ONE gathering write instead of flush+write. TLS ciphertext

@@ -27,7 +27,7 @@ public class DefaultExecutorTest {
 
   private static DefaultExecutor platformExecutor() {
     Properties props = new Properties();
-    props.setProperty("virtualThreads", "false");
+    props.setProperty("virtualThreadEnabled", "false");
     return new DefaultExecutor(ServerConfig.from(props));
   }
 
@@ -112,7 +112,7 @@ public class DefaultExecutorTest {
       ran.countDown();
     });
     Assert.assertTrue(ran.await(5, TimeUnit.SECONDS));
-    Assert.assertFalse(seen.get().isVirtual(), "virtualThreads=false must use platform threads");
+    Assert.assertFalse(seen.get().isVirtual(), "virtualThreadEnabled=false must use platform threads");
     executor.shutdown();
     Assert.assertThrows(RejectedExecutionException.class, () -> executor.execute(() -> {}));
   }

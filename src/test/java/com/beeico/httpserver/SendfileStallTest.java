@@ -50,7 +50,7 @@ public class SendfileStallTest {
   private void start(long idleIntervalSecs) throws IOException {
     served.set(null);
     Properties props = new Properties();
-    props.setProperty("idleIntervalSeconds", String.valueOf(idleIntervalSecs));
+    props.setProperty("connection.idleInterval", idleIntervalSecs + "s");
     byte[] body = new byte[BODY_BYTES];
     for (int i = 0; i < body.length; i++) {
       body[i] = (byte) i;

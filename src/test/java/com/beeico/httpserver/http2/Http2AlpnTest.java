@@ -24,7 +24,7 @@ import com.beeico.httpserver.api.HttpsServer;
 /**
  * End-to-end coverage of the ALPN path: the JDK HttpClient offers "h2" in the
  * TLS handshake, the server-side selector (ServerImpl) picks it because
- * {@code com.beeico.httpserver.http2OverSSL=true} is set for the test JVM
+ * {@code com.beeico.httpserver.http2.overSslEnabled=true} is set for the test JVM
  * (surefire systemPropertyVariables), and a full HTTP/2 exchange completes
  * over TLS. this is the only h2 transport test that can run against the JDK
  * client: prior-knowledge h2c is covered by the hand-rolled H2Client test

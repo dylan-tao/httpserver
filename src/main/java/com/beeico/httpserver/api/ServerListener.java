@@ -29,7 +29,7 @@ public interface ServerListener {
 
   /**
    * The server went quiet and queued its one-shot idle reclaim pass, due once it has
-   * been silent for its whole {@code idleReclaimQuietSeconds} window. Traffic that resumes
+   * been silent for its whole {@code idleReclaim.quietDuration} window. Traffic that resumes
    * inside the window voids the pass and queues a new one, so the count of these
    * events tracks how often the server stopped, not how many passes ran.
    */

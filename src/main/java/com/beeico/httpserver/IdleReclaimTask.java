@@ -22,7 +22,7 @@ import com.beeico.httpserver.internal.IdleHeapReclaim;
  * live connection or disturbs an in-flight exchange.
  * <p>Turning that released memory back to the operating system is opt-in and off
  * by default, because it costs the process a safepoint: {@link IdleHeapReclaim}
- * is reached only when {@code idleReclaimGcEnabled} is true. It runs last so the
+ * is reached only when {@code idleReclaim.gcEnabled} is true. It runs last so the
  * collection can see everything this pass made unreachable, and quiescence is
  * re-checked at that point rather than carried over from the entry gate.
  */
@@ -68,10 +68,10 @@ class IdleReclaimTask extends TimerTask {
     // inside that window would be paused by a collection whose whole premise is that the
     // server has stopped working
     if (server.config().getIdleReclaimGcEnabled() && server.fullyIdle()) {
-      long gcPauseMillis = server.config().getIdleReclaimGcPauseMillis();
-      // the configured figure is megabytes because it is a number an operator sets; every
-      // quantity this class reads and compares is committed heap in bytes
-      heap = IdleHeapReclaim.reclaim(gcPauseMillis, server.config().getIdleReclaimGcMinReturnMb() << 20);
+      long gcPauseMillis = server.config().getIdleReclaimGcPauseDuration();
+      // minReturnSize is a Size key, so it already arrives in bytes: the figure an operator
+      // writes as 64mb and the committed-heap growth this compares against are the same unit
+      heap = IdleHeapReclaim.reclaim(gcPauseMillis, server.config().getIdleReclaimMinReturnSize());
     }
     IdleReclaimReport report =
         new IdleReclaimReport(quiet, server.allConnections().size(), cachesCleared, handlersSwept, handlerResources, heap);

@@ -89,18 +89,18 @@ public class IdleReclaimTest {
 
   }
 
-  private static ServerConfig config(String quietSecs) {
+  private static ServerConfig config(String quiet) {
     Properties props = new Properties();
-    props.setProperty("idleReclaimQuietSeconds", quietSecs);
+    props.setProperty("idleReclaim.quietDuration", quiet);
     return ServerConfig.from(props);
   }
 
   /** a deep-idle pass that is allowed to spend a pause buying committed heap back */
-  private static ServerConfig budgeted(String quietSecs, String pauseMillis) {
+  private static ServerConfig budgeted(String quiet, String pause) {
     Properties props = new Properties();
-    props.setProperty("idleReclaimQuietSeconds", quietSecs);
-    props.setProperty("idleReclaimGcEnabled", "true");
-    props.setProperty("idleReclaimGcPauseMillis", pauseMillis);
+    props.setProperty("idleReclaim.quietDuration", quiet);
+    props.setProperty("idleReclaim.gcEnabled", "true");
+    props.setProperty("idleReclaim.gcPauseDuration", pause);
     return ServerConfig.from(props);
   }
 
@@ -108,12 +108,12 @@ public class IdleReclaimTest {
    * the same, with the growth floor lowered to nothing: the question these tests ask is
    * whether the pass was quiet, and a size gate in the way would answer a different one
    */
-  private static ServerConfig floorless(String quietSecs, String pauseMillis) {
+  private static ServerConfig floorless(String quiet, String pause) {
     Properties props = new Properties();
-    props.setProperty("idleReclaimQuietSeconds", quietSecs);
-    props.setProperty("idleReclaimGcEnabled", "true");
-    props.setProperty("idleReclaimGcPauseMillis", pauseMillis);
-    props.setProperty("idleReclaimGcMinReturnMb", "0");
+    props.setProperty("idleReclaim.quietDuration", quiet);
+    props.setProperty("idleReclaim.gcEnabled", "true");
+    props.setProperty("idleReclaim.gcPauseDuration", pause);
+    props.setProperty("idleReclaim.minReturnSize", "0b");
     return ServerConfig.from(props);
   }
 
@@ -126,7 +126,7 @@ public class IdleReclaimTest {
     strandHeap();
     Pool pool = new Pool();
     Probe probe = new Probe();
-    var server = ServerBuilder.http().port(0).config(config("1")).listener(probe).context("/", pool).build();
+    var server = ServerBuilder.http().port(0).config(config("1s")).listener(probe).context("/", pool).build();
     server.start();
     try {
       get(server, "/");
@@ -161,7 +161,7 @@ public class IdleReclaimTest {
     strandHeap();
     Pool pool = new Pool();
     Probe probe = new Probe();
-    var server = ServerBuilder.http().port(0).config(budgeted("1", "60000")).listener(probe).context("/", pool).build();
+    var server = ServerBuilder.http().port(0).config(budgeted("1s", "60s")).listener(probe).context("/", pool).build();
     server.start();
     try {
       get(server, "/");
@@ -180,36 +180,27 @@ public class IdleReclaimTest {
   }
 
   /**
-   * the switch, not the number: a ceiling on file with {@code idleReclaimGcEnabled} left at
-   * its default still runs the pass but never reaches the heap step
+   * the switch owns the feature, and the configuration layer is where that is settled: a pause
+   * ceiling written behind a gc switch that stays off is refused rather than built and then quietly
+   * never consulted. The runtime half - a default switch never reaches the heap step - is what
+   * {@link #quietWindowRunsOnePassThatSweepsReclaimableHandlers()} asserts.
    */
-  @Test(dependsOnMethods = "quietWindowRunsOnePassThatSweepsReclaimableHandlers")
-  public void aCeilingWithoutTheSwitchNeverCollects() throws Exception {
-    strandHeap();
-    Pool pool = new Pool();
-    Probe probe = new Probe();
-    var server =
-        ServerBuilder.http().port(0).config(budgetedButDisabled("1", "60000")).listener(probe).context("/", pool).build();
-    server.start();
-    try {
-      get(server, "/");
-      Assert.assertTrue(probe.reclaimed.await(15, TimeUnit.SECONDS), "the idle pass never ran once the server went quiet");
-      IdleReclaimReport report = probe.report.get();
-      Assert.assertEquals(report.handlersSwept(), 1, "switching the heap step off also switched the pass off");
-      Assert.assertNull(report.heap(), "the boolean is the switch, not the pause ceiling");
-    } finally {
-      server.stop();
-    }
+  @Test
+  public void aCeilingWithoutTheSwitchIsRefused() {
+    Properties props = new Properties();
+    props.setProperty("idleReclaim.quietDuration", "1s");
+    props.setProperty("idleReclaim.gcPauseDuration", "60s");
+    List<String> bad = ServerConfig.from(props).violations();
+    Assert.assertEquals(bad.size(), 1, "only the gate should be refused: " + bad);
+    Assert.assertTrue(bad.get(0).startsWith("com.beeico.httpserver.idleReclaim.gcPauseDuration"), bad.get(0));
+    Assert.assertTrue(bad.get(0).contains("com.beeico.httpserver.idleReclaim.gcEnabled"), bad.get(0));
   }
 
-  /** {@code idleReclaimEnabled=false} removes the whole pass: no arm, no sweep, no report */
+  /** {@code idleReclaim.enabled=false} removes the whole pass: no arm, no sweep, no report */
   @Test
   public void disablingTheReclaimQueuesNothing() throws Exception {
     Properties props = new Properties();
-    props.setProperty("idleReclaimQuietSeconds", "1");
-    props.setProperty("idleReclaimEnabled", "false");
-    props.setProperty("idleReclaimGcEnabled", "true");
-    props.setProperty("idleReclaimGcPauseMillis", "60000");
+    props.setProperty("idleReclaim.enabled", "false");
     Pool pool = new Pool();
     Probe probe = new Probe();
     var server = ServerBuilder.http().port(0).config(ServerConfig.from(props)).listener(probe).context("/", pool).build();
@@ -222,17 +213,6 @@ public class IdleReclaimTest {
     } finally {
       server.stop();
     }
-  }
-
-  /**
-   * a pause ceiling on file while the switch stays at its default: the boolean owns the
-   * feature, so the number alone must not buy a collection
-   */
-  private static ServerConfig budgetedButDisabled(String quietSecs, String pauseMillis) {
-    Properties props = new Properties();
-    props.setProperty("idleReclaimQuietSeconds", quietSecs);
-    props.setProperty("idleReclaimGcPauseMillis", pauseMillis);
-    return ServerConfig.from(props);
   }
 
   /** stands in for a handler whose sweep is slow enough for traffic to arrive inside it */
@@ -311,7 +291,7 @@ public class IdleReclaimTest {
     }
     strandHeap();
     Probe control = new Probe();
-    var idle = ServerBuilder.http().port(0).config(floorless("1", "60000")).listener(control).context("/", new Pool()).build();
+    var idle = ServerBuilder.http().port(0).config(floorless("1s", "60s")).listener(control).context("/", new Pool()).build();
     idle.start();
     try {
       get(idle, "/");
@@ -325,7 +305,7 @@ public class IdleReclaimTest {
     BusySweep busy = new BusySweep();
     Probe probe = new Probe();
     HttpServerImpl server =
-        new HttpServerImpl(new InetSocketAddress("127.0.0.1", 0), 0, ServerOptions.defaults(), floorless("1", "60000"), probe);
+        new HttpServerImpl(new InetSocketAddress("127.0.0.1", 0), 0, ServerOptions.defaults(), floorless("1s", "60s"), probe);
     server.createContext("/", busy);
     server.createContext("/slow", busy::slow);
     server.start();
@@ -387,9 +367,9 @@ public class IdleReclaimTest {
   @Test
   public void parkedKeepAliveTrafficDoesNotQueueThePass() throws Exception {
     Properties props = new Properties();
-    props.setProperty("idleReclaimQuietSeconds", "300"); // out of reach on purpose: only the arm is observable here
-    props.setProperty("cleanerIntervalMillis", "200");
-    props.setProperty("idleIntervalSeconds", "4"); // the cleaner reads quiescence against a quarter of this
+    props.setProperty("idleReclaim.quietDuration", "300s"); // out of reach on purpose: only the arm is observable here
+    props.setProperty("connection.cleanerInterval", "200ms");
+    props.setProperty("connection.idleInterval", "4s"); // the cleaner reads quiescence against a quarter of this
     Pool pool = new Pool();
     Probe probe = new Probe();
     var server = ServerBuilder.http().port(0).config(ServerConfig.from(props)).listener(probe).context("/", pool).build();
@@ -440,7 +420,7 @@ public class IdleReclaimTest {
   public void steadyTrafficPostponesThePassUntilItStops() throws Exception {
     Pool pool = new Pool();
     Probe probe = new Probe();
-    var server = ServerBuilder.http().port(0).config(config("3")).listener(probe).context("/", pool).build();
+    var server = ServerBuilder.http().port(0).config(config("3s")).listener(probe).context("/", pool).build();
     server.start();
     try {
       long burstUntil = System.currentTimeMillis() + 2000;
@@ -464,7 +444,7 @@ public class IdleReclaimTest {
     Pool pool = new Pool();
     Probe probe = new Probe();
     HttpServerImpl server =
-        new HttpServerImpl(new InetSocketAddress("127.0.0.1", 0), 0, ServerOptions.defaults(), config("30"), probe);
+        new HttpServerImpl(new InetSocketAddress("127.0.0.1", 0), 0, ServerOptions.defaults(), config("30s"), probe);
     server.createContext("/", pool);
     server.start();
     int port = server.getAddress().getPort();

@@ -36,7 +36,7 @@ public final class TestServers {
    */
   public static java.util.Properties h2cProperties() {
     java.util.Properties props = new java.util.Properties();
-    props.setProperty("http2OverNonSSL", "true");
+    props.setProperty("http2.overPlaintextEnabled", "true");
     return props;
   }
 

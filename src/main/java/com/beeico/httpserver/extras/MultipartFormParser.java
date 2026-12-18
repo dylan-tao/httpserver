@@ -120,12 +120,12 @@ public class MultipartFormParser {
     // the configured connection buffer size: this wrap exists to amortize
     // the LeftOver lock across single-byte reads, so it follows the same
     // sizing knob as the connection buffers
-    is = new NoSyncBufferedInputStream(is, config.getBufferBytes());
+    is = new NoSyncBufferedInputStream(is, config.getConnectionBufferSize());
     // every byte of the body - the preamble scan, part headers, and part
     // data - counts against the total cap (audit E4): the old accounting
     // covered only part DATA, so a boundary-less or header-heavy body
     // streamed unbounded preamble/header bytes while never tripping the cap
-    is = new BoundedInputStream(is, config.getMaxFormBytes());
+    is = new BoundedInputStream(is, config.getFormMaxSize());
 
     Map<String, List<Part>> results = new HashMap<>();
     // files this parse already created: an aborted parse never returns
@@ -135,7 +135,7 @@ public class MultipartFormParser {
     java.util.List<Path> created = new java.util.ArrayList<>();
     // part count cap: the per-field cap was bypassable by splitting into
     // many parts (100 x 1MB fields OOM'd a 64MB heap)
-    int maxParts = config.getMaxFormParamCount();
+    int maxParts = config.getFormMaxParamCount();
 
     try {
       // the block reader can see past a boundary into the next part's
@@ -244,7 +244,7 @@ public class MultipartFormParser {
       // left empty: treat it as a plain field instead of crashing the
       // whole upload in sanitizeFilename
       if (meta.filename == null || meta.filename.isEmpty()) {
-        var bos = new BoundedOutputStream(config.getMaxMultipartFieldBytes());
+        var bos = new BoundedOutputStream(config.getFormMaxMultipartFieldSize());
         os = bos;
         addToResults = () -> results.computeIfAbsent(meta.name, k -> new LinkedList<Part>())
             .add(new Part(meta.contentType, null, bos.toString(charset), null));

@@ -18,7 +18,7 @@ import com.beeico.httpserver.api.HttpServer;
  * Batch-4 M6 regression: a handed-off connection (websocket 101 / CONNECT
  * tunnel) keeps inRequest true for its whole lifetime, which made it
  * permanently "busy" to the cleaner - so it never counted toward
- * maxIdleConnectionCount. N quiet websocket sessions therefore pinned N
+ * connection.maxIdleCount. N quiet websocket sessions therefore pinned N
  * connections (buffers + virtual-thread stacks) with no bound, in the
  * DEFAULT deployment.
  * <p>

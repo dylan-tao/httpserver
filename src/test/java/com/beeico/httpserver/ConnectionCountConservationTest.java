@@ -72,7 +72,7 @@ public class ConnectionCountConservationTest {
   public void testRejectedConnectionConservesTheCount() throws Exception {
     server.stop(0);
     var props = new java.util.Properties();
-    props.setProperty("maxConnectionCount", "1");
+    props.setProperty("connection.maxCount", "1");
     var limited = com.beeico.httpserver.api.ServerBuilder.http().config(com.beeico.httpserver.api.ServerConfig.from(props))
         .port(0).context("/", exchange -> {
           exchange.sendResponseHeaders(200, 2);

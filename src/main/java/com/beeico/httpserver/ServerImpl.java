@@ -71,7 +71,7 @@ class ServerImpl {
 
   /**
    * Dedicated platform-thread executor for HTTP/2 connection readers, created
-   * only when {@link ServerConfig#http2PlatformReader()} is enabled. Reader
+   * only when {@link ServerConfig#http2.platformReaderEnabled()} is enabled. Reader
    * tasks block on socket reads for the connection's whole lifetime, so this
    * must be a thread-per-task (cached) pool, never a bounded pool or the FJP
    * common pool. Request handlers stay on {@link #executor} (virtual threads).
@@ -134,7 +134,7 @@ class ServerImpl {
 
   private final long h2PingIntervalMillis;
 
-  /** {@code http2KeepAlivePingEnabled}: the switch, not a magic interval value */
+  /** {@code http2.pingEnabled}: the switch, not a magic interval value */
   private final boolean h2KeepAlivePingEnabled;
 
   /**
@@ -155,11 +155,11 @@ class ServerImpl {
 
   /**
    * how long this server must be quiet before the one-shot reclaim pass runs,
-   * snapshotted from its config; {@code idleReclaimEnabled} is what switches it off
+   * snapshotted from its config; {@code com.beeico.httpserver.idleReclaim.enabled} is what switches it off
    */
   private final long idleReclaimQuietMillis;
 
-  /** {@code idleReclaimEnabled}: the switch, not a magic quiet-interval value */
+  /** {@code com.beeico.httpserver.idleReclaim.enabled}: the switch, not a magic quiet-interval value */
   private final boolean idleReclaimEnabled;
 
   /**
@@ -262,10 +262,10 @@ class ServerImpl {
     this.options = Objects.requireNonNull(options, "null options");
     this.config = Objects.requireNonNull(config, "null config");
     this.listener = listener;
-    this.cleanerIntervalMillis = config.getCleanerIntervalMillis();
-    this.h2PingIntervalMillis = config.getHttp2PingIntervalMillis();
-    this.h2KeepAlivePingEnabled = config.getHttp2KeepAlivePingEnabled();
-    this.idleReclaimQuietMillis = config.getIdleReclaimQuietMillis();
+    this.cleanerIntervalMillis = config.getConnectionCleanerInterval();
+    this.h2PingIntervalMillis = config.getHttp2PingInterval();
+    this.h2KeepAlivePingEnabled = config.getHttp2PingEnabled();
+    this.idleReclaimQuietMillis = config.getIdleReclaimQuietDuration();
     this.idleReclaimEnabled = config.getIdleReclaimEnabled();
     this.lastActivityAt = System.currentTimeMillis();
 
@@ -384,7 +384,7 @@ class ServerImpl {
     if (executor == null) {
       executor = new DefaultExecutor(config);
     }
-    if (config.getHttp2PlatformReader()) {
+    if (config.getHttp2PlatformReaderEnabled()) {
       h2ReaderExecutor = java.util.concurrent.Executors
           .newThreadPerTaskExecutor(Thread.ofPlatform().daemon(true).name("httpserver-h2-reader-", 0).factory());
       logger.log(Level.INFO, "h2 readers use dedicated platform threads");
@@ -710,7 +710,7 @@ class ServerImpl {
    * write takes the connection lock, which a stalled h2 download can
    * hold in a blocking socket write for the TCP retransmission timeout;
    * sharing the single-threaded cleaner timer let that freeze
-   * idle-close, maxReqTimeMillis and maxIdleConnectionCount enforcement
+   * idle-close, request.timeout and connection.maxIdleCount enforcement
    * server-wide.
    * both this and the removal path synchronize fully on pingTaskLock and
    * mutate the registry BEFORE taking the lock: whichever side wins the

@@ -54,7 +54,7 @@ public class Http2Stream {
 
   /**
    * auto-tuned stream-window target: starts at the advertised initial window
-   * and doubles (bounded by {@link ServerConfig#http2AutoTuneMaxWindowBytes()}) as
+   * and doubles (bounded by {@link ServerConfig#http2.autoTuneMaxWindowSize()}) as
    * the client keeps sending. written only by the reader (the growth is
    * arrival-driven), but READ cross-thread by the handler's recovery path
    * (releaseBuffer's low-watermark check), hence volatile: a stale read is
@@ -73,7 +73,7 @@ public class Http2Stream {
   private final int autoTuneCap;
 
   private int replenishThresholdFor(int target) {
-    return Math.min(Math.max(target / 2, connection.config.getHttp2MaxFrameBytes()), target);
+    return Math.min(Math.max(target / 2, connection.config.getHttp2MaxFrameSize()), target);
   }
 
   /** DATA payload bytes received since the last growth; reader-thread-confined */
@@ -162,7 +162,7 @@ public class Http2Stream {
     this.streamId = streamId;
     this.registryKey = Integer.valueOf(streamId);
     this.connection = connection;
-    this.autoTuneCap = connection.config.getHttp2AutoTuneEnabled() ? connection.config.getHttp2AutoTuneMaxWindowBytes() : 0;
+    this.autoTuneCap = connection.config.getHttp2AutoTuneEnabled() ? connection.config.getHttp2AutoTuneMaxWindowSize() : 0;
     this.logger = connection.logger;
     this.requestHeaders = requestHeaders;
     this.handler = handler;
@@ -405,7 +405,7 @@ public class Http2Stream {
 
   /**
    * wall-clock time this stream began occupying the connection, read by the
-   * cleaner for the h2 maxReqTimeMillis bound (see oldestStreamAgeMillis). the same
+   * cleaner for the h2 request.timeout bound (see oldestStreamAgeMillis). the same
    * source as HttpConnection.lastActivityTime, never updated afterwards
    */
   final long createdAt = System.currentTimeMillis();
@@ -490,7 +490,7 @@ public class Http2Stream {
         // opt-in request body cap, enforced incrementally for bodies
         // without a declared Content-Length (a declared length is
         // rejected up front at dispatch with a 413)
-        long bodySizeLimit = connection.config.getMaxRequestBodyBytes();
+        long bodySizeLimit = connection.config.getRequestMaxBodySize();
         if (bodySizeLimit != ServerConfig.UNLIMITED && dataInSize > bodySizeLimit) {
           resetAndClose(Http2ErrorCode.ENHANCE_YOUR_CALM);
           return;
@@ -744,7 +744,7 @@ public class Http2Stream {
     // reservation failure or a body-less request that still needs the VT
     // semantics falls through to the ordinary executor path unchanged.
     PreRendered pre =
-        halfClosed && !connection.config.getHttp2DisablePreRenderedInline() ? handler.preRenderedFor(requestPath) : null;
+        halfClosed && connection.config.getHttp2PreRenderedInlineEnabled() ? handler.preRenderedFor(requestPath) : null;
     if (pre != null && tryReserveInline(pre.bodyLength())) {
       try {
         runRequest(in, true);
@@ -1068,7 +1068,7 @@ public class Http2Stream {
           FrameHeader.encodeInto(connection.frameHeaderScratch, _len, FrameType.DATA, FrameFlag.NONE, streamId);
           connection.outputStream.write(connection.frameHeaderScratch, 0, FrameHeader.LENGTH);
           connection.outputStream.write(b, off, _len);
-          if (connection.config.getHttp2DisableFlushDelay()) {
+          if (!connection.config.getHttp2FlushDelayEnabled()) {
             connection.outputStream.flush();
           }
         } catch (IOException e) {

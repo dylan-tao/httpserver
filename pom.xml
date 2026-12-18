@@ -158,8 +158,8 @@
                     <argLine>-XX:+UseCompactObjectHeaders</argLine>
                     <systemPropertyVariables>
                         <java.util.logging.config.file>logging.properties</java.util.logging.config.file>
-                        <com.beeico.httpserver.http2OverSSL>true</com.beeico.httpserver.http2OverSSL>
-                        <!-- no http2OverNonSSL here: cleartext h2 is a PER-SERVER
+                        <com.beeico.httpserver.http2.overSslEnabled>true</com.beeico.httpserver.http2.overSslEnabled>
+                        <!-- no http2.overPlaintextEnabled here: cleartext h2 is a PER-SERVER
                              setting (Http1ConnectionHandler reads the server's own
                              config), so the h2c tests enable it themselves through
                              TestServers. A JVM property would let an overridden
@@ -169,7 +169,7 @@
                              above every other test's request body (largest
                              is the 256KB h2 upload) so only the cap tests
                              hit it -->
-                        <com.beeico.httpserver.maxRequestBodyBytes>1048576</com.beeico.httpserver.maxRequestBodyBytes>
+                        <com.beeico.httpserver.request.maxBodySize>1mb</com.beeico.httpserver.request.maxBodySize>
                     </systemPropertyVariables>
                 </configuration>
             </plugin>

@@ -29,7 +29,7 @@ public class H2StreamErrorScopingTest {
     hold = new CountDownLatch(1);
     Properties props = new Properties();
     props.putAll(TestServers.h2cProperties());
-    props.setProperty("http2MaxConcurrentStreamCount", String.valueOf(maxConcurrentStreams));
+    props.setProperty("http2.maxConcurrentStreamCount", String.valueOf(maxConcurrentStreams));
     server = ServerBuilder.http().config(ServerConfig.from(props)).port(0).context("/echo", exchange -> {
       byte[] body = exchange.getRequestBody().readAllBytes();
       exchange.sendResponseHeaders(200, body.length);

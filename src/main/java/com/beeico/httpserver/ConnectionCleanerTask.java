@@ -41,10 +41,10 @@ class ConnectionCleanerTask extends TimerTask {
 
   /**
    * age of the OLDEST in-progress h2 stream, 0 when the connection has none.
-   * the h1 maxReqTimeMillis check reads the connection's activity clock, and for h1
+   * the h1 request.timeout check reads the connection's activity clock, and for h1
    * that is the request; an h2 connection refreshes that clock with every frame,
    * so a peer that trickles PING / WINDOW_UPDATE / small DATA keeps one stalled
-   * stream alive past maxReqTimeMillis forever. the stream's own age is the only
+   * stream alive past request.timeout forever. the stream's own age is the only
    * clock a multiplexed request can be judged against
    */
   private static long oldestStreamAge(HttpConnection c, long now) {
@@ -62,9 +62,9 @@ class ConnectionCleanerTask extends TimerTask {
     // which are plain wall-clock writes (see HttpConnection) - both
     // sides of the comparison must use the same source
     long now = System.currentTimeMillis();
-    int maxIdleConnectionCount = server.config().getMaxIdleConnectionCount();
-    long idleIntervalMillis = server.config().getIdleIntervalMillis();
-    long maxReqTimeMillis = server.config().getMaxReqTimeMillis();
+    int maxIdleConnectionCount = server.config().getConnectionMaxIdleCount();
+    long idleIntervalMillis = server.config().getConnectionIdleInterval();
+    long requestTimeoutMillis = server.config().getRequestTimeout();
     idleKeep.clear();
     idleOverflow.clear();
     boolean anyBusy = false;
@@ -92,12 +92,12 @@ class ConnectionCleanerTask extends TimerTask {
       if (now - c.lastActivityTime >= idleIntervalMillis && !busy) {
         server.logger().log(java.lang.System.Logger.Level.DEBUG, "closing idle connection");
         server.closeConnection(c, false);
-      } else if (maxReqTimeMillis != ServerConfig.UNLIMITED && busy && !c.streamsHandedOff
-          && (now - c.lastActivityTime >= maxReqTimeMillis || oldestStreamAge(c, now) >= maxReqTimeMillis)) {
+      } else if (requestTimeoutMillis != ServerConfig.UNLIMITED && busy && !c.streamsHandedOff
+          && (now - c.lastActivityTime >= requestTimeoutMillis || oldestStreamAge(c, now) >= requestTimeoutMillis)) {
             // streamsHandedOff (websocket/CONNECT tunnels) is NOT a
             // "request": a quiet websocket session is legal (app-level
             // keepalive), but inRequest=true made it look stalled and
-            // the cleaner killed it at maxReqTimeMillis
+            // the cleaner killed it at request.timeout
             server.logger().log(java.lang.System.Logger.Level.WARNING, "closing connection due to request processing time");
             server.closeConnection(c, false);
           } else {
@@ -132,7 +132,7 @@ class ConnectionCleanerTask extends TimerTask {
               // whole lifetime - yet they are deliberately exempt from
               // the idle-close above (a quiet websocket session is
               // legal). the idle CAP is different: without counting
-              // quiet tunnels, maxIdleConnectionCount was unbounded for
+              // quiet tunnels, connection.maxIdleCount was unbounded for
               // websockets (N quiet sessions = N retained buffers and
               // stacks, forever). their activity clock still runs (WS
               // reads/writes flow through the activity-tracking stream

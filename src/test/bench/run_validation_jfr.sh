@@ -87,8 +87,8 @@ cleanup() {
 }
 trap cleanup EXIT
 
-nohup "$J" "${EXTRA_ARGS[@]}" -Dcom.beeico.httpserver.http2OverNonSSL=true \
-  -Dcom.beeico.httpserver.maxRequestBodyBytes=1048576 \
+nohup "$J" "${EXTRA_ARGS[@]}" -Dcom.beeico.httpserver.http2.overPlaintextEnabled=true \
+  -Dcom.beeico.httpserver.request.maxBodySize=1mb \
   -cp "$CP" "$SERVER" "$PORT" > "$LOG" 2>&1 &
 PID=$!
 

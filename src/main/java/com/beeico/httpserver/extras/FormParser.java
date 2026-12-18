@@ -33,8 +33,8 @@ public class FormParser {
     if (encoding == null) {
       encoding = Charset.defaultCharset().name();
     }
-    int maxParams = config.getMaxFormParamCount();
-    long maxContentLength = config.getMaxFormBytes();
+    int maxParams = config.getFormMaxParamCount();
+    long maxContentLength = config.getFormMaxSize();
     Map<String, List<String>> params = new LinkedHashMap<>();
     ByteArrayOutputStream os = new ByteArrayOutputStream();
     byte[] buffer = new byte[1024];
@@ -100,7 +100,7 @@ public class FormParser {
       paramCount++;
       if (maxParams != ServerConfig.UNLIMITED && paramCount > maxParams) {
         throw new IllegalStateException(
-            "number of request parameters %d is higher than maximum of %d, aborting. Can be configured using 'com.beeico.httpserver.maxFormParamCount'"
+            "number of request parameters %d is higher than maximum of %d, aborting. Can be configured using 'com.beeico.httpserver.form.maxParamCount'"
                 .formatted(paramCount, maxParams));
       }
       start = amp + 1;

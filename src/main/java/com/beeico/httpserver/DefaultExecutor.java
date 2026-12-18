@@ -16,7 +16,7 @@ import com.beeico.httpserver.api.ServerConfig;
  * only for JEP 444 pinning; JDK 24 (JEP 491) removed it, and locks
  * that need tryLock (h2 connection, websocket watchdog) keep
  * ReentrantLock for that semantic, not for pinning.
- * opt out with {@code com.beeico.httpserver.virtualThreads=false}
+ * opt out with {@code com.beeico.httpserver.virtualThreadEnabled=false}
  * <p>
  * The virtual-thread path starts the thread directly instead of going through
  * {@code Executors.newThreadPerTaskExecutor}: that executor keeps every live
@@ -44,7 +44,7 @@ final class DefaultExecutor implements Executor {
   private volatile boolean shutdown;
 
   DefaultExecutor(ServerConfig config) {
-    if (config.getVirtualThreads()) {
+    if (config.getVirtualThreadEnabled()) {
       virtualFactory = Thread.ofVirtual().name("httpserver-vt-", 0).factory();
       executor = null;
     } else {

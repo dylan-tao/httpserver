@@ -151,7 +151,7 @@ class Http1ConnectionHandler implements Runnable {
 
     long lastRequestStart = System.currentTimeMillis();
     // an h2c prior-knowledge upgrade may hand the reader to a platform thread
-    // (ServerConfig.http2PlatformReader), making exchange.run() async. once
+    // (com.beeico.httpserver.http2.platformReaderEnabled), making exchange.run() async. once
     // attachHttp2 has run, that thread owns the socket - this loop must stop
     // reading it. in the synchronous/default mode connection is closed by
     // then, so the added guard is a no-op there.
@@ -260,7 +260,7 @@ class Http1ConnectionHandler implements Runnable {
       throw new RequestRejectedException(code, "-", e.getMessage() == null ? "malformed request" : e.getMessage(), e);
     }
 
-    if ("PRI * HTTP/2.0".equals(requestLine) && server.config().getHttp2OverNonSSL()) {
+    if ("PRI * HTTP/2.0".equals(requestLine) && server.config().getHttp2OverPlaintextEnabled()) {
       // mark busy BEFORE the handoff: between the request line and
       // the h2 connection construction no busy marker existed, so
       // stop(delay)'s sweep could close a connection mid-upgrade
@@ -271,15 +271,15 @@ class Http1ConnectionHandler implements Runnable {
       if (rawin instanceof NoSyncBufferedInputStream nis) {
         nis.growBuffer();
       }
-      // protocol-specific TCP_NODELAY (see ServerConfig.http2NoDelay)
-      connection.getSocket().setTcpNoDelay(server.config().getHttp2NoDelay());
+      // protocol-specific TCP_NODELAY (see com.beeico.httpserver.http2.tcpNoDelayEnabled)
+      connection.getSocket().setTcpNoDelay(server.config().getHttp2TcpNoDelayEnabled());
       Http2ConnectionHandler exchange = server.newHttp2Handler(connection);
       // clear the upgrade-window marker: the h2 connection is now
       // registered, and its busy state is tracked by
       // requestsInProgress (the cleaner's h2 branch). leaving
       // inRequest=true forever would make idle h2c connections
       // immortal - never idle-closed, never shrunk, never counted
-      // toward maxIdleConnectionCount (the round-2 bug, re-introduced
+      // toward connection.maxIdleCount (the round-2 bug, re-introduced
       // by the upgrade-window fix and caught in review)
       connection.endRequest();
       exchange.run();
@@ -382,7 +382,7 @@ class Http1ConnectionHandler implements Runnable {
     if (clen > NoSyncBufferedInputStream.GROW_BODY_THRESHOLD && rawin instanceof NoSyncBufferedInputStream nis) {
       nis.growBuffer();
     }
-    long bodySizeLimit = server.config().getMaxRequestBodyBytes();
+    long bodySizeLimit = server.config().getRequestMaxBodySize();
     if (bodySizeLimit != ServerConfig.UNLIMITED && clen > bodySizeLimit) {
       // declared Content-Length over the opt-in body cap. chunked
       // bodies without a declared length are bounded incrementally
@@ -429,7 +429,7 @@ class Http1ConnectionHandler implements Runnable {
         tx.close = true;
       } else if (connectionKeepAlive) {
         rheaders.setNormalized("Connection", "keep-alive");
-        int idleSeconds = (int) (server.config().getIdleIntervalMillis() / 1000);
+        int idleSeconds = (int) (server.config().getConnectionIdleInterval() / 1000);
         String val = "timeout=" + idleSeconds;
         rheaders.setNormalized("Keep-alive", val);
       }

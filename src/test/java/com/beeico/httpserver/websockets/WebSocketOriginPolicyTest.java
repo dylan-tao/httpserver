@@ -99,7 +99,8 @@ public class WebSocketOriginPolicyTest {
   @Test
   public void listedOriginUpgrades() throws Exception {
     Properties props = new Properties();
-    props.setProperty("webSocketAllowedOrigins", "https://ok.example,https://also-ok.example");
+    props.setProperty("webSocket.allowedOrigins", "https://ok.example,https://also-ok.example");
+    props.setProperty("webSocket.originPolicy", "requireMatchOrMissing");
     start(props);
     assertUpgraded(handshake("https://ok.example"));
   }
@@ -107,7 +108,8 @@ public class WebSocketOriginPolicyTest {
   @Test
   public void unlistedOriginIsRefused() throws Exception {
     Properties props = new Properties();
-    props.setProperty("webSocketAllowedOrigins", "https://ok.example");
+    props.setProperty("webSocket.allowedOrigins", "https://ok.example");
+    props.setProperty("webSocket.originPolicy", "requireMatchOrMissing");
     start(props);
     assertRefused(handshake("https://evil.example"));
   }
@@ -116,16 +118,18 @@ public class WebSocketOriginPolicyTest {
   @Test
   public void originComparisonFoldsCase() throws Exception {
     Properties props = new Properties();
-    props.setProperty("webSocketAllowedOrigins", "HTTPS://OK.Example");
+    props.setProperty("webSocket.allowedOrigins", "HTTPS://OK.Example");
+    props.setProperty("webSocket.originPolicy", "requireMatchOrMissing");
     start(props);
     assertUpgraded(handshake("https://ok.EXAMPLE"));
   }
 
-  /** a missing Origin is a non-browser client, so it is allowed by default */
+  /** a missing Origin is a non-browser client, which requireMatchOrMissing admits */
   @Test
   public void missingOriginIsAllowedByDefault() throws Exception {
     Properties props = new Properties();
-    props.setProperty("webSocketAllowedOrigins", "https://ok.example");
+    props.setProperty("webSocket.allowedOrigins", "https://ok.example");
+    props.setProperty("webSocket.originPolicy", "requireMatchOrMissing");
     start(props);
     assertUpgraded(handshake(null));
   }
@@ -133,19 +137,19 @@ public class WebSocketOriginPolicyTest {
   @Test
   public void missingOriginCanBeRefused() throws Exception {
     Properties props = new Properties();
-    props.setProperty("webSocketAllowedOrigins", "https://ok.example");
-    props.setProperty("webSocketAllowMissingOrigin", "false");
+    props.setProperty("webSocket.allowedOrigins", "https://ok.example");
+    props.setProperty("webSocket.originPolicy", "requireMatch");
     start(props);
     assertRefused(handshake(null));
     assertUpgraded(handshake("https://ok.example"));
   }
 
-  /** "*" still requires the header when the missing-origin switch is off */
+  /** "*" still requires the header when the policy is plain requireMatch */
   @Test
   public void wildcardAcceptsAnyPresentOrigin() throws Exception {
     Properties props = new Properties();
-    props.setProperty("webSocketAllowedOrigins", "*");
-    props.setProperty("webSocketAllowMissingOrigin", "false");
+    props.setProperty("webSocket.allowedOrigins", "*");
+    props.setProperty("webSocket.originPolicy", "requireMatch");
     start(props);
     assertUpgraded(handshake("https://anything.example"));
     assertRefused(handshake(null));
@@ -155,7 +159,8 @@ public class WebSocketOriginPolicyTest {
   @Test
   public void policyIsPerServerNotProcessWide() throws Exception {
     Properties props = new Properties();
-    props.setProperty("webSocketAllowedOrigins", "https://ok.example");
+    props.setProperty("webSocket.allowedOrigins", "https://ok.example");
+    props.setProperty("webSocket.originPolicy", "requireMatchOrMissing");
     start(props);
     assertRefused(handshake("https://evil.example"));
     ServerRuntime restricted = server;

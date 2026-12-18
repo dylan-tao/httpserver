@@ -84,7 +84,7 @@ class Http2ConnectionHandler implements Runnable, Http2Connection.StreamHandler 
 
   @Override
   public void run() {
-    if (server.config().getHttp2PlatformReader() && server.h2ReaderExecutor() != null) {
+    if (server.config().getHttp2PlatformReaderEnabled() && server.h2ReaderExecutor() != null) {
       // hand the connection-reader lifetime to a dedicated platform thread;
       // return WITHOUT joining so the current VT is not parked (joining
       // would reintroduce the FJP park/unpark churn this removes).
@@ -196,7 +196,7 @@ class Http2ConnectionHandler implements Runnable, Http2Connection.StreamHandler 
     // opt-in request body cap: reject a declared Content-Length up
     // front (bodies without a declared length are bounded
     // incrementally in the stream's DATA path)
-    long bodySizeLimit = server.config().getMaxRequestBodyBytes();
+    long bodySizeLimit = server.config().getRequestMaxBodySize();
     if (bodySizeLimit != ServerConfig.UNLIMITED) {
       // normalized-form literal: a lowercase key would fold (allocate)
       // on every capped-request lookup, unlike the other lookups here

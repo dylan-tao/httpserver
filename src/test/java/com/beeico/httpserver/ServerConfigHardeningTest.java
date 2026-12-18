@@ -4,16 +4,18 @@ import java.util.List;
 import java.util.Properties;
 import org.testng.Assert;
 import org.testng.annotations.Test;
+import com.beeico.httpserver.api.ConfigKey;
 import com.beeico.httpserver.api.ServerBuilder;
 import com.beeico.httpserver.api.ServerConfig;
 
 /**
- * A value that cannot be honoured used to be silently repaired: a ceiling of 0 read as
- * "unlimited", an out-of-range long wrapped into a negative limit, a boolean spelled "yes"
- * folded into its default. Parsing still never throws - an uncaught parse inside the static
- * DEFAULT initializer became ExceptionInInitializerError and bricked the library for the
- * whole JVM - but the refusal is recorded, and the single startup call to validate() names
- * every bad key at once.
+ * What a key accepts is decided by its suffix, and a value that does not fit is a startup failure
+ * rather than a repair: {@code connection.bufferSize=16} used to mean 16 bytes, {@code 0} used to
+ * mean "no ceiling", and a key nobody recognized used to mean "use the default". Parsing still
+ * never throws - an uncaught exception inside the static DEFAULT initializer became
+ * {@code ExceptionInInitializerError} and bricked the library for the whole JVM - but every refusal
+ * is recorded, and one call to {@link ServerConfig#validate()} names all of them with the full
+ * dotted key, the units it accepts, its range, its default and what it is for.
  */
 public class ServerConfigHardeningTest {
 
@@ -25,69 +27,160 @@ public class ServerConfigHardeningTest {
     return ServerConfig.from(props);
   }
 
-  /** a non-numeric value keeps the warn-and-fall-back path: it is not a value to honour */
-  @Test
-  public void malformedNumberFallsBack() {
-    ServerConfig parsed = config("maxConnectionCount", "ten");
-    Assert.assertEquals(parsed.getMaxConnectionCount(), ServerConfig.from(new Properties()).getMaxConnectionCount(),
-        "must fall back to the default");
-    Assert.assertTrue(parsed.violations().isEmpty(), "a malformed number must not be a startup failure");
-    // the DEFAULT singleton is still usable, which is what an
-    // ExceptionInInitializerError would have destroyed
-    Assert.assertTrue(ServerConfig.http2MaxConcurrentStreamCount() >= -1);
+  /**
+   * a key written on its own, with the switches it sits behind already turned on. without that, a
+   * gated key would be refused for being dead config and the test would be measuring the gate rather
+   * than the value
+   */
+  private static ServerConfig live(String key, String value) {
+    Properties props = new Properties();
+    props.setProperty(PREFIX + key, value);
+    openGates(props, byPath(key));
+    return ServerConfig.from(props);
   }
 
-  /** an out-of-range int property is named, and held at the edge instead of wrapping */
+  private static void openGates(Properties props, ConfigKey key) {
+    if (key.gatePath == null) {
+      return;
+    }
+    ConfigKey gate = byPath(key.gatePath);
+    openGates(props, gate);
+    if (!props.containsKey(gate.fullName())) {
+      props.setProperty(gate.fullName(), key.gateOnValue());
+    }
+  }
+
+  private static ConfigKey byPath(String path) {
+    for (ConfigKey candidate : ConfigKey.values()) {
+      if (candidate.path.equals(path)) {
+        return candidate;
+      }
+    }
+    throw new IllegalArgumentException(path);
+  }
+
+  /** the number a key resolves to, after its unit has been applied */
+  private static long value(String key, String written) {
+    Assert.assertEquals(live(key, written).violations(), List.of(), key + "=" + written + " should have been accepted");
+    return byPath(key).read(liveProps(key, written), List.of());
+  }
+
+  private static Properties liveProps(String key, String written) {
+    Properties props = new Properties();
+    props.setProperty(PREFIX + key, written);
+    openGates(props, byPath(key));
+    return props;
+  }
+
+  /** a value with no unit is not a value: it is a question the configuration never answers */
   @Test
-  public void outOfRangeIntIsNamedNotWrapped() {
-    ServerConfig parsed = config("maxConnectionCount", "7000000000");
-    Assert.assertTrue(parsed.getMaxConnectionCount() > 0, "must clamp instead of wrapping negative");
-    Assert.assertEquals(parsed.violations().size(), 1, "must refuse to silently repair: " + parsed.violations());
-    Assert.expectThrows(IllegalStateException.class, parsed::validate);
+  public void aMagnitudeWithoutAUnitIsRefused() {
+    for (String[] pair : new String[][] {{"connection.bufferSize", "16384"}, {"request.timeout", "30"},
+        {"http2.pingInterval", "5000"}, {"idleReclaim.minReturnSize", "64"}, {"form.maxSize", "10485760"}}) {
+      ServerConfig parsed = live(pair[0], pair[1]);
+      Assert.assertEquals(parsed.violations().size(), 1, pair[0] + "=" + pair[1] + " carries no unit");
+      Assert.assertTrue(parsed.violations().get(0).contains("carries no unit"), parsed.violations().get(0));
+      Assert.assertTrue(parsed.violations().get(0).contains(PREFIX + pair[0]), "the message must name the full key");
+      Assert.expectThrows(IllegalStateException.class, parsed::validate);
+    }
+  }
+
+  /** a count is the one kind written bare, and it refuses a unit for the same reason */
+  @Test
+  public void aCountIsBareAndRefusesAUnit() {
+    Assert.assertEquals(value("connection.maxCount", "500"), 500);
+    Assert.assertEquals(value("request.maxHeaderCount", "200"), 200);
+    ServerConfig parsed = config("connection.maxCount", "500kb");
+    Assert.assertEquals(parsed.violations().size(), 1, "a count has no unit to interpret: " + parsed.violations());
+    Assert.assertTrue(parsed.violations().get(0).contains("a count carries no unit"), parsed.violations().get(0));
+  }
+
+  /** the suffix picks the family, so a size written as a time is called out as that mistake */
+  @Test
+  public void unitsAreReadInTheFamilyTheSuffixPromises() {
+    Assert.assertEquals(value("connection.bufferSize", "16kb"), 16384);
+    Assert.assertEquals(value("connection.bufferSize", "1mb"), 1048576);
+    Assert.assertEquals(value("request.timeout", "2m"), 120000);
+    Assert.assertEquals(value("request.timeout", "500ms"), 500);
+    Assert.assertEquals(value("idleReclaim.quietDuration", "5m"), 300000);
+    Assert.assertEquals(value("form.maxSize", "10mb"), 10485760);
+
+    ServerConfig sizeWithTime = config("connection.bufferSize", "16s");
+    Assert.assertEquals(sizeWithTime.violations().size(), 1);
+    Assert.assertTrue(sizeWithTime.violations().get(0).contains("carries a time unit"), sizeWithTime.violations().get(0));
+    ServerConfig timeWithSize = config("request.timeout", "16mb");
+    Assert.assertEquals(timeWithSize.violations().size(), 1);
+    Assert.assertTrue(timeWithSize.violations().get(0).contains("carries a size unit"), timeWithSize.violations().get(0));
+  }
+
+  /** every default in the table is written in the grammar its own key enforces */
+  @Test
+  public void defaultsRoundTripThroughTheirOwnGrammar() {
+    for (ConfigKey key : ConfigKey.values()) {
+      ServerConfig parsed = live(key.path, key.defaultValue);
+      Assert.assertEquals(parsed.violations(), List.of(), key.fullName() + "=" + key.defaultValue + " is its own default");
+    }
   }
 
   /** 0 is not a spelling of unlimited, so it fails startup instead of meaning "no ceiling" */
   @Test
   public void zeroCeilingFailsStartup() {
-    ServerConfig parsed = config("maxReqTimeSeconds", "0");
+    ServerConfig parsed = config("request.timeout", "0");
     Assert.assertEquals(parsed.violations().size(), 1);
     String message = Assert.expectThrows(IllegalStateException.class, parsed::validate).getMessage();
-    Assert.assertTrue(message.contains("maxReqTimeSeconds"), message);
-    Assert.assertEquals(config("maxReqTimeSeconds", "-1").getMaxReqTimeMillis(), ServerConfig.UNLIMITED);
-    Assert.assertEquals(config("maxReqTimeSeconds", "5").getMaxReqTimeMillis(), 5000);
+    Assert.assertTrue(message.contains("request.timeout"), message);
+    Assert.assertEquals(config("request.timeout", "-1").getRequestTimeout(), ServerConfig.UNLIMITED);
+    Assert.assertEquals(config("request.timeout", "5s").getRequestTimeout(), 5000);
   }
 
-  /** every ceiling key treats 0 the same way, including the one whose default is a real cap */
+  /** every ceiling key treats 0 the same way, whether it spells off with -1 or with a switch */
   @Test
   public void zeroIsProtectedAcrossCeilingKeys() {
-    for (String key : new String[] {"maxConnectionCount", "maxIdleConnectionCount", "maxReqHeaderBlockBytes",
-        "maxRequestBodyBytes", "maxFormParamCount", "maxFormBytes", "maxMultipartFieldBytes", "maxBufferedWebSocketBytes",
-        "http2MaxConcurrentStreamCount"}) {
+    for (String key : new String[] {"connection.maxCount", "connection.maxIdleCount", "request.maxHeaderBlockSize",
+        "request.maxBodySize", "request.maxLineSize", "request.maxHeaderCount", "form.maxParamCount", "form.maxSize",
+        "form.maxMultipartFieldSize", "webSocket.maxBufferedSize", "webSocket.maxFrameSize", "http2.maxConcurrentStreamCount",
+        "ssl.handshakeTimeout"}) {
       ServerConfig parsed = config(key, "0");
-      Assert.assertEquals(parsed.violations().size(), 1, key + "=0 must be refused");
+      Assert.assertEquals(parsed.violations().size(), 1, key + "=0 must be refused: " + parsed.violations());
       Assert.expectThrows(IllegalStateException.class, parsed::validate);
     }
   }
 
-  /** -1 is the only negative spelling, and it means unlimited everywhere it is legal */
+  /** the keys whose value legitimately reaches zero, which is why they are a different role */
+  @Test
+  public void zeroIsHonouredWhereItMeansSomething() {
+    Assert.assertEquals(value("connection.drainSize", "0b"), 0);
+    Assert.assertEquals(value("http2.initialWindowSize", "0b"), 0);
+    Assert.assertEquals(value("http2.headerTableSize", "0b"), 0);
+    Assert.assertEquals(value("idleReclaim.minReturnSize", "0b"), 0);
+  }
+
+  /** -1 is the only negative spelling, and it means unlimited only where a ceiling is meaningful */
   @Test
   public void minusOneIsTheOnlyNegativeSpelling() {
-    ServerConfig parsed = config("maxRequestBodyBytes", "-2");
-    Assert.assertEquals(parsed.violations().size(), 1);
-    Assert.expectThrows(IllegalStateException.class, parsed::validate);
-    Assert.assertEquals(config("maxRequestBodyBytes", "-1").getMaxRequestBodyBytes(), ServerConfig.UNLIMITED);
-    Assert.assertEquals(config("maxBufferedWebSocketBytes", "-1").getMaxBufferedWebSocketBytes(), ServerConfig.UNLIMITED);
+    Assert.assertEquals(config("request.maxBodySize", "-2").violations().size(), 1);
+    Assert.expectThrows(IllegalStateException.class, config("request.maxBodySize", "-2")::validate);
+    Assert.assertEquals(config("request.maxBodySize", "-1").getRequestMaxBodySize(), ServerConfig.UNLIMITED);
+    Assert.assertEquals(config("webSocket.maxBufferedSize", "-1").getWebSocketMaxBufferedSize(), ServerConfig.UNLIMITED);
+    // a rate or a size that is consumed as a working budget has no "unlimited" to mean
+    for (String key : new String[] {"connection.bufferSize", "connection.idleInterval", "http2.pingInterval",
+        "request.maxLineSize", "idleReclaim.quietDuration"}) {
+      ServerConfig parsed = live(key, "-1");
+      Assert.assertEquals(parsed.violations().size(), 1, key + "=-1 must be refused");
+      Assert.assertTrue(parsed.violations().get(0).contains("-1 is a ceiling, and this key is not one"),
+          parsed.violations().get(0));
+    }
   }
 
   /** an enable switch is a boolean: 0, -1 and "yes" are all refusals, not spellings of false */
   @Test
   public void enableSwitchesMustBeBoolean() {
-    for (String key : new String[] {"idleReclaimEnabled", "idleReclaimGcEnabled", "http2AutoTuneEnabled",
-        "http2KeepAlivePingEnabled", "poolRequestHeaders", "virtualThreads"}) {
+    for (String key : new String[] {"idleReclaim.enabled", "idleReclaim.gcEnabled", "http2.autoTuneEnabled",
+        "http2.pingEnabled", "connection.headerPoolingEnabled", "virtualThreadEnabled", "http2.preRenderedInlineEnabled"}) {
       for (String value : new String[] {"yes", "1", "0", "-1", "on"}) {
         ServerConfig parsed = config(key, value);
         Assert.assertEquals(parsed.violations().size(), 1, key + "=" + value + " must be refused");
-        Assert.assertTrue(parsed.violations().get(0).contains("must be true or false"), parsed.violations().toString());
+        Assert.assertTrue(parsed.violations().get(0).contains("true or false"), parsed.violations().toString());
       }
       Assert.assertTrue(config(key, "TRUE").violations().isEmpty(), key + " must accept true in any case");
       Assert.assertTrue(config(key, "false").violations().isEmpty(), key + " must accept false");
@@ -97,33 +190,116 @@ public class ServerConfigHardeningTest {
   /** a hard range is enforced, not clamped: the operator hears about it before the traffic does */
   @Test
   public void protocolRangesFailStartup() {
-    Assert.assertEquals(config("http2MaxFrameBytes", "100").violations().size(), 1, "below the RFC 9113 minimum");
-    Assert.assertEquals(config("http2MaxFrameBytes", "16777216").violations().size(), 1, "above the RFC 9113 maximum");
-    Assert.assertEquals(config("bufferBytes", "16").violations().size(), 1, "below the allocation floor");
-    Assert.assertEquals(config("http2ConnectionWindowBytes", "1024").violations().size(), 1, "below the RFC 9113 default");
-    Assert.assertEquals(config("http2MaxFrameBytes", "16384").violations(), List.of(), "the floor itself is legal");
+    Assert.assertEquals(config("http2.maxFrameSize", "100b").violations().size(), 1, "below the RFC 9113 minimum");
+    Assert.assertEquals(config("http2.maxFrameSize", "16777216b").violations().size(), 1, "above the RFC 9113 maximum");
+    Assert.assertEquals(config("connection.bufferSize", "16b").violations().size(), 1, "below the allocation floor");
+    Assert.assertEquals(config("http2.connectionWindowSize", "1024b").violations().size(), 1, "below the RFC 9113 default");
+    Assert.assertEquals(config("http2.maxFrameSize", "16kb").violations(), List.of(), "the floor itself is legal");
+    Assert.assertEquals(config("connection.bufferSize", "16kb").violations(), List.of(), "the default is legal");
+  }
+
+  /** a name that no key answers to is a failure, and it says what it probably meant */
+  @Test
+  public void anUnreadKeyFailsInsteadOfDefaulting() {
+    ServerConfig typo = config("connection.maxConnectonCount", "100");
+    Assert.assertEquals(typo.violations().size(), 1, typo.violations().toString());
+    Assert.assertTrue(typo.violations().get(0).contains("matches no setting"), typo.violations().get(0));
+    Assert.assertTrue(typo.violations().get(0).contains("connection.maxCount"),
+        "a typo gets a suggestion: " + typo.violations().get(0));
+
+    // every spelling that shipped in a released build has to be named, not just the last one
+    for (String[] old : new String[][] {{"bufferSize", "connection.bufferSize"}, {"bufferBytes", "connection.bufferSize"},
+        {"drainAmount", "connection.drainSize"}, {"http2Nodelay", "http2.tcpNoDelayEnabled"}}) {
+      ServerConfig renamed = config(old[0], "65536");
+      Assert.assertEquals(renamed.violations().size(), 1, old[0] + ": " + renamed.violations());
+      Assert.assertTrue(renamed.violations().get(0).contains("is no longer read"), renamed.violations().get(0));
+      Assert.assertTrue(renamed.violations().get(0).contains("com.beeico.httpserver." + old[1]),
+          old[0] + " says what to write instead: " + renamed.violations().get(0));
+    }
+  }
+
+  /** a value behind a switch that turns the feature off cannot take effect, so it cannot be written */
+  @Test
+  public void aChildBehindADisabledSwitchIsRefused() {
+    ServerConfig parsed = config2("http2.pingEnabled", "false", "http2.pingInterval", "9s");
+    Assert.assertEquals(parsed.violations().size(), 1, parsed.violations().toString());
+    Assert.assertTrue(parsed.violations().get(0).contains("http2.pingInterval"), parsed.violations().get(0));
+    Assert.assertTrue(parsed.violations().get(0).contains("http2.pingEnabled"),
+        "the message names the switch: " + parsed.violations().get(0));
+    String message = Assert.expectThrows(IllegalStateException.class, parsed::validate).getMessage();
+    Assert.assertTrue(message.contains("http2.pingEnabled = true"), "the refusal says what to flip: " + message);
+  }
+
+  /** keys that contradict each other, which no per-key range can see */
+  @Test
+  public void contradictingPairsAreRefused() {
+    ServerConfig parsed = config2("connection.maxCount", "10", "connection.maxIdleCount", "50");
+    Assert.assertEquals(parsed.violations().size(), 1, parsed.violations().toString());
+    Assert.assertTrue(parsed.violations().get(0).contains("connection.maxCount"), parsed.violations().get(0));
+
+    ServerConfig tuned = config2("http2.autoTuneEnabled", "true", "http2.autoTuneMaxWindowSize", "16kb");
+    Assert.assertEquals(tuned.violations().size(), 1,
+        "an auto-tune ceiling under the initial window tunes nothing: " + tuned.violations());
+
+    ServerConfig frames = config2("webSocket.maxFrameSize", "8mb", "webSocket.maxMessageSize", "1mb");
+    Assert.assertEquals(frames.violations().size(), 1, "one frame must not outrun the message budget: " + frames.violations());
+  }
+
+  /** a policy is a closed set, and the allow-list means nothing while the policy ignores origins */
+  @Test
+  public void aPolicyValueIsFromItsClosedSet() {
+    Assert.assertEquals(config("webSocket.originPolicy", "requireMatch").getWebSocketOriginPolicy(), "requireMatch");
+    ServerConfig bogus = config("webSocket.originPolicy", "paranoid");
+    Assert.assertEquals(bogus.violations().size(), 1, bogus.violations().toString());
+    Assert.assertTrue(bogus.violations().get(0).contains("requireMatchOrMissing"), "the refusal lists the choices it has");
+
+    ServerConfig unpoliced = config("webSocket.allowedOrigins", "https://ok.example");
+    Assert.assertEquals(unpoliced.violations().size(), 1,
+        "a list behind the default policy is dead config: " + unpoliced.violations());
   }
 
   /** one error naming every mistake, so a stale deployment is fixed in one restart */
   @Test
   public void allViolationsReportTogether() {
     Properties props = new Properties();
-    props.setProperty(PREFIX + "maxRequestBodyBytes", "0");
-    props.setProperty(PREFIX + "http2MaxFrameBytes", "1");
-    props.setProperty(PREFIX + "idleReclaimEnabled", "maybe");
+    props.setProperty(PREFIX + "request.maxBodySize", "0");
+    props.setProperty(PREFIX + "http2.maxFrameSize", "1");
+    props.setProperty(PREFIX + "idleReclaim.enabled", "maybe");
+    props.setProperty(PREFIX + "maxReqTimeSeconds", "30");
     String message = Assert.expectThrows(IllegalStateException.class, () -> ServerConfig.from(props).validate()).getMessage();
-    Assert.assertTrue(message.contains("maxRequestBodyBytes"), message);
-    Assert.assertTrue(message.contains("http2MaxFrameBytes"), message);
-    Assert.assertTrue(message.contains("idleReclaimEnabled"), message);
+    Assert.assertTrue(message.contains("request.maxBodySize"), message);
+    Assert.assertTrue(message.contains("http2.maxFrameSize"), message);
+    Assert.assertTrue(message.contains("idleReclaim.enabled"), message);
+    Assert.assertTrue(message.contains("maxReqTimeSeconds"), message);
+    Assert.assertTrue(message.contains("4 problems"), message);
   }
 
   /** building the server is what fails, not reading the config */
   @Test
-  public void serverBuildRejectsARefusedValue() throws Exception {
+  public void serverBuildRejectsARefusedValue() {
     IllegalStateException failure = Assert.expectThrows(IllegalStateException.class,
-        () -> ServerBuilder.http().port(0).config(config("maxBufferedWebSocketBytes", "0"))
+        () -> ServerBuilder.http().port(0).config(config("webSocket.maxBufferedSize", "0"))
             .context("/", exchange -> exchange.sendResponseHeaders(204, -1)).build().start());
-    Assert.assertTrue(failure.getMessage().contains("maxBufferedWebSocketBytes"), failure.getMessage());
+    Assert.assertTrue(failure.getMessage().contains("webSocket.maxBufferedSize"), failure.getMessage());
+  }
+
+  /** the table is the documentation, so it has to be readable rather than merely present */
+  @Test
+  public void describeListsEveryKeyWithItsUnits() {
+    String text = ServerConfig.describe();
+    for (ConfigKey key : ConfigKey.values()) {
+      Assert.assertTrue(text.contains(key.fullName()), text);
+      Assert.assertTrue(text.contains("accepts"), key.fullName() + " must say what it accepts");
+      Assert.assertTrue(text.contains("meaning"), key.fullName() + " must say what it is for");
+    }
+    Assert.assertTrue(text.contains(String.valueOf(ConfigKey.values().size())), "the count tells a reader nothing was dropped");
+  }
+
+  private static ServerConfig config2(String keyA, String valueA, String keyB, String valueB) {
+    Properties props = new Properties();
+    props.setProperty(PREFIX + keyA, valueA);
+    props.setProperty(PREFIX + keyB, valueB);
+    return ServerConfig.from(props);
   }
 
 }

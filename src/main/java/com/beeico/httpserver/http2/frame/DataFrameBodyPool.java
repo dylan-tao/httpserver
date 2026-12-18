@@ -7,7 +7,7 @@ import com.beeico.httpserver.api.ServerConfig;
  * Bounded pool for full-size DATA frame bodies.
  * the frame parser allocates one {@code byte[frameLength]} per received frame;
  * on upload-heavy connections those are almost always exactly
- * {@link ServerConfig#http2MaxFrameBytes()} bytes (senders emit full frames),
+ * {@link ServerConfig#http2.maxFrameSize()} bytes (senders emit full frames),
  * which is pure allocation churn: the body is copied out in
  * {@code Http2Stream.DataIn.read} and dropped. this pool reuses those arrays.
  * safety argument: a body array has exactly one owner at any time - the
@@ -33,7 +33,7 @@ public final class DataFrameBodyPool {
    * only full-size bodies are pooled: partial frames (the tail of a body)
    * would leave the pool with mostly-unusable short arrays
    */
-  private static final int BUCKET_SIZE = ServerConfig.http2MaxFrameBytes();
+  private static final int BUCKET_SIZE = ServerConfig.http2MaxFrameSize();
 
   private static final ArrayBlockingQueue<byte[]> POOL =
       new ArrayBlockingQueue<>(Math.max(1, MAX_RETAINED_BYTES / BUCKET_SIZE));

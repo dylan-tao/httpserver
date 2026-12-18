@@ -117,9 +117,9 @@ public class WebSocketFrame {
     WebSocketFrame frame = new WebSocketFrame(opCode, fin);
     frame.readPayloadInfo(in);
     // bound the frame size before the payload buffer is allocated
-    if (frame._payloadLength > config.getMaxWebSocketFrameBytes()) {
+    if (frame._payloadLength > config.getWebSocketMaxFrameSize()) {
       throw new WebSocketException(CloseCode.MessageTooBig, "Frame payload of " + frame._payloadLength
-          + " bytes exceeds the configured maximum of " + config.getMaxWebSocketFrameBytes() + " bytes.");
+          + " bytes exceeds the configured maximum of " + config.getWebSocketMaxFrameSize() + " bytes.");
     }
     frame.readPayload(in);
     if (frame.getOpCode() == OpCode.Close) {

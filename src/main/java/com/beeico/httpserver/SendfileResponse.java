@@ -80,9 +80,9 @@ final class SendfileResponse extends OutputStream {
         long stalledSince = 0;
         // a client that stops reading leaves transferTo returning 0 forever:
         // the park loop is bounded so the connection cannot be pinned past the
-        // idle budget (maxReqTimeMillis cannot help here - the sendfile bypass kept
+        // idle budget (request.timeout cannot help here - the sendfile bypass kept
         // the activity clock stale, which is also stamped below)
-        long stallLimit = Math.max(1000, t.config().getIdleIntervalMillis());
+        long stallLimit = Math.max(1000, t.config().getConnectionIdleInterval());
         while (pos < length) {
           long n = fc.transferTo(pos, length - pos, channel);
           if (n > 0) {
