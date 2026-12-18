@@ -325,8 +325,8 @@ public abstract class BufferedWebSocket extends WebSocket {
     }
     var payload = frame.getBinaryPayload();
     int frameBytes = payload == null ? 0 : payload.length;
-    int cap = config.getMaxBufferedWebSocketBytes();
-    if (cap > 0) {
+    long cap = config.getMaxBufferedWebSocketBytes();
+    if (cap != ServerConfig.UNLIMITED) {
       // bound the retained bytes, not just the frame count: a stalled
       // consumer with 1024 queued frames could otherwise pin
       // 1024 x frame-size of memory. CAS loop, not add-then-rollback:

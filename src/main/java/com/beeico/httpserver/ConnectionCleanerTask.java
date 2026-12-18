@@ -92,7 +92,7 @@ class ConnectionCleanerTask extends TimerTask {
       if (now - c.lastActivityTime >= idleIntervalMillis && !busy) {
         server.logger().log(java.lang.System.Logger.Level.DEBUG, "closing idle connection");
         server.closeConnection(c, false);
-      } else if (maxReqTimeMillis != -1 && busy && !c.streamsHandedOff
+      } else if (maxReqTimeMillis != ServerConfig.UNLIMITED && busy && !c.streamsHandedOff
           && (now - c.lastActivityTime >= maxReqTimeMillis || oldestStreamAge(c, now) >= maxReqTimeMillis)) {
             // streamsHandedOff (websocket/CONNECT tunnels) is NOT a
             // "request": a quiet websocket session is legal (app-level
@@ -115,7 +115,7 @@ class ConnectionCleanerTask extends TimerTask {
                 c.shrinkBuffers();
               }
             }
-            if (maxIdleConnectionCount > 0 && (!busy || c.streamsHandedOff)
+            if (maxIdleConnectionCount != ServerConfig.UNLIMITED && (!busy || c.streamsHandedOff)
                 && now - c.lastActivityTime() >= idleIntervalMillis / 2) {
               // candidate for the idle-count cap. recency of
               // lastActivityTime is the additional signal that an h2

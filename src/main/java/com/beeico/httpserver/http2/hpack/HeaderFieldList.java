@@ -35,8 +35,8 @@ public class HeaderFieldList implements Iterable<Http2HeaderField> {
 
   /**
    * decoded-field size limit (our advertised SETTINGS_MAX_HEADER_LIST_SIZE):
-   * name + value octets + 32 per field, counted AFTER decoding. 0 =
-   * unlimited. the compressed-block byte cap alone does not bound this - a
+   * name + value octets + 32 per field, counted AFTER decoding. non-positive =
+   * unlimited (ServerConfig.UNLIMITED for a configured value). the compressed-block byte cap alone does not bound this - a
    * field that compresses to a few bytes may decode to megabytes
    */
   private final int maxListBytes;
@@ -61,7 +61,7 @@ public class HeaderFieldList implements Iterable<Http2HeaderField> {
     this(0);
   }
 
-  /** @param maxListBytes the decoded size limit; 0 disables the check */
+  /** @param maxListBytes the decoded size limit; non-positive disables the check */
   public HeaderFieldList(int maxListBytes) {
     this.maxListBytes = maxListBytes;
   }

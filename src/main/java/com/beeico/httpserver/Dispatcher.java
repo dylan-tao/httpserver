@@ -139,7 +139,7 @@ class Dispatcher implements Runnable {
     // deployment
     int reserved = server.connectionCount().incrementAndGet();
     int maxConnectionCount = server.config().getMaxConnectionCount();
-    if (maxConnectionCount > 0 && reserved > maxConnectionCount) {
+    if (maxConnectionCount != ServerConfig.UNLIMITED && reserved > maxConnectionCount) {
       // we've hit max limit of current open connections, so we go
       // ahead and close this connection without processing it
       server.connectionCount().decrementAndGet();

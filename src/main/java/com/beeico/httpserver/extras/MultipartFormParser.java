@@ -206,7 +206,7 @@ public class MultipartFormParser {
     }
 
     while (true) {
-      if (maxParts != 0 && partCount >= maxParts) {
+      if (maxParts != ServerConfig.UNLIMITED && partCount >= maxParts) {
         // checked BEFORE the file creation below: the old placement threw
         // after opening one, leaking an fd and an orphan file per abusive
         // request
@@ -511,7 +511,8 @@ public class MultipartFormParser {
    * read: the total cap covers EVERY byte of the body (the preamble scan,
    * part headers, and part data), not just the part-data bytes (audit E4 -
    * a boundary-less body streamed unbounded preamble bytes under the old
-   * data-only accounting). {@code maxTotal} of 0 disables the cap
+   * data-only accounting). {@code maxTotal} of -1 (ServerConfig.UNLIMITED)
+   * disables the cap
    */
   private static final class BoundedInputStream extends InputStream {
 
@@ -546,7 +547,7 @@ public class MultipartFormParser {
 
     private void count(int n) throws IOException {
       total += n;
-      if (maxTotal != 0 && total > maxTotal) {
+      if (maxTotal != ServerConfig.UNLIMITED && total > maxTotal) {
         throw new IOException("multipart body exceeds the configured maximum of " + maxTotal + " bytes");
       }
     }
@@ -582,7 +583,7 @@ public class MultipartFormParser {
 
     private void check(int n) throws IOException {
       count += n;
-      if (limit != 0 && count > limit) {
+      if (limit != ServerConfig.UNLIMITED && count > limit) {
         throw new IOException("non-file form field exceeds the limit of " + limit + " bytes");
       }
     }

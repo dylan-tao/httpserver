@@ -162,7 +162,7 @@ public class Http2Stream {
     this.streamId = streamId;
     this.registryKey = Integer.valueOf(streamId);
     this.connection = connection;
-    this.autoTuneCap = connection.config.getHttp2AutoTuneMaxWindowBytes();
+    this.autoTuneCap = connection.config.getHttp2AutoTuneEnabled() ? connection.config.getHttp2AutoTuneMaxWindowBytes() : 0;
     this.logger = connection.logger;
     this.requestHeaders = requestHeaders;
     this.handler = handler;
@@ -491,7 +491,7 @@ public class Http2Stream {
         // without a declared Content-Length (a declared length is
         // rejected up front at dispatch with a 413)
         long bodySizeLimit = connection.config.getMaxRequestBodyBytes();
-        if (bodySizeLimit > 0 && dataInSize > bodySizeLimit) {
+        if (bodySizeLimit != ServerConfig.UNLIMITED && dataInSize > bodySizeLimit) {
           resetAndClose(Http2ErrorCode.ENHANCE_YOUR_CALM);
           return;
         }

@@ -134,6 +134,9 @@ class ServerImpl {
 
   private final long h2PingIntervalMillis;
 
+  /** {@code http2KeepAlivePingEnabled}: the switch, not a magic interval value */
+  private final boolean h2KeepAlivePingEnabled;
+
   /**
    * the connection-cleaner timer. created lazily by
    * connectionRegistered(): java.util.Timer starts its thread in the
@@ -152,9 +155,12 @@ class ServerImpl {
 
   /**
    * how long this server must be quiet before the one-shot reclaim pass runs,
-   * snapshotted from its config (0 disables the pass entirely)
+   * snapshotted from its config; {@code idleReclaimEnabled} is what switches it off
    */
   private final long idleReclaimQuietMillis;
+
+  /** {@code idleReclaimEnabled}: the switch, not a magic quiet-interval value */
+  private final boolean idleReclaimEnabled;
 
   /**
    * the queued deep-idle pass, or null. shares cleanerTaskLock with the cleaner:
@@ -250,6 +256,7 @@ class ServerImpl {
   ServerImpl(HttpServer wrapper, String protocol, InetSocketAddress addr, int backlog, ServerOptions options,
       ServerConfig config, ServerListener listener) throws IOException {
 
+    config.validate();
     this.protocol = protocol;
     this.wrapper = wrapper;
     this.options = Objects.requireNonNull(options, "null options");
@@ -257,7 +264,9 @@ class ServerImpl {
     this.listener = listener;
     this.cleanerIntervalMillis = config.getCleanerIntervalMillis();
     this.h2PingIntervalMillis = config.getHttp2PingIntervalMillis();
+    this.h2KeepAlivePingEnabled = config.getHttp2KeepAlivePingEnabled();
     this.idleReclaimQuietMillis = config.getIdleReclaimQuietMillis();
+    this.idleReclaimEnabled = config.getIdleReclaimEnabled();
     this.lastActivityAt = System.currentTimeMillis();
 
     // a single shared logger: per-instance logger names (identityHashCode)
@@ -711,7 +720,7 @@ class ServerImpl {
    */
   void h2ConnectionRegistered() {
     synchronized (pingTaskLock) {
-      if (finished || h2PingIntervalMillis <= 0) {
+      if (finished || !h2KeepAlivePingEnabled) {
         return;
       }
       if (pingTask == null) {
@@ -963,7 +972,7 @@ class ServerImpl {
    */
   void armIdleReclaim() {
     long quiet = idleReclaimQuietMillis;
-    if (finished || quiet <= 0 || idleArmed) {
+    if (finished || !idleReclaimEnabled || idleArmed) {
       return;
     }
     // measured from the last request, not from this call: a keep-alive that went

@@ -16,21 +16,37 @@ public final class ServerConfig {
 
   private static final String PREFIX = "com.beeico.httpserver";
 
+  /** the one spelling of "no ceiling" for every counted or sized key in this class */
+  public static final int UNLIMITED = -1;
+
   private static final int DEFAULT_CLEANER_INTERVAL_MILLIS = 10000;
 
   private static final long DEFAULT_IDLE_INTERVAL_SECONDS = 30;
 
   /**
    * how long this server must be entirely quiet - nothing in flight and no request
-   * dispatched - before its one-shot deep-idle reclaim pass runs. 0 disables the pass
+   * dispatched - before its one-shot deep-idle reclaim pass runs
    */
   private static final long DEFAULT_IDLE_RECLAIM_QUIET_SECONDS = 300;
 
   /**
-   * wall-clock ceiling the deep-idle pass may pay for one heap-shrinking collection, in
-   * millis. 0 - the default - means the library never asks the JVM to collect
+   * whether the deep-idle pass runs at all. Disabling is a switch, not a magic
+   * window length: {@code idleReclaimQuietSeconds} stays a positive duration
    */
-  private static final long DEFAULT_IDLE_RECLAIM_GC_PAUSE_MILLIS = 0;
+  private static final boolean DEFAULT_IDLE_RECLAIM_ENABLED = true;
+
+  /**
+   * whether the deep-idle pass may ask the JVM for one heap-shrinking collection.
+   * Off by default: a library-wide {@code System.gc()} is the application's call to
+   * make, and {@code idleReclaimGcPauseMillis} is the pause it may cost
+   */
+  private static final boolean DEFAULT_IDLE_RECLAIM_GC_ENABLED = false;
+
+  /**
+   * wall-clock ceiling the deep-idle pass may pay for one heap-shrinking collection, in
+   * millis. Only read when {@code idleReclaimGcEnabled} is set
+   */
+  private static final long DEFAULT_IDLE_RECLAIM_GC_PAUSE_MILLIS = 500;
 
   /**
    * committed-heap growth, in megabytes, that has to be at stake before the deep-idle pass
@@ -41,11 +57,11 @@ public final class ServerConfig {
    */
   private static final long DEFAULT_IDLE_RECLAIM_GC_MIN_RETURN_MB = 64;
 
-  private static final int DEFAULT_MAX_CONNECTION_COUNT = -1;
+  private static final int DEFAULT_MAX_CONNECTION_COUNT = UNLIMITED;
 
   private static final int DEFAULT_MAX_IDLE_CONNECTION_COUNT = 200;
 
-  private static final long DEFAULT_MAX_REQ_TIME_SECONDS = -1;
+  private static final long DEFAULT_MAX_REQ_TIME_SECONDS = UNLIMITED;
 
   private static final int DEFAULT_MAX_REQ_HEADER_COUNT = 200;
 
@@ -55,7 +71,7 @@ public final class ServerConfig {
    */
   private static final int DEFAULT_MAX_REQ_HEADER_BLOCK_BYTES = 8 * 1024;
 
-  private static final long DEFAULT_MAX_REQUEST_BODY_BYTES = -1;
+  private static final long DEFAULT_MAX_REQUEST_BODY_BYTES = UNLIMITED;
 
   private static final long DEFAULT_DRAIN_BYTES = 64 * 1024;
 
@@ -77,15 +93,41 @@ public final class ServerConfig {
 
   private static final long DEFAULT_HTTP2_PING_INTERVAL_MILLIS = 5000;
 
+  /** whether receive windows grow with sustained traffic up to {@code http2AutoTuneMaxWindowBytes} */
+  private static final boolean DEFAULT_HTTP2_AUTO_TUNE_ENABLED = true;
+
   private static final int DEFAULT_HTTP2_AUTO_TUNE_MAX_WINDOW_BYTES = 512 * 1024;
+
+  /** whether an idle h2 connection is probed with a PING at {@code http2PingIntervalMillis} */
+  private static final boolean DEFAULT_HTTP2_KEEP_ALIVE_PING_ENABLED = true;
 
   private static final int DEFAULT_MAX_REQ_LINE_BYTES = 64 * 1024;
 
-  private static final int DEFAULT_MAX_WEBSOCKET_FRAME_BYTES = 4 * 1024 * 1024;
+  private static final long DEFAULT_MAX_WEBSOCKET_FRAME_BYTES = 4 * 1024 * 1024;
 
-  private static final int DEFAULT_MAX_WEBSOCKET_MESSAGE_BYTES = 4 * 1024 * 1024;
+  private static final long DEFAULT_MAX_WEBSOCKET_MESSAGE_BYTES = 4 * 1024 * 1024;
 
   private static final long DEFAULT_SSL_HANDSHAKE_TIMEOUT_SECONDS = 30;
+
+  private static final int DEFAULT_MAX_FORM_PARAM_COUNT = 1000;
+
+  private static final long DEFAULT_MAX_FORM_BYTES = 10 * 1024 * 1024;
+
+  private static final long DEFAULT_MAX_MULTIPART_FIELD_BYTES = 1024 * 1024;
+
+  private static final long DEFAULT_BUFFER_BYTES = 16384;
+
+  private static final long MIN_BUFFER_BYTES = 512;
+
+  /** RFC 9113 SETTINGS_MAX_FRAME_SIZE bounds */
+  private static final int MIN_HTTP2_FRAME_BYTES = 16384;
+
+  private static final int MAX_HTTP2_FRAME_BYTES = 16_777_215;
+
+  /** RFC 9113 requires a connection window of at least 65535 */
+  private static final int MIN_HTTP2_CONNECTION_WINDOW_BYTES = 65535;
+
+  private static final long DEFAULT_MAX_BUFFERED_WEBSOCKET_BYTES = 16 * 1024 * 1024;
 
   /**
    * HeaderMap reuse: request AND response headers are recycled on exchange
@@ -104,6 +146,10 @@ public final class ServerConfig {
   private final long cleanerIntervalMillis;
 
   private final long idleReclaimQuietMillis;
+
+  private final boolean idleReclaimEnabled;
+
+  private final boolean idleReclaimGcEnabled;
 
   private final long idleReclaimGcPauseMillis;
 
@@ -136,13 +182,13 @@ public final class ServerConfig {
 
   private final int maxFormParamCount;
 
-  private final int maxFormBytes;
+  private final long maxFormBytes;
 
-  private final int maxMultipartFieldBytes;
+  private final long maxMultipartFieldBytes;
 
   private final int bufferBytes;
 
-  private final int maxBufferedWebSocketBytes;
+  private final long maxBufferedWebSocketBytes;
 
   private final boolean http2OverSSL;
 
@@ -158,7 +204,11 @@ public final class ServerConfig {
 
   private final boolean http2DisableFlushDelay;
 
+  private final boolean http2AutoTuneEnabled;
+
   private final int http2AutoTuneMaxWindowBytes;
+
+  private final boolean http2KeepAlivePingEnabled;
 
   private final int http2MaxHeaderBlockBytes;
 
@@ -170,9 +220,9 @@ public final class ServerConfig {
 
   private final int maxReqLineBytes;
 
-  private final int maxWebSocketFrameBytes;
+  private final long maxWebSocketFrameBytes;
 
-  private final int maxWebSocketMessageBytes;
+  private final long maxWebSocketMessageBytes;
 
   private final long sslHandshakeTimeoutMillis;
 
@@ -183,12 +233,16 @@ public final class ServerConfig {
 
   private final boolean webSocketAllowMissingOrigin;
 
-  private static long positiveOrDefault(long value, long fallback) {
-    return value > 0 ? value : fallback;
-  }
+  /**
+   * keys whose parsed value cannot be honoured. parse never throws and never silently
+   * repairs a value either: {@link #validate()} is what turns a bad setting into a startup
+   * failure, and the list is what lets it name every mistake instead of only the first
+   */
+  private final List<String> violations;
 
-  private static int positiveOrDefault(int value, int fallback) {
-    return value > 0 ? value : fallback;
+  /** seconds to millis, and a caller that configured more than millis can count is still "forever" */
+  private static long toMillis(long seconds) {
+    return seconds > Long.MAX_VALUE / 1000 ? Long.MAX_VALUE : seconds * 1000;
   }
 
   private static Properties systemProperties() {
@@ -222,20 +276,74 @@ public final class ServerConfig {
     }
   }
 
-  private static int intProp(Properties props, String key, int fallback) {
-    long value = parseLong(props.getProperty(PREFIX + "." + key), fallback, key);
-    // clamp rather than truncate: an out-of-range int property is a typo, and
-    // (int) of 7_000_000_000 silently produced a negative limit
-    return (int) Math.min(Math.max(value, Integer.MIN_VALUE), Integer.MAX_VALUE);
+  /**
+   * a key that counts or measures: only positive values are meaningful, so 0 and a negative
+   * are recorded rather than folded into the default the caller did not ask for
+   */
+  private static long positiveProp(Properties props, List<String> bad, String key, long fallback) {
+    long value = longProp(props, key, fallback);
+    if (value <= 0) {
+      bad.add(qualified(key) + "=" + value + " must be greater than 0");
+      return fallback;
+    }
+    return value;
   }
 
-  private static boolean boolProp(Properties props, String key) {
-    return boolProp(props, key, false);
+  /** a key whose floor is a protocol minimum or an allocation reality rather than 1 */
+  private static long rangedProp(Properties props, List<String> bad, String key, long fallback, long min, long max) {
+    long value = longProp(props, key, fallback);
+    if (value < min || value > max) {
+      bad.add(qualified(key) + "=" + value + " must be between " + min + " and " + max);
+      return Math.min(Math.max(value, min), max);
+    }
+    return value;
   }
 
-  private static boolean boolProp(Properties props, String key, boolean fallback) {
+  /**
+   * a ceiling key: {@value #UNLIMITED} means no ceiling and is the only negative spelling
+   * allowed. a 0 here is the typo this class used to accept as "unlimited" - a body cap of
+   * zero, an idle-connection cap of zero - so it is named and refused instead
+   */
+  private static long ceilingProp(Properties props, List<String> bad, String key, long fallback) {
+    long value = longProp(props, key, fallback);
+    if (value == 0) {
+      bad.add(qualified(key) + "=0 is not a ceiling: use " + UNLIMITED + " for unlimited");
+      return fallback;
+    }
+    if (value < UNLIMITED) {
+      bad.add(qualified(key) + "=" + value + ": " + UNLIMITED + " is the only negative value, meaning unlimited");
+      return UNLIMITED;
+    }
+    return value;
+  }
+
+  private static String qualified(String key) {
+    return PREFIX + "." + key;
+  }
+
+  /** a value the field type cannot hold: named for validate(), and held at the nearest edge */
+  private static int toInt(List<String> bad, String key, long value) {
+    if (value > Integer.MAX_VALUE || value < Integer.MIN_VALUE) {
+      bad.add(qualified(key) + "=" + value + " is outside the supported range for this key");
+      return value > Integer.MAX_VALUE ? Integer.MAX_VALUE : Integer.MIN_VALUE;
+    }
+    return (int) value;
+  }
+
+  private static boolean boolProp(Properties props, List<String> bad, String key, boolean fallback) {
     String value = props.getProperty(PREFIX + "." + key);
-    return value == null ? fallback : Boolean.parseBoolean(value);
+    if (value == null) {
+      return fallback;
+    }
+    String text = value.trim();
+    if (text.equalsIgnoreCase(Boolean.TRUE.toString())) {
+      return true;
+    }
+    if (text.equalsIgnoreCase(Boolean.FALSE.toString())) {
+      return false;
+    }
+    bad.add(qualified(key) + "=\"" + value + "\" must be true or false");
+    return fallback;
   }
 
   /**
@@ -262,65 +370,74 @@ public final class ServerConfig {
   }
 
   private ServerConfig(Properties props) {
-    idleIntervalMillis = positiveOrDefault(longProp(props, "idleIntervalSeconds", DEFAULT_IDLE_INTERVAL_SECONDS) * 1000,
-        DEFAULT_IDLE_INTERVAL_SECONDS * 1000);
-    cleanerIntervalMillis = positiveOrDefault(longProp(props, "cleanerIntervalMillis", DEFAULT_CLEANER_INTERVAL_MILLIS),
-        DEFAULT_CLEANER_INTERVAL_MILLIS);
-    maxConnectionCount = intProp(props, "maxConnectionCount", DEFAULT_MAX_CONNECTION_COUNT);
-    idleReclaimQuietMillis = Math.max(longProp(props, "idleReclaimQuietSeconds", DEFAULT_IDLE_RECLAIM_QUIET_SECONDS) * 1000, 0);
-    idleReclaimGcPauseMillis = Math.max(longProp(props, "idleReclaimGcPauseMillis", DEFAULT_IDLE_RECLAIM_GC_PAUSE_MILLIS), 0);
-    idleReclaimGcMinReturnMb = Math.max(longProp(props, "idleReclaimGcMinReturnMb", DEFAULT_IDLE_RECLAIM_GC_MIN_RETURN_MB), 0);
-    maxIdleConnectionCount = intProp(props, "maxIdleConnectionCount", DEFAULT_MAX_IDLE_CONNECTION_COUNT);
-    drainBytes = Math.max(longProp(props, "drainBytes", DEFAULT_DRAIN_BYTES), 0);
+    List<String> bad = new ArrayList<>();
+
+    idleIntervalMillis = toMillis(positiveProp(props, bad, "idleIntervalSeconds", DEFAULT_IDLE_INTERVAL_SECONDS));
+    cleanerIntervalMillis = positiveProp(props, bad, "cleanerIntervalMillis", DEFAULT_CLEANER_INTERVAL_MILLIS);
+    maxConnectionCount =
+        toInt(bad, "maxConnectionCount", ceilingProp(props, bad, "maxConnectionCount", DEFAULT_MAX_CONNECTION_COUNT));
+
+    idleReclaimEnabled = boolProp(props, bad, "idleReclaimEnabled", DEFAULT_IDLE_RECLAIM_ENABLED);
+    idleReclaimQuietMillis = toMillis(positiveProp(props, bad, "idleReclaimQuietSeconds", DEFAULT_IDLE_RECLAIM_QUIET_SECONDS));
+    idleReclaimGcEnabled = boolProp(props, bad, "idleReclaimGcEnabled", DEFAULT_IDLE_RECLAIM_GC_ENABLED);
+    idleReclaimGcPauseMillis = positiveProp(props, bad, "idleReclaimGcPauseMillis", DEFAULT_IDLE_RECLAIM_GC_PAUSE_MILLIS);
+    idleReclaimGcMinReturnMb =
+        rangedProp(props, bad, "idleReclaimGcMinReturnMb", DEFAULT_IDLE_RECLAIM_GC_MIN_RETURN_MB, 0, Long.MAX_VALUE);
+
+    maxIdleConnectionCount = toInt(bad, "maxIdleConnectionCount",
+        ceilingProp(props, bad, "maxIdleConnectionCount", DEFAULT_MAX_IDLE_CONNECTION_COUNT));
+    drainBytes = rangedProp(props, bad, "drainBytes", DEFAULT_DRAIN_BYTES, 0, Long.MAX_VALUE);
     maxReqHeaderCount =
-        positiveOrDefault(intProp(props, "maxReqHeaderCount", DEFAULT_MAX_REQ_HEADER_COUNT), DEFAULT_MAX_REQ_HEADER_COUNT);
-    maxReqHeaderBlockBytes = Math.max(intProp(props, "maxReqHeaderBlockBytes", DEFAULT_MAX_REQ_HEADER_BLOCK_BYTES), 0);
-    maxRequestBodyBytes = longProp(props, "maxRequestBodyBytes", DEFAULT_MAX_REQUEST_BODY_BYTES);
-    long maxReqTimeSeconds = longProp(props, "maxReqTimeSeconds", DEFAULT_MAX_REQ_TIME_SECONDS);
-    // only -1 is the "unlimited" sentinel; a 0 (or negative-but-non-sentinel)
-    // value used to land on maxReqTimeMillis=0, which the cleaner compares
-    // against -1 and therefore closed EVERY busy connection on every sweep
-    maxReqTimeMillis = maxReqTimeSeconds <= 0 ? -1 : Math.min(maxReqTimeSeconds, Long.MAX_VALUE / 1000) * 1000;
-    noDelay = boolProp(props, "noDelay", true);
-    http2NoDelay = boolProp(props, "http2NoDelay", false);
-    virtualThreads = boolProp(props, "virtualThreads", true);
-    http2PlatformReader = boolProp(props, "http2PlatformReader");
-    http2DisablePreRenderedInline = boolProp(props, "http2DisablePreRenderedInline");
-    maxFormParamCount = Math.max(intProp(props, "maxFormParamCount", 1000), 0);
-    maxFormBytes = Math.max(intProp(props, "maxFormBytes", 10 * 1024 * 1024), 0);
-    maxMultipartFieldBytes = Math.max(intProp(props, "maxMultipartFieldBytes", 1024 * 1024), 0);
-    bufferBytes = Math.max(intProp(props, "bufferBytes", 16384), 512);
-    maxBufferedWebSocketBytes = intProp(props, "maxBufferedWebSocketBytes", 16 * 1024 * 1024);
-    http2OverSSL = boolProp(props, "http2OverSSL");
-    http2OverNonSSL = boolProp(props, "http2OverNonSSL");
-    http2MaxFrameBytes =
-        Math.min(Math.max(intProp(props, "http2MaxFrameBytes", DEFAULT_HTTP2_MAX_FRAME_BYTES), 16384), 16_777_215);
-    http2InitialWindowBytes =
-        Math.min(Math.max(intProp(props, "http2InitialWindowBytes", DEFAULT_HTTP2_INITIAL_WINDOW_BYTES), 0), Integer.MAX_VALUE);
-    http2ConnectionWindowBytes =
-        Math.max(intProp(props, "http2ConnectionWindowBytes", DEFAULT_HTTP2_CONNECTION_WINDOW_BYTES), 65535);
-    http2MaxConcurrentStreamCount =
-        Math.max(intProp(props, "http2MaxConcurrentStreamCount", DEFAULT_HTTP2_MAX_CONCURRENT_STREAM_COUNT), -1);
-    http2DisableFlushDelay = boolProp(props, "http2DisableFlushDelay");
-    http2AutoTuneMaxWindowBytes =
-        Math.max(intProp(props, "http2AutoTuneMaxWindowBytes", DEFAULT_HTTP2_AUTO_TUNE_MAX_WINDOW_BYTES), 0);
-    http2PingIntervalMillis = longProp(props, "http2PingIntervalMillis", DEFAULT_HTTP2_PING_INTERVAL_MILLIS);
-    http2MaxHeaderBlockBytes = positiveOrDefault(
-        intProp(props, "http2MaxHeaderBlockBytes", DEFAULT_HTTP2_MAX_HEADER_BLOCK_BYTES), DEFAULT_HTTP2_MAX_HEADER_BLOCK_BYTES);
-    http2HeaderTableBytes = Math.max(intProp(props, "http2HeaderTableBytes", DEFAULT_HTTP2_HEADER_TABLE_BYTES), 0);
-    http2MaxHeaderListBytes = Math.max(intProp(props, "http2MaxHeaderListBytes", DEFAULT_HTTP2_MAX_HEADER_LIST_BYTES), 0);
-    maxReqLineBytes =
-        positiveOrDefault(intProp(props, "maxReqLineBytes", DEFAULT_MAX_REQ_LINE_BYTES), DEFAULT_MAX_REQ_LINE_BYTES);
-    maxWebSocketFrameBytes = positiveOrDefault(intProp(props, "maxWebSocketFrameBytes", DEFAULT_MAX_WEBSOCKET_FRAME_BYTES),
-        DEFAULT_MAX_WEBSOCKET_FRAME_BYTES);
-    maxWebSocketMessageBytes = positiveOrDefault(
-        intProp(props, "maxWebSocketMessageBytes", DEFAULT_MAX_WEBSOCKET_MESSAGE_BYTES), DEFAULT_MAX_WEBSOCKET_MESSAGE_BYTES);
+        toInt(bad, "maxReqHeaderCount", positiveProp(props, bad, "maxReqHeaderCount", DEFAULT_MAX_REQ_HEADER_COUNT));
+    maxReqHeaderBlockBytes = toInt(bad, "maxReqHeaderBlockBytes",
+        ceilingProp(props, bad, "maxReqHeaderBlockBytes", DEFAULT_MAX_REQ_HEADER_BLOCK_BYTES));
+    maxRequestBodyBytes = ceilingProp(props, bad, "maxRequestBodyBytes", DEFAULT_MAX_REQUEST_BODY_BYTES);
+    long maxReqTimeSeconds = ceilingProp(props, bad, "maxReqTimeSeconds", DEFAULT_MAX_REQ_TIME_SECONDS);
+    maxReqTimeMillis = maxReqTimeSeconds == UNLIMITED ? UNLIMITED : toMillis(maxReqTimeSeconds);
+
+    noDelay = boolProp(props, bad, "noDelay", true);
+    http2NoDelay = boolProp(props, bad, "http2NoDelay", false);
+    virtualThreads = boolProp(props, bad, "virtualThreads", true);
+    http2PlatformReader = boolProp(props, bad, "http2PlatformReader", false);
+    http2DisablePreRenderedInline = boolProp(props, bad, "http2DisablePreRenderedInline", false);
+    maxFormParamCount =
+        toInt(bad, "maxFormParamCount", ceilingProp(props, bad, "maxFormParamCount", DEFAULT_MAX_FORM_PARAM_COUNT));
+    maxFormBytes = ceilingProp(props, bad, "maxFormBytes", DEFAULT_MAX_FORM_BYTES);
+    maxMultipartFieldBytes = ceilingProp(props, bad, "maxMultipartFieldBytes", DEFAULT_MAX_MULTIPART_FIELD_BYTES);
+    bufferBytes = toInt(bad, "bufferBytes",
+        rangedProp(props, bad, "bufferBytes", DEFAULT_BUFFER_BYTES, MIN_BUFFER_BYTES, Integer.MAX_VALUE));
+    maxBufferedWebSocketBytes = ceilingProp(props, bad, "maxBufferedWebSocketBytes", DEFAULT_MAX_BUFFERED_WEBSOCKET_BYTES);
+    http2OverSSL = boolProp(props, bad, "http2OverSSL", false);
+    http2OverNonSSL = boolProp(props, bad, "http2OverNonSSL", false);
+    http2MaxFrameBytes = toInt(bad, "http2MaxFrameBytes", rangedProp(props, bad, "http2MaxFrameBytes",
+        DEFAULT_HTTP2_MAX_FRAME_BYTES, MIN_HTTP2_FRAME_BYTES, MAX_HTTP2_FRAME_BYTES));
+    http2InitialWindowBytes = toInt(bad, "http2InitialWindowBytes",
+        rangedProp(props, bad, "http2InitialWindowBytes", DEFAULT_HTTP2_INITIAL_WINDOW_BYTES, 0, Integer.MAX_VALUE));
+    http2ConnectionWindowBytes = toInt(bad, "http2ConnectionWindowBytes", rangedProp(props, bad, "http2ConnectionWindowBytes",
+        DEFAULT_HTTP2_CONNECTION_WINDOW_BYTES, MIN_HTTP2_CONNECTION_WINDOW_BYTES, Integer.MAX_VALUE));
+    http2MaxConcurrentStreamCount = toInt(bad, "http2MaxConcurrentStreamCount",
+        ceilingProp(props, bad, "http2MaxConcurrentStreamCount", DEFAULT_HTTP2_MAX_CONCURRENT_STREAM_COUNT));
+    http2DisableFlushDelay = boolProp(props, bad, "http2DisableFlushDelay", false);
+    http2AutoTuneEnabled = boolProp(props, bad, "http2AutoTuneEnabled", DEFAULT_HTTP2_AUTO_TUNE_ENABLED);
+    http2AutoTuneMaxWindowBytes = toInt(bad, "http2AutoTuneMaxWindowBytes",
+        positiveProp(props, bad, "http2AutoTuneMaxWindowBytes", DEFAULT_HTTP2_AUTO_TUNE_MAX_WINDOW_BYTES));
+    http2KeepAlivePingEnabled = boolProp(props, bad, "http2KeepAlivePingEnabled", DEFAULT_HTTP2_KEEP_ALIVE_PING_ENABLED);
+    http2PingIntervalMillis = positiveProp(props, bad, "http2PingIntervalMillis", DEFAULT_HTTP2_PING_INTERVAL_MILLIS);
+    http2MaxHeaderBlockBytes = toInt(bad, "http2MaxHeaderBlockBytes",
+        positiveProp(props, bad, "http2MaxHeaderBlockBytes", DEFAULT_HTTP2_MAX_HEADER_BLOCK_BYTES));
+    http2HeaderTableBytes = toInt(bad, "http2HeaderTableBytes",
+        rangedProp(props, bad, "http2HeaderTableBytes", DEFAULT_HTTP2_HEADER_TABLE_BYTES, 0, Integer.MAX_VALUE));
+    http2MaxHeaderListBytes = toInt(bad, "http2MaxHeaderListBytes",
+        positiveProp(props, bad, "http2MaxHeaderListBytes", DEFAULT_HTTP2_MAX_HEADER_LIST_BYTES));
+    maxReqLineBytes = toInt(bad, "maxReqLineBytes", positiveProp(props, bad, "maxReqLineBytes", DEFAULT_MAX_REQ_LINE_BYTES));
+    maxWebSocketFrameBytes = positiveProp(props, bad, "maxWebSocketFrameBytes", DEFAULT_MAX_WEBSOCKET_FRAME_BYTES);
+    maxWebSocketMessageBytes = positiveProp(props, bad, "maxWebSocketMessageBytes", DEFAULT_MAX_WEBSOCKET_MESSAGE_BYTES);
     sslHandshakeTimeoutMillis =
-        positiveOrDefault(longProp(props, "sslHandshakeTimeoutSeconds", DEFAULT_SSL_HANDSHAKE_TIMEOUT_SECONDS) * 1000,
-            DEFAULT_SSL_HANDSHAKE_TIMEOUT_SECONDS * 1000);
-    poolRequestHeaders = boolProp(props, "poolRequestHeaders", DEFAULT_POOL_REQUEST_HEADERS);
+        toMillis(positiveProp(props, bad, "sslHandshakeTimeoutSeconds", DEFAULT_SSL_HANDSHAKE_TIMEOUT_SECONDS));
+    poolRequestHeaders = boolProp(props, bad, "poolRequestHeaders", DEFAULT_POOL_REQUEST_HEADERS);
     webSocketAllowedOrigins = parseOrigins(props.getProperty(PREFIX + ".webSocketAllowedOrigins"));
-    webSocketAllowMissingOrigin = boolProp(props, "webSocketAllowMissingOrigin", true);
+    webSocketAllowMissingOrigin = boolProp(props, bad, "webSocketAllowMissingOrigin", true);
+    violations = List.copyOf(bad);
   }
 
   /** Returns the process-wide snapshot used when no per-server config is supplied. */
@@ -343,6 +460,29 @@ public final class ServerConfig {
     return new ServerConfig(merged);
   }
 
+  /**
+   * Fail fast on settings this class refused to silently repair: a ceiling written as 0, a
+   * duration written as a negative, a frame size outside RFC 9113, an {@code true} spelled
+   * {@code yes}. Parsing deliberately keeps the process-wide {@link #defaults()} snapshot
+   * alive - an uncaught throw inside that static initializer used to become
+   * ExceptionInInitializerError and take the whole JVM down - so the check is made where a
+   * server is actually built, and every violation is named at once instead of one per
+   * restart.
+   * @throws IllegalStateException if any {@code com.beeico.httpserver.*} property is set to a
+   *           value that cannot be honoured
+   */
+  public void validate() {
+    if (violations.isEmpty()) {
+      return;
+    }
+    throw new IllegalStateException("invalid " + PREFIX + " configuration: " + String.join("; ", violations));
+  }
+
+  /** The keys this snapshot rejects, empty when the configuration is usable. */
+  public List<String> violations() {
+    return violations;
+  }
+
   /** Returns the process-wide {@code com.beeico.httpserver.idleIntervalSeconds} value, in millis. */
   public static long idleIntervalMillis() {
     return DEFAULT.idleIntervalMillis;
@@ -353,9 +493,19 @@ public final class ServerConfig {
     return DEFAULT.cleanerIntervalMillis;
   }
 
+  /** Returns the process-wide {@code com.beeico.httpserver.idleReclaimEnabled} value. */
+  public static boolean idleReclaimEnabled() {
+    return DEFAULT.idleReclaimEnabled;
+  }
+
   /** Returns the process-wide {@code com.beeico.httpserver.idleReclaimQuietSeconds} value, in millis. */
   public static long idleReclaimQuietMillis() {
     return DEFAULT.idleReclaimQuietMillis;
+  }
+
+  /** Returns the process-wide {@code com.beeico.httpserver.idleReclaimGcEnabled} value. */
+  public static boolean idleReclaimGcEnabled() {
+    return DEFAULT.idleReclaimGcEnabled;
   }
 
   /** Returns the process-wide {@code com.beeico.httpserver.idleReclaimGcPauseMillis} value, in millis. */
@@ -446,7 +596,7 @@ public final class ServerConfig {
   }
 
   /** Returns the process-wide {@code com.beeico.httpserver.maxBufferedWebSocketBytes} value. */
-  public static int maxBufferedWebSocketBytes() {
+  public static long maxBufferedWebSocketBytes() {
     return DEFAULT.maxBufferedWebSocketBytes;
   }
 
@@ -485,6 +635,11 @@ public final class ServerConfig {
     return DEFAULT.http2DisableFlushDelay;
   }
 
+  /** Returns the process-wide {@code com.beeico.httpserver.http2AutoTuneEnabled} value. */
+  public static boolean http2AutoTuneEnabled() {
+    return DEFAULT.http2AutoTuneEnabled;
+  }
+
   /** Returns the process-wide {@code com.beeico.httpserver.http2AutoTuneMaxWindowBytes} value. */
   public static int http2AutoTuneMaxWindowBytes() {
     return DEFAULT.http2AutoTuneMaxWindowBytes;
@@ -505,6 +660,11 @@ public final class ServerConfig {
     return DEFAULT.http2MaxHeaderListBytes;
   }
 
+  /** Returns the process-wide {@code com.beeico.httpserver.http2KeepAlivePingEnabled} value. */
+  public static boolean http2KeepAlivePingEnabled() {
+    return DEFAULT.http2KeepAlivePingEnabled;
+  }
+
   /** Returns the process-wide {@code com.beeico.httpserver.http2PingIntervalMillis} value. */
   public static long http2PingIntervalMillis() {
     return DEFAULT.http2PingIntervalMillis;
@@ -516,12 +676,12 @@ public final class ServerConfig {
   }
 
   /** Returns the process-wide {@code com.beeico.httpserver.maxWebSocketFrameBytes} value. */
-  public static int maxWebSocketFrameBytes() {
+  public static long maxWebSocketFrameBytes() {
     return DEFAULT.maxWebSocketFrameBytes;
   }
 
   /** Returns the process-wide {@code com.beeico.httpserver.maxWebSocketMessageBytes} value. */
-  public static int maxWebSocketMessageBytes() {
+  public static long maxWebSocketMessageBytes() {
     return DEFAULT.maxWebSocketMessageBytes;
   }
 
@@ -547,6 +707,10 @@ public final class ServerConfig {
   public long getCleanerIntervalMillis() { return cleanerIntervalMillis; }
 
   public long getIdleReclaimQuietMillis() { return idleReclaimQuietMillis; }
+
+  public boolean getIdleReclaimEnabled() { return idleReclaimEnabled; }
+
+  public boolean getIdleReclaimGcEnabled() { return idleReclaimGcEnabled; }
 
   public long getIdleReclaimGcPauseMillis() { return idleReclaimGcPauseMillis; }
 
@@ -580,11 +744,11 @@ public final class ServerConfig {
 
   public int getMaxFormParamCount() { return maxFormParamCount; }
 
-  public int getMaxFormBytes() { return maxFormBytes; }
+  public long getMaxFormBytes() { return maxFormBytes; }
 
-  public int getMaxMultipartFieldBytes() { return maxMultipartFieldBytes; }
+  public long getMaxMultipartFieldBytes() { return maxMultipartFieldBytes; }
 
-  public int getMaxBufferedWebSocketBytes() { return maxBufferedWebSocketBytes; }
+  public long getMaxBufferedWebSocketBytes() { return maxBufferedWebSocketBytes; }
 
   public boolean getHttp2OverSSL() { return http2OverSSL; }
 
@@ -600,6 +764,8 @@ public final class ServerConfig {
 
   public boolean getHttp2DisableFlushDelay() { return http2DisableFlushDelay; }
 
+  public boolean getHttp2AutoTuneEnabled() { return http2AutoTuneEnabled; }
+
   public int getHttp2AutoTuneMaxWindowBytes() { return http2AutoTuneMaxWindowBytes; }
 
   public int getHttp2MaxHeaderBlockBytes() { return http2MaxHeaderBlockBytes; }
@@ -608,13 +774,15 @@ public final class ServerConfig {
 
   public int getHttp2MaxHeaderListBytes() { return http2MaxHeaderListBytes; }
 
+  public boolean getHttp2KeepAlivePingEnabled() { return http2KeepAlivePingEnabled; }
+
   public long getHttp2PingIntervalMillis() { return http2PingIntervalMillis; }
 
   public int getMaxReqLineBytes() { return maxReqLineBytes; }
 
-  public int getMaxWebSocketFrameBytes() { return maxWebSocketFrameBytes; }
+  public long getMaxWebSocketFrameBytes() { return maxWebSocketFrameBytes; }
 
-  public int getMaxWebSocketMessageBytes() { return maxWebSocketMessageBytes; }
+  public long getMaxWebSocketMessageBytes() { return maxWebSocketMessageBytes; }
 
   public long getSslHandshakeTimeoutMillis() { return sslHandshakeTimeoutMillis; }
 

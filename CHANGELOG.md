@@ -15,9 +15,10 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
 - Per-server configuration: `ServerConfig.from(Properties)` plus
   `ServerBuilder.config(...)`; process-wide `ServerConfig.defaults()` is kept
   for context-free helpers.
-- Self-reclaiming idle pass: `com.beeico.httpserver.idleReclaimQuietSeconds` (default
-  300s, `0` disables) queues a one-shot pass when a server stops receiving
-  requests. It is armed by the last connection closing and by a cleaner pass
+- Self-reclaiming idle pass: `com.beeico.httpserver.idleReclaimEnabled` (default `true`)
+  switches the pass on and `com.beeico.httpserver.idleReclaimQuietSeconds` (default 300s)
+  is how long a server must stay quiet before it runs. It is armed by the last
+  connection closing and by a cleaner pass
   that found nothing in flight, and cancelled by the next request, so it runs
   once per idle entry and never on a recurring timer. The pass releases state
   that outlives connections: the HPACK first-char case memos
@@ -30,8 +31,9 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   report the outcome (`ProxyIdleSweepTest`, `HeaderCaseCacheTest`,
   `IdleReclaimTest`).
 - The same pass can hand the freed memory back to the operating system, off by
-  default: `com.beeico.httpserver.idleReclaimGcPauseMillis` (millis, `0`) is the pause
-  ceiling the pass may pay for one explicit collection, and
+  default: `com.beeico.httpserver.idleReclaimGcEnabled` (`false`) is the switch,
+  `com.beeico.httpserver.idleReclaimGcPauseMillis` (millis, `500`) is the pause
+  ceiling the pass may pay for one explicit collection when it is on, and
   `com.beeico.httpserver.idleReclaimGcMinReturnMb` (megabytes, `64`) is how much
   committed heap has to have grown since the pass last settled it before that
   pause is worth asking for - the figure a 256MB heap can never reach and a
@@ -50,6 +52,22 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   `com.beeico.httpserver.webSocketAllowMissingOrigin=false` additionally refuses
   a handshake that carries no Origin header. An empty list - the default - keeps
   accepting every origin (`WebSocketOriginPolicyTest`).
+- Four enable switches so "is this on" is a boolean and never a magic number:
+  `com.beeico.httpserver.idleReclaimEnabled` (`true`),
+  `com.beeico.httpserver.idleReclaimGcEnabled` (`false`),
+  `com.beeico.httpserver.http2AutoTuneEnabled` (`true`) and
+  `com.beeico.httpserver.http2KeepAlivePingEnabled` (`true`). Each one replaces a
+  value that used to double as an off switch - a quiet window of 0, a pause
+  budget of 0, a window cap of 0, a ping interval of -1 - so the interval can now
+  carry only a real interval.
+- `ServerConfig.validate()` collects every `com.beeico.httpserver.*` value the
+  snapshot refused to silently repair and names them all in one
+  `IllegalStateException`; `ServerImpl`'s constructor calls it, so a stale or
+  mistyped deployment fails when the server is built instead of quietly running on
+  defaults. Parsing itself still never throws - an uncaught throw inside the static
+  `DEFAULT` initializer used to become `ExceptionInInitializerError` and take the
+  whole JVM down - and a non-numeric value keeps the old warn-and-fall-back path
+  (`ServerConfigHardeningTest`).
 
 ### Removed
 - JDK-compatibility leftovers: `AccessController` wrapper, `jdk.httpserver.maxConnections`
@@ -88,6 +106,20 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   `max_multipart_field_bytes`) became camelCase. No aliases are kept: a stale
   key now silently falls back to its default, so every deployment must rename
   its `-D` arguments and `Properties` overrides against the MIGRATION.md table.
+- **Breaking:** the unlimited sentinel is `-1` everywhere and `0` is a protected
+  value. A ceiling key (`maxConnectionCount`, `maxIdleConnectionCount`,
+  `maxReqHeaderBlockBytes`, `maxRequestBodyBytes`, `maxReqTimeSeconds`,
+  `maxFormParamCount`, `maxFormBytes`, `maxMultipartFieldBytes`,
+  `maxBufferedWebSocketBytes`, `http2MaxConcurrentStreamCount`) that used to read
+  `0` - or any negative - as "no limit" now rejects it at startup; anything below
+  `-1` is rejected too. Consumers that tested `> 0` / `!= 0` test
+  `!= ServerConfig.UNLIMITED` instead. Byte ceilings that a client can push past
+  `2GB` (`maxFormBytes`, `maxMultipartFieldBytes`, `maxBufferedWebSocketBytes`,
+  `maxWebSocketFrameBytes`, `maxWebSocketMessageBytes`) are now `long`;
+  `bufferBytes` deliberately stays `int` because every consumer allocates a
+  `new byte[]` with it. Hard ranges are enforced rather than clamped:
+  `bufferBytes >= 512`, `http2MaxFrameBytes` within RFC 9113's
+  `16384..16777215`, `http2ConnectionWindowBytes >= 65535`.
 - Request headers are ownership-swapped from the parse table into the exchange
   instead of copied per request.
 - `Filter.Chain` allocates one cursor per exchange instead of one chain object
@@ -165,8 +197,9 @@ strict proxy in front of it read the same bytes as two different messages:
   "no opinion" and continues the chain; the unhandled case previously sent
   zero bytes on a connection that stayed marked reusable.
 - `ServerConfig` no longer aborts JVM startup on a malformed numeric
-  `-Dcom.beeico.httpserver.*` property, and a `maxReqTimeSeconds=0` falls back to the
-  unlimited sentinel instead of closing every busy connection per sweep.
+  `-Dcom.beeico.httpserver.*` property: it warns and falls back to the default, and
+  a `maxReqTimeSeconds` the cleaner used to read as a live 0 second budget - which
+  closed every busy connection per sweep - is now a refused value at build time.
 
 ### Fixed
 - h1 `Connection: close` and rejected requests no longer skip the pre-close

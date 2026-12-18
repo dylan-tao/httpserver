@@ -130,7 +130,7 @@ abstract class LeftOverInputStream extends FilterInputStream {
         return c;
       }
       long cap = server.config().getMaxRequestBodyBytes();
-      if (cap > 0 && ++totalRead > cap) {
+      if (cap != ServerConfig.UNLIMITED && ++totalRead > cap) {
         throw new IOException("request body exceeds the configured maximum of " + cap + " bytes");
       }
       return one[0] & 0xFF;
@@ -153,7 +153,7 @@ abstract class LeftOverInputStream extends FilterInputStream {
       int n = readImpl(b, off, len);
       if (n > 0) {
         long cap = server.config().getMaxRequestBodyBytes();
-        if (cap > 0 && (totalRead += n) > cap) {
+        if (cap != ServerConfig.UNLIMITED && (totalRead += n) > cap) {
           throw new IOException("request body exceeds the configured maximum of " + cap + " bytes");
         }
       }
@@ -185,7 +185,7 @@ abstract class LeftOverInputStream extends FilterInputStream {
         // skip() used to bypass it, so a handler discarding the body
         // via skip() consumed an unbounded chunked stream
         long cap = server.config().getMaxRequestBodyBytes();
-        if (cap > 0 && (totalRead += len) > cap) {
+        if (cap != ServerConfig.UNLIMITED && (totalRead += len) > cap) {
           throw new IOException("request body exceeds the configured maximum of " + cap + " bytes");
         }
         remaining -= len;

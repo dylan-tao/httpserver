@@ -383,7 +383,7 @@ class Http1ConnectionHandler implements Runnable {
       nis.growBuffer();
     }
     long bodySizeLimit = server.config().getMaxRequestBodyBytes();
-    if (bodySizeLimit > 0 && clen > bodySizeLimit) {
+    if (bodySizeLimit != ServerConfig.UNLIMITED && clen > bodySizeLimit) {
       // declared Content-Length over the opt-in body cap. chunked
       // bodies without a declared length are bounded incrementally
       // in LeftOverInputStream

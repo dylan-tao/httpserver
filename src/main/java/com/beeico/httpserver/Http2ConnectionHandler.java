@@ -8,6 +8,7 @@ import java.util.Objects;
 import java.util.concurrent.Executor;
 import com.beeico.httpserver.api.PreRendered;
 import com.beeico.httpserver.api.RequestTarget;
+import com.beeico.httpserver.api.ServerConfig;
 import com.beeico.httpserver.http2.Http2ErrorCode;
 import com.beeico.httpserver.http2.Http2Exception;
 import com.beeico.httpserver.http2.internal.Http2Connection;
@@ -196,7 +197,7 @@ class Http2ConnectionHandler implements Runnable, Http2Connection.StreamHandler 
     // front (bodies without a declared length are bounded
     // incrementally in the stream's DATA path)
     long bodySizeLimit = server.config().getMaxRequestBodyBytes();
-    if (bodySizeLimit > 0) {
+    if (bodySizeLimit != ServerConfig.UNLIMITED) {
       // normalized-form literal: a lowercase key would fold (allocate)
       // on every capped-request lookup, unlike the other lookups here
       String contentLength = request.getFirstNormalized("Content-length");

@@ -94,7 +94,7 @@ class Request {
     // budget, but an over-long request line is a 414, not a 431. readLine's
     // own 64KB cap already produces 414; this catches the 8KB..64KB range
     int headerBudget = config.getMaxReqHeaderBlockBytes();
-    if (headerBudget > 0 && requestLine.length() + 2L > headerBudget) {
+    if (headerBudget != ServerConfig.UNLIMITED && requestLine.length() + 2L > headerBudget) {
       throw new RequestLineTooLongException("request line too long (limit " + headerBudget + " bytes)");
     }
     int lastSpace = requestLine.lastIndexOf(' ');
@@ -617,9 +617,9 @@ class Request {
         // every field line is short, so readLine()'s "single line spans
         // the small buffer" trigger never fires. grow from the actual
         // accounting total so the rest of the block arrives in one read
-        is.growBufferTo((int) Math.min(budget > 0 ? budget : Integer.MAX_VALUE, consumed + 1024L));
+        is.growBufferTo((int) Math.min(budget != ServerConfig.UNLIMITED ? budget : Integer.MAX_VALUE, consumed + 1024L));
       }
-      if (budget > 0 && consumed > budget) {
+      if (budget != ServerConfig.UNLIMITED && consumed > budget) {
         throw new HeaderTooLargeException("Maximum header size (" + budget + ") exceeded");
       }
       byte[] raw = is.lineBuffer();

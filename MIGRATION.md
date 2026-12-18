@@ -19,6 +19,9 @@
 > `close()` 之后仍持有 `getRequestHeaders()` 返回的对象，将看到被清空/复用的内容。
 > 需要旧的快照语义时用 `-Dcom.beeico.httpserver.poolRequestHeaders=false` 关闭。
 > 请求头字节预算默认 8KB，超限请求行返回 414、头块超限返回 431（原为 400）。
+>
+> 同版本还统一了取值语义：**`-1` 为不限、`0` 为受保护值、启用开关一律 boolean**，
+> 非法值在 `ServerBuilder.build()` 一次性报错，详见下方「5.0 取值约定」。
 
 > 以下 1.x → 2.0 正文是历史存档，只描述 2.0 当时相对 1.x 的变化；
 > 其中“JDK-compatible API unchanged”等表述对 5.0 已不适用：5.0 已移除该兼容层。
@@ -66,6 +69,34 @@
 未改名：`virtualThreads`、`http2PlatformReader`、`http2OverSSL`、`http2OverNonSSL`、
 `http2DisableFlushDelay`、`http2DisablePreRenderedInline`、`poolRequestHeaders`、
 `http2PingIntervalMillis`、`maxBufferedWebSocketBytes`、`idleReclaimGcMinReturnMb`。
+
+## 5.0 取值约定（哨兵归一，开关归真）
+
+改名之外，同一批键的**取值语义**也统一了，旧配置里靠 `0`/负数表达的意图必须逐条改写：
+
+- **`-1` 是全项目唯一的“不限”**，写 `0` 或小于 `-1` 的值都视为误配。
+- **`0` 是受保护值**：上限类键（`maxConnectionCount`、`maxIdleConnectionCount`、
+  `maxReqHeaderBlockBytes`、`maxRequestBodyBytes`、`maxReqTimeSeconds`、
+  `maxFormParamCount`、`maxFormBytes`、`maxMultipartFieldBytes`、
+  `maxBufferedWebSocketBytes`、`http2MaxConcurrentStreamCount`）设 `0` 直接启动失败。
+- **是否启用改用 boolean 开关**，新增四个键；原来靠“特殊值”关闭的写法按下表改写：
+
+| 旧写法（关闭） | 新写法 |
+| --- | --- |
+| `idleReclaimQuietSeconds=0` | `idleReclaimEnabled=false`（默认 `true`） |
+| `idleReclaimGcPauseMillis=0` | `idleReclaimGcEnabled=true` 才生效，默认 `false`；`idleReclaimGcPauseMillis` 默认由 `0` 改为 `500` |
+| `http2AutoTuneMaxWindowBytes=0` | `http2AutoTuneEnabled=false`（默认 `true`），上限本身必须 `> 0` |
+| `http2PingIntervalMillis<=0` | `http2KeepAlivePingEnabled=false`（默认 `true`），间隔必须 `> 0` |
+
+- **非法值在 `ServerBuilder.build()` 里报错**（`ServerConfig.validate()`），一次列出全部问题键；
+  非数字值仍保持“告警 + 回退默认值”，不会让 JVM 因静态初始化失败而瘫掉。
+- **字节上限由 `int` 放宽为 `long`**：`maxFormBytes`、`maxMultipartFieldBytes`、
+  `maxBufferedWebSocketBytes`、`maxWebSocketFrameBytes`、`maxWebSocketMessageBytes`。
+  `bufferBytes` 仍是 `int`——它直接用于 `new byte[]` 分配，不是上限而是尺寸。
+- **硬区间不再被静默夹紧**，越界即启动失败：`bufferBytes ≥ 512`、
+  `http2MaxFrameBytes ∈ [16384, 16777215]`（RFC 9113）、`http2ConnectionWindowBytes ≥ 65535`、
+  `http2InitialWindowBytes ≥ 0`、`http2HeaderTableBytes ≥ 0`、`drainBytes ≥ 0`、
+  `idleReclaimGcMinReturnMb ≥ 0`。
 
 在 2.0 发布时，这是一次破坏性发布：JDK-compatible `com.sun.net.httpserver`
 API surface 当时保持不变，project-specific classes 被重命名，死 API 被删除，

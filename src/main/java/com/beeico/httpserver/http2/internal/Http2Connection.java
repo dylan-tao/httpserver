@@ -344,7 +344,7 @@ public class Http2Connection {
    */
   volatile boolean connectionWindowGated;
 
-  private int maxConcurrentStreams = -1;
+  private int maxConcurrentStreams = ServerConfig.UNLIMITED;
 
   private int peakConcurrentStreams = 0;
 
@@ -367,7 +367,7 @@ public class Http2Connection {
     this.hpack = new HPackContext(config.getHttp2HeaderTableBytes());
     // the decoded-size limit tracks the advertised SETTINGS_MAX_HEADER_LIST_SIZE
     this.headerFieldScratch = new com.beeico.httpserver.http2.hpack.HeaderFieldList(config.getHttp2MaxHeaderListBytes());
-    this.autoTuneCap = config.getHttp2AutoTuneMaxWindowBytes();
+    this.autoTuneCap = config.getHttp2AutoTuneEnabled() ? config.getHttp2AutoTuneMaxWindowBytes() : 0;
 
     connectionWindowSize = config.getHttp2ConnectionWindowBytes();
     windowTarget = connectionWindowSize;
@@ -388,7 +388,7 @@ public class Http2Connection {
     // assigned when the client's SETTINGS ack arrived, so a client that
     // never acked could open unlimited streams
     maxConcurrentStreams = config.getHttp2MaxConcurrentStreamCount();
-    if (maxConcurrentStreams != -1) {
+    if (maxConcurrentStreams != ServerConfig.UNLIMITED) {
       localSettings.set(new SettingParameter(SettingIdentifier.SETTINGS_MAX_CONCURRENT_STREAMS, maxConcurrentStreams));
     }
     logger.log(Level.DEBUG, "opened http2 connection " + httpConnection + ", max concurrent streams " + maxConcurrentStreams);
@@ -711,7 +711,7 @@ public class Http2Connection {
           // window's worth since the last growth is window-cycling - double
           // the target so its bursts stop paying a WINDOW_UPDATE round trip
           // per window. idle or trickle senders never reach the trigger.
-          // bounded by http2AutoTuneMaxWindowBytes (0 disables). frozen while
+          // bounded by http2AutoTuneEnabled (cap http2AutoTuneMaxWindowBytes). frozen while
           // the connection window is gated: arrival-driven growth would
           // let a slow handler's backlog feed its own doubling
           bytesSinceGrowth += frame.getHeader().length();
@@ -964,7 +964,7 @@ public class Http2Connection {
           continue;
         }
         int currentSize = http2Streams.size();
-        if (maxConcurrentStreams != -1 && currentSize >= maxConcurrentStreams) {
+        if (maxConcurrentStreams != ServerConfig.UNLIMITED && currentSize >= maxConcurrentStreams) {
           // stream level error: refuse this single stream, not the
           // whole connection (RFC 7540 5.1.2). the block is decoded
           // (discarded) to keep the HPACK dynamic table in sync

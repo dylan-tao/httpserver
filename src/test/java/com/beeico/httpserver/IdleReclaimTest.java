@@ -99,6 +99,7 @@ public class IdleReclaimTest {
   private static ServerConfig budgeted(String quietSecs, String pauseMillis) {
     Properties props = new Properties();
     props.setProperty("idleReclaimQuietSeconds", quietSecs);
+    props.setProperty("idleReclaimGcEnabled", "true");
     props.setProperty("idleReclaimGcPauseMillis", pauseMillis);
     return ServerConfig.from(props);
   }
@@ -110,6 +111,7 @@ public class IdleReclaimTest {
   private static ServerConfig floorless(String quietSecs, String pauseMillis) {
     Properties props = new Properties();
     props.setProperty("idleReclaimQuietSeconds", quietSecs);
+    props.setProperty("idleReclaimGcEnabled", "true");
     props.setProperty("idleReclaimGcPauseMillis", pauseMillis);
     props.setProperty("idleReclaimGcMinReturnMb", "0");
     return ServerConfig.from(props);
@@ -136,7 +138,7 @@ public class IdleReclaimTest {
       Assert.assertEquals(report.handlersSwept(), 1);
       Assert.assertEquals(report.handlerResources(), SWEPT, "the report dropped what the handler returned");
       Assert.assertEquals(report.connectionsQuiet(), 0, "the closed client connection is still counted");
-      Assert.assertNull(report.heap(), "a server with no pause budget configured must never be able to make the JVM collect");
+      Assert.assertNull(report.heap(), "a server with the heap step switched off must never be able to make the JVM collect");
       // the whole point of one-shot: another window of silence reclaims nothing new
       Thread.sleep(3000);
       Assert.assertEquals(probe.queued.get(), 1, "a dormant server keeps re-arming the pass");
@@ -175,6 +177,62 @@ public class IdleReclaimTest {
     } finally {
       server.stop();
     }
+  }
+
+  /**
+   * the switch, not the number: a ceiling on file with {@code idleReclaimGcEnabled} left at
+   * its default still runs the pass but never reaches the heap step
+   */
+  @Test(dependsOnMethods = "quietWindowRunsOnePassThatSweepsReclaimableHandlers")
+  public void aCeilingWithoutTheSwitchNeverCollects() throws Exception {
+    strandHeap();
+    Pool pool = new Pool();
+    Probe probe = new Probe();
+    var server =
+        ServerBuilder.http().port(0).config(budgetedButDisabled("1", "60000")).listener(probe).context("/", pool).build();
+    server.start();
+    try {
+      get(server, "/");
+      Assert.assertTrue(probe.reclaimed.await(15, TimeUnit.SECONDS), "the idle pass never ran once the server went quiet");
+      IdleReclaimReport report = probe.report.get();
+      Assert.assertEquals(report.handlersSwept(), 1, "switching the heap step off also switched the pass off");
+      Assert.assertNull(report.heap(), "the boolean is the switch, not the pause ceiling");
+    } finally {
+      server.stop();
+    }
+  }
+
+  /** {@code idleReclaimEnabled=false} removes the whole pass: no arm, no sweep, no report */
+  @Test
+  public void disablingTheReclaimQueuesNothing() throws Exception {
+    Properties props = new Properties();
+    props.setProperty("idleReclaimQuietSeconds", "1");
+    props.setProperty("idleReclaimEnabled", "false");
+    props.setProperty("idleReclaimGcEnabled", "true");
+    props.setProperty("idleReclaimGcPauseMillis", "60000");
+    Pool pool = new Pool();
+    Probe probe = new Probe();
+    var server = ServerBuilder.http().port(0).config(ServerConfig.from(props)).listener(probe).context("/", pool).build();
+    server.start();
+    try {
+      get(server, "/");
+      Thread.sleep(4000);
+      Assert.assertEquals(probe.queued.get(), 0, "a disabled reclaim still queued a pass");
+      Assert.assertEquals(pool.sweeps.get(), 0, "a disabled reclaim still swept the handler");
+    } finally {
+      server.stop();
+    }
+  }
+
+  /**
+   * a pause ceiling on file while the switch stays at its default: the boolean owns the
+   * feature, so the number alone must not buy a collection
+   */
+  private static ServerConfig budgetedButDisabled(String quietSecs, String pauseMillis) {
+    Properties props = new Properties();
+    props.setProperty("idleReclaimQuietSeconds", quietSecs);
+    props.setProperty("idleReclaimGcPauseMillis", pauseMillis);
+    return ServerConfig.from(props);
   }
 
   /** stands in for a handler whose sweep is slow enough for traffic to arrive inside it */

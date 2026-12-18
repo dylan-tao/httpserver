@@ -1,5 +1,7 @@
 package com.beeico.httpserver.extras;
 
+import com.beeico.httpserver.api.ServerConfig;
+
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -23,17 +25,16 @@ public class FormParser {
    * @throws IOException
    */
   public static Map<String, List<String>> parse(String encoding, InputStream is) throws IOException {
-    return parse(encoding, is, com.beeico.httpserver.api.ServerConfig.defaults());
+    return parse(encoding, is, ServerConfig.defaults());
   }
 
   /** parse with the effective per-server configuration */
-  public static Map<String, List<String>> parse(String encoding, InputStream is, com.beeico.httpserver.api.ServerConfig config)
-      throws IOException {
+  public static Map<String, List<String>> parse(String encoding, InputStream is, ServerConfig config) throws IOException {
     if (encoding == null) {
       encoding = Charset.defaultCharset().name();
     }
     int maxParams = config.getMaxFormParamCount();
-    int maxContentLength = config.getMaxFormBytes();
+    long maxContentLength = config.getMaxFormBytes();
     Map<String, List<String>> params = new LinkedHashMap<>();
     ByteArrayOutputStream os = new ByteArrayOutputStream();
     byte[] buffer = new byte[1024];
@@ -41,7 +42,7 @@ public class FormParser {
     long total = 0;
     while ((bytesRead = is.read(buffer)) != -1) {
       total += bytesRead;
-      if (maxContentLength != 0 && total > maxContentLength) {
+      if (maxContentLength != ServerConfig.UNLIMITED && total > maxContentLength) {
         throw new IOException("form content of " + total + " bytes exceeds the limit of " + maxContentLength + " bytes");
       }
       os.write(buffer, 0, bytesRead);
@@ -97,7 +98,7 @@ public class FormParser {
         values.add("");
       }
       paramCount++;
-      if (maxParams != 0 && paramCount > maxParams) {
+      if (maxParams != ServerConfig.UNLIMITED && paramCount > maxParams) {
         throw new IllegalStateException(
             "number of request parameters %d is higher than maximum of %d, aborting. Can be configured using 'com.beeico.httpserver.maxFormParamCount'"
                 .formatted(paramCount, maxParams));
