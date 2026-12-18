@@ -20,6 +20,11 @@ import com.beeico.httpserver.api.ServerConfig;
  * It is written here rather than checked in because a copy in version control is a second statement
  * of the table: the moment a key is renamed it would offer a setting the parser refuses, and the
  * only thing keeping {@link ServerConfig#schema()} honest would be this test.
+ * <p>
+ * The build runs this through a surefire execution bound to {@code process-test-classes} - after
+ * compilation, before {@code maven-jar-plugin} packages {@code target/classes} - with
+ * {@code skipTests=false}, so {@code -DskipTests} still produces the metadata and only
+ * {@code -Dmaven.test.skip}, which never compiles this class, drops it.
  */
 public class SpringConfigurationMetadataTest {
 

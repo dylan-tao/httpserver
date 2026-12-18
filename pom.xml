@@ -172,6 +172,33 @@
                         <com.beeico.httpserver.request.maxBodySize>1mb</com.beeico.httpserver.request.maxBodySize>
                     </systemPropertyVariables>
                 </configuration>
+                <executions>
+                    <!-- the key table is rendered into the jar as
+                         META-INF/spring-configuration-metadata.json here
+                         rather than by a new build plugin: surefire is
+                         already part of the build, and a second execution
+                         bound to process-test-classes runs right after
+                         compilation and before maven-jar-plugin packages
+                         target/classes. skipTests=false is what makes this
+                         survive -DskipTests, which is the whole point of a
+                         build-time generator: the alternative - committing
+                         the json - goes stale on the first rename.
+                         (-Dmaven.test.skip still drops it: nothing is
+                         compiled in that mode) -->
+                    <execution>
+                        <id>config-editor-metadata</id>
+                        <phase>process-test-classes</phase>
+                        <goals>
+                            <goal>test</goal>
+                        </goals>
+                        <configuration>
+                            <skipTests>false</skipTests>
+                            <suiteXmlFiles combine.self="override">
+                                <suiteXmlFile>src/test/resources/testng-metadata.xml</suiteXmlFile>
+                            </suiteXmlFiles>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
 
             <plugin>

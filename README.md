@@ -254,10 +254,12 @@ HttpContext c = server.createContext("/ws", h);
   都会失败。静态初始化本身仍不会抛异常（避免整库 `ExceptionInInitializerError`），拒绝只记录到 `violations()`。
 
 `ServerConfig.describe()` 打印的就是这张表：每个键的 accepts / range / default / meaning / needs / renamed。
-`ServerConfig.schema()` 输出同源的 JSON（Spring Boot 配置元数据形状）。构建时
-`SpringConfigurationMetadataTest` 会把它写进 `target/classes/META-INF/spring-configuration-metadata.json`
-并随 jar 发布，IDE 在 `.properties` 里直接补全键名、单位与枚举值；这份文件是构建产物、不入库，
-所以永远和注册表一致（代价：`-DskipTests` 打出的 jar 不含它）。
+`ServerConfig.schema()` 输出同源的 JSON（Spring Boot 配置元数据形状）。这份 JSON 是**构建期生成、不入库**的：
+`pom.xml` 里绑定到 `process-test-classes` 的一个专用 surefire execution 跑
+`SpringConfigurationMetadataTest`，把 `schema()` 写到 `target/classes/META-INF/spring-configuration-metadata.json`
+再随 jar 打包，因此 IDE 在 `.properties` 里能直接补全键名、类型、单位化默认值与 policy 枚举。
+`-DskipTests` 同样会生成（钩子自己把 `skipTests` 置回 false）；只有 `-Dmaven.test.skip=true`
+（连测试源码都不编译）会丢掉它。
 `ServerConfigNamingTest` 按 `ConfigKey` 注册表守门：后缀与校验器必须配对、键名里不得再出现单位、
 访问器名等于路径折叠，新增键自动被覆盖。
 

@@ -95,7 +95,6 @@
       <class name="com.beeico.httpserver.AuthFilterNullResultTest"/>
       <class name="com.beeico.httpserver.ServerConfigHardeningTest"/>
       <class name="com.beeico.httpserver.ServerConfigNamingTest"/>
-      <class name="com.beeico.httpserver.SpringConfigurationMetadataTest"/>
       <class name="com.beeico.httpserver.websockets.WebSocketOriginPolicyTest"/>
       <class name="com.beeico.httpserver.SendfileStallTest"/>
       <class name="com.beeico.httpserver.CachedClockTest"/>
