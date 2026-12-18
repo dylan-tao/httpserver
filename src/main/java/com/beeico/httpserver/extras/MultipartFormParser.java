@@ -120,7 +120,7 @@ public class MultipartFormParser {
     // the configured connection buffer size: this wrap exists to amortize
     // the LeftOver lock across single-byte reads, so it follows the same
     // sizing knob as the connection buffers
-    is = new NoSyncBufferedInputStream(is, config.getBufferSize());
+    is = new NoSyncBufferedInputStream(is, config.getBufferBytes());
     // every byte of the body - the preamble scan, part headers, and part
     // data - counts against the total cap (audit E4): the old accounting
     // covered only part DATA, so a boundary-less or header-heavy body
@@ -135,7 +135,7 @@ public class MultipartFormParser {
     java.util.List<Path> created = new java.util.ArrayList<>();
     // part count cap: the per-field cap was bypassable by splitting into
     // many parts (100 x 1MB fields OOM'd a 64MB heap)
-    int maxParts = config.getMaxFormParams();
+    int maxParts = config.getMaxFormParamCount();
 
     try {
       // the block reader can see past a boundary into the next part's

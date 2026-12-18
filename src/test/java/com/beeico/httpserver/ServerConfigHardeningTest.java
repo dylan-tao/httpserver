@@ -8,7 +8,7 @@ import com.beeico.httpserver.api.ServerConfig;
 /**
  * Numeric configuration is read inside the static DEFAULT initializer, so an
  * unguarded parse turned one malformed -D property into ExceptionInInitializerError
- * for the whole JVM. A 0 maxReqTime also survived as 0 rather than the -1
+ * for the whole JVM. A 0 maxReqTimeSeconds also survived as 0 rather than the -1
  * "unlimited" sentinel, and the cleaner (which only tests != -1) then closed
  * every busy connection on each sweep.
  */
@@ -25,26 +25,26 @@ public class ServerConfigHardeningTest {
   /** a non-numeric value falls back instead of poisoning the class initializer */
   @Test
   public void malformedNumberFallsBack() {
-    Assert.assertEquals(config("maxConnections", "ten").getMaxConnections(),
-        ServerConfig.from(new Properties()).getMaxConnections(), "must fall back to the default");
+    Assert.assertEquals(config("maxConnectionCount", "ten").getMaxConnectionCount(),
+        ServerConfig.from(new Properties()).getMaxConnectionCount(), "must fall back to the default");
     // the DEFAULT singleton is still usable, which is what an
     // ExceptionInInitializerError would have destroyed
-    Assert.assertTrue(ServerConfig.http2MaxConcurrentStreams() >= -1);
+    Assert.assertTrue(ServerConfig.http2MaxConcurrentStreamCount() >= -1);
   }
 
   /** an out-of-range int property clamps instead of wrapping into a negative limit */
   @Test
   public void outOfRangeIntClamps() {
-    Assert.assertTrue(config("maxConnections", "7000000000").getMaxConnections() > 0,
+    Assert.assertTrue(config("maxConnectionCount", "7000000000").getMaxConnectionCount() > 0,
         "must clamp instead of wrapping negative");
   }
 
   /** only -1 means unlimited: 0 must not become a zero-length request budget */
   @Test
   public void zeroMaxReqTimeMeansUnlimited() {
-    Assert.assertEquals(config("maxReqTime", "0").getMaxReqTimeMillis(), -1);
-    Assert.assertEquals(config("maxReqTime", "-1").getMaxReqTimeMillis(), -1);
-    Assert.assertEquals(config("maxReqTime", "5").getMaxReqTimeMillis(), 5000);
+    Assert.assertEquals(config("maxReqTimeSeconds", "0").getMaxReqTimeMillis(), -1);
+    Assert.assertEquals(config("maxReqTimeSeconds", "-1").getMaxReqTimeMillis(), -1);
+    Assert.assertEquals(config("maxReqTimeSeconds", "5").getMaxReqTimeMillis(), 5000);
   }
 
 }

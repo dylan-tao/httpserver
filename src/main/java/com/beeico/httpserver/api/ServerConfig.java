@@ -16,15 +16,15 @@ public final class ServerConfig {
 
   private static final String PREFIX = "com.beeico.httpserver";
 
-  private static final int DEFAULT_IDLE_TIMER_SCHEDULE_MILLIS = 10000;
+  private static final int DEFAULT_CLEANER_INTERVAL_MILLIS = 10000;
 
-  private static final long DEFAULT_IDLE_INTERVAL_IN_SECS = 30;
+  private static final long DEFAULT_IDLE_INTERVAL_SECONDS = 30;
 
   /**
    * how long this server must be entirely quiet - nothing in flight and no request
    * dispatched - before its one-shot deep-idle reclaim pass runs. 0 disables the pass
    */
-  private static final long DEFAULT_IDLE_RECLAIM_QUIET_SECS = 300;
+  private static final long DEFAULT_IDLE_RECLAIM_QUIET_SECONDS = 300;
 
   /**
    * wall-clock ceiling the deep-idle pass may pay for one heap-shrinking collection, in
@@ -41,51 +41,51 @@ public final class ServerConfig {
    */
   private static final long DEFAULT_IDLE_RECLAIM_GC_MIN_RETURN_MB = 64;
 
-  private static final int DEFAULT_MAX_CONNECTIONS = -1;
+  private static final int DEFAULT_MAX_CONNECTION_COUNT = -1;
 
-  private static final int DEFAULT_MAX_IDLE_CONNECTIONS = 200;
+  private static final int DEFAULT_MAX_IDLE_CONNECTION_COUNT = 200;
 
-  private static final long DEFAULT_MAX_REQ_TIME_SECS = -1;
+  private static final long DEFAULT_MAX_REQ_TIME_SECONDS = -1;
 
-  private static final int DEFAULT_MAX_REQ_HEADERS = 200;
+  private static final int DEFAULT_MAX_REQ_HEADER_COUNT = 200;
 
   /**
    * default request header block budget: 8KB matches Tomcat/Jetty/Netty
    * and covers browser-sized blocks (15-20 fields plus a normal cookie)
    */
-  private static final int DEFAULT_MAX_REQ_HEADER_SIZE = 8 * 1024;
+  private static final int DEFAULT_MAX_REQ_HEADER_BLOCK_BYTES = 8 * 1024;
 
-  private static final long DEFAULT_MAX_REQUEST_BODY_SIZE = -1;
+  private static final long DEFAULT_MAX_REQUEST_BODY_BYTES = -1;
 
-  private static final long DEFAULT_DRAIN_AMOUNT = 64 * 1024;
+  private static final long DEFAULT_DRAIN_BYTES = 64 * 1024;
 
-  private static final int DEFAULT_HTTP2_MAX_FRAME_SIZE = 16384;
+  private static final int DEFAULT_HTTP2_MAX_FRAME_BYTES = 16384;
 
-  private static final int DEFAULT_HTTP2_INITIAL_WINDOW_SIZE = 65535;
+  private static final int DEFAULT_HTTP2_INITIAL_WINDOW_BYTES = 65535;
 
-  private static final int DEFAULT_HTTP2_CONNECTION_WINDOW_SIZE = 65535;
+  private static final int DEFAULT_HTTP2_CONNECTION_WINDOW_BYTES = 65535;
 
-  private static final int DEFAULT_HTTP2_MAX_CONCURRENT_STREAMS = 100;
+  private static final int DEFAULT_HTTP2_MAX_CONCURRENT_STREAM_COUNT = 100;
 
-  private static final int DEFAULT_HTTP2_MAX_HEADER_BLOCK_SIZE = 128 * 1024;
+  private static final int DEFAULT_HTTP2_MAX_HEADER_BLOCK_BYTES = 128 * 1024;
 
   /** RFC 9113 SETTINGS_HEADER_TABLE_SIZE (HPACK decoder table at the peer) */
-  private static final int DEFAULT_HTTP2_HEADER_TABLE_SIZE = 4096;
+  private static final int DEFAULT_HTTP2_HEADER_TABLE_BYTES = 4096;
 
   /** RFC 9113 SETTINGS_MAX_HEADER_LIST_SIZE advertised to peers */
-  private static final int DEFAULT_HTTP2_MAX_HEADER_LIST_SIZE = 64 * 1024;
+  private static final int DEFAULT_HTTP2_MAX_HEADER_LIST_BYTES = 64 * 1024;
 
   private static final long DEFAULT_HTTP2_PING_INTERVAL_MILLIS = 5000;
 
-  private static final int DEFAULT_HTTP2_AUTO_TUNE_MAX_WINDOW = 512 * 1024;
+  private static final int DEFAULT_HTTP2_AUTO_TUNE_MAX_WINDOW_BYTES = 512 * 1024;
 
-  private static final int DEFAULT_MAX_REQ_LINE_SIZE = 64 * 1024;
+  private static final int DEFAULT_MAX_REQ_LINE_BYTES = 64 * 1024;
 
-  private static final int DEFAULT_MAX_WS_FRAME_SIZE = 4 * 1024 * 1024;
+  private static final int DEFAULT_MAX_WEBSOCKET_FRAME_BYTES = 4 * 1024 * 1024;
 
-  private static final int DEFAULT_MAX_WS_MESSAGE_SIZE = 4 * 1024 * 1024;
+  private static final int DEFAULT_MAX_WEBSOCKET_MESSAGE_BYTES = 4 * 1024 * 1024;
 
-  private static final long DEFAULT_SSL_HANDSHAKE_TIMEOUT_SECS = 30;
+  private static final long DEFAULT_SSL_HANDSHAKE_TIMEOUT_SECONDS = 30;
 
   /**
    * HeaderMap reuse: request AND response headers are recycled on exchange
@@ -101,7 +101,7 @@ public final class ServerConfig {
 
   private final long idleIntervalMillis;
 
-  private final long idleTimerScheduleMillis;
+  private final long cleanerIntervalMillis;
 
   private final long idleReclaimQuietMillis;
 
@@ -109,17 +109,17 @@ public final class ServerConfig {
 
   private final long idleReclaimGcMinReturnMb;
 
-  private final long drainAmount;
+  private final long drainBytes;
 
-  private final int maxConnections;
+  private final int maxConnectionCount;
 
-  private final int maxIdleConnections;
+  private final int maxIdleConnectionCount;
 
-  private final int maxReqHeaders;
+  private final int maxReqHeaderCount;
 
-  private final int maxReqHeaderSize;
+  private final int maxReqHeaderBlockBytes;
 
-  private final long maxRequestBodySize;
+  private final long maxRequestBodyBytes;
 
   private final long maxReqTimeMillis;
 
@@ -134,13 +134,13 @@ public final class ServerConfig {
 
   private final boolean http2DisablePreRenderedInline;
 
-  private final int maxFormParams;
+  private final int maxFormParamCount;
 
   private final int maxFormBytes;
 
   private final int maxMultipartFieldBytes;
 
-  private final int bufferSize;
+  private final int bufferBytes;
 
   private final int maxBufferedWebSocketBytes;
 
@@ -148,31 +148,31 @@ public final class ServerConfig {
 
   private final boolean http2OverNonSSL;
 
-  private final int http2MaxFrameSize;
+  private final int http2MaxFrameBytes;
 
-  private final int http2InitialWindowSize;
+  private final int http2InitialWindowBytes;
 
-  private final int http2ConnectionWindowSize;
+  private final int http2ConnectionWindowBytes;
 
-  private final int http2MaxConcurrentStreams;
+  private final int http2MaxConcurrentStreamCount;
 
   private final boolean http2DisableFlushDelay;
 
-  private final int http2AutoTuneMaxWindow;
+  private final int http2AutoTuneMaxWindowBytes;
 
-  private final int http2MaxHeaderBlockSize;
+  private final int http2MaxHeaderBlockBytes;
 
-  private final int http2HeaderTableSize;
+  private final int http2HeaderTableBytes;
 
-  private final int http2MaxHeaderListSize;
+  private final int http2MaxHeaderListBytes;
 
   private final long http2PingIntervalMillis;
 
-  private final int maxReqLineSize;
+  private final int maxReqLineBytes;
 
-  private final int maxWebSocketFrameSize;
+  private final int maxWebSocketFrameBytes;
 
-  private final int maxWebSocketMessageSize;
+  private final int maxWebSocketMessageBytes;
 
   private final long sslHandshakeTimeoutMillis;
 
@@ -262,61 +262,65 @@ public final class ServerConfig {
   }
 
   private ServerConfig(Properties props) {
-    idleIntervalMillis = positiveOrDefault(longProp(props, "idleInterval", DEFAULT_IDLE_INTERVAL_IN_SECS) * 1000,
-        DEFAULT_IDLE_INTERVAL_IN_SECS * 1000);
-    idleTimerScheduleMillis =
-        positiveOrDefault(longProp(props, "clockTick", DEFAULT_IDLE_TIMER_SCHEDULE_MILLIS), DEFAULT_IDLE_TIMER_SCHEDULE_MILLIS);
-    maxConnections = intProp(props, "maxConnections", DEFAULT_MAX_CONNECTIONS);
-    idleReclaimQuietMillis = Math.max(longProp(props, "idleReclaimQuiet", DEFAULT_IDLE_RECLAIM_QUIET_SECS) * 1000, 0);
-    idleReclaimGcPauseMillis = Math.max(longProp(props, "idleReclaimGcPause", DEFAULT_IDLE_RECLAIM_GC_PAUSE_MILLIS), 0);
+    idleIntervalMillis = positiveOrDefault(longProp(props, "idleIntervalSeconds", DEFAULT_IDLE_INTERVAL_SECONDS) * 1000,
+        DEFAULT_IDLE_INTERVAL_SECONDS * 1000);
+    cleanerIntervalMillis = positiveOrDefault(longProp(props, "cleanerIntervalMillis", DEFAULT_CLEANER_INTERVAL_MILLIS),
+        DEFAULT_CLEANER_INTERVAL_MILLIS);
+    maxConnectionCount = intProp(props, "maxConnectionCount", DEFAULT_MAX_CONNECTION_COUNT);
+    idleReclaimQuietMillis = Math.max(longProp(props, "idleReclaimQuietSeconds", DEFAULT_IDLE_RECLAIM_QUIET_SECONDS) * 1000, 0);
+    idleReclaimGcPauseMillis = Math.max(longProp(props, "idleReclaimGcPauseMillis", DEFAULT_IDLE_RECLAIM_GC_PAUSE_MILLIS), 0);
     idleReclaimGcMinReturnMb = Math.max(longProp(props, "idleReclaimGcMinReturnMb", DEFAULT_IDLE_RECLAIM_GC_MIN_RETURN_MB), 0);
-    maxIdleConnections = intProp(props, "maxIdleConnections", DEFAULT_MAX_IDLE_CONNECTIONS);
-    drainAmount = Math.max(longProp(props, "drainAmount", DEFAULT_DRAIN_AMOUNT), 0);
-    maxReqHeaders = positiveOrDefault(intProp(props, "maxReqHeaders", DEFAULT_MAX_REQ_HEADERS), DEFAULT_MAX_REQ_HEADERS);
-    maxReqHeaderSize = Math.max(intProp(props, "maxReqHeaderSize", DEFAULT_MAX_REQ_HEADER_SIZE), 0);
-    maxRequestBodySize = longProp(props, "maxRequestBodySize", DEFAULT_MAX_REQUEST_BODY_SIZE);
-    long maxReqTimeSecs = longProp(props, "maxReqTime", DEFAULT_MAX_REQ_TIME_SECS);
+    maxIdleConnectionCount = intProp(props, "maxIdleConnectionCount", DEFAULT_MAX_IDLE_CONNECTION_COUNT);
+    drainBytes = Math.max(longProp(props, "drainBytes", DEFAULT_DRAIN_BYTES), 0);
+    maxReqHeaderCount =
+        positiveOrDefault(intProp(props, "maxReqHeaderCount", DEFAULT_MAX_REQ_HEADER_COUNT), DEFAULT_MAX_REQ_HEADER_COUNT);
+    maxReqHeaderBlockBytes = Math.max(intProp(props, "maxReqHeaderBlockBytes", DEFAULT_MAX_REQ_HEADER_BLOCK_BYTES), 0);
+    maxRequestBodyBytes = longProp(props, "maxRequestBodyBytes", DEFAULT_MAX_REQUEST_BODY_BYTES);
+    long maxReqTimeSeconds = longProp(props, "maxReqTimeSeconds", DEFAULT_MAX_REQ_TIME_SECONDS);
     // only -1 is the "unlimited" sentinel; a 0 (or negative-but-non-sentinel)
     // value used to land on maxReqTimeMillis=0, which the cleaner compares
     // against -1 and therefore closed EVERY busy connection on every sweep
-    maxReqTimeMillis = maxReqTimeSecs <= 0 ? -1 : Math.min(maxReqTimeSecs, Long.MAX_VALUE / 1000) * 1000;
-    noDelay = boolProp(props, "nodelay", true);
-    http2NoDelay = boolProp(props, "http2Nodelay", false);
+    maxReqTimeMillis = maxReqTimeSeconds <= 0 ? -1 : Math.min(maxReqTimeSeconds, Long.MAX_VALUE / 1000) * 1000;
+    noDelay = boolProp(props, "noDelay", true);
+    http2NoDelay = boolProp(props, "http2NoDelay", false);
     virtualThreads = boolProp(props, "virtualThreads", true);
     http2PlatformReader = boolProp(props, "http2PlatformReader");
     http2DisablePreRenderedInline = boolProp(props, "http2DisablePreRenderedInline");
-    maxFormParams = Math.max(intProp(props, "max_form_params", 1000), 0);
-    maxFormBytes = Math.max(intProp(props, "max_form_bytes", 10 * 1024 * 1024), 0);
-    maxMultipartFieldBytes = Math.max(intProp(props, "max_multipart_field_bytes", 1024 * 1024), 0);
-    bufferSize = Math.max(intProp(props, "bufferSize", 16384), 512);
+    maxFormParamCount = Math.max(intProp(props, "maxFormParamCount", 1000), 0);
+    maxFormBytes = Math.max(intProp(props, "maxFormBytes", 10 * 1024 * 1024), 0);
+    maxMultipartFieldBytes = Math.max(intProp(props, "maxMultipartFieldBytes", 1024 * 1024), 0);
+    bufferBytes = Math.max(intProp(props, "bufferBytes", 16384), 512);
     maxBufferedWebSocketBytes = intProp(props, "maxBufferedWebSocketBytes", 16 * 1024 * 1024);
     http2OverSSL = boolProp(props, "http2OverSSL");
     http2OverNonSSL = boolProp(props, "http2OverNonSSL");
-    http2MaxFrameSize =
-        Math.min(Math.max(intProp(props, "http2MaxFrameSize", DEFAULT_HTTP2_MAX_FRAME_SIZE), 16384), 16_777_215);
-    http2InitialWindowSize =
-        Math.min(Math.max(intProp(props, "http2InitialWindowSize", DEFAULT_HTTP2_INITIAL_WINDOW_SIZE), 0), Integer.MAX_VALUE);
-    http2ConnectionWindowSize =
-        Math.max(intProp(props, "http2ConnectionWindowSize", DEFAULT_HTTP2_CONNECTION_WINDOW_SIZE), 65535);
-    http2MaxConcurrentStreams = Math.max(intProp(props, "http2MaxConcurrentStreams", DEFAULT_HTTP2_MAX_CONCURRENT_STREAMS), -1);
+    http2MaxFrameBytes =
+        Math.min(Math.max(intProp(props, "http2MaxFrameBytes", DEFAULT_HTTP2_MAX_FRAME_BYTES), 16384), 16_777_215);
+    http2InitialWindowBytes =
+        Math.min(Math.max(intProp(props, "http2InitialWindowBytes", DEFAULT_HTTP2_INITIAL_WINDOW_BYTES), 0), Integer.MAX_VALUE);
+    http2ConnectionWindowBytes =
+        Math.max(intProp(props, "http2ConnectionWindowBytes", DEFAULT_HTTP2_CONNECTION_WINDOW_BYTES), 65535);
+    http2MaxConcurrentStreamCount =
+        Math.max(intProp(props, "http2MaxConcurrentStreamCount", DEFAULT_HTTP2_MAX_CONCURRENT_STREAM_COUNT), -1);
     http2DisableFlushDelay = boolProp(props, "http2DisableFlushDelay");
-    http2AutoTuneMaxWindow = Math.max(intProp(props, "http2AutoTuneMaxWindow", DEFAULT_HTTP2_AUTO_TUNE_MAX_WINDOW), 0);
+    http2AutoTuneMaxWindowBytes =
+        Math.max(intProp(props, "http2AutoTuneMaxWindowBytes", DEFAULT_HTTP2_AUTO_TUNE_MAX_WINDOW_BYTES), 0);
     http2PingIntervalMillis = longProp(props, "http2PingIntervalMillis", DEFAULT_HTTP2_PING_INTERVAL_MILLIS);
-    http2MaxHeaderBlockSize = positiveOrDefault(intProp(props, "http2MaxHeaderBlockSize", DEFAULT_HTTP2_MAX_HEADER_BLOCK_SIZE),
-        DEFAULT_HTTP2_MAX_HEADER_BLOCK_SIZE);
-    http2HeaderTableSize = Math.max(intProp(props, "http2HeaderTableSize", DEFAULT_HTTP2_HEADER_TABLE_SIZE), 0);
-    http2MaxHeaderListSize = Math.max(intProp(props, "http2MaxHeaderListSize", DEFAULT_HTTP2_MAX_HEADER_LIST_SIZE), 0);
-    maxReqLineSize = positiveOrDefault(intProp(props, "maxReqLineSize", DEFAULT_MAX_REQ_LINE_SIZE), DEFAULT_MAX_REQ_LINE_SIZE);
-    maxWebSocketFrameSize =
-        positiveOrDefault(intProp(props, "maxWebSocketFrameSize", DEFAULT_MAX_WS_FRAME_SIZE), DEFAULT_MAX_WS_FRAME_SIZE);
-    maxWebSocketMessageSize =
-        positiveOrDefault(intProp(props, "maxWebSocketMessageSize", DEFAULT_MAX_WS_MESSAGE_SIZE), DEFAULT_MAX_WS_MESSAGE_SIZE);
+    http2MaxHeaderBlockBytes = positiveOrDefault(
+        intProp(props, "http2MaxHeaderBlockBytes", DEFAULT_HTTP2_MAX_HEADER_BLOCK_BYTES), DEFAULT_HTTP2_MAX_HEADER_BLOCK_BYTES);
+    http2HeaderTableBytes = Math.max(intProp(props, "http2HeaderTableBytes", DEFAULT_HTTP2_HEADER_TABLE_BYTES), 0);
+    http2MaxHeaderListBytes = Math.max(intProp(props, "http2MaxHeaderListBytes", DEFAULT_HTTP2_MAX_HEADER_LIST_BYTES), 0);
+    maxReqLineBytes =
+        positiveOrDefault(intProp(props, "maxReqLineBytes", DEFAULT_MAX_REQ_LINE_BYTES), DEFAULT_MAX_REQ_LINE_BYTES);
+    maxWebSocketFrameBytes = positiveOrDefault(intProp(props, "maxWebSocketFrameBytes", DEFAULT_MAX_WEBSOCKET_FRAME_BYTES),
+        DEFAULT_MAX_WEBSOCKET_FRAME_BYTES);
+    maxWebSocketMessageBytes = positiveOrDefault(
+        intProp(props, "maxWebSocketMessageBytes", DEFAULT_MAX_WEBSOCKET_MESSAGE_BYTES), DEFAULT_MAX_WEBSOCKET_MESSAGE_BYTES);
     sslHandshakeTimeoutMillis =
-        positiveOrDefault(longProp(props, "sslHandshakeTimeout", DEFAULT_SSL_HANDSHAKE_TIMEOUT_SECS) * 1000,
-            DEFAULT_SSL_HANDSHAKE_TIMEOUT_SECS * 1000);
+        positiveOrDefault(longProp(props, "sslHandshakeTimeoutSeconds", DEFAULT_SSL_HANDSHAKE_TIMEOUT_SECONDS) * 1000,
+            DEFAULT_SSL_HANDSHAKE_TIMEOUT_SECONDS * 1000);
     poolRequestHeaders = boolProp(props, "poolRequestHeaders", DEFAULT_POOL_REQUEST_HEADERS);
-    webSocketAllowedOrigins = parseOrigins(props.getProperty(PREFIX + ".websocketAllowedOrigins"));
-    webSocketAllowMissingOrigin = boolProp(props, "websocketAllowMissingOrigin", true);
+    webSocketAllowedOrigins = parseOrigins(props.getProperty(PREFIX + ".webSocketAllowedOrigins"));
+    webSocketAllowMissingOrigin = boolProp(props, "webSocketAllowMissingOrigin", true);
   }
 
   /** Returns the process-wide snapshot used when no per-server config is supplied. */
@@ -326,8 +330,8 @@ public final class ServerConfig {
 
   /**
    * Builds an independent snapshot from the current system properties with
-   * the supplied overrides. Keys may be simple names ({@code bufferSize}) or
-   * fully qualified ({@code com.beeico.httpserver.bufferSize}).
+   * the supplied overrides. Keys may be simple names ({@code bufferBytes}) or
+   * fully qualified ({@code com.beeico.httpserver.bufferBytes}).
    */
   public static ServerConfig from(Properties overrides) {
     Properties merged = systemProperties();
@@ -339,22 +343,22 @@ public final class ServerConfig {
     return new ServerConfig(merged);
   }
 
-  /** Returns the process-wide {@code com.beeico.httpserver.idleInterval} value. */
+  /** Returns the process-wide {@code com.beeico.httpserver.idleIntervalSeconds} value, in millis. */
   public static long idleIntervalMillis() {
     return DEFAULT.idleIntervalMillis;
   }
 
-  /** Returns the process-wide {@code com.beeico.httpserver.clockTick} value. */
-  public static long idleTimerScheduleMillis() {
-    return DEFAULT.idleTimerScheduleMillis;
+  /** Returns the process-wide {@code com.beeico.httpserver.cleanerIntervalMillis} value. */
+  public static long cleanerIntervalMillis() {
+    return DEFAULT.cleanerIntervalMillis;
   }
 
-  /** Returns the process-wide {@code com.beeico.httpserver.idleReclaimQuiet} value, in millis. */
+  /** Returns the process-wide {@code com.beeico.httpserver.idleReclaimQuietSeconds} value, in millis. */
   public static long idleReclaimQuietMillis() {
     return DEFAULT.idleReclaimQuietMillis;
   }
 
-  /** Returns the process-wide {@code com.beeico.httpserver.idleReclaimGcPause} value, in millis. */
+  /** Returns the process-wide {@code com.beeico.httpserver.idleReclaimGcPauseMillis} value, in millis. */
   public static long idleReclaimGcPauseMillis() {
     return DEFAULT.idleReclaimGcPauseMillis;
   }
@@ -364,51 +368,51 @@ public final class ServerConfig {
     return DEFAULT.idleReclaimGcMinReturnMb;
   }
 
-  /** Returns the process-wide {@code com.beeico.httpserver.drainAmount} value. */
-  public static long drainAmount() {
-    return DEFAULT.drainAmount;
+  /** Returns the process-wide {@code com.beeico.httpserver.drainBytes} value. */
+  public static long drainBytes() {
+    return DEFAULT.drainBytes;
   }
 
-  /** Returns the process-wide {@code com.beeico.httpserver.maxConnections} value. */
-  public static int maxConnections() {
-    return DEFAULT.maxConnections;
+  /** Returns the process-wide {@code com.beeico.httpserver.maxConnectionCount} value. */
+  public static int maxConnectionCount() {
+    return DEFAULT.maxConnectionCount;
   }
 
-  /** Returns the process-wide {@code com.beeico.httpserver.maxIdleConnections} value. */
-  public static int maxIdleConnections() {
-    return DEFAULT.maxIdleConnections;
+  /** Returns the process-wide {@code com.beeico.httpserver.maxIdleConnectionCount} value. */
+  public static int maxIdleConnectionCount() {
+    return DEFAULT.maxIdleConnectionCount;
   }
 
-  /** Returns the process-wide {@code com.beeico.httpserver.maxReqHeaders} value. */
-  public static int maxReqHeaders() {
-    return DEFAULT.maxReqHeaders;
+  /** Returns the process-wide {@code com.beeico.httpserver.maxReqHeaderCount} value. */
+  public static int maxReqHeaderCount() {
+    return DEFAULT.maxReqHeaderCount;
   }
 
-  /** Returns the process-wide {@code com.beeico.httpserver.maxReqHeaderSize} value. */
-  public static int maxReqHeaderSize() {
-    return DEFAULT.maxReqHeaderSize;
+  /** Returns the process-wide {@code com.beeico.httpserver.maxReqHeaderBlockBytes} value. */
+  public static int maxReqHeaderBlockBytes() {
+    return DEFAULT.maxReqHeaderBlockBytes;
   }
 
-  /** Returns the process-wide {@code com.beeico.httpserver.maxRequestBodySize} value. */
-  public static long maxRequestBodySize() {
-    return DEFAULT.maxRequestBodySize;
+  /** Returns the process-wide {@code com.beeico.httpserver.maxRequestBodyBytes} value. */
+  public static long maxRequestBodyBytes() {
+    return DEFAULT.maxRequestBodyBytes;
   }
 
   /**
    * Returns the request processing timeout in milliseconds. The
-   * {@code com.beeico.httpserver.maxReqTime} property is expressed in seconds;
+   * {@code com.beeico.httpserver.maxReqTimeSeconds} property is expressed in seconds;
    * -1 means unlimited.
    */
-  public static long maxReqTime() {
+  public static long maxReqTimeMillis() {
     return DEFAULT.maxReqTimeMillis;
   }
 
-  /** Returns the process-wide {@code com.beeico.httpserver.nodelay} value. */
+  /** Returns the process-wide {@code com.beeico.httpserver.noDelay} value. */
   public static boolean noDelay() {
     return DEFAULT.noDelay;
   }
 
-  /** Returns the process-wide {@code com.beeico.httpserver.http2Nodelay} value. */
+  /** Returns the process-wide {@code com.beeico.httpserver.http2NoDelay} value. */
   public static boolean http2NoDelay() {
     return DEFAULT.http2NoDelay;
   }
@@ -436,9 +440,9 @@ public final class ServerConfig {
     return DEFAULT.http2PlatformReader;
   }
 
-  /** Returns the process-wide {@code com.beeico.httpserver.bufferSize} value. */
-  public static int bufferSize() {
-    return DEFAULT.bufferSize;
+  /** Returns the process-wide {@code com.beeico.httpserver.bufferBytes} value. */
+  public static int bufferBytes() {
+    return DEFAULT.bufferBytes;
   }
 
   /** Returns the process-wide {@code com.beeico.httpserver.maxBufferedWebSocketBytes} value. */
@@ -456,24 +460,24 @@ public final class ServerConfig {
     return DEFAULT.http2OverNonSSL;
   }
 
-  /** Returns the process-wide {@code com.beeico.httpserver.http2MaxFrameSize} value. */
-  public static int http2MaxFrameSize() {
-    return DEFAULT.http2MaxFrameSize;
+  /** Returns the process-wide {@code com.beeico.httpserver.http2MaxFrameBytes} value. */
+  public static int http2MaxFrameBytes() {
+    return DEFAULT.http2MaxFrameBytes;
   }
 
-  /** Returns the process-wide {@code com.beeico.httpserver.http2InitialWindowSize} value. */
-  public static int http2InitialWindowSize() {
-    return DEFAULT.http2InitialWindowSize;
+  /** Returns the process-wide {@code com.beeico.httpserver.http2InitialWindowBytes} value. */
+  public static int http2InitialWindowBytes() {
+    return DEFAULT.http2InitialWindowBytes;
   }
 
-  /** Returns the process-wide {@code com.beeico.httpserver.http2ConnectionWindowSize} value. */
-  public static int http2ConnectionWindowSize() {
-    return DEFAULT.http2ConnectionWindowSize;
+  /** Returns the process-wide {@code com.beeico.httpserver.http2ConnectionWindowBytes} value. */
+  public static int http2ConnectionWindowBytes() {
+    return DEFAULT.http2ConnectionWindowBytes;
   }
 
-  /** Returns the process-wide {@code com.beeico.httpserver.http2MaxConcurrentStreams} value. */
-  public static int http2MaxConcurrentStreams() {
-    return DEFAULT.http2MaxConcurrentStreams;
+  /** Returns the process-wide {@code com.beeico.httpserver.http2MaxConcurrentStreamCount} value. */
+  public static int http2MaxConcurrentStreamCount() {
+    return DEFAULT.http2MaxConcurrentStreamCount;
   }
 
   /** Returns the process-wide {@code com.beeico.httpserver.http2DisableFlushDelay} value. */
@@ -481,24 +485,24 @@ public final class ServerConfig {
     return DEFAULT.http2DisableFlushDelay;
   }
 
-  /** Returns the process-wide {@code com.beeico.httpserver.http2AutoTuneMaxWindow} value. */
-  public static int http2AutoTuneMaxWindow() {
-    return DEFAULT.http2AutoTuneMaxWindow;
+  /** Returns the process-wide {@code com.beeico.httpserver.http2AutoTuneMaxWindowBytes} value. */
+  public static int http2AutoTuneMaxWindowBytes() {
+    return DEFAULT.http2AutoTuneMaxWindowBytes;
   }
 
-  /** Returns the process-wide {@code com.beeico.httpserver.http2MaxHeaderBlockSize} value. */
-  public static int http2MaxHeaderBlockSize() {
-    return DEFAULT.http2MaxHeaderBlockSize;
+  /** Returns the process-wide {@code com.beeico.httpserver.http2MaxHeaderBlockBytes} value. */
+  public static int http2MaxHeaderBlockBytes() {
+    return DEFAULT.http2MaxHeaderBlockBytes;
   }
 
-  /** Returns the process-wide {@code com.beeico.httpserver.http2HeaderTableSize} value. */
-  public static int http2HeaderTableSize() {
-    return DEFAULT.http2HeaderTableSize;
+  /** Returns the process-wide {@code com.beeico.httpserver.http2HeaderTableBytes} value. */
+  public static int http2HeaderTableBytes() {
+    return DEFAULT.http2HeaderTableBytes;
   }
 
-  /** Returns the process-wide {@code com.beeico.httpserver.http2MaxHeaderListSize} value. */
-  public static int http2MaxHeaderListSize() {
-    return DEFAULT.http2MaxHeaderListSize;
+  /** Returns the process-wide {@code com.beeico.httpserver.http2MaxHeaderListBytes} value. */
+  public static int http2MaxHeaderListBytes() {
+    return DEFAULT.http2MaxHeaderListBytes;
   }
 
   /** Returns the process-wide {@code com.beeico.httpserver.http2PingIntervalMillis} value. */
@@ -506,22 +510,22 @@ public final class ServerConfig {
     return DEFAULT.http2PingIntervalMillis;
   }
 
-  /** Returns the process-wide {@code com.beeico.httpserver.maxReqLineSize} value. */
-  public static int maxReqLineSize() {
-    return DEFAULT.maxReqLineSize;
+  /** Returns the process-wide {@code com.beeico.httpserver.maxReqLineBytes} value. */
+  public static int maxReqLineBytes() {
+    return DEFAULT.maxReqLineBytes;
   }
 
-  /** Returns the process-wide {@code com.beeico.httpserver.maxWebSocketFrameSize} value. */
-  public static int maxWebSocketFrameSize() {
-    return DEFAULT.maxWebSocketFrameSize;
+  /** Returns the process-wide {@code com.beeico.httpserver.maxWebSocketFrameBytes} value. */
+  public static int maxWebSocketFrameBytes() {
+    return DEFAULT.maxWebSocketFrameBytes;
   }
 
-  /** Returns the process-wide {@code com.beeico.httpserver.maxWebSocketMessageSize} value. */
-  public static int maxWebSocketMessageSize() {
-    return DEFAULT.maxWebSocketMessageSize;
+  /** Returns the process-wide {@code com.beeico.httpserver.maxWebSocketMessageBytes} value. */
+  public static int maxWebSocketMessageBytes() {
+    return DEFAULT.maxWebSocketMessageBytes;
   }
 
-  /** Returns the process-wide {@code com.beeico.httpserver.sslHandshakeTimeout} value. */
+  /** Returns the process-wide {@code com.beeico.httpserver.sslHandshakeTimeoutSeconds} value, in millis. */
   public static long sslHandshakeTimeoutMillis() {
     return DEFAULT.sslHandshakeTimeoutMillis;
   }
@@ -540,7 +544,7 @@ public final class ServerConfig {
   // above remain the process-wide default and are kept for compatibility.
   public long getIdleIntervalMillis() { return idleIntervalMillis; }
 
-  public long getIdleTimerScheduleMillis() { return idleTimerScheduleMillis; }
+  public long getCleanerIntervalMillis() { return cleanerIntervalMillis; }
 
   public long getIdleReclaimQuietMillis() { return idleReclaimQuietMillis; }
 
@@ -548,17 +552,17 @@ public final class ServerConfig {
 
   public long getIdleReclaimGcMinReturnMb() { return idleReclaimGcMinReturnMb; }
 
-  public long getDrainAmount() { return drainAmount; }
+  public long getDrainBytes() { return drainBytes; }
 
-  public int getMaxConnections() { return maxConnections; }
+  public int getMaxConnectionCount() { return maxConnectionCount; }
 
-  public int getMaxIdleConnections() { return maxIdleConnections; }
+  public int getMaxIdleConnectionCount() { return maxIdleConnectionCount; }
 
-  public int getMaxReqHeaders() { return maxReqHeaders; }
+  public int getMaxReqHeaderCount() { return maxReqHeaderCount; }
 
-  public int getMaxReqHeaderSize() { return maxReqHeaderSize; }
+  public int getMaxReqHeaderBlockBytes() { return maxReqHeaderBlockBytes; }
 
-  public long getMaxRequestBodySize() { return maxRequestBodySize; }
+  public long getMaxRequestBodyBytes() { return maxRequestBodyBytes; }
 
   public long getMaxReqTimeMillis() { return maxReqTimeMillis; }
 
@@ -570,11 +574,11 @@ public final class ServerConfig {
 
   public boolean getHttp2PlatformReader() { return http2PlatformReader; }
 
-  public int getBufferSize() { return bufferSize; }
+  public int getBufferBytes() { return bufferBytes; }
 
   public boolean getHttp2DisablePreRenderedInline() { return http2DisablePreRenderedInline; }
 
-  public int getMaxFormParams() { return maxFormParams; }
+  public int getMaxFormParamCount() { return maxFormParamCount; }
 
   public int getMaxFormBytes() { return maxFormBytes; }
 
@@ -586,31 +590,31 @@ public final class ServerConfig {
 
   public boolean getHttp2OverNonSSL() { return http2OverNonSSL; }
 
-  public int getHttp2MaxFrameSize() { return http2MaxFrameSize; }
+  public int getHttp2MaxFrameBytes() { return http2MaxFrameBytes; }
 
-  public int getHttp2InitialWindowSize() { return http2InitialWindowSize; }
+  public int getHttp2InitialWindowBytes() { return http2InitialWindowBytes; }
 
-  public int getHttp2ConnectionWindowSize() { return http2ConnectionWindowSize; }
+  public int getHttp2ConnectionWindowBytes() { return http2ConnectionWindowBytes; }
 
-  public int getHttp2MaxConcurrentStreams() { return http2MaxConcurrentStreams; }
+  public int getHttp2MaxConcurrentStreamCount() { return http2MaxConcurrentStreamCount; }
 
   public boolean getHttp2DisableFlushDelay() { return http2DisableFlushDelay; }
 
-  public int getHttp2AutoTuneMaxWindow() { return http2AutoTuneMaxWindow; }
+  public int getHttp2AutoTuneMaxWindowBytes() { return http2AutoTuneMaxWindowBytes; }
 
-  public int getHttp2MaxHeaderBlockSize() { return http2MaxHeaderBlockSize; }
+  public int getHttp2MaxHeaderBlockBytes() { return http2MaxHeaderBlockBytes; }
 
-  public int getHttp2HeaderTableSize() { return http2HeaderTableSize; }
+  public int getHttp2HeaderTableBytes() { return http2HeaderTableBytes; }
 
-  public int getHttp2MaxHeaderListSize() { return http2MaxHeaderListSize; }
+  public int getHttp2MaxHeaderListBytes() { return http2MaxHeaderListBytes; }
 
   public long getHttp2PingIntervalMillis() { return http2PingIntervalMillis; }
 
-  public int getMaxReqLineSize() { return maxReqLineSize; }
+  public int getMaxReqLineBytes() { return maxReqLineBytes; }
 
-  public int getMaxWebSocketFrameSize() { return maxWebSocketFrameSize; }
+  public int getMaxWebSocketFrameBytes() { return maxWebSocketFrameBytes; }
 
-  public int getMaxWebSocketMessageSize() { return maxWebSocketMessageSize; }
+  public int getMaxWebSocketMessageBytes() { return maxWebSocketMessageBytes; }
 
   public long getSslHandshakeTimeoutMillis() { return sslHandshakeTimeoutMillis; }
 
@@ -627,9 +631,9 @@ public final class ServerConfig {
    * from any page, so an endpoint that trusts cookies or session state is
    * reachable cross-site unless a list is configured.
    * <p>{@code *} accepts any origin that is PRESENT; combined with
-   * {@code websocketAllowMissingOrigin=false} that requires an Origin header
+   * {@code webSocketAllowMissingOrigin=false} that requires an Origin header
    * without restricting which one. A handshake with no Origin header is a
-   * non-browser client and follows {@code websocketAllowMissingOrigin} (default
+   * non-browser client and follows {@code webSocketAllowMissingOrigin} (default
    * true). Comparison folds the whole token: an authoritative origin (RFC 6454)
    * is case-insensitive in scheme and host, and the rest of a well-formed origin
    * is already lowercase.

@@ -16,7 +16,7 @@ public class FrameParser {
    */
   public static BaseFrame deserialize(InputStream inputStream, byte[] headerScratch)
       throws Http2Exception, java.io.IOException {
-    return deserialize(inputStream, headerScratch, ServerConfig.http2MaxFrameSize());
+    return deserialize(inputStream, headerScratch, ServerConfig.http2MaxFrameBytes());
   }
 
   public static BaseFrame deserialize(InputStream inputStream, byte[] headerScratch, int maxFrameSize)

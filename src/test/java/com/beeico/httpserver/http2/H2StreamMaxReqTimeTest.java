@@ -11,7 +11,7 @@ import com.beeico.httpserver.api.ServerConfig;
 import com.beeico.httpserver.api.ServerRuntime;
 
 /**
- * maxReqTime is documented as a bound on REQUEST processing time. On h1 one
+ * maxReqTimeMillis is documented as a bound on REQUEST processing time. On h1 one
  * connection is one request, so the connection's activity clock is enough. On h2
  * that clock moves with every frame: a peer that keeps sending PINGs (or window
  * updates, or a dribble of DATA) while one stream sits parked in a handler kept
@@ -24,8 +24,8 @@ public class H2StreamMaxReqTimeTest {
   public void stalledStreamIsReclaimedWhileThePeerKeepsTheConnectionActive() throws Exception {
     Properties props = new Properties();
     props.putAll(TestServers.h2cProperties());
-    props.setProperty("maxReqTime", "1");
-    props.setProperty("clockTick", "200");
+    props.setProperty("maxReqTimeSeconds", "1");
+    props.setProperty("cleanerIntervalMillis", "200");
     CountDownLatch entered = new CountDownLatch(1);
     CountDownLatch release = new CountDownLatch(1);
     ServerRuntime server = ServerBuilder.http().port(0).config(ServerConfig.from(props)).context("/hang", exchange -> {
@@ -51,7 +51,7 @@ public class H2StreamMaxReqTimeTest {
         reclaimed = client.awaitConnectionTeardown(400);
       }
       Assert.assertTrue(reclaimed,
-          "a stream past maxReqTime must be reclaimed even while the peer keeps the connection active (stream " + stream
+          "a stream past maxReqTimeMillis must be reclaimed even while the peer keeps the connection active (stream " + stream
               + " is still parked)");
     } finally {
       release.countDown();

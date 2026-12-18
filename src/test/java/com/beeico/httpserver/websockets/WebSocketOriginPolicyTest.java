@@ -99,7 +99,7 @@ public class WebSocketOriginPolicyTest {
   @Test
   public void listedOriginUpgrades() throws Exception {
     Properties props = new Properties();
-    props.setProperty("websocketAllowedOrigins", "https://ok.example,https://also-ok.example");
+    props.setProperty("webSocketAllowedOrigins", "https://ok.example,https://also-ok.example");
     start(props);
     assertUpgraded(handshake("https://ok.example"));
   }
@@ -107,7 +107,7 @@ public class WebSocketOriginPolicyTest {
   @Test
   public void unlistedOriginIsRefused() throws Exception {
     Properties props = new Properties();
-    props.setProperty("websocketAllowedOrigins", "https://ok.example");
+    props.setProperty("webSocketAllowedOrigins", "https://ok.example");
     start(props);
     assertRefused(handshake("https://evil.example"));
   }
@@ -116,7 +116,7 @@ public class WebSocketOriginPolicyTest {
   @Test
   public void originComparisonFoldsCase() throws Exception {
     Properties props = new Properties();
-    props.setProperty("websocketAllowedOrigins", "HTTPS://OK.Example");
+    props.setProperty("webSocketAllowedOrigins", "HTTPS://OK.Example");
     start(props);
     assertUpgraded(handshake("https://ok.EXAMPLE"));
   }
@@ -125,7 +125,7 @@ public class WebSocketOriginPolicyTest {
   @Test
   public void missingOriginIsAllowedByDefault() throws Exception {
     Properties props = new Properties();
-    props.setProperty("websocketAllowedOrigins", "https://ok.example");
+    props.setProperty("webSocketAllowedOrigins", "https://ok.example");
     start(props);
     assertUpgraded(handshake(null));
   }
@@ -133,8 +133,8 @@ public class WebSocketOriginPolicyTest {
   @Test
   public void missingOriginCanBeRefused() throws Exception {
     Properties props = new Properties();
-    props.setProperty("websocketAllowedOrigins", "https://ok.example");
-    props.setProperty("websocketAllowMissingOrigin", "false");
+    props.setProperty("webSocketAllowedOrigins", "https://ok.example");
+    props.setProperty("webSocketAllowMissingOrigin", "false");
     start(props);
     assertRefused(handshake(null));
     assertUpgraded(handshake("https://ok.example"));
@@ -144,8 +144,8 @@ public class WebSocketOriginPolicyTest {
   @Test
   public void wildcardAcceptsAnyPresentOrigin() throws Exception {
     Properties props = new Properties();
-    props.setProperty("websocketAllowedOrigins", "*");
-    props.setProperty("websocketAllowMissingOrigin", "false");
+    props.setProperty("webSocketAllowedOrigins", "*");
+    props.setProperty("webSocketAllowMissingOrigin", "false");
     start(props);
     assertUpgraded(handshake("https://anything.example"));
     assertRefused(handshake(null));
@@ -155,7 +155,7 @@ public class WebSocketOriginPolicyTest {
   @Test
   public void policyIsPerServerNotProcessWide() throws Exception {
     Properties props = new Properties();
-    props.setProperty("websocketAllowedOrigins", "https://ok.example");
+    props.setProperty("webSocketAllowedOrigins", "https://ok.example");
     start(props);
     assertRefused(handshake("https://evil.example"));
     ServerRuntime restricted = server;

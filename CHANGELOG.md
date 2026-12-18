@@ -15,7 +15,7 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
 - Per-server configuration: `ServerConfig.from(Properties)` plus
   `ServerBuilder.config(...)`; process-wide `ServerConfig.defaults()` is kept
   for context-free helpers.
-- Self-reclaiming idle pass: `com.beeico.httpserver.idleReclaimQuiet` (default
+- Self-reclaiming idle pass: `com.beeico.httpserver.idleReclaimQuietSeconds` (default
   300s, `0` disables) queues a one-shot pass when a server stops receiving
   requests. It is armed by the last connection closing and by a cleaner pass
   that found nothing in flight, and cancelled by the next request, so it runs
@@ -30,7 +30,7 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   report the outcome (`ProxyIdleSweepTest`, `HeaderCaseCacheTest`,
   `IdleReclaimTest`).
 - The same pass can hand the freed memory back to the operating system, off by
-  default: `com.beeico.httpserver.idleReclaimGcPause` (millis, `0`) is the pause
+  default: `com.beeico.httpserver.idleReclaimGcPauseMillis` (millis, `0`) is the pause
   ceiling the pass may pay for one explicit collection, and
   `com.beeico.httpserver.idleReclaimGcMinReturnMb` (megabytes, `64`) is how much
   committed heap has to have grown since the pass last settled it before that
@@ -44,16 +44,16 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   image; `module-info` declares that one `requires`. The outcome is the `heap`
   component of `IdleReclaimReport` (`IdleHeapReclaimTest`, `IdleReclaimTest`).
 - Opt-in websocket Origin policy (RFC 6455 10.2):
-  `com.beeico.httpserver.websocketAllowedOrigins` (comma separated, case folded,
+  `com.beeico.httpserver.webSocketAllowedOrigins` (comma separated, case folded,
   `*` accepts any origin that is present) answers a handshake from an unlisted
   origin with 403 instead of 101, and
-  `com.beeico.httpserver.websocketAllowMissingOrigin=false` additionally refuses
+  `com.beeico.httpserver.webSocketAllowMissingOrigin=false` additionally refuses
   a handshake that carries no Origin header. An empty list - the default - keeps
   accepting every origin (`WebSocketOriginPolicyTest`).
 
 ### Removed
 - JDK-compatibility leftovers: `AccessController` wrapper, `jdk.httpserver.maxConnections`
-  property (renamed to `com.beeico.httpserver.maxConnections`), JDK logger names,
+  property (renamed to `com.beeico.httpserver.maxConnectionCount`), JDK logger names,
   jtreg `@modules` metadata, the compile-only `test_mains` corpus, and the
   built-in `/__stats` / `/__debug` endpoints with their `ServerStats` /
   `Http2Stats` counter chains.
@@ -79,6 +79,15 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
 - Package root renamed from `robaho.net.httpserver` to `com.beeico.httpserver`;
   the JPMS module and all `robaho.net.httpserver.*` system properties were
   renamed to `com.beeico.httpserver` / `com.beeico.httpserver.*`.
+- **Breaking:** every `com.beeico.httpserver.*` property key, its `ServerConfig`
+  field, its static accessor and its instance getter were renamed to a single
+  naming convention: lowerCamelCase with a mandatory unit suffix (`Millis`,
+  `Seconds`, `Bytes`, `Count`, ...). Unitless names like `idleInterval`,
+  `clockTick`, `bufferSize`, `drainAmount`, `maxConnections` no longer parse.
+  Snake-case keys (`max_form_params`, `max_form_bytes`,
+  `max_multipart_field_bytes`) became camelCase. No aliases are kept: a stale
+  key now silently falls back to its default, so every deployment must rename
+  its `-D` arguments and `Properties` overrides against the MIGRATION.md table.
 - Request headers are ownership-swapped from the parse table into the exchange
   instead of copied per request.
 - `Filter.Chain` allocates one cursor per exchange instead of one chain object
@@ -125,14 +134,14 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   ~10s. Restore the old cadence with
   `-Dcom.beeico.httpserver.http2PingIntervalMillis=1000` (<=0 disables).
 - Quiet websocket/CONNECT tunnel connections now count toward
-  `maxIdleConnections` (default 200) once quiet for idleInterval/2:
+  `maxIdleConnectionCount` (default 200) once quiet for idleIntervalSeconds/2:
   their permanent "busy" mark (inRequest stays true for the tunnel's
   lifetime) previously exempted them from the idle cap, making the
   retained population unbounded. Active tunnels (any traffic within
   the window) never count; the deliberate idle-close exemption for
   websockets (a quiet session is legal) is unchanged.
 
-- `ServerConfig.maxReqTime` is parsed as seconds and exposed in milliseconds;
+- `com.beeico.httpserver.maxReqTimeSeconds` is parsed as seconds and exposed in milliseconds;
   structural cleanup shares response-body mechanics in `AbstractResponseBody`
   and merges the HTTPS facade into `HttpServerImpl`.
 
@@ -156,7 +165,7 @@ strict proxy in front of it read the same bytes as two different messages:
   "no opinion" and continues the chain; the unhandled case previously sent
   zero bytes on a connection that stayed marked reusable.
 - `ServerConfig` no longer aborts JVM startup on a malformed numeric
-  `-Dcom.beeico.httpserver.*` property, and a `maxReqTime=0` falls back to the
+  `-Dcom.beeico.httpserver.*` property, and a `maxReqTimeSeconds=0` falls back to the
   unlimited sentinel instead of closing every busy connection per sweep.
 
 ### Fixed
@@ -167,7 +176,7 @@ strict proxy in front of it read the same bytes as two different messages:
 - the h2 keepalive ping takes the connection write lock with `tryLock` and
   skips a busy connection: one Timer thread serves every h2 connection, so a
   stalled frame writer used to park the whole keepalive loop.
-- `maxReqTime` on h2 now also measures each stream's own age. The connection
+- `maxReqTimeSeconds` on h2 now also measures each stream's own age. The connection
   activity clock moves with every frame, so a peer that kept sending PINGs (or
   window updates) while one stream sat parked in a handler held that stream, the
   connection and its worker alive past the limit indefinitely

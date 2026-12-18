@@ -197,7 +197,7 @@ public class Http2Connection {
       pooledBufferCount.decrementAndGet();
       return buffer;
     }
-    return new byte[config.getBufferSize()];
+    return new byte[config.getBufferBytes()];
   }
 
   void offerStreamBuffer(byte[] buffer) {
@@ -309,7 +309,7 @@ public class Http2Connection {
 
   /**
    * auto-tuned replenish target: starts at the configured window and doubles
-   * (bounded by {@link ServerConfig#http2AutoTuneMaxWindow()}) as the client
+   * (bounded by {@link ServerConfig#http2AutoTuneMaxWindowBytes()}) as the client
    * keeps sending. written only by the reader (the DATA-case growth), but
    * READ cross-thread by the handler-side recovery
    * (Http2Stream.recoverConnectionWindow), hence volatile: a stale read is
@@ -326,7 +326,7 @@ public class Http2Connection {
   private final int autoTuneCap;
 
   private int replenishThresholdFor(int target) {
-    return Math.min(Math.max(target / 2, config.getHttp2MaxFrameSize()), target);
+    return Math.min(Math.max(target / 2, config.getHttp2MaxFrameBytes()), target);
   }
 
   /** DATA payload bytes received since the last window growth; reader-thread-confined */
@@ -364,20 +364,21 @@ public class Http2Connection {
     this.outputStream = output;
     this.handler = handler;
     this.logger = System.getLogger("com.beeico.httpserver.http2");
-    this.hpack = new HPackContext(config.getHttp2HeaderTableSize());
+    this.hpack = new HPackContext(config.getHttp2HeaderTableBytes());
     // the decoded-size limit tracks the advertised SETTINGS_MAX_HEADER_LIST_SIZE
-    this.headerFieldScratch = new com.beeico.httpserver.http2.hpack.HeaderFieldList(config.getHttp2MaxHeaderListSize());
-    this.autoTuneCap = config.getHttp2AutoTuneMaxWindow();
+    this.headerFieldScratch = new com.beeico.httpserver.http2.hpack.HeaderFieldList(config.getHttp2MaxHeaderListBytes());
+    this.autoTuneCap = config.getHttp2AutoTuneMaxWindowBytes();
 
-    connectionWindowSize = config.getHttp2ConnectionWindowSize();
+    connectionWindowSize = config.getHttp2ConnectionWindowBytes();
     windowTarget = connectionWindowSize;
     replenishThreshold = replenishThresholdFor(windowTarget);
 
-    localSettings.set(new SettingParameter(SettingIdentifier.SETTINGS_MAX_FRAME_SIZE, config.getHttp2MaxFrameSize()));
-    localSettings.set(new SettingParameter(SettingIdentifier.SETTINGS_INITIAL_WINDOW_SIZE, config.getHttp2InitialWindowSize()));
-    localSettings.set(new SettingParameter(SettingIdentifier.SETTINGS_HEADER_TABLE_SIZE, config.getHttp2HeaderTableSize()));
+    localSettings.set(new SettingParameter(SettingIdentifier.SETTINGS_MAX_FRAME_SIZE, config.getHttp2MaxFrameBytes()));
     localSettings
-        .set(new SettingParameter(SettingIdentifier.SETTINGS_MAX_HEADER_LIST_SIZE, config.getHttp2MaxHeaderListSize()));
+        .set(new SettingParameter(SettingIdentifier.SETTINGS_INITIAL_WINDOW_SIZE, config.getHttp2InitialWindowBytes()));
+    localSettings.set(new SettingParameter(SettingIdentifier.SETTINGS_HEADER_TABLE_SIZE, config.getHttp2HeaderTableBytes()));
+    localSettings
+        .set(new SettingParameter(SettingIdentifier.SETTINGS_MAX_HEADER_LIST_SIZE, config.getHttp2MaxHeaderListBytes()));
     // this implementation never pushes. RFC 9113 6.9.2: ENABLE_PUSH is the
     // sender's permission for its PEER to push, so advertising 0 is what makes
     // a client-originated PUSH_PROMISE an unambiguous violation
@@ -386,7 +387,7 @@ public class Http2Connection {
     // enforce the stream limit from the start: previously it was only
     // assigned when the client's SETTINGS ack arrived, so a client that
     // never acked could open unlimited streams
-    maxConcurrentStreams = config.getHttp2MaxConcurrentStreams();
+    maxConcurrentStreams = config.getHttp2MaxConcurrentStreamCount();
     if (maxConcurrentStreams != -1) {
       localSettings.set(new SettingParameter(SettingIdentifier.SETTINGS_MAX_CONCURRENT_STREAMS, maxConcurrentStreams));
     }
@@ -399,7 +400,7 @@ public class Http2Connection {
 
   /**
    * age of the oldest stream still holding a request slot, 0 when none does.
-   * the cleaner needs this to enforce maxReqTime on h2: the CONNECTION's
+   * the cleaner needs this to enforce maxReqTimeMillis on h2: the CONNECTION's
    * activity clock moves with every frame, so a peer that keeps trickling
    * PING / WINDOW_UPDATE / small DATA would otherwise keep one stalled stream -
    * and the connection holding it - alive past the limit indefinitely
@@ -499,9 +500,9 @@ public class Http2Connection {
    */
   private void addHeaderFragment(byte[] block) throws Http2Exception {
     headerBlockBytes += block.length;
-    if (headerBlockBytes > config.getHttp2MaxHeaderBlockSize()) {
+    if (headerBlockBytes > config.getHttp2MaxHeaderBlockBytes()) {
       throw new Http2Exception(Http2ErrorCode.ENHANCE_YOUR_CALM,
-          "header block exceeds " + config.getHttp2MaxHeaderBlockSize() + " bytes");
+          "header block exceeds " + config.getHttp2MaxHeaderBlockBytes() + " bytes");
     }
     headerBlockFragments.add(block);
   }
@@ -554,7 +555,7 @@ public class Http2Connection {
       // the activity timestamp as of BEFORE this frame's bytes were
       // read: a PING ACK must not count as activity (see the PING case)
       long preFrameActivity = httpConnection.lastActivityTime();
-      BaseFrame frame = FrameParser.deserialize(inputStream, headerScratch, config.getHttp2MaxFrameSize());
+      BaseFrame frame = FrameParser.deserialize(inputStream, headerScratch, config.getHttp2MaxFrameBytes());
 
       int streamId = frame.getHeader().streamIdentifier();
       // reuse a boxed id from the reader-owned ring: every registry
@@ -636,7 +637,7 @@ public class Http2Connection {
             // connection activity, or an idle h2 connection that
             // faithfully ACKs pings never appears idle to the
             // cleaner - never shrunk, never idle-closed, never
-            // counted toward maxIdleConnections, while h1
+            // counted toward maxIdleConnectionCount, while h1
             // keep-alive connections ARE reaped. restore the
             // pre-read timestamp, mirroring what the ping task
             // does around its own write
@@ -710,7 +711,7 @@ public class Http2Connection {
           // window's worth since the last growth is window-cycling - double
           // the target so its bursts stop paying a WINDOW_UPDATE round trip
           // per window. idle or trickle senders never reach the trigger.
-          // bounded by http2AutoTuneMaxWindow (0 disables). frozen while
+          // bounded by http2AutoTuneMaxWindowBytes (0 disables). frozen while
           // the connection window is gated: arrival-driven growth would
           // let a slow handler's backlog feed its own doubling
           bytesSinceGrowth += frame.getHeader().length();

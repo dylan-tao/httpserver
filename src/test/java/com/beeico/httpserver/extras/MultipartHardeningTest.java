@@ -141,7 +141,7 @@ public class MultipartHardeningTest {
 
   /**
    * the total cap covers EVERY byte of the body, not just part data (audit
-   * E4): a boundary-less preamble larger than max_form_bytes must trip the
+   * E4): a boundary-less preamble larger than maxFormBytes must trip the
    * total cap. red before the fix: the preamble streamed uncounted, and only
    * the EOF at the end rejected the body (a different error) - leaving the
    * door open to unbounded streaming under the old data-only accounting

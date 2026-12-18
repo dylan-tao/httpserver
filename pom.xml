@@ -169,7 +169,7 @@
                              above every other test's request body (largest
                              is the 256KB h2 upload) so only the cap tests
                              hit it -->
-                        <com.beeico.httpserver.maxRequestBodySize>1048576</com.beeico.httpserver.maxRequestBodySize>
+                        <com.beeico.httpserver.maxRequestBodyBytes>1048576</com.beeico.httpserver.maxRequestBodyBytes>
                     </systemPropertyVariables>
                 </configuration>
             </plugin>

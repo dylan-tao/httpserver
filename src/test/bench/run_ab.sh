@@ -28,7 +28,7 @@ export JAVA_HOME="${JAVA_HOME:-$(/usr/libexec/java_home -v 25 2>/dev/null)}"
 J="$JAVA_HOME/bin/java"; [ -x "$J" ] || J=java
 PID=""
 
-DEFAULT_JVM_ARGS="-Dcom.beeico.httpserver.http2OverNonSSL=true -Dcom.beeico.httpserver.maxRequestBodySize=1048576"
+DEFAULT_JVM_ARGS="-Dcom.beeico.httpserver.http2OverNonSSL=true -Dcom.beeico.httpserver.maxRequestBodyBytes=1048576"
 SERVER_A="${A_SERVER_CLASS:-com.beeico.httpserver.bench.BenchServer}"
 SERVER_B="${B_SERVER_CLASS:-com.beeico.httpserver.bench.BenchServer}"
 MARKER_A="${A_MARKER:-com/beeico/httpserver/ServerImpl.class}"

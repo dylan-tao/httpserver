@@ -23,6 +23,50 @@
 > 以下 1.x → 2.0 正文是历史存档，只描述 2.0 当时相对 1.x 的变化；
 > 其中“JDK-compatible API unchanged”等表述对 5.0 已不适用：5.0 已移除该兼容层。
 
+## 5.0 属性改名对照（无别名，旧键静默失效）
+
+5.0 起所有 `com.beeico.httpserver.*` 键统一为 lowerCamelCase + 强制单位后缀，
+`ServerConfig` 的字段、静态访问器与实例 getter 同步改名。旧键不再被读取，
+落到默认值，**不会报错**，因此部署方的 `-D` 参数与 `Properties` 覆盖必须逐条改名。
+
+| 旧键 | 新键 | 说明 |
+| --- | --- | --- |
+| `idleInterval` | `idleIntervalSeconds` | 值仍是秒 |
+| `clockTick` | `cleanerIntervalMillis` | 清理器周期，值仍是毫秒 |
+| `idleReclaimQuiet` | `idleReclaimQuietSeconds` | 值仍是秒 |
+| `idleReclaimGcPause` | `idleReclaimGcPauseMillis` | 值仍是毫秒 |
+| `maxConnections` | `maxConnectionCount` | |
+| `maxIdleConnections` | `maxIdleConnectionCount` | |
+| `maxReqHeaders` | `maxReqHeaderCount` | |
+| `maxReqHeaderSize` | `maxReqHeaderBlockBytes` | |
+| `maxRequestBodySize` | `maxRequestBodyBytes` | |
+| `maxReqTime` | `maxReqTimeSeconds` | 值仍是秒 |
+| `drainAmount` | `drainBytes` | |
+| `bufferSize` | `bufferBytes` | |
+| `maxReqLineSize` | `maxReqLineBytes` | |
+| `maxWebSocketFrameSize` | `maxWebSocketFrameBytes` | |
+| `maxWebSocketMessageSize` | `maxWebSocketMessageBytes` | |
+| `sslHandshakeTimeout` | `sslHandshakeTimeoutSeconds` | 值仍是秒 |
+| `nodelay` | `noDelay` | |
+| `http2Nodelay` | `http2NoDelay` | |
+| `http2MaxFrameSize` | `http2MaxFrameBytes` | |
+| `http2InitialWindowSize` | `http2InitialWindowBytes` | |
+| `http2ConnectionWindowSize` | `http2ConnectionWindowBytes` | |
+| `http2MaxConcurrentStreams` | `http2MaxConcurrentStreamCount` | |
+| `http2AutoTuneMaxWindow` | `http2AutoTuneMaxWindowBytes` | |
+| `http2MaxHeaderBlockSize` | `http2MaxHeaderBlockBytes` | |
+| `http2HeaderTableSize` | `http2HeaderTableBytes` | |
+| `http2MaxHeaderListSize` | `http2MaxHeaderListBytes` | |
+| `max_form_params` | `maxFormParamCount` | |
+| `max_form_bytes` | `maxFormBytes` | |
+| `max_multipart_field_bytes` | `maxMultipartFieldBytes` | |
+| `websocketAllowedOrigins` | `webSocketAllowedOrigins` | |
+| `websocketAllowMissingOrigin` | `webSocketAllowMissingOrigin` | |
+
+未改名：`virtualThreads`、`http2PlatformReader`、`http2OverSSL`、`http2OverNonSSL`、
+`http2DisableFlushDelay`、`http2DisablePreRenderedInline`、`poolRequestHeaders`、
+`http2PingIntervalMillis`、`maxBufferedWebSocketBytes`、`idleReclaimGcMinReturnMb`。
+
 在 2.0 发布时，这是一次破坏性发布：JDK-compatible `com.sun.net.httpserver`
 API surface 当时保持不变，project-specific classes 被重命名，死 API 被删除，
 若干默认行为发生变化。这些说明仅适用于当时的 2.0。
@@ -139,21 +183,21 @@ module users:
 - **An `Authenticator` may return `null`.** `AuthFilter` now continues the
   chain (and eventually 401/403 per its policy); 1.x left such an exchange
   with zero bytes on a connection still marked reusable.
-- **`maxReqTime` also bounds an h2 stream.** The limit used to be measured
+- **`maxReqTimeSeconds` also bounds an h2 stream.** The limit used to be measured
   against the CONNECTION activity clock, which every frame refreshes: a peer
   that kept the connection busy while one stream stayed parked in a handler
   held that stream and its worker alive past the limit. Stream age is now
   checked too, so an overdue stream is reclaimed (and its connection closed)
   regardless of frame traffic.
 - **`ProxyHandler` bounds the upstream header block.** 256KB total and at most
-  `maxReqHeaders` fields: previously only a single header LINE was capped, so a
+  `maxReqHeaderCount` fields: previously only a single header LINE was capped, so a
   hostile or broken origin could stream an endless sequence of legal-sized
   lines and the proxy would allocate all of them before the body started.
 - **A stalled sendfile transfer ends.** `transferTo` returning 0 to a client
   that stopped reading used to park the loop indefinitely; it is now bounded by
   the idle interval, and transferred progress refreshes the connection activity
   clock that the bypass used to leave stale.
-- **Request body cap is opt-in.** `com.beeico.httpserver.maxRequestBodySize`
+- **Request body cap is opt-in.** `com.beeico.httpserver.maxRequestBodyBytes`
   (default unlimited). When set: a declared over-cap Content-Length gets
   413 (h1 and h2); an over-cap chunked/h2-DATA body kills the exchange
   (h1) or RSTs the stream with ENHANCE_YOUR_CALM (h2).
@@ -168,24 +212,24 @@ module users:
 - **h2 keepalive ping default 5s** (was 1s). Dead idle h2 connections are
   now detected within ~10s instead of ~2s; restore the old cadence with
   `-Dcom.beeico.httpserver.http2PingIntervalMillis=1000`.
-- **Quiet websocket/CONNECT tunnels count toward `maxIdleConnections`**
-  (default 200, quiet for idleInterval/2 = 15s). Deployments holding
+- **Quiet websocket/CONNECT tunnels count toward `maxIdleConnectionCount`**
+  (default 200, quiet for idleIntervalSeconds/2 = 15s). Deployments holding
   more than 200 silent tunnels will see the oldest closed; active
   tunnels (any traffic within the window) are never capped, and quiet
   websockets are still never idle-closed (only the count cap applies).
 
 ## Configuration notes
 
-- The 2.0 connection-limit property was **`jdk.httpserver.maxConnections`**;
-  5.0 uses `com.beeico.httpserver.maxConnections`.
-- `com.beeico.httpserver.clockTick` default is **10000ms** (10s), not
+- The 2.0 connection-limit property was **`jdk.httpserver.maxConnectionCount`**;
+  5.0 uses `com.beeico.httpserver.maxConnectionCount`.
+- `com.beeico.httpserver.cleanerIntervalMillis` default is **10000ms** (10s), not
   100ms.
-- New in 2.0: `maxReqHeaderSize`, `maxRequestBodySize`,
-  `http2PingIntervalMillis`, `http2Nodelay`, `http2MaxHeaderBlockSize`,
-  `maxWebSocketFrameSize`, `maxWebSocketMessageSize`,
-  `maxBufferedWebSocketBytes`, `sslHandshakeTimeout`. See README.md for
+- New in 2.0: `maxReqHeaderBlockBytes`, `maxRequestBodyBytes`,
+  `http2PingIntervalMillis`, `http2NoDelay`, `http2MaxHeaderBlockBytes`,
+  `maxWebSocketFrameBytes`, `maxWebSocketMessageBytes`,
+  `maxBufferedWebSocketBytes`, `sslHandshakeTimeoutSeconds`. See README.md for
   the complete table.
-- New in 5.0: `websocketAllowedOrigins` and `websocketAllowMissingOrigin`, the
+- New in 5.0: `webSocketAllowedOrigins` and `webSocketAllowMissingOrigin`, the
   opt-in websocket Origin policy. With no list configured - the default -
   behaviour is unchanged and every origin still upgrades.
 
@@ -203,9 +247,9 @@ No renames, no removals: the 2.x API surface is unchanged. Read the
 - Header parsing is stricter (no-colon header lines are now 400,
   obs-fold joins with a single space, HTTP versions other than 1.0/1.1
   are 505, `//`-prefixed URIs are 400, leading blank lines capped at 4).
-- `maxReqHeaderSize` (8KB default, aligned with Tomcat/Jetty/Netty)
+- `maxReqHeaderBlockBytes` (8KB default, aligned with Tomcat/Jetty/Netty)
   returns 431; an over-long request line returns 414; opt-in
-  `maxRequestBodySize` returns 413 / kills the connection per protocol.
+  `maxRequestBodyBytes` returns 413 / kills the connection per protocol.
 - h2 stream credit is released at the parse site (container upload
   throughput 3x; host behavior unchanged).
 - `HttpServer.stop(delay)` takes SECONDS (JDK-compatible) — code that

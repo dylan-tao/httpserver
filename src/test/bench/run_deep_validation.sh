@@ -47,7 +47,7 @@ fi
 start_server() {
   local log="$OUT/$LABEL.server.log"
   nohup "$J" -Dcom.beeico.httpserver.http2OverNonSSL=true \
-    -Dcom.beeico.httpserver.maxRequestBodySize=1048576 \
+    -Dcom.beeico.httpserver.maxRequestBodyBytes=1048576 \
     -cp "$CP" com.beeico.httpserver.bench.BenchServer "$PORT" > "$log" 2>&1 &
   SERVER_PID=$!
   for _ in $(seq 1 60); do

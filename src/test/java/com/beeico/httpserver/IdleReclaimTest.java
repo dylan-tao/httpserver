@@ -91,15 +91,15 @@ public class IdleReclaimTest {
 
   private static ServerConfig config(String quietSecs) {
     Properties props = new Properties();
-    props.setProperty("idleReclaimQuiet", quietSecs);
+    props.setProperty("idleReclaimQuietSeconds", quietSecs);
     return ServerConfig.from(props);
   }
 
   /** a deep-idle pass that is allowed to spend a pause buying committed heap back */
   private static ServerConfig budgeted(String quietSecs, String pauseMillis) {
     Properties props = new Properties();
-    props.setProperty("idleReclaimQuiet", quietSecs);
-    props.setProperty("idleReclaimGcPause", pauseMillis);
+    props.setProperty("idleReclaimQuietSeconds", quietSecs);
+    props.setProperty("idleReclaimGcPauseMillis", pauseMillis);
     return ServerConfig.from(props);
   }
 
@@ -109,8 +109,8 @@ public class IdleReclaimTest {
    */
   private static ServerConfig floorless(String quietSecs, String pauseMillis) {
     Properties props = new Properties();
-    props.setProperty("idleReclaimQuiet", quietSecs);
-    props.setProperty("idleReclaimGcPause", pauseMillis);
+    props.setProperty("idleReclaimQuietSeconds", quietSecs);
+    props.setProperty("idleReclaimGcPauseMillis", pauseMillis);
     props.setProperty("idleReclaimGcMinReturnMb", "0");
     return ServerConfig.from(props);
   }
@@ -329,9 +329,9 @@ public class IdleReclaimTest {
   @Test
   public void parkedKeepAliveTrafficDoesNotQueueThePass() throws Exception {
     Properties props = new Properties();
-    props.setProperty("idleReclaimQuiet", "300"); // out of reach on purpose: only the arm is observable here
-    props.setProperty("clockTick", "200");
-    props.setProperty("idleInterval", "4"); // the cleaner reads quiescence against a quarter of this
+    props.setProperty("idleReclaimQuietSeconds", "300"); // out of reach on purpose: only the arm is observable here
+    props.setProperty("cleanerIntervalMillis", "200");
+    props.setProperty("idleIntervalSeconds", "4"); // the cleaner reads quiescence against a quarter of this
     Pool pool = new Pool();
     Probe probe = new Probe();
     var server = ServerBuilder.http().port(0).config(ServerConfig.from(props)).listener(probe).context("/", pool).build();

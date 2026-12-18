@@ -380,7 +380,7 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
 
   private static HeaderMap readResponseHeaders(BufferedInputStream in) throws IOException {
     HeaderMap headers = new HeaderMap();
-    int maxFields = com.beeico.httpserver.api.ServerConfig.maxReqHeaders();
+    int maxFields = com.beeico.httpserver.api.ServerConfig.maxReqHeaderCount();
     int blockBytes = 0;
     while (true) {
       String line = readAsciiLine(in);

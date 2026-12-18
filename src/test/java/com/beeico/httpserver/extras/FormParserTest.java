@@ -76,7 +76,7 @@ public class FormParserTest {
   }
 
   /**
-   * the max_form_bytes cap (10MB default): a body over the cap throws -
+   * the maxFormBytes cap (10MB default): a body over the cap throws -
    * the cap had zero test coverage. the cap is read at class-init, so
    * this exercises the real default (a 10MB+1 body), not a runtime
    * property override

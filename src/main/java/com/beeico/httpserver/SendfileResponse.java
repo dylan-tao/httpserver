@@ -80,7 +80,7 @@ final class SendfileResponse extends OutputStream {
         long stalledSince = 0;
         // a client that stops reading leaves transferTo returning 0 forever:
         // the park loop is bounded so the connection cannot be pinned past the
-        // idle budget (maxReqTime cannot help here - the sendfile bypass kept
+        // idle budget (maxReqTimeMillis cannot help here - the sendfile bypass kept
         // the activity clock stale, which is also stamped below)
         long stallLimit = Math.max(1000, t.config().getIdleIntervalMillis());
         while (pos < length) {

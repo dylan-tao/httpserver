@@ -238,7 +238,7 @@ public class RequestHeadersTest {
 
   @Test
   public void TestHeaderLineTooLong() throws IOException {
-    // the per-builder limit: a value pushing past maxReqLineSize throws
+    // the per-builder limit: a value pushing past maxReqLineBytes throws
     byte[] longValue = new byte[70 * 1024];
     java.util.Arrays.fill(longValue, (byte) 'v');
     String request = "GET blah\r\nKEY:" + new String(longValue) + "\r\n\r\n";

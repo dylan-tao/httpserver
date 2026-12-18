@@ -195,7 +195,7 @@ class Http2ConnectionHandler implements Runnable, Http2Connection.StreamHandler 
     // opt-in request body cap: reject a declared Content-Length up
     // front (bodies without a declared length are bounded
     // incrementally in the stream's DATA path)
-    long bodySizeLimit = server.config().getMaxRequestBodySize();
+    long bodySizeLimit = server.config().getMaxRequestBodyBytes();
     if (bodySizeLimit > 0) {
       // normalized-form literal: a lowercase key would fold (allocate)
       // on every capped-request lookup, unlike the other lookups here

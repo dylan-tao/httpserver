@@ -279,7 +279,7 @@ class Http1ConnectionHandler implements Runnable {
       // requestsInProgress (the cleaner's h2 branch). leaving
       // inRequest=true forever would make idle h2c connections
       // immortal - never idle-closed, never shrunk, never counted
-      // toward maxIdleConnections (the round-2 bug, re-introduced
+      // toward maxIdleConnectionCount (the round-2 bug, re-introduced
       // by the upgrade-window fix and caught in review)
       connection.endRequest();
       exchange.run();
@@ -382,7 +382,7 @@ class Http1ConnectionHandler implements Runnable {
     if (clen > NoSyncBufferedInputStream.GROW_BODY_THRESHOLD && rawin instanceof NoSyncBufferedInputStream nis) {
       nis.growBuffer();
     }
-    long bodySizeLimit = server.config().getMaxRequestBodySize();
+    long bodySizeLimit = server.config().getMaxRequestBodyBytes();
     if (bodySizeLimit > 0 && clen > bodySizeLimit) {
       // declared Content-Length over the opt-in body cap. chunked
       // bodies without a declared length are bounded incrementally

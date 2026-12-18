@@ -98,7 +98,7 @@ public class ServerListenerRejectionTest {
   public void testConnectionLevel503Events() throws Exception {
     Recorder recorder = new Recorder();
     var props = new Properties();
-    props.setProperty("maxConnections", "1");
+    props.setProperty("maxConnectionCount", "1");
     var server = ServerBuilder.http().config(com.beeico.httpserver.api.ServerConfig.from(props)).port(0).listener(recorder)
         .context("/echo", exchange -> {
           exchange.sendResponseHeaders(200, 2);

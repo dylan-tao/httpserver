@@ -41,10 +41,10 @@ class ConnectionCleanerTask extends TimerTask {
 
   /**
    * age of the OLDEST in-progress h2 stream, 0 when the connection has none.
-   * the h1 maxReqTime check reads the connection's activity clock, and for h1
+   * the h1 maxReqTimeMillis check reads the connection's activity clock, and for h1
    * that is the request; an h2 connection refreshes that clock with every frame,
    * so a peer that trickles PING / WINDOW_UPDATE / small DATA keeps one stalled
-   * stream alive past maxReqTime forever. the stream's own age is the only
+   * stream alive past maxReqTimeMillis forever. the stream's own age is the only
    * clock a multiplexed request can be judged against
    */
   private static long oldestStreamAge(HttpConnection c, long now) {
@@ -62,9 +62,9 @@ class ConnectionCleanerTask extends TimerTask {
     // which are plain wall-clock writes (see HttpConnection) - both
     // sides of the comparison must use the same source
     long now = System.currentTimeMillis();
-    int maxIdleConnections = server.config().getMaxIdleConnections();
-    long idleInterval = server.config().getIdleIntervalMillis();
-    long maxReqTime = server.config().getMaxReqTimeMillis();
+    int maxIdleConnectionCount = server.config().getMaxIdleConnectionCount();
+    long idleIntervalMillis = server.config().getIdleIntervalMillis();
+    long maxReqTimeMillis = server.config().getMaxReqTimeMillis();
     idleKeep.clear();
     idleOverflow.clear();
     boolean anyBusy = false;
@@ -84,24 +84,24 @@ class ConnectionCleanerTask extends TimerTask {
       // most sampled instants, so the pass was being queued on every cleaner
       // tick of a fully loaded server. a connection that moved bytes inside
       // the recent-activity window is traffic even between requests
-      anyBusy |= !c.streamsHandedOff && (busy || now - c.lastActivityTime() < idleInterval / 4);
-      if (c.drainingAt != 0 && now - c.drainingAt >= idleInterval / 2) {
+      anyBusy |= !c.streamsHandedOff && (busy || now - c.lastActivityTime() < idleIntervalMillis / 4);
+      if (c.drainingAt != 0 && now - c.drainingAt >= idleIntervalMillis / 2) {
         server.closeConnection(c, false);
         continue;
       }
-      if (now - c.lastActivityTime >= idleInterval && !busy) {
+      if (now - c.lastActivityTime >= idleIntervalMillis && !busy) {
         server.logger().log(java.lang.System.Logger.Level.DEBUG, "closing idle connection");
         server.closeConnection(c, false);
-      } else if (maxReqTime != -1 && busy && !c.streamsHandedOff
-          && (now - c.lastActivityTime >= maxReqTime || oldestStreamAge(c, now) >= maxReqTime)) {
+      } else if (maxReqTimeMillis != -1 && busy && !c.streamsHandedOff
+          && (now - c.lastActivityTime >= maxReqTimeMillis || oldestStreamAge(c, now) >= maxReqTimeMillis)) {
             // streamsHandedOff (websocket/CONNECT tunnels) is NOT a
             // "request": a quiet websocket session is legal (app-level
             // keepalive), but inRequest=true made it look stalled and
-            // the cleaner killed it at maxReqTime
+            // the cleaner killed it at maxReqTimeMillis
             server.logger().log(java.lang.System.Logger.Level.WARNING, "closing connection due to request processing time");
             server.closeConnection(c, false);
           } else {
-            if (!busy && now - c.lastActivityTime >= idleInterval / 4) {
+            if (!busy && now - c.lastActivityTime >= idleIntervalMillis / 4) {
               // idle but not yet closeable. h2 releases every buffer directly
               // under its own lock. h1 output staging shrinks at the
               // request boundary instead: a parked h1 connection is blocked
@@ -115,7 +115,8 @@ class ConnectionCleanerTask extends TimerTask {
                 c.shrinkBuffers();
               }
             }
-            if (maxIdleConnections > 0 && (!busy || c.streamsHandedOff) && now - c.lastActivityTime() >= idleInterval / 2) {
+            if (maxIdleConnectionCount > 0 && (!busy || c.streamsHandedOff)
+                && now - c.lastActivityTime() >= idleIntervalMillis / 2) {
               // candidate for the idle-count cap. recency of
               // lastActivityTime is the additional signal that an h2
               // connection is still serving: without it the cap would
@@ -131,14 +132,14 @@ class ConnectionCleanerTask extends TimerTask {
               // whole lifetime - yet they are deliberately exempt from
               // the idle-close above (a quiet websocket session is
               // legal). the idle CAP is different: without counting
-              // quiet tunnels, maxIdleConnections was unbounded for
+              // quiet tunnels, maxIdleConnectionCount was unbounded for
               // websockets (N quiet sessions = N retained buffers and
               // stacks, forever). their activity clock still runs (WS
               // reads/writes flow through the activity-tracking stream
               // chain), so a tunnel counts toward the cap only after
               // IDLE_INTERVAL/2 with no traffic in either direction -
               // an actively-pushing or chattering websocket never counts
-              offerIdle(c, maxIdleConnections);
+              offerIdle(c, maxIdleConnectionCount);
             }
           }
     }
@@ -163,8 +164,8 @@ class ConnectionCleanerTask extends TimerTask {
     }
   }
 
-  private void offerIdle(HttpConnection candidate, int maxIdleConnections) {
-    offerIdle(idleKeep, idleOverflow, candidate, maxIdleConnections);
+  private void offerIdle(HttpConnection candidate, int maxIdleConnectionCount) {
+    offerIdle(idleKeep, idleOverflow, candidate, maxIdleConnectionCount);
   }
 
   /**
@@ -173,9 +174,9 @@ class ConnectionCleanerTask extends TimerTask {
    * heap entry, and every comparison uses heap snapshots
    */
   static void offerIdle(PriorityQueue<IdleCandidate> idleKeep, List<HttpConnection> idleOverflow, HttpConnection candidate,
-      int maxIdleConnections) {
+      int maxIdleConnectionCount) {
     IdleCandidate entry = new IdleCandidate(candidate, candidate.lastActivityTime);
-    if (idleKeep.size() < maxIdleConnections) {
+    if (idleKeep.size() < maxIdleConnectionCount) {
       idleKeep.add(entry);
       return;
     }

@@ -93,7 +93,7 @@ public abstract class WebSocket {
   }
 
   private static int maxFragments(com.beeico.httpserver.api.ServerConfig config) {
-    long derived = (long) Math.ceil(config.getMaxWebSocketMessageSize() / (double) MIN_FRAGMENT_BYTES);
+    long derived = (long) Math.ceil(config.getMaxWebSocketMessageBytes() / (double) MIN_FRAGMENT_BYTES);
     return (int) Math.max(1024, Math.min(derived, ABS_MAX_FRAGMENTS));
   }
 
@@ -489,7 +489,7 @@ public abstract class WebSocket {
 
   /** reject a fragmented message whose total size exceeds the configured maximum */
   private void checkMessageSize(WebSocketFrame frame) throws WebSocketException {
-    long max = config.getMaxWebSocketMessageSize();
+    long max = config.getMaxWebSocketMessageBytes();
     if (continuousBytes + frame.getBinaryPayload().length > max) {
       throw new WebSocketException(CloseCode.MessageTooBig, "aggregated message exceeds " + max + " bytes");
     }

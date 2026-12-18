@@ -130,7 +130,7 @@ class ServerImpl {
   private final CountDownLatch terminated = new CountDownLatch(1);
 
   // lifecycle intervals snapshotted from the process-wide config
-  private final long idleTimerTaskSchedule;
+  private final long cleanerIntervalMillis;
 
   private final long h2PingIntervalMillis;
 
@@ -255,7 +255,7 @@ class ServerImpl {
     this.options = Objects.requireNonNull(options, "null options");
     this.config = Objects.requireNonNull(config, "null config");
     this.listener = listener;
-    this.idleTimerTaskSchedule = config.getIdleTimerScheduleMillis();
+    this.cleanerIntervalMillis = config.getCleanerIntervalMillis();
     this.h2PingIntervalMillis = config.getHttp2PingIntervalMillis();
     this.idleReclaimQuietMillis = config.getIdleReclaimQuietMillis();
     this.lastActivityAt = System.currentTimeMillis();
@@ -701,7 +701,7 @@ class ServerImpl {
    * write takes the connection lock, which a stalled h2 download can
    * hold in a blocking socket write for the TCP retransmission timeout;
    * sharing the single-threaded cleaner timer let that freeze
-   * idle-close, maxReqTime and maxIdleConnections enforcement
+   * idle-close, maxReqTimeMillis and maxIdleConnectionCount enforcement
    * server-wide.
    * both this and the removal path synchronize fully on pingTaskLock and
    * mutate the registry BEFORE taking the lock: whichever side wins the
@@ -922,7 +922,7 @@ class ServerImpl {
           cleanerTimer = new Timer("connection-cleaner", true);
         }
         cleanerTask = new ConnectionCleanerTask(this);
-        cleanerTimer.schedule(cleanerTask, idleTimerTaskSchedule, idleTimerTaskSchedule);
+        cleanerTimer.schedule(cleanerTask, cleanerIntervalMillis, cleanerIntervalMillis);
       }
     }
   }

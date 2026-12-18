@@ -79,7 +79,7 @@ abstract class LeftOverInputStream extends FilterInputStream {
       }
       closed = true;
       if (!eof) {
-        eof = drain(server.config().getDrainAmount());
+        eof = drain(server.config().getDrainBytes());
       }
     }
   }
@@ -129,7 +129,7 @@ abstract class LeftOverInputStream extends FilterInputStream {
       if (c == -1) {
         return c;
       }
-      long cap = server.config().getMaxRequestBodySize();
+      long cap = server.config().getMaxRequestBodyBytes();
       if (cap > 0 && ++totalRead > cap) {
         throw new IOException("request body exceeds the configured maximum of " + cap + " bytes");
       }
@@ -139,7 +139,7 @@ abstract class LeftOverInputStream extends FilterInputStream {
 
   /**
    * total body bytes delivered through this stream: enforces the opt-in
-   * maxRequestBodySize cap incrementally for chunked bodies (a declared
+   * maxRequestBodyBytes cap incrementally for chunked bodies (a declared
    * Content-Length is rejected up front in the request parser)
    */
   private long totalRead;
@@ -152,7 +152,7 @@ abstract class LeftOverInputStream extends FilterInputStream {
       }
       int n = readImpl(b, off, len);
       if (n > 0) {
-        long cap = server.config().getMaxRequestBodySize();
+        long cap = server.config().getMaxRequestBodyBytes();
         if (cap > 0 && (totalRead += n) > cap) {
           throw new IOException("request body exceeds the configured maximum of " + cap + " bytes");
         }
@@ -184,7 +184,7 @@ abstract class LeftOverInputStream extends FilterInputStream {
         // the same incremental body cap the read paths enforce:
         // skip() used to bypass it, so a handler discarding the body
         // via skip() consumed an unbounded chunked stream
-        long cap = server.config().getMaxRequestBodySize();
+        long cap = server.config().getMaxRequestBodyBytes();
         if (cap > 0 && (totalRead += len) > cap) {
           throw new IOException("request body exceeds the configured maximum of " + cap + " bytes");
         }
@@ -205,7 +205,7 @@ abstract class LeftOverInputStream extends FilterInputStream {
   private byte[] drainBuffer() {
     byte[] buffer = drainBuffer;
     if (buffer == null) {
-      buffer = new byte[Math.max(2048, server.config().getBufferSize())];
+      buffer = new byte[Math.max(2048, server.config().getBufferBytes())];
       drainBuffer = buffer;
     }
     return buffer;

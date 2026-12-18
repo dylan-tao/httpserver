@@ -15,7 +15,7 @@ import com.beeico.httpserver.api.HttpServer;
  * M1 memory-bound regression: with parse-site (arrival-side) stream credit
  * the client's flow-control window never runs out, so a handler slower than
  * the wire could accumulate an unbounded arrived-but-unconsumed DataIn
- * queue - the only OOM vector in the default deployment (maxRequestBodySize
+ * queue - the only OOM vector in the default deployment (maxRequestBodyBytes
  * defaults to unlimited). the watermark gate withholds replenishment while
  * the backlog is above 2x the window target; the consumption-side recovery
  * re-opens the window once the handler drains.
@@ -49,7 +49,7 @@ public class SlowHandlerWindowGateTest {
    * the flood budget for the gate tests. the watermark gate only becomes
    * observable after roughly 2x the auto-tune target PLUS the granted
    * credit (~1.5MB with the 512K auto-tune cap), but the suite's surefire
-   * config sets maxRequestBodySize=1MB (for RequestBodyCapTest) - a capped
+   * config sets maxRequestBodyBytes=1MB (for RequestBodyCapTest) - a capped
    * stream is reset with ENHANCE_YOUR_CALM before the gate can trip, and
    * the probe cannot tell "credit withheld" from "stream reset". so the
    * gate observation needs BOTH a flood larger than the gate bound AND no
@@ -60,7 +60,7 @@ public class SlowHandlerWindowGateTest {
    * comes from the standalone runs - same contract as the skip pattern
    * every other h2-over-non-SSL test uses)
    */
-  private static final long BODY_CAP = Long.getLong("com.beeico.httpserver.maxRequestBodySize", -1);
+  private static final long BODY_CAP = Long.getLong("com.beeico.httpserver.maxRequestBodyBytes", -1);
 
   /** the gate is only observable when no request-body cap interferes */
   private static boolean gateObservable() {
@@ -121,7 +121,7 @@ public class SlowHandlerWindowGateTest {
   public void testSlowHandlerBacklogIsBounded() throws Exception {
     if (!gateObservable()) {
       throw new org.testng.SkipException(
-          "suite JVM runs with maxRequestBodySize=1MB: the cap resets the stream before the gate bound (~1.5MB) - run standalone for the gate coverage");
+          "suite JVM runs with maxRequestBodyBytes=1MB: the cap resets the stream before the gate bound (~1.5MB) - run standalone for the gate coverage");
     }
     CountDownLatch release = new CountDownLatch(1);
     server.createContext("/slow", ex -> {
@@ -189,7 +189,7 @@ public class SlowHandlerWindowGateTest {
   public void testGatedStreamRecoversAndCompletes() throws Exception {
     if (!gateObservable()) {
       throw new org.testng.SkipException(
-          "suite JVM runs with maxRequestBodySize=1MB: the cap resets the stream before the gate bound (~1.5MB) - run standalone for the gate coverage");
+          "suite JVM runs with maxRequestBodyBytes=1MB: the cap resets the stream before the gate bound (~1.5MB) - run standalone for the gate coverage");
     }
     CountDownLatch release = new CountDownLatch(1);
     server.createContext("/slowdrain", ex -> {
