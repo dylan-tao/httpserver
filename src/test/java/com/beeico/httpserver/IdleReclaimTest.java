@@ -198,6 +198,59 @@ public class IdleReclaimTest {
   }
 
   /**
+   * the arm has to key on traffic rather than on "nothing is being handled at this exact
+   * instant": a parked keep-alive connection serving short responses has an empty in-flight
+   * set at most sampled ticks, which queued the pass over and over on a loaded server - a
+   * scheduled task and a wake-up per tick, for a server that is anything but idle
+   */
+  @Test
+  public void parkedKeepAliveTrafficDoesNotQueueThePass() throws Exception {
+    Properties props = new Properties();
+    props.setProperty("idleReclaimQuiet", "300"); // out of reach on purpose: only the arm is observable here
+    props.setProperty("clockTick", "200");
+    props.setProperty("idleInterval", "4"); // the cleaner reads quiescence against a quarter of this
+    Pool pool = new Pool();
+    Probe probe = new Probe();
+    var server = ServerBuilder.http().port(0).config(ServerConfig.from(props)).listener(probe).context("/", pool).build();
+    server.start();
+    int port = ((InetSocketAddress) server.address()).getPort();
+    try (Socket client = new Socket("127.0.0.1", port)) {
+      client.setSoTimeout(10_000);
+      InputStream in = client.getInputStream();
+      byte[] request = "GET / HTTP/1.1\r\nHost: a.b\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1);
+      long burstUntil = System.currentTimeMillis() + 1500;
+      while (System.currentTimeMillis() < burstUntil) {
+        client.getOutputStream().write(request);
+        client.getOutputStream().flush();
+        readKeepAliveResponse(in);
+        Assert.assertEquals(probe.queued.get(), 0, "the pass was queued while requests were landing on the parked connection");
+      }
+      // the same server, with real silence: once no byte has moved for the quiescence window,
+      // a tick must arm the pass
+      long quietDeadline = System.currentTimeMillis() + 4000;
+      while (System.currentTimeMillis() < quietDeadline && probe.queued.get() == 0) {
+        Thread.sleep(50);
+      }
+      Assert.assertEquals(probe.queued.get(), 1, "silence on a parked keep-alive connection queued nothing");
+      Assert.assertEquals(pool.sweeps.get(), 0, "a pass ran although its quiet window is 300s");
+    } finally {
+      server.stop();
+    }
+  }
+
+  /** the 2-byte "ok" body Pool sends arrives with its headers, so this stays keep-alive clean */
+  private static void readKeepAliveResponse(InputStream in) throws IOException {
+    int lineBreaks = 0;
+    while (lineBreaks < 4) {
+      int b = in.read();
+      Assert.assertTrue(b >= 0, "the server closed the keep-alive connection mid-burst");
+      lineBreaks = b == '\r' || b == '\n' ? lineBreaks + 1 : 0;
+    }
+    Assert.assertTrue(in.read() >= 0);
+    Assert.assertTrue(in.read() >= 0);
+  }
+
+  /**
    * the negative half, with its own positive control: traffic that keeps arriving
    * inside the window must never let the pass through, and the same server must
    * still run it once the traffic actually stops

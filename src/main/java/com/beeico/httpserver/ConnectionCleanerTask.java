@@ -78,7 +78,13 @@ class ConnectionCleanerTask extends TimerTask {
       // a handed-off tunnel (websocket/CONNECT) is busy by flag but not by
       // traffic, and the idle-cap logic already treats it as idle once quiet,
       // so it must not pin the server in a permanently non-idle state
-      anyBusy |= busy && !c.streamsHandedOff;
+      //
+      // "in flight right now" is not the same as "this server is busy": a
+      // keep-alive fleet serving short requests has an empty in-flight set at
+      // most sampled instants, so the pass was being queued on every cleaner
+      // tick of a fully loaded server. a connection that moved bytes inside
+      // the recent-activity window is traffic even between requests
+      anyBusy |= !c.streamsHandedOff && (busy || now - c.lastActivityTime() < idleInterval / 4);
       if (c.drainingAt != 0 && now - c.drainingAt >= idleInterval / 2) {
         server.closeConnection(c, false);
         continue;
