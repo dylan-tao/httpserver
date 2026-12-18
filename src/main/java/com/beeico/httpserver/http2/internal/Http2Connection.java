@@ -309,7 +309,7 @@ public class Http2Connection {
 
   /**
    * auto-tuned replenish target: starts at the configured window and doubles
-   * (bounded by {@link ServerConfig#http2.autoTuneMaxWindowSize()}) as the client
+   * (bounded by {@link ServerConfig#getHttp2AutoTuneMaxWindowSize()}) as the client
    * keeps sending. written only by the reader (the DATA-case growth), but
    * READ cross-thread by the handler-side recovery
    * (Http2Stream.recoverConnectionWindow), hence volatile: a stale read is

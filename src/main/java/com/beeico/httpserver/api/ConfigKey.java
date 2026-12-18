@@ -89,6 +89,18 @@ public final class ConfigKey {
       };
     }
 
+    /**
+     * the same unit as a value can be written in, which is not its prose name: {@code 0bytes} is
+     * something a reader is shown, {@code 0b} is something a reader can copy back
+     */
+    public String baseSymbol() {
+      return switch (this) {
+        case SIZE -> "b";
+        case TIMEOUT, INTERVAL, DURATION -> "ms";
+        default -> "";
+      };
+    }
+
   }
 
   /** whether the sentinels are legal, which is the one thing the leaf prefix cannot express */
@@ -258,18 +270,19 @@ public final class ConfigKey {
       entry("webSocket.maxBufferedSize", Role.LIMIT, Kind.SIZE).value("16mb").legacy("maxBufferedWebSocketBytes")
           .doc("bytes BufferedWebSocket holds per socket before it drops the connection").build();
 
-  /** the Origin allow-list, gated by the policy because a list means nothing while the policy ignores it */
-  public static final ConfigKey WEBSOCKET_ALLOWED_ORIGINS = entry("webSocket.allowedOrigins", Role.NONE, Kind.LIST)
-      .value("none").legacy("websocketAllowedOrigins", "webSocketAllowedOrigins").gate("webSocket.originPolicy", "ignore")
-      .doc("origins compared case-insensitively against the handshake Origin header").build();
-
   /** the Origin handshake policy, which replaced a boolean that only worked next to a non-empty list */
   public static final ConfigKey WEBSOCKET_ORIGIN_POLICY = entry("webSocket.originPolicy", Role.NONE, Kind.POLICY)
       .value("ignore").choices(ORIGIN_IGNORE, ORIGIN_REQUIRE_MATCH, ORIGIN_REQUIRE_MATCH_OR_MISSING)
       .legacy("websocketAllowMissingOrigin", "webSocketAllowMissingOrigin")
+      .note("the old websocketAllowMissingOrigin = true is requireMatchOrMissing, and false is requireMatch")
       .doc(
           "ignore upgrades every origin, requireMatch needs the allow-list, requireMatchOrMissing also admits an absent Origin")
       .build();
+
+  /** the Origin allow-list, gated by the policy because a list means nothing while the policy ignores it */
+  public static final ConfigKey WEBSOCKET_ALLOWED_ORIGINS = entry("webSocket.allowedOrigins", Role.NONE, Kind.LIST)
+      .value("none").legacy("websocketAllowedOrigins", "webSocketAllowedOrigins").gate("webSocket.originPolicy", "ignore")
+      .doc("origins compared case-insensitively against the handshake Origin header").build();
 
   // http2: the SETTINGS we advertise and the framing we accept
 
@@ -318,13 +331,15 @@ public final class ConfigKey {
       .range("0b", MAX_INT + "b").value("4kb").legacy("http2HeaderTableSize", "http2HeaderTableBytes")
       .doc("SETTINGS_HEADER_TABLE_SIZE advertised to peers; RFC 7541 4.1 charges 32 octets per entry").build();
 
-  /** window auto-tuning */
+  /** window auto-tuning, split out of the old byte valued key whose 0 meant off */
   public static final ConfigKey HTTP2_AUTO_TUNE_ENABLED = entry("http2.autoTuneEnabled", Role.NONE, Kind.SWITCH).value("true")
-      .legacy("http2AutoTuneMaxWindow").doc("grow receive windows with sustained traffic").build();
+      .doc("grow receive windows with sustained traffic").build();
 
-  /** auto-tuning ceiling */
+  /** auto-tuning ceiling, which is what the old key carried as a number of bytes */
   public static final ConfigKey HTTP2_AUTO_TUNE_MAX_WINDOW_SIZE = entry("http2.autoTuneMaxWindowSize", Role.AMOUNT, Kind.SIZE)
-      .range("1b", MAX_INT + "b").value("512kb").legacy("http2AutoTuneMaxWindowBytes").gate("http2.autoTuneEnabled", "false")
+      .range("1b", MAX_INT + "b").value("512kb").legacy("http2AutoTuneMaxWindow", "http2AutoTuneMaxWindowBytes")
+      .gate("http2.autoTuneEnabled", "false").note("the old key held bytes and 0 meant off: write the ceiling here, "
+          + "or http2.autoTuneEnabled = false to stop tuning")
       .doc("largest receive window auto-tuning may reach").build();
 
   /** keepalive probing */
@@ -347,12 +362,15 @@ public final class ConfigKey {
           .doc("run the h2 connection reader on a platform thread instead of a virtual one").build();
 
   /** response flush timing, positive spelling of what used to be a disable flag */
-  public static final ConfigKey HTTP2_FLUSH_DELAY_ENABLED = entry("http2.flushDelayEnabled", Role.NONE, Kind.SWITCH)
-      .value("true").legacy("http2DisableFlushDelay").doc("defer the flush so pipelined responses coalesce").build();
+  public static final ConfigKey HTTP2_FLUSH_DELAY_ENABLED =
+      entry("http2.flushDelayEnabled", Role.NONE, Kind.SWITCH).value("true").legacy("http2DisableFlushDelay")
+          .note("inverted: the old http2DisableFlushDelay = true is this key = false")
+          .doc("defer the flush so pipelined responses coalesce").build();
 
   /** inline pre-rendered bodies, positive spelling of what used to be a disable flag */
   public static final ConfigKey HTTP2_PRE_RENDERED_INLINE_ENABLED =
       entry("http2.preRenderedInlineEnabled", Role.NONE, Kind.SWITCH).value("true").legacy("http2DisablePreRenderedInline")
+          .note("inverted: the old http2DisablePreRenderedInline = true is this key = false")
           .doc("send a pre-rendered body inline with its headers instead of in a separate DATA frame").build();
 
   // idleReclaim: giving heap back when a server goes quiet
@@ -429,25 +447,29 @@ public final class ConfigKey {
   /** the value of that switch which makes this key dead */
   public final String gateOffValue;
 
+  /**
+   * what a reader has to know that the rename alone does not say: an inverted spelling, or an old
+   * value that stood for switching the key off. null for a straight rename
+   */
+  public final String note;
+
   private final List<String> allowed;
 
-  private ConfigKey(String path, Role role, Kind kind, String min, String max, String value, String[] legacy, String doc,
-      String gatePath, String gateOffValue, List<String> allowed) {
-    this.path = path;
-    this.kind = kind;
-    this.role = role;
-    this.min = min == null ? null : parseBase(min, kind);
-    this.max = max == null ? null : parseBase(max, kind);
-    this.defaultValue = value;
-    this.defaultBase = kind.quantity() || kind == Kind.COUNT ? parseBase(value, kind) : 0;
-    this.description = doc;
-    this.gatePath = gatePath;
-    this.gateOffValue = gateOffValue;
-    this.allowed = allowed == null ? List.of() : List.copyOf(allowed);
-    this.legacy = List.of(legacy);
-    if (kind == Kind.POLICY && this.allowed.isEmpty()) {
-      throw new IllegalStateException(path + " is a policy with no choices");
-    }
+  private ConfigKey(Builder row) {
+    this.path = row.path;
+    this.kind = row.kind;
+    this.role = row.role;
+    this.min = row.min == null ? null : parseBase(row.min, row.kind);
+    this.max = row.max == null ? null : parseBase(row.max, row.kind);
+    this.defaultValue = row.value;
+    this.defaultBase = row.kind.quantity() || row.kind == Kind.COUNT ? parseBase(row.value, row.kind) : 0;
+    this.description = row.doc;
+    this.gatePath = row.gatePath;
+    this.gateOffValue = row.gateOffValue;
+    this.note = row.note;
+    this.allowed = row.allowed == null ? List.of() : List.copyOf(row.allowed);
+    this.legacy = List.of(row.legacy);
+    checkRow();
     if (BY_PATH.put(fullName(path), this) != null) {
       throw new IllegalStateException("duplicate config key " + path);
     }
@@ -458,6 +480,78 @@ public final class ConfigKey {
       }
     }
     TABLE.add(this);
+  }
+
+  /**
+   * the row is checked against itself before it registers. every one of these used to be a mistake
+   * that only surfaced as a wrong message or a silently inert key at some reader's first startup; a
+   * broken row is a programming error, not a value somebody wrote, so - unlike a refused property
+   * value, which {@link #read} records and moves on from - it fails here
+   */
+  private void checkRow() {
+    if (kind == Kind.POLICY && allowed.isEmpty()) {
+      throw new IllegalStateException(path + " is a policy with no choices");
+    }
+    if (kind == Kind.POLICY && !allowed.contains(defaultValue)) {
+      throw new IllegalStateException(path + " defaults to " + defaultValue + ", which it does not accept");
+    }
+    if (kind == Kind.SWITCH && !isSwitchText(defaultValue)) {
+      throw new IllegalStateException(path + " is a switch and its default must read true or false, not " + defaultValue);
+    }
+    if (min != null && max != null && min > max) {
+      throw new IllegalStateException(path + " ranges from " + render(min, kind) + " down to " + render(max, kind));
+    }
+    if (kind.quantity() || kind == Kind.COUNT) {
+      String refusal = check(defaultBase);
+      if (refusal != null) {
+        throw new IllegalStateException(path + " defaults to " + defaultValue + ", which it refuses: " + refusal);
+      }
+    }
+    if (gatePath == null) {
+      return;
+    }
+    ConfigKey gate = BY_PATH.get(fullName(gatePath));
+    if (gate == null) {
+      throw new IllegalStateException(path + " gates on " + gatePath + ", which no earlier row declares");
+    }
+    if (gate.kind != Kind.SWITCH && gate.kind != Kind.POLICY) {
+      throw new IllegalStateException(path + " gates on " + gatePath + ", which is a " + gate.kind);
+    }
+    boolean offIsOneOfTheirs = gate.kind == Kind.SWITCH ? isSwitchText(gateOffValue) : gate.allowed.contains(gateOffValue);
+    if (gateOffValue == null || !offIsOneOfTheirs) {
+      throw new IllegalStateException(
+          path + " names " + gatePath + " as its gate but spells the off value " + gateOffValue + ", which that key is not");
+    }
+  }
+
+  private static boolean isSwitchText(String text) {
+    return "true".equalsIgnoreCase(text) || "false".equalsIgnoreCase(text);
+  }
+
+  /**
+   * the value this key resolves to under its own grammar, in the spelling a gate compares against.
+   * a gate reads the written text otherwise, which lets a value that was refused still decide a
+   * child's fate, and lets {@code TRUE} and {@code true } count as different answers
+   */
+  String resolved(Properties source) {
+    List<String> ignored = new ArrayList<>(1);
+    return switch (kind) {
+      case SWITCH -> String.valueOf(readBoolean(source, ignored));
+      case POLICY -> readPolicy(source, ignored);
+      default -> effective(source);
+    };
+  }
+
+  /** whether writing this key drew a refusal, so a gate that was itself refused does not blame its children */
+  boolean refused(Properties source) {
+    List<String> probe = new ArrayList<>(1);
+    switch (kind) {
+      case SWITCH -> readBoolean(source, probe);
+      case POLICY -> readPolicy(source, probe);
+      case LIST -> readList(source, probe);
+      default -> read(source, probe);
+    }
+    return !probe.isEmpty();
   }
 
   /** every key, in table order */
@@ -484,7 +578,7 @@ public final class ConfigKey {
     ConfigKey intended = legacyLookup(qualified);
     if (intended != null) {
       return qualified + " is no longer read\n  reason   renamed before 5.0, and no alias is kept\n  use      "
-          + intended.fullName() + " (default " + intended.defaultValue + ")\n  meaning  " + intended.description;
+          + intended.fullName() + '\n' + intended.usage(false);
     }
     ConfigKey closest = closest(qualified, all);
     return qualified + " matches no setting\n  reason   not a registered key; every key is listed by ServerConfig.describe()"
@@ -670,7 +764,7 @@ public final class ConfigKey {
     if (text.equalsIgnoreCase("false")) {
       return false;
     }
-    bad.add(block(raw, "a switch is true or false; nothing else spells off"));
+    bad.add(block(raw, "a switch is spelled true or false; \"" + text + "\" is not supported, and neither is yes / on / 1"));
     return Boolean.parseBoolean(defaultValue);
   }
 
@@ -706,14 +800,15 @@ public final class ConfigKey {
           "an empty list reads as no entries or as no policy depending on who reads it; write none to say no entries"));
       return List.of();
     }
-    List<String> entries = new ArrayList<>();
-    if (trimmed.equalsIgnoreCase("none")) {
-      return List.of();
+    String[] tokens = trimmed.split(",", -1);
+    if (tokens.length == 1) {
+      return trimmed.equalsIgnoreCase("none") ? List.of() : List.of(trimmed.toLowerCase(Locale.ROOT));
     }
-    for (String token : trimmed.split(",")) {
+    List<String> entries = new ArrayList<>();
+    for (String token : tokens) {
       String entry = token.trim().toLowerCase(Locale.ROOT);
-      if (entry.isEmpty() && trimmed.split(",").length > 1) {
-        bad.add(block(text, "empty entry; write none instead of a trailing comma"));
+      if (entry.isEmpty() || entry.equals("none")) {
+        bad.add(block(text, "none and an empty entry each stand alone; a comma separated list mixes origins only"));
         continue;
       }
       if (!entries.contains(entry)) {
@@ -732,8 +827,17 @@ public final class ConfigKey {
       return role.allowsUnlimited() ? null : "-1 is a ceiling, and this key is not one";
     }
     if (value == 0) {
-      return role.allowsZero() ? null : "=0 is refused: " + (role.allowsUnlimited() ? "-1 is the spelling of no ceiling here"
-          : "the switch named in the meaning line is what turns this off");
+      if (role.allowsZero()) {
+        return null;
+      }
+      if (role.allowsUnlimited()) {
+        return "=0 is refused: -1 is the spelling of no ceiling here";
+      }
+      if (gatePath != null) {
+        return "=0 is refused: " + fullName(gatePath) + " = " + gateOffValue + " is how this is switched off";
+      }
+      return "=0 is refused: this key holds an amount and has no off state, the smallest it takes is "
+          + render(min == null ? 1 : min, kind);
     }
     if (value < 0) {
       return "-1 is the only negative value, and it means no ceiling";
@@ -760,7 +864,15 @@ public final class ConfigKey {
    * a startup error never state the rule two different ways
    */
   public String usage() {
-    List<String> lines = new ArrayList<>(6);
+    return usage(true);
+  }
+
+  /**
+   * @param renamedLine false when the caller has already said the written name is gone, so the row
+   *          does not repeat it
+   */
+  String usage(boolean renamedLine) {
+    List<String> lines = new ArrayList<>(7);
     lines.add("  accepts  " + kind.units());
     lines.add("  range    " + rangeText());
     lines.add("  default  " + (kind.quantity() ? defaultValue + " (" + kind.baseUnit() + ")" : defaultValue));
@@ -768,8 +880,11 @@ public final class ConfigKey {
     if (gatePath != null) {
       lines.add("  needs    " + PREFIX + '.' + gatePath + " = " + gateOnValue() + ", not " + gateOffValue);
     }
-    if (!legacy.isEmpty()) {
+    if (renamedLine && !legacy.isEmpty()) {
       lines.add("  renamed  " + String.join(", ", legacy) + " is no longer read");
+    }
+    if (note != null) {
+      lines.add("  note     " + note);
     }
     return String.join("\n", lines);
   }
@@ -913,6 +1028,9 @@ public final class ConfigKey {
     if (kind == Kind.COUNT) {
       return Long.toString(base);
     }
+    if (base == 0) {
+      return "0" + kind.baseSymbol();
+    }
     String[][] table = kind == Kind.SIZE
         ? new String[][] {{Long.toString(1024L * 1024 * 1024), "gb"}, {"1048576", "mb"}, {"1024", "kb"}, {"1", "b"}}
         : new String[][] {{Long.toString(86_400_000L), "d"}, {"3600000", "h"}, {"60000", "m"}, {"1000", "s"}, {"1", "ms"}};
@@ -958,6 +1076,8 @@ public final class ConfigKey {
 
     private String gateOffValue;
 
+    private String note;
+
     private List<String> allowed;
 
     private Builder(String path, Role role, Kind kind) {
@@ -999,8 +1119,14 @@ public final class ConfigKey {
       return this;
     }
 
+    /** what a straight rename cannot say: an inverted spelling, or an old value that was really a switch */
+    Builder note(String text) {
+      this.note = text;
+      return this;
+    }
+
     ConfigKey build() {
-      return new ConfigKey(path, role, kind, min, max, value, legacy, doc, gatePath, gateOffValue, allowed);
+      return new ConfigKey(this);
     }
 
   }

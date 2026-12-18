@@ -66,7 +66,7 @@
 | `maxWebSocketFrameSize` / `maxWebSocketFrameBytes` | `webSocket.maxFrameSize` | `4194304` → `4mb` |
 | `maxWebSocketMessageSize` / `maxWebSocketMessageBytes` | `webSocket.maxMessageSize` | `4194304` → `4mb` |
 | `maxBufferedWebSocketBytes` | `webSocket.maxBufferedSize` | `16777216` → `16mb` |
-| `websocketAllowedOrigins` / `webSocketAllowedOrigins` | `webSocket.allowedOrigins` | 逗号分隔，同 4.x |
+| `websocketAllowedOrigins` / `webSocketAllowedOrigins` | `webSocket.allowedOrigins` | 逗号分隔，同 4.x；`none` 只能独占一项 |
 | `websocketAllowMissingOrigin` / `webSocketAllowMissingOrigin` | `webSocket.originPolicy` | `true` → `requireMatchOrMissing`，`false` → `requireMatch`；默认 `ignore` |
 | `sslHandshakeTimeout` / `sslHandshakeTimeoutSeconds` | `ssl.handshakeTimeout` | `30` → `30s` |
 | `http2OverSSL` | `http2.overSslEnabled` | `true` / `false` |
@@ -79,8 +79,7 @@
 | `http2MaxHeaderBlockSize` / `http2MaxHeaderBlockBytes` | `http2.maxHeaderBlockSize` | `131072` → `128kb` |
 | `http2HeaderTableSize` / `http2HeaderTableBytes` | `http2.headerTableSize` | `4096` → `4kb` |
 | `http2MaxHeaderListSize` / `http2MaxHeaderListBytes` | `http2.maxHeaderListSize` | `65536` → `64kb` |
-| `http2AutoTuneMaxWindow` | `http2.autoTuneEnabled` | `0` → `false` |
-| `http2AutoTuneMaxWindowBytes` | `http2.autoTuneMaxWindowSize` | `524288` → `512kb` |
+| `http2AutoTuneMaxWindow` / `http2AutoTuneMaxWindowBytes` | `http2.autoTuneMaxWindowSize` | 值都是字节，`524288` → `512kb`；`0` 曾表示关闭 → `http2.autoTuneEnabled=false` |
 | `http2KeepAlivePingEnabled` | `http2.pingEnabled` | `true` / `false` |
 | `http2PingIntervalMillis` | `http2.pingInterval` | `5000` → `5s` |
 | `http2PlatformReader` | `http2.platformReaderEnabled` | `true` / `false` |
@@ -109,20 +108,24 @@
 - **`0` 是受保护值**：上限类键（`connection.maxCount`、`connection.maxIdleCount`、
   `request.maxHeaderBlockSize`、`request.maxBodySize`、`request.maxLineSize`、`request.maxHeaderCount`、
   `form.maxParamCount`、`form.maxSize`、`form.maxMultipartFieldSize`、`webSocket.maxBufferedSize`、
-  `webSocket.maxFrameSize`、`http2.maxConcurrentStreamCount`、`ssl.handshakeTimeout`）设 `0` 直接启动失败。
+  `webSocket.maxFrameSize`、`http2.maxConcurrentStreamCount`、`ssl.handshakeTimeout`）设 `0` 直接启动失败，
+  **裸 `0` 与带单位的 `0b`/`0ms` 一律拒绝**，不给“近似合法”的第三种写法留缝。
+  拒绝语按这个角色该关的方式给指引：上限类指向裸 `-1`，有开关的子键指向 `xxxEnabled = false`，
+  两者都没有的（`connection.bufferSize`）只报自己的下限 `512b`，不指向不存在的开关。
   0 本身有含义的键（`connection.drainSize`、`http2.initialWindowSize`、`http2.headerTableSize`、
-  `idleReclaim.minReturnSize`）必须写成 `0b` 才表示 0。
+  `idleReclaim.minReturnSize`）是另一类角色，`0` 与 `0b` 都按字面生效。
 - **靠“特殊值”关闭的写法改用 boolean 开关**：
 
 | 旧写法（关闭） | 新写法 |
 | --- | --- |
 | `idleReclaimQuietSeconds=0` | `idleReclaim.enabled=false`（默认 `true`） |
 | `idleReclaimGcPauseMillis=0` | `idleReclaim.gcEnabled=true` 才生效，默认 `false`；`idleReclaim.gcPauseDuration` 默认由 `0` 改为 `500ms` |
-| `http2AutoTuneMaxWindowBytes=0` | `http2.autoTuneEnabled=false`（默认 `true`），上限本身必须带单位 |
+| `http2AutoTuneMaxWindow=0` / `http2AutoTuneMaxWindowBytes=0` | `http2.autoTuneEnabled=false`（默认 `true`），上限本身必须带单位且 `> 0` |
 | `http2PingIntervalMillis<=0` | `http2.pingEnabled=false`（默认 `true`），间隔必须带单位 |
 
 - **写在已关闭开关后面的子键会被拒绝**：`http2.pingEnabled=false` 同时设 `http2.pingInterval=9s`
-  报错，因为那条取值不可能生效；错误指明要翻哪个开关。
+  报错，因为那条取值不可能生效；错误指明要翻哪个开关。一个错误只报一次：开关本身拼错时只报开关，
+  子键自己的值被拒时只报子键，不会为同一行同时打印两个块。
 - **默认值本身按同一语法书写**，注册表里每个键的默认值都通过它自己的文法回读（守门用例覆盖）。
 - **非法值在 `ServerBuilder.build()` 里报错**（`ServerConfig.validate()`），一次列出全部问题键；
   不再有“告警 + 回退默认值”这条通路，非数字值同样是一次拒绝。静态初始化仍保证不抛异常，

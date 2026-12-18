@@ -3,6 +3,8 @@ package com.beeico.httpserver;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -10,6 +12,7 @@ import java.util.Locale;
 import java.util.Properties;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.testng.Assert;
 import org.testng.annotations.Test;
 import com.beeico.httpserver.api.ConfigKey;
@@ -278,6 +281,92 @@ public class ServerConfigNamingTest {
             key.fullName() + " defaults to a ceiling nobody asked for");
       }
     }
+  }
+
+  /**
+   * an error may only point at a switch the row actually declares, and only at the sentinel the row
+   * actually allows. the wording used to be shared by every key, so half the table told an operator to
+   * go turn something off that does not exist
+   */
+  @Test
+  public void aRefusalOnlyPointsAtSomethingTheRowHas() {
+    for (ConfigKey key : table()) {
+      if (!key.kind.quantity()) {
+        continue;
+      }
+      for (String zero : new String[] {"0", "0" + key.kind.baseSymbol()}) {
+        Properties props = new Properties();
+        // the gate is opened first: a zero behind a switch left off reports the switch, and this
+        // test is about what the key's own role says about zero
+        if (key.gatePath != null) {
+          props.setProperty(byPath(key.gatePath).fullName(), key.gateOnValue());
+        }
+        props.setProperty(key.fullName(), zero);
+        List<String> bad = ServerConfig.from(props).violations();
+        Assert.assertEquals(bad.size(), key.role.allowsZero() ? 0 : 1, key.fullName() + "=" + zero + ": " + bad);
+        for (String line : bad) {
+          Assert.assertFalse(line.contains("is how this is switched off") && key.gatePath == null,
+              key.fullName() + "=" + zero + " blames a switch it does not have: " + line);
+          Assert.assertFalse(line.contains("-1 is the spelling") && !key.role.allowsUnlimited(),
+              key.fullName() + "=" + zero + " offers a sentinel it does not take: " + line);
+        }
+      }
+    }
+  }
+
+  /** a default that its own key would refuse makes the table contradict itself, in every reader at once */
+  @Test
+  public void everyDefaultIsAValueTheKeyAccepts() {
+    for (ConfigKey key : table()) {
+      Properties props = new Properties();
+      props.setProperty(key.fullName(), key.defaultValue);
+      for (String line : ServerConfig.from(props).violations()) {
+        Assert.assertTrue(line.contains("has no effect"), key.fullName() + " refuses its own default: " + line);
+        Assert.assertNotNull(key.gatePath, key.fullName() + " is only refused because of a gate it does not have");
+      }
+    }
+  }
+
+  /** a bound an operator is shown has to be readable as the same kind of value they are writing */
+  @Test
+  public void aShownBoundCarriesItsUnit() {
+    for (ConfigKey key : table()) {
+      if (!key.kind.quantity()) {
+        continue;
+      }
+      for (String bound : key.rangeText().split(", ")) {
+        if (!bound.matches(".*\\d.*") || bound.startsWith("-1") || key.kind == ConfigKey.Kind.COUNT) {
+          continue;
+        }
+        Assert.assertTrue(bound.matches(".*\\d+[a-z]+"), key.fullName() + " shows a unit-less bound: " + bound);
+      }
+    }
+  }
+
+  /**
+   * a {@code @link} into {@link ServerConfig} naming a config path is a link to nothing. the packages
+   * that carry these comments are not exported, so javadoc skips them and doclint never sees the
+   * mistake; this walk is the only thing that does
+   */
+  @Test
+  public void aServerConfigLinkNamesAMemberNotAPath() throws Exception {
+    Path root = Path.of("src/main/java");
+    if (!Files.isDirectory(root)) {
+      return;
+    }
+    Pattern pathShaped = Pattern.compile("\\{@link ServerConfig#[a-z0-9]+\\.[A-Za-z]+\\(");
+    List<String> hits = new ArrayList<>();
+    try (Stream<Path> files = Files.walk(root)) {
+      List<Path> sources = files.filter(path -> path.toString().endsWith(".java")).toList();
+      for (Path source : sources) {
+        for (String line : Files.readAllLines(source)) {
+          if (pathShaped.matcher(line).find()) {
+            hits.add(source + ": " + line.trim());
+          }
+        }
+      }
+    }
+    Assert.assertEquals(hits, List.of(), "these link to a key path, not to an accessor");
   }
 
   private static String decapitalize(String name) {

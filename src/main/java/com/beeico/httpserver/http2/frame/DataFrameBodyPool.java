@@ -7,7 +7,7 @@ import com.beeico.httpserver.api.ServerConfig;
  * Bounded pool for full-size DATA frame bodies.
  * the frame parser allocates one {@code byte[frameLength]} per received frame;
  * on upload-heavy connections those are almost always exactly
- * {@link ServerConfig#http2.maxFrameSize()} bytes (senders emit full frames),
+ * {@link ServerConfig#http2MaxFrameSize()} bytes (senders emit full frames),
  * which is pure allocation churn: the body is copied out in
  * {@code Http2Stream.DataIn.read} and dropped. this pool reuses those arrays.
  * safety argument: a body array has exactly one owner at any time - the

@@ -295,6 +295,82 @@ public class ServerConfigHardeningTest {
     Assert.assertTrue(text.contains(String.valueOf(ConfigKey.values().size())), "the count tells a reader nothing was dropped");
   }
 
+  /**
+   * {@code 0} is refused with or without a unit, and the refusal names the way this key is actually
+   * switched off: its gate for an amount, -1 for a ceiling, nothing at all for a key that has neither
+   */
+  @Test
+  public void zeroIsRefusedHoweverItIsSpelled() {
+    for (String[] row : new String[][] {{"connection.bufferSize", "512b", ""}, {"http2.maxFrameSize", "16kb", ""},
+        {"ssl.handshakeTimeout", "1ms", ""}, {"http2.autoTuneMaxWindowSize", "1b", "http2.autoTuneEnabled"}}) {
+      for (String zero : new String[] {"0", "0" + byPath(row[0]).kind.baseSymbol()}) {
+        ServerConfig parsed = live(row[0], zero);
+        Assert.assertEquals(parsed.violations().size(), 1, row[0] + "=" + zero + ": " + parsed.violations());
+        String message = parsed.violations().get(0);
+        if (row[2].isEmpty()) {
+          Assert.assertTrue(message.contains("the smallest it takes is " + row[1]), message);
+          Assert.assertFalse(message.contains("switch"), row[0] + " has no switch to blame: " + message);
+        } else {
+          Assert.assertTrue(message.contains(row[2] + " = false"), message);
+        }
+      }
+    }
+    // a ceiling says -1, and a key where zero is a real setting keeps it
+    Assert.assertTrue(live("request.maxBodySize", "0").violations().get(0).contains("-1 is the spelling"),
+        "a ceiling offers its own sentinel");
+    for (String key : new String[] {"connection.drainSize", "http2.initialWindowSize", "http2.headerTableSize"}) {
+      Assert.assertEquals(live(key, "0").violations(), List.of(), key + "=0 is a setting, not a mistake");
+    }
+    Assert.assertEquals(config2("idleReclaim.gcEnabled", "true", "idleReclaim.minReturnSize", "0mb").violations(), List.of(),
+        "minReturnSize=0 means any reclaimed heap is worth reporting");
+  }
+
+  /** {@code none} is the whole list, never an entry inside one, and a comma has to be followed by something */
+  @Test
+  public void anOriginListIsEitherOriginsOrNone() {
+    Assert.assertEquals(config2("webSocket.originPolicy", "requireMatch", "webSocket.allowedOrigins", "none").violations(),
+        List.of(), "the policy needs a list, but none on its own still says no origins");
+    for (String written : new String[] {"none,https://ok.example", "https://ok.example,", "https://a.com,,https://b.com"}) {
+      ServerConfig parsed = config2("webSocket.originPolicy", "requireMatch", "webSocket.allowedOrigins", written);
+      Assert.assertEquals(parsed.violations().size(), 1, written + ": " + parsed.violations());
+      Assert.assertTrue(parsed.violations().get(0).contains("stand alone"), parsed.violations().get(0));
+    }
+    ServerConfig mixed =
+        config2("webSocket.originPolicy", "requireMatch", "webSocket.allowedOrigins", "none,https://ok.example");
+    Assert.assertFalse(mixed.getWebSocketAllowedOrigins().contains("none"),
+        "a refused entry must not be kept: " + mixed.getWebSocketAllowedOrigins());
+  }
+
+  /** one wrong value is one problem: a switch nobody spelled does not also make its children guilty */
+  @Test
+  public void aRefusedSwitchDoesNotBlameItsChildren() {
+    ServerConfig parsed = config2("idleReclaim.enabled", "yes", "idleReclaim.quietDuration", "60s");
+    Assert.assertEquals(parsed.violations().size(), 1, parsed.violations().toString());
+    Assert.assertTrue(parsed.violations().get(0).contains("idleReclaim.enabled"), parsed.violations().get(0));
+    Assert.assertTrue(parsed.violations().get(0).contains("not supported"), parsed.violations().get(0));
+  }
+
+  /**
+   * a rename that changed meaning has to say so: an inverted flag, an old number that was really a
+   * switch, and a boolean that became one of three policies
+   */
+  @Test
+  public void aRenamedKeySaysHowToReproduceTheOldBehaviour() {
+    for (String[] row : new String[][] {{"http2DisableFlushDelay", "http2.flushDelayEnabled", "inverted"},
+        {"http2DisablePreRenderedInline", "http2.preRenderedInlineEnabled", "inverted"},
+        {"http2AutoTuneMaxWindow", "http2.autoTuneMaxWindowSize", "0 meant off"},
+        {"websocketAllowMissingOrigin", "webSocket.originPolicy", "requireMatchOrMissing"}}) {
+      ServerConfig renamed = config(row[0], "true");
+      Assert.assertEquals(renamed.violations().size(), 1, row[0] + ": " + renamed.violations());
+      String message = renamed.violations().get(0);
+      Assert.assertTrue(message.contains("com.beeico.httpserver." + row[1]), row[0] + " names its successor: " + message);
+      Assert.assertTrue(message.contains(row[2]), row[0] + " explains the trap: " + message);
+      // the successor is shown the way a refused value is, so a migrator sees the units as well as the name
+      Assert.assertTrue(message.contains("accepts") && message.contains("range"),
+          row[0] + " only names the key, not its grammar: " + message);
+    }
+  }
+
   private static ServerConfig config2(String keyA, String valueA, String keyB, String valueB) {
     Properties props = new Properties();
     props.setProperty(PREFIX + keyA, valueA);

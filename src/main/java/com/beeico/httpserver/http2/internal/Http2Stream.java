@@ -54,7 +54,7 @@ public class Http2Stream {
 
   /**
    * auto-tuned stream-window target: starts at the advertised initial window
-   * and doubles (bounded by {@link ServerConfig#http2.autoTuneMaxWindowSize()}) as
+   * and doubles (bounded by {@link ServerConfig#getHttp2AutoTuneMaxWindowSize()}) as
    * the client keeps sending. written only by the reader (the growth is
    * arrival-driven), but READ cross-thread by the handler's recovery path
    * (releaseBuffer's low-watermark check), hence volatile: a stale read is

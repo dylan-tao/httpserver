@@ -240,13 +240,15 @@ HttpContext c = server.createContext("/ws", h);
 | `Duration` | 时长（条件需保持多久） | `ms` / `s` / `m` / `h` / `d` | `300s`、`500ms` |
 | `Count` | 个数 | **裸整数**，带单位反而报错 | `200`、`1000` |
 | `Enabled` | 开关 | **只接受 `true` / `false`** | `true` |
-| `Policy` / 列表 | 枚举 / 集合 | 闭集取值 / 逗号分隔 | `requireMatch` |
+| `Policy` / 列表 | 枚举 / 集合 | 闭集取值 / 逗号分隔的源；`none` 独占一项，不与源混写、也不接受空项或尾逗号 | `requireMatch` |
 
 - **只有 `Count` 允许裸数字**：数量没有量纲可言。其余数值键必须带显式单位，缺失即启动报错。
 - **`-1` 是全项目唯一的“不限”**，且必须**裸写**（`request.timeout=-1`）；它只在语义上存在上限的地方合法，
   写给一个速率或一份工作预算（`connection.bufferSize=-1`）会被拒绝。
-- **`0` 是受保护值**：上限类键写 `0` 视为误配（历史上它意味着“没有上限”），启动报错；
-  确实允许 0 的键（`connection.drainSize`、`http2.initialWindowSize`、`idleReclaim.minReturnSize`）是另一类角色，0 照原样生效。
+- **`0` 是受保护值**：上限类键写 `0` 视为误配（历史上它意味着“没有上限”），裸 `0` 与带单位的 `0b`/`0ms`
+  一律启动报错；错误按这个角色真正能关的方式给指引——上限指向裸 `-1`，有开关的子键指向 `xxxEnabled = false`，
+  两者都没有的只报自己的下限。
+  确实允许 0 的键（`connection.drainSize`、`http2.initialWindowSize`、`http2.headerTableSize`、`idleReclaim.minReturnSize`）是另一类角色，0 照原样生效。
 - **开关一律 boolean**：`0`、`-1`、`yes`、`on` 都不是 `false` 的写法。
 - **取值必须能兑现，否则启动即报错**：`ServerBuilder.build()` 调用 `ServerConfig.validate()`，一次列出全部问题，
   每条都打印**含域名前缀的全名**并给出该键支持的单位、区间、默认值与用途。不存在“告警后回退默认值”：
@@ -327,7 +329,7 @@ HttpContext c = server.createContext("/ws", h);
 | `com.beeico.httpserver.webSocket.maxFrameSize` | Size | `4mb` | 单帧最大字节数。超过时以 1009（MessageTooBig）关闭。必须 `> 0` |
 | `com.beeico.httpserver.webSocket.maxMessageSize` | Size | `4mb` | 分片聚合后的消息最大字节数。超过时以 1009 关闭。必须 `> 0` |
 | `com.beeico.httpserver.webSocket.maxBufferedSize` | Size | `16mb` | BufferedWebSocket 待发送队列的字节上限。消费端停滞时超过此值抛异常。`-1` 为不限（`0` 启动报错） |
-| `com.beeico.httpserver.webSocket.allowedOrigins` | list | 空（仅在策略要求匹配时生效） | WebSocket 握手的 Origin 白名单（RFC 6455 10.2）。命中或配 `*` 才继续 101，否则 403。比较做大小写折叠（RFC 6454 权威源）；可经 `ServerBuilder.config(...)` 按服务器设置 |
+| `com.beeico.httpserver.webSocket.allowedOrigins` | list | 空（仅在策略要求匹配时生效） | WebSocket 握手的 Origin 白名单（RFC 6455 10.2）。命中或配 `*` 才继续 101，否则 403。比较做大小写折叠（RFC 6454 权威源）；可经 `ServerBuilder.config(...)` 按服务器设置。写 `none` 表示空表且**只能单独写**，`none,https://a` 与尾逗号都报错——空项与 `none` 各自都表示“无源”，混在一列里会让读者分不清是没配还是配了零个源 |
 | `com.beeico.httpserver.webSocket.originPolicy` | policy | `ignore` | 握手的 Origin 校验策略（RFC 6455 10.2）：`ignore` 放行任意来源（默认，行为同 4.x）；`requireMatch` 要求命中白名单，缺 `Origin` 也拒；`requireMatchOrMissing` 同样要求命中，但放行不带 `Origin` 的非浏览器客户端。策略为 `ignore` 时白名单根本不被读取，先写列表再留默认策略会启动报错 |
 
 ### 表单解析（extras）

@@ -261,10 +261,15 @@ public final class ServerConfig {
       }
       ConfigKey gate = ConfigKey.lookup(PREFIX + "." + key.gatePath);
       String written = props.getProperty(key.fullName());
-      if (key.gatedOff(gate.effective(props))) {
-        bad.add(key.block(written,
-            "has no effect while " + gate.fullName() + " is " + key.gateOffValue + "; the switch is what turns this off"));
+      // the gate is consulted as the value it resolves to, not as the text: a spelling it refused
+      // already has its own violation, and blaming this key for it would report one mistake twice.
+      // the same holds for this key's own refusal: a value that was never accepted cannot also be
+      // dead behind the switch, and the second block only teaches the operator to distrust the first
+      if (key.refused(props) || gate.refused(props) || !key.gatedOff(gate.resolved(props))) {
+        continue;
       }
+      bad.add(key.block(written,
+          "has no effect while " + gate.fullName() + " = " + gate.resolved(props) + "; the switch is what turns this off"));
     }
   }
 

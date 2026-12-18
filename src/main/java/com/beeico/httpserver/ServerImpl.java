@@ -71,7 +71,7 @@ class ServerImpl {
 
   /**
    * Dedicated platform-thread executor for HTTP/2 connection readers, created
-   * only when {@link ServerConfig#http2.platformReaderEnabled()} is enabled. Reader
+   * only when {@link ServerConfig#http2PlatformReaderEnabled()} is enabled. Reader
    * tasks block on socket reads for the connection's whole lifetime, so this
    * must be a thread-per-task (cached) pool, never a bounded pool or the FJP
    * common pool. Request handlers stay on {@link #executor} (virtual threads).

@@ -199,11 +199,12 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   removed. `AutoCloseableHttpExchange` is now a TestNG regression test.
 - FrameParser's FRAME_SIZE_ERROR now reports the raw 9 header bytes hex
   (was an empty message that hid the diagnosis of stream corruption).
-- The default h2 keepalive ping interval is 5000ms (was 1000ms): each
+- The default h2 keepalive ping interval is `5s` (was 1000ms): each
   idle h2 connection cost ~2-4 syscalls plus a reader wake per second;
   5s cuts that idle traffic 80% while dead-peer detection stays within
   ~10s. Restore the old cadence with
-  `-Dcom.beeico.httpserver.http2.pingInterval=1000` (<=0 disables).
+  `-Dcom.beeico.httpserver.http2.pingInterval=1s`; the interval no longer reads a
+  non-positive number as "off" - `-Dcom.beeico.httpserver.http2.pingEnabled=false` is.
 - Quiet websocket/CONNECT tunnel connections now count toward
   `connection.maxIdleCount` (default 200) once quiet for connection.idleInterval/2:
   their permanent "busy" mark (inRequest stays true for the tunnel's
@@ -241,6 +242,29 @@ strict proxy in front of it read the same bytes as two different messages:
   closed every busy connection per sweep - is now a refused value at build time.
 
 ### Fixed
+- a refused `0` now says how *this* key is switched off, or that it cannot be. The wording was
+  shared by every key, so a ceiling was told to blame a switch it does not have and an ungated
+  amount was offered `-1`. Bare `0` and unit-bearing `0b` / `0ms` are refused the same way, while
+  a key whose role really means zero (`connection.drainSize`, `http2.initialWindowSize`,
+  `http2.headerTableSize`, `idleReclaim.minReturnSize`) keeps accepting both.
+- a `Switch` reads `true` or `false` and nothing else: `yes`, `on` and `1` are refused as not
+  supported instead of quietly becoming `false`.
+- the Origin list refuses `none` beside an origin, an empty entry and a trailing comma, because
+  each of those reads as "no origins" to one parser and "a broken origin" to another.
+- one mistake is reported once: a child sitting behind a gate that was itself refused, or a value
+  that was refused at all, no longer also draws a `has no effect while ...` block.
+- `ConfigKey` checks its own row while the table is being built: a policy with no choices or a
+  default outside them, a switch default that is not `true`/`false`, `min` above `max`, a default
+  the key would refuse, a gate on a key that does not exist or is not a switch, and an off value
+  that gate does not accept all fail the build instead of shipping a table that lies to readers.
+- rename guidance says what the rename alone cannot. `http2AutoTuneMaxWindow` is an alias of
+  `http2.autoTuneMaxWindowSize` again - it held bytes, and `0` meant off - and the inverted keys
+  (`http2DisableFlushDelay`, `http2DisablePreRenderedInline`, `websocketAllowMissingOrigin`) print
+  the spelling that reproduces the old behaviour. `render()` spells zero as `0b` / `0ms` so a bound
+  a reader is shown is a value the same key accepts.
+- `ServerConfigNamingTest` and `ServerConfigHardeningTest` now fail on a refusal that names a
+  switch the row lacks, on a default its own key rejects, on a unit-less bound, on a `@link` that
+  targets a key path rather than an accessor, and on a zero rejected only because a gate is off.
 - h1 `Connection: close` and rejected requests no longer skip the pre-close
   input drain when the request still has unread body bytes in flight: closing
   over queued data sends RST, which purges the response the client had not
