@@ -133,12 +133,13 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   `com.beeico.httpserver.*` key with its type, its unit-bearing default and, for a
   policy key, its closed set of choices while `.properties` is being written. No
   Spring dependency is involved - the path is a convention some indexers read - and
-  the file is generated from `ServerConfig.schema()` by a build hook bound to
-  `process-test-classes` (a dedicated surefire execution running
-  `SpringConfigurationMetadataTest`) instead of being checked in, so it cannot
-  outlive a rename. That execution re-enables itself under `-DskipTests`, so a
-  packaged jar always contains it; only `-Dmaven.test.skip` - which never compiles
-  the generator - drops it.
+  the file is rendered from `ServerConfig.schema()` by a build hook instead of being
+  checked in, so it cannot outlive a rename. The hook is an `exec` execution bound to
+  `process-classes` running `src/generator/java/ConfigSchema.java` through the JDK's
+  single-file source mode: after the main classes exist, before `maven-jar-plugin`
+  collects `target/classes`, and outside the test lifecycle, so a jar built with
+  `-DskipTests` or `-Dmaven.test.skip` contains it too. The generator itself refuses
+  to write a table that is missing a key or a policy's choices.
 - **Breaking:** the unlimited sentinel is `-1` everywhere and `0` is a protected
   value. A ceiling key (`connection.maxCount`, `connection.maxIdleCount`,
   `request.maxHeaderBlockSize`, `request.maxBodySize`, `request.timeout`,

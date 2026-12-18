@@ -255,11 +255,11 @@ HttpContext c = server.createContext("/ws", h);
 
 `ServerConfig.describe()` 打印的就是这张表：每个键的 accepts / range / default / meaning / needs / renamed。
 `ServerConfig.schema()` 输出同源的 JSON（Spring Boot 配置元数据形状）。这份 JSON 是**构建期生成、不入库**的：
-`pom.xml` 里绑定到 `process-test-classes` 的一个专用 surefire execution 跑
-`SpringConfigurationMetadataTest`，把 `schema()` 写到 `target/classes/META-INF/spring-configuration-metadata.json`
+`pom.xml` 里 `exec-maven-plugin` 的 `config-editor-metadata` 绑定到 `process-classes`，用 JDK 单文件源码模式跑
+`src/generator/java/ConfigSchema.java`，把 `schema()` 写到 `target/classes/META-INF/spring-configuration-metadata.json`
 再随 jar 打包，因此 IDE 在 `.properties` 里能直接补全键名、类型、单位化默认值与 policy 枚举。
-`-DskipTests` 同样会生成（钩子自己把 `skipTests` 置回 false）；只有 `-Dmaven.test.skip=true`
-（连测试源码都不编译）会丢掉它。
+生成器不在任何 test 生命周期里，也不属于源码根：`-DskipTests` 与 `-Dmaven.test.skip=true` 打出的 jar 都含它，
+而 `src/generator` 不会被编译进 jar、也不会给导出 API 增加一个带 `main` 的公共类。
 `ServerConfigNamingTest` 按 `ConfigKey` 注册表守门：后缀与校验器必须配对、键名里不得再出现单位、
 访问器名等于路径折叠，新增键自动被覆盖。
 
