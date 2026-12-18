@@ -15,8 +15,8 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
 - Per-server configuration: `ServerConfig.from(Properties)` plus
   `ServerBuilder.config(...)`; process-wide `ServerConfig.defaults()` is kept
   for context-free helpers.
-- Self-reclaiming idle pass: `com.beeico.httpserver.idleReclaimEnabled` (default `true`)
-  switches the pass on and `com.beeico.httpserver.idleReclaimQuietSeconds` (default 300s)
+- Self-reclaiming idle pass: `com.beeico.httpserver.idleReclaim.enabled` (default `true`)
+  switches the pass on and `com.beeico.httpserver.idleReclaim.quietDuration` (default 300s)
   is how long a server must stay quiet before it runs. It is armed by the last
   connection closing and by a cleaner pass
   that found nothing in flight, and cancelled by the next request, so it runs
@@ -31,10 +31,10 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   report the outcome (`ProxyIdleSweepTest`, `HeaderCaseCacheTest`,
   `IdleReclaimTest`).
 - The same pass can hand the freed memory back to the operating system, off by
-  default: `com.beeico.httpserver.idleReclaimGcEnabled` (`false`) is the switch,
-  `com.beeico.httpserver.idleReclaimGcPauseMillis` (millis, `500`) is the pause
+  default: `com.beeico.httpserver.idleReclaim.gcEnabled` (`false`) is the switch,
+  `com.beeico.httpserver.idleReclaim.gcPauseDuration` (`500ms`) is the pause
   ceiling the pass may pay for one explicit collection when it is on, and
-  `com.beeico.httpserver.idleReclaimGcMinReturnMb` (megabytes, `64`) is how much
+  `com.beeico.httpserver.idleReclaim.minReturnSize` (`64mb`) is how much
   committed heap has to have grown since the pass last settled it before that
   pause is worth asking for - the figure a 256MB heap can never reach and a
   several-gigabyte heap should not settle for. `IdleHeapReclaim` drives
@@ -46,17 +46,20 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   image; `module-info` declares that one `requires`. The outcome is the `heap`
   component of `IdleReclaimReport` (`IdleHeapReclaimTest`, `IdleReclaimTest`).
 - Opt-in websocket Origin policy (RFC 6455 10.2):
-  `com.beeico.httpserver.webSocketAllowedOrigins` (comma separated, case folded,
+  `com.beeico.httpserver.webSocket.allowedOrigins` (comma separated, case folded,
   `*` accepts any origin that is present) answers a handshake from an unlisted
   origin with 403 instead of 101, and
-  `com.beeico.httpserver.webSocketAllowMissingOrigin=false` additionally refuses
-  a handshake that carries no Origin header. An empty list - the default - keeps
-  accepting every origin (`WebSocketOriginPolicyTest`).
+  `com.beeico.httpserver.webSocket.originPolicy` - `ignore` (the default, which
+  upgrades every origin and never reads the list), `requireMatch`, which also
+  refuses a handshake that carries no Origin header, or `requireMatchOrMissing`,
+  which admits an absent Origin as the non-browser client it is - says how strictly
+  that list is applied. Writing the list while the policy stays `ignore` is refused:
+  it is config that cannot take effect (`WebSocketOriginPolicyTest`).
 - Four enable switches so "is this on" is a boolean and never a magic number:
-  `com.beeico.httpserver.idleReclaimEnabled` (`true`),
-  `com.beeico.httpserver.idleReclaimGcEnabled` (`false`),
-  `com.beeico.httpserver.http2AutoTuneEnabled` (`true`) and
-  `com.beeico.httpserver.http2KeepAlivePingEnabled` (`true`). Each one replaces a
+  `com.beeico.httpserver.idleReclaim.enabled` (`true`),
+  `com.beeico.httpserver.idleReclaim.gcEnabled` (`false`),
+  `com.beeico.httpserver.http2.autoTuneEnabled` (`true`) and
+  `com.beeico.httpserver.http2.pingEnabled` (`true`). Each one replaces a
   value that used to double as an off switch - a quiet window of 0, a pause
   budget of 0, a window cap of 0, a ping interval of -1 - so the interval can now
   carry only a real interval.
@@ -64,17 +67,26 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   snapshot refused to silently repair and names them all in one
   `IllegalStateException`; `ServerImpl`'s constructor calls it, so a stale or
   mistyped deployment fails when the server is built instead of quietly running on
-  defaults. Parsing itself still never throws - an uncaught throw inside the static
+  defaults. Each refusal prints the full dotted key, what the value was, why it was
+  rejected and the guidance that fixes it: accepted units, the legal range, the
+  default and what the setting is for - plus, for a child behind a disabled switch,
+  the switch to flip and its on value, and for a renamed key the name it became.
+  Validation covers five layers a per-key range check cannot see on its own:
+  unit-against-suffix, hard and functional ranges, contradicting pairs written
+  together, a value set behind a switch that turns the feature off, and a key nobody
+  reads. Parsing itself still never throws - an uncaught throw inside the static
   `DEFAULT` initializer used to become `ExceptionInInitializerError` and take the
-  whole JVM down - and a non-numeric value keeps the old warn-and-fall-back path
-  (`ServerConfigHardeningTest`). `ServerConfigNamingTest` guards the naming itself: it
-  reads the keys out of the parse block, so a new key without a unit suffix, a bare
-  `Size` / `Amount`, a snake_case key, or a boolean spelled as a number fails the
-  build without anyone registering it.
+  whole JVM down - every refusal is recorded instead
+  (`ServerConfigHardeningTest`). `ServerConfigNamingTest` guards the naming from the
+  `ConfigKey` registry, so a new key is covered the moment it is declared: a leaf
+  whose suffix contradicts its kind, a key that spells its unit in its name again, a
+  negative-form `Enabled`, an accessor that does not match the collapsed path, an
+  `int` accessor over an unbounded key, a gate that names nothing, and a suffix whose
+  validator does not actually refuse the wrong unit family all fail the build.
 
 ### Removed
-- JDK-compatibility leftovers: `AccessController` wrapper, `jdk.httpserver.maxConnections`
-  property (renamed to `com.beeico.httpserver.maxConnectionCount`), JDK logger names,
+- JDK-compatibility leftovers: `AccessController` wrapper, `jdk.httpserver.connection.maxCount`
+  property (renamed to `com.beeico.httpserver.connection.maxCount`), JDK logger names,
   jtreg `@modules` metadata, the compile-only `test_mains` corpus, and the
   built-in `/__stats` / `/__debug` endpoints with their `ServerStats` /
   `Http2Stats` counter chains.
@@ -101,28 +113,48 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   the JPMS module and all `robaho.net.httpserver.*` system properties were
   renamed to `com.beeico.httpserver` / `com.beeico.httpserver.*`.
 - **Breaking:** every `com.beeico.httpserver.*` property key, its `ServerConfig`
-  field, its static accessor and its instance getter were renamed to a single
-  naming convention: lowerCamelCase with a mandatory unit suffix (`Millis`,
-  `Seconds`, `Bytes`, `Count`, ...). Unitless names like `idleInterval`,
-  `clockTick`, `bufferSize`, `drainAmount`, `maxConnections` no longer parse.
-  Snake-case keys (`max_form_params`, `max_form_bytes`,
-  `max_multipart_field_bytes`) became camelCase. No aliases are kept: a stale
-  key now silently falls back to its default, so every deployment must rename
-  its `-D` arguments and `Properties` overrides against the MIGRATION.md table.
+  field, its static accessor and its instance getter were renamed onto one grammar:
+  a key is `<domain>.<leaf>` in lowerCamelCase (`connection.idleInterval`,
+  `request.timeout`, `webSocket.maxFrameSize`), and the leaf ends in the suffix of
+  what it measures - `Size`, `Count`, `Timeout`, `Interval`, `Duration`, `Enabled`,
+  plus `Policy` and the one list key. The suffix is the validator: it selects the
+  value grammar (`16kb`, `30s`, `200`, `true`), the sentinel policy and the range,
+  so the unit moved out of the key name and into the value. Flat legacy names
+  (`idleInterval`, `bufferBytes`, `maxReqTimeSeconds`, `max_form_bytes`) no longer
+  parse and no aliases are kept: an unregistered key is a startup failure naming the
+  key it probably meant, not a silent fall back to a default, so every deployment
+  must rename its `-D` arguments and `Properties` overrides against the MIGRATION.md
+  table. `ConfigKey` is the single registry the parser, the refusal text,
+  `ServerConfig.describe()`, `ServerConfig.schema()` and the README table all render
+  from, and `ServerConfigNamingTest` fails the build when a declared key does not
+  keep its suffix, its accessor or its gate honest.
+- The jar now ships the same table as
+  `META-INF/spring-configuration-metadata.json`, so an IDE autocompletes every
+  `com.beeico.httpserver.*` key with its type, its unit-bearing default and, for a
+  policy key, its closed set of choices while `.properties` is being written. No
+  Spring dependency is involved - the path is a convention some indexers read - and
+  the file is generated from `ServerConfig.schema()` at build time
+  (`SpringConfigurationMetadataTest`) instead of being checked in, so it cannot
+  outlive a rename. A jar built with `-DskipTests` does not contain it.
 - **Breaking:** the unlimited sentinel is `-1` everywhere and `0` is a protected
-  value. A ceiling key (`maxConnectionCount`, `maxIdleConnectionCount`,
-  `maxReqHeaderBlockBytes`, `maxRequestBodyBytes`, `maxReqTimeSeconds`,
-  `maxFormParamCount`, `maxFormBytes`, `maxMultipartFieldBytes`,
-  `maxBufferedWebSocketBytes`, `http2MaxConcurrentStreamCount`) that used to read
+  value. A ceiling key (`connection.maxCount`, `connection.maxIdleCount`,
+  `request.maxHeaderBlockSize`, `request.maxBodySize`, `request.timeout`,
+  `form.maxParamCount`, `form.maxSize`, `form.maxMultipartFieldSize`,
+  `webSocket.maxBufferedSize`, `http2.maxConcurrentStreamCount`) that used to read
   `0` - or any negative - as "no limit" now rejects it at startup; anything below
-  `-1` is rejected too. Consumers that tested `> 0` / `!= 0` test
+  `-1` is rejected too, and `-1` itself is only accepted where a ceiling means
+  something - writing it to a rate or a working budget (`connection.bufferSize`,
+  `connection.idleInterval`, `http2.pingInterval`) is a refusal rather than a
+  surprise. Consumers that tested `> 0` / `!= 0` test
   `!= ServerConfig.UNLIMITED` instead. Byte ceilings that a client can push past
-  `2GB` (`maxFormBytes`, `maxMultipartFieldBytes`, `maxBufferedWebSocketBytes`,
-  `maxWebSocketFrameBytes`, `maxWebSocketMessageBytes`) are now `long`;
-  `bufferBytes` deliberately stays `int` because every consumer allocates a
-  `new byte[]` with it. Hard ranges are enforced rather than clamped:
-  `bufferBytes >= 512`, `http2MaxFrameBytes` within RFC 9113's
-  `16384..16777215`, `http2ConnectionWindowBytes >= 65535`.
+  `2GB` (`form.maxSize`, `form.maxMultipartFieldSize`, `webSocket.maxBufferedSize`,
+  `webSocket.maxFrameSize`, `webSocket.maxMessageSize`) are now `long`;
+  `connection.bufferSize` deliberately stays `int` because every consumer allocates a
+  `new byte[]` with it, which is also why every `int`-typed key declares a ceiling at
+  `2147483647` - an unbounded size key read as an int would wrap. Hard ranges are
+  enforced rather than clamped:
+  `connection.bufferSize >= 512b`, `http2.maxFrameSize` within RFC 9113's
+  `16384b..16777215b`, `http2.connectionWindowSize >= 65535b`.
 - Request headers are ownership-swapped from the parse table into the exchange
   instead of copied per request.
 - `Filter.Chain` allocates one cursor per exchange instead of one chain object
@@ -167,16 +199,16 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   idle h2 connection cost ~2-4 syscalls plus a reader wake per second;
   5s cuts that idle traffic 80% while dead-peer detection stays within
   ~10s. Restore the old cadence with
-  `-Dcom.beeico.httpserver.http2PingIntervalMillis=1000` (<=0 disables).
+  `-Dcom.beeico.httpserver.http2.pingInterval=1000` (<=0 disables).
 - Quiet websocket/CONNECT tunnel connections now count toward
-  `maxIdleConnectionCount` (default 200) once quiet for idleIntervalSeconds/2:
+  `connection.maxIdleCount` (default 200) once quiet for connection.idleInterval/2:
   their permanent "busy" mark (inRequest stays true for the tunnel's
   lifetime) previously exempted them from the idle cap, making the
   retained population unbounded. Active tunnels (any traffic within
   the window) never count; the deliberate idle-close exemption for
   websockets (a quiet session is legal) is unchanged.
 
-- `com.beeico.httpserver.maxReqTimeSeconds` is parsed as seconds and exposed in milliseconds;
+- `com.beeico.httpserver.request.timeout` is parsed as seconds and exposed in milliseconds;
   structural cleanup shares response-body mechanics in `AbstractResponseBody`
   and merges the HTTPS facade into `HttpServerImpl`.
 
@@ -201,7 +233,7 @@ strict proxy in front of it read the same bytes as two different messages:
   zero bytes on a connection that stayed marked reusable.
 - `ServerConfig` no longer aborts JVM startup on a malformed numeric
   `-Dcom.beeico.httpserver.*` property: it warns and falls back to the default, and
-  a `maxReqTimeSeconds` the cleaner used to read as a live 0 second budget - which
+  a `request.timeout` the cleaner used to read as a live 0 second budget - which
   closed every busy connection per sweep - is now a refused value at build time.
 
 ### Fixed
@@ -212,13 +244,13 @@ strict proxy in front of it read the same bytes as two different messages:
 - the h2 keepalive ping takes the connection write lock with `tryLock` and
   skips a busy connection: one Timer thread serves every h2 connection, so a
   stalled frame writer used to park the whole keepalive loop.
-- `maxReqTimeSeconds` on h2 now also measures each stream's own age. The connection
+- `request.timeout` on h2 now also measures each stream's own age. The connection
   activity clock moves with every frame, so a peer that kept sending PINGs (or
   window updates) while one stream sat parked in a handler held that stream, the
   connection and its worker alive past the limit indefinitely
   (`H2StreamMaxReqTimeTest`).
 - `ProxyHandler` bounds an upstream response header block at 256KB and at this
-  server's own `maxReqHeaders` field count. A single header LINE was capped at
+  server's own `request.maxHeaderCount` field count. A single header LINE was capped at
   16KB and nothing else, so an endless sequence of legal-sized lines allocated
   as much as the origin liked before the body started
   (`ProxyUpstreamHeaderCapTest`).
@@ -378,15 +410,15 @@ overhaul (8 protocol defects fixed), large allocation/GC reductions, and
 an API cleanup (see MIGRATION.md for the 1.x → 2.0 class renames).
 
 ### Added
-- HTTP/2 over TLS via ALPN negotiation (`com.beeico.httpserver.http2OverSSL`),
-  and h2c prior-knowledge support (`http2OverNonSSL`).
-- Opt-in request body cap `maxRequestBodySize`, enforced on four paths
+- HTTP/2 over TLS via ALPN negotiation (`com.beeico.httpserver.http2.overSslEnabled`),
+  and h2c prior-knowledge support (`http2.overPlaintextEnabled`).
+- Opt-in request body cap `request.maxBodySize`, enforced on four paths
   (h1/h2 × declared/incremental) with per-path semantics (413 response,
   connection kill, or RST ENHANCE_YOUR_CALM).
 - Request validation hardening: header name TCHAR validation, obs-fold
   handling, request-line/header-line caps, and a total header-block budget
-  (`maxReqHeaderSize`).
-- Configurable h2 keepalive ping interval (`http2PingIntervalMillis`,
+  (`request.maxHeaderBlockSize`).
+- Configurable h2 keepalive ping interval (`http2.pingInterval`,
   `<= 0` disables).
 - `/__debug` now returns the connection/stream dump as the response body.
 - CI (GitHub Actions, JDK 25), multi-stage Dockerfile (JDK 25), Maven
@@ -401,7 +433,7 @@ an API cleanup (see MIGRATION.md for the 1.x → 2.0 class renames).
   1.x allowed every target. Override `authorizeConnect` to restore
   per-target policy.
 - url-encoded form parsing enforces a **10MB default body cap**
-  (`max_form_bytes`, configurable); query-string keys are percent-decoded
+  (`form.maxSize`, configurable); query-string keys are percent-decoded
   before grouping; malformed escapes throw the declared
   `UnsupportedEncodingException` instead of an unchecked IAE.
 - test_mains (the standalone regression programs) are **compile-only** in
@@ -424,14 +456,14 @@ an API cleanup (see MIGRATION.md for the 1.x → 2.0 class renames).
   document their -D property, default and semantics); doclint tightened
   to missing,syntax,reference to keep it that way.
 - h2 responses now carry a `Date` header (h1/h2 parity, RFC 9110 6.5.1).
-- `jdk.httpserver.maxConnections` was the 2.x connection-limit property
-  (JDK-compatible name); 5.0 uses `com.beeico.httpserver.maxConnections`.
-  `clockTick` default is 10000ms.
+- `jdk.httpserver.connection.maxCount` was the 2.x connection-limit property
+  (JDK-compatible name); 5.0 uses `com.beeico.httpserver.connection.maxCount`.
+  `connection.cleanerInterval` default is 10000ms.
 - Pipelined HTTP/1.1 responses are coalesced: the flush is deferred until
   the request input drains (5× pipelined throughput, with a pre-read
   flush hook as the safety net).
 - Protocol-specific TCP_NODELAY: h1 on by default, h2 off by default
-  (`nodelay` / `http2Nodelay`).
+  (`connection.tcpNoDelayEnabled` / `http2.tcpNoDelayEnabled`).
 
 ### Fixed
 - 8 HTTP/2 protocol defects: stream-window flow-control deadlock,

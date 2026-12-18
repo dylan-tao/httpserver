@@ -14,11 +14,11 @@
 > 或 `target()`，属性用类型化的 `AttributeKey`：
 > `setAttribute(AttributeKey<T>, T)` / `getAttribute(AttributeKey<T>)` / `attributes()`。
 >
-> **5.0 行为变更（升级必读）**：`com.beeico.httpserver.poolRequestHeaders` 现**默认 `true`**，
+> **5.0 行为变更（升级必读）**：`com.beeico.httpserver.connection.headerPoolingEnabled` 现**默认 `true`**，
 > 请求头表在 exchange 关闭时回收复用，免除 keep-alive 每请求的表分配。若 handler 在
 > `close()` 之后仍持有 `getRequestHeaders()` 返回的对象，将看到被清空/复用的内容。
-> 需要旧的快照语义时用 `-Dcom.beeico.httpserver.poolRequestHeaders=false` 关闭。
-> 请求头字节预算默认 8KB，超限请求行返回 414、头块超限返回 431（原为 400）。
+> 需要旧的快照语义时用 `-Dcom.beeico.httpserver.connection.headerPoolingEnabled=false` 关闭。
+> 请求头字节预算默认 `8kb`，超限请求行返回 414、头块超限返回 431（原为 400）。
 >
 > 同版本还统一了取值语义：**`-1` 为不限、`0` 为受保护值、启用开关一律 boolean**，
 > 非法值在 `ServerBuilder.build()` 一次性报错，详见下方「5.0 取值约定」。
@@ -26,77 +26,114 @@
 > 以下 1.x → 2.0 正文是历史存档，只描述 2.0 当时相对 1.x 的变化；
 > 其中“JDK-compatible API unchanged”等表述对 5.0 已不适用：5.0 已移除该兼容层。
 
-## 5.0 属性改名对照（无别名，旧键静默失效）
+> **5.0 行为变更（升级必读）**：`com.beeico.httpserver.connection.headerPoolingEnabled` 现**默认 `true`**，
+> 请求头表在 exchange 关闭时回收复用，免除 keep-alive 每请求的表分配。若 handler 在
+> `close()` 之后仍持有 `getRequestHeaders()` 返回的对象，将看到被清空/复用的内容。
+> 需要旧的快照语义时用 `-Dcom.beeico.httpserver.connection.headerPoolingEnabled=false` 关闭。
+> 请求头字节预算默认 `8kb`，超限请求行返回 414、头块超限返回 431（原为 400）。
+>
+> 同版本还统一了取值语义：**`-1` 为不限、`0` 为受保护值、启用开关一律 boolean**，
+> 非法值在 `ServerBuilder.build()` 一次性报错，详见下方「5.0 取值约定」。
 
-5.0 起所有 `com.beeico.httpserver.*` 键统一为 lowerCamelCase + 强制单位后缀，
-`ServerConfig` 的字段、静态访问器与实例 getter 同步改名。旧键不再被读取，
-落到默认值，**不会报错**，因此部署方的 `-D` 参数与 `Properties` 覆盖必须逐条改名。
+> 以下 1.x → 2.0 正文是历史存档，只描述 2.0 当时相对 1.x 的变化；
+> 其中“JDK-compatible API unchanged”等表述对 5.0 已不适用：5.0 已移除该兼容层。
 
-| 旧键 | 新键 | 说明 |
+## 5.0 属性改名对照（无别名，旧键启动即报错）
+
+5.0 起键名是 `<域>.<叶子>` 的 lowerCamelCase，**量纲写在值里而不是键名里**：
+`ServerConfig` 的字段、静态访问器与实例 getter 同步改名。旧键不再被读取，且不像历史那样
+“静默落回默认值”——未注册的键与被拒绝的取值都会让 `ServerBuilder.build()` 失败，
+错误里给出该改成的新键。部署方的 `-D` 参数与 `Properties` 覆盖必须逐条改名。
+
+| 旧键 | 新键 | 旧写法 → 新写法 |
 | --- | --- | --- |
-| `idleInterval` | `idleIntervalSeconds` | 值仍是秒 |
-| `clockTick` | `cleanerIntervalMillis` | 清理器周期，值仍是毫秒 |
-| `idleReclaimQuiet` | `idleReclaimQuietSeconds` | 值仍是秒 |
-| `idleReclaimGcPause` | `idleReclaimGcPauseMillis` | 值仍是毫秒 |
-| `maxConnections` | `maxConnectionCount` | |
-| `maxIdleConnections` | `maxIdleConnectionCount` | |
-| `maxReqHeaders` | `maxReqHeaderCount` | |
-| `maxReqHeaderSize` | `maxReqHeaderBlockBytes` | |
-| `maxRequestBodySize` | `maxRequestBodyBytes` | |
-| `maxReqTime` | `maxReqTimeSeconds` | 值仍是秒 |
-| `drainAmount` | `drainBytes` | |
-| `bufferSize` | `bufferBytes` | |
-| `maxReqLineSize` | `maxReqLineBytes` | |
-| `maxWebSocketFrameSize` | `maxWebSocketFrameBytes` | |
-| `maxWebSocketMessageSize` | `maxWebSocketMessageBytes` | |
-| `sslHandshakeTimeout` | `sslHandshakeTimeoutSeconds` | 值仍是秒 |
-| `nodelay` | `noDelay` | |
-| `http2Nodelay` | `http2NoDelay` | |
-| `http2MaxFrameSize` | `http2MaxFrameBytes` | |
-| `http2InitialWindowSize` | `http2InitialWindowBytes` | |
-| `http2ConnectionWindowSize` | `http2ConnectionWindowBytes` | |
-| `http2MaxConcurrentStreams` | `http2MaxConcurrentStreamCount` | |
-| `http2AutoTuneMaxWindow` | `http2AutoTuneMaxWindowBytes` | |
-| `http2MaxHeaderBlockSize` | `http2MaxHeaderBlockBytes` | |
-| `http2HeaderTableSize` | `http2HeaderTableBytes` | |
-| `http2MaxHeaderListSize` | `http2MaxHeaderListBytes` | |
-| `max_form_params` | `maxFormParamCount` | |
-| `max_form_bytes` | `maxFormBytes` | |
-| `max_multipart_field_bytes` | `maxMultipartFieldBytes` | |
-| `websocketAllowedOrigins` | `webSocketAllowedOrigins` | |
-| `websocketAllowMissingOrigin` | `webSocketAllowMissingOrigin` | |
+| `bufferSize` / `bufferBytes` | `connection.bufferSize` | `16384` → `16kb` |
+| `drainAmount` / `drainBytes` | `connection.drainSize` | `65536` → `64kb`，不排空写 `0b` |
+| `maxConnections` / `maxConnectionCount` | `connection.maxCount` | 裸数字，`-1` 不限 |
+| `maxIdleConnections` / `maxIdleConnectionCount` | `connection.maxIdleCount` | 裸数字 |
+| `idleInterval` / `idleIntervalSeconds` | `connection.idleInterval` | `30` → `30s` |
+| `cleanerIntervalMillis` / `clockTick` | `connection.cleanerInterval` | `10000` → `10s` |
+| `nodelay` / `noDelay` | `connection.tcpNoDelayEnabled` | `true` / `false` |
+| `poolRequestHeaders` | `connection.headerPoolingEnabled` | `true` / `false` |
+| `maxReqTime` / `maxReqTimeSeconds` | `request.timeout` | `30` → `30s`，不限写 `-1` |
+| `maxRequestBodySize` / `maxRequestBodyBytes` | `request.maxBodySize` | `1048576` → `1mb` |
+| `maxReqLineSize` / `maxReqLineBytes` | `request.maxLineSize` | `65536` → `64kb` |
+| `maxReqHeaders` / `maxReqHeaderCount` | `request.maxHeaderCount` | 裸数字 |
+| `maxReqHeaderSize` / `maxReqHeaderBlockBytes` | `request.maxHeaderBlockSize` | `8192` → `8kb` |
+| `max_form_bytes` / `maxFormBytes` | `form.maxSize` | `10485760` → `10mb` |
+| `max_form_params` / `maxFormParamCount` | `form.maxParamCount` | 裸数字 |
+| `max_multipart_field_bytes` / `maxMultipartFieldBytes` | `form.maxMultipartFieldSize` | `1048576` → `1mb` |
+| `maxWebSocketFrameSize` / `maxWebSocketFrameBytes` | `webSocket.maxFrameSize` | `4194304` → `4mb` |
+| `maxWebSocketMessageSize` / `maxWebSocketMessageBytes` | `webSocket.maxMessageSize` | `4194304` → `4mb` |
+| `maxBufferedWebSocketBytes` | `webSocket.maxBufferedSize` | `16777216` → `16mb` |
+| `websocketAllowedOrigins` / `webSocketAllowedOrigins` | `webSocket.allowedOrigins` | 逗号分隔，同 4.x |
+| `websocketAllowMissingOrigin` / `webSocketAllowMissingOrigin` | `webSocket.originPolicy` | `true` → `requireMatchOrMissing`，`false` → `requireMatch`；默认 `ignore` |
+| `sslHandshakeTimeout` / `sslHandshakeTimeoutSeconds` | `ssl.handshakeTimeout` | `30` → `30s` |
+| `http2OverSSL` | `http2.overSslEnabled` | `true` / `false` |
+| `http2OverNonSSL` | `http2.overPlaintextEnabled` | `true` / `false` |
+| `http2Nodelay` / `http2NoDelay` | `http2.tcpNoDelayEnabled` | `true` / `false` |
+| `http2MaxFrameSize` / `http2MaxFrameBytes` | `http2.maxFrameSize` | `16384` → `16kb` |
+| `http2InitialWindowSize` / `http2InitialWindowBytes` | `http2.initialWindowSize` | `65535` → `65535b` |
+| `http2ConnectionWindowSize` / `http2ConnectionWindowBytes` | `http2.connectionWindowSize` | `65535` → `65535b` |
+| `http2MaxConcurrentStreams` / `http2MaxConcurrentStreamCount` | `http2.maxConcurrentStreamCount` | 裸数字 |
+| `http2MaxHeaderBlockSize` / `http2MaxHeaderBlockBytes` | `http2.maxHeaderBlockSize` | `131072` → `128kb` |
+| `http2HeaderTableSize` / `http2HeaderTableBytes` | `http2.headerTableSize` | `4096` → `4kb` |
+| `http2MaxHeaderListSize` / `http2MaxHeaderListBytes` | `http2.maxHeaderListSize` | `65536` → `64kb` |
+| `http2AutoTuneMaxWindow` | `http2.autoTuneEnabled` | `0` → `false` |
+| `http2AutoTuneMaxWindowBytes` | `http2.autoTuneMaxWindowSize` | `524288` → `512kb` |
+| `http2KeepAlivePingEnabled` | `http2.pingEnabled` | `true` / `false` |
+| `http2PingIntervalMillis` | `http2.pingInterval` | `5000` → `5s` |
+| `http2PlatformReader` | `http2.platformReaderEnabled` | `true` / `false` |
+| `http2DisableFlushDelay` | `http2.flushDelayEnabled` | **语义取反**：`true` → `false` |
+| `http2DisablePreRenderedInline` | `http2.preRenderedInlineEnabled` | **语义取反**：`true` → `false` |
+| `idleReclaimEnabled` | `idleReclaim.enabled` | `true` / `false` |
+| `idleReclaimQuiet` / `idleReclaimQuietSeconds` | `idleReclaim.quietDuration` | `300` → `300s` |
+| `idleReclaimGcEnabled` | `idleReclaim.gcEnabled` | `true` / `false` |
+| `idleReclaimGcPause` / `idleReclaimGcPauseMillis` | `idleReclaim.gcPauseDuration` | `500` → `500ms` |
+| `idleReclaimGcMinReturnMb` | `idleReclaim.minReturnSize` | `64` → `64mb`，`0` → `0b` |
+| `virtualThreads` | `virtualThreadEnabled` | `true` / `false`（唯一不带域段的键） |
 
-未改名：`virtualThreads`、`http2PlatformReader`、`http2OverSSL`、`http2OverNonSSL`、
-`http2DisableFlushDelay`、`http2DisablePreRenderedInline`、`poolRequestHeaders`、
-`http2PingIntervalMillis`、`maxBufferedWebSocketBytes`、`idleReclaimGcMinReturnMb`。
+`ServerConfig.describe()` 打印每个键的 accepts / range / default / meaning / needs / renamed，
+就是这张表的权威来源；`ServerConfig.schema()` 给出同源 JSON，构建时会作为
+`META-INF/spring-configuration-metadata.json` 打进 jar（IDE 补全用，不入库）。
 
-## 5.0 取值约定（哨兵归一，开关归真）
+## 5.0 取值约定（后缀选校验器，哨兵归一，开关归真）
 
-改名之外，同一批键的**取值语义**也统一了，旧配置里靠 `0`/负数表达的意图必须逐条改写：
+改名之外，同一批键的**取值语法**也换了，旧配置里靠裸数字与 `0`/负数表达的意图必须逐条改写：
 
-- **`-1` 是全项目唯一的“不限”**，写 `0` 或小于 `-1` 的值都视为误配。
-- **`0` 是受保护值**：上限类键（`maxConnectionCount`、`maxIdleConnectionCount`、
-  `maxReqHeaderBlockBytes`、`maxRequestBodyBytes`、`maxReqTimeSeconds`、
-  `maxFormParamCount`、`maxFormBytes`、`maxMultipartFieldBytes`、
-  `maxBufferedWebSocketBytes`、`http2MaxConcurrentStreamCount`）设 `0` 直接启动失败。
-- **是否启用改用 boolean 开关**，新增四个键；原来靠“特殊值”关闭的写法按下表改写：
+- **除 `Count`（裸整数）与 `Enabled`（`true`/`false`）外，取值必须带显式单位**：
+  `Size` 用 `b`/`kb`/`mb`/`gb`（1024 进制），时间用 `ms`/`s`/`m`/`h`/`d`。
+  `connection.bufferSize=16384` 会被拒绝，错误同时列出该键支持的单位、区间、默认值与用途。
+- **`-1` 是全项目唯一的“不限”**，且必须裸写；只在“上限”角色的键上合法，
+  写给速率或工作预算（`connection.bufferSize=-1`）报错。
+- **`0` 是受保护值**：上限类键（`connection.maxCount`、`connection.maxIdleCount`、
+  `request.maxHeaderBlockSize`、`request.maxBodySize`、`request.maxLineSize`、`request.maxHeaderCount`、
+  `form.maxParamCount`、`form.maxSize`、`form.maxMultipartFieldSize`、`webSocket.maxBufferedSize`、
+  `webSocket.maxFrameSize`、`http2.maxConcurrentStreamCount`、`ssl.handshakeTimeout`）设 `0` 直接启动失败。
+  0 本身有含义的键（`connection.drainSize`、`http2.initialWindowSize`、`http2.headerTableSize`、
+  `idleReclaim.minReturnSize`）必须写成 `0b` 才表示 0。
+- **靠“特殊值”关闭的写法改用 boolean 开关**：
 
 | 旧写法（关闭） | 新写法 |
 | --- | --- |
-| `idleReclaimQuietSeconds=0` | `idleReclaimEnabled=false`（默认 `true`） |
-| `idleReclaimGcPauseMillis=0` | `idleReclaimGcEnabled=true` 才生效，默认 `false`；`idleReclaimGcPauseMillis` 默认由 `0` 改为 `500` |
-| `http2AutoTuneMaxWindowBytes=0` | `http2AutoTuneEnabled=false`（默认 `true`），上限本身必须 `> 0` |
-| `http2PingIntervalMillis<=0` | `http2KeepAlivePingEnabled=false`（默认 `true`），间隔必须 `> 0` |
+| `idleReclaimQuietSeconds=0` | `idleReclaim.enabled=false`（默认 `true`） |
+| `idleReclaimGcPauseMillis=0` | `idleReclaim.gcEnabled=true` 才生效，默认 `false`；`idleReclaim.gcPauseDuration` 默认由 `0` 改为 `500ms` |
+| `http2AutoTuneMaxWindowBytes=0` | `http2.autoTuneEnabled=false`（默认 `true`），上限本身必须带单位 |
+| `http2PingIntervalMillis<=0` | `http2.pingEnabled=false`（默认 `true`），间隔必须带单位 |
 
+- **写在已关闭开关后面的子键会被拒绝**：`http2.pingEnabled=false` 同时设 `http2.pingInterval=9s`
+  报错，因为那条取值不可能生效；错误指明要翻哪个开关。
+- **默认值本身按同一语法书写**，注册表里每个键的默认值都通过它自己的文法回读（守门用例覆盖）。
 - **非法值在 `ServerBuilder.build()` 里报错**（`ServerConfig.validate()`），一次列出全部问题键；
-  非数字值仍保持“告警 + 回退默认值”，不会让 JVM 因静态初始化失败而瘫掉。
-- **字节上限由 `int` 放宽为 `long`**：`maxFormBytes`、`maxMultipartFieldBytes`、
-  `maxBufferedWebSocketBytes`、`maxWebSocketFrameBytes`、`maxWebSocketMessageBytes`。
-  `bufferBytes` 仍是 `int`——它直接用于 `new byte[]` 分配，不是上限而是尺寸。
-- **硬区间不再被静默夹紧**，越界即启动失败：`bufferBytes ≥ 512`、
-  `http2MaxFrameBytes ∈ [16384, 16777215]`（RFC 9113）、`http2ConnectionWindowBytes ≥ 65535`、
-  `http2InitialWindowBytes ≥ 0`、`http2HeaderTableBytes ≥ 0`、`drainBytes ≥ 0`、
-  `idleReclaimGcMinReturnMb ≥ 0`。
+  不再有“告警 + 回退默认值”这条通路，非数字值同样是一次拒绝。静态初始化仍保证不抛异常，
+  拒绝只落到 `violations()`。
+- **硬区间不再被静默夹紧**，越界即启动失败：`connection.bufferSize ≥ 512b`、
+  `http2.maxFrameSize ∈ [16384b, 16777215b]`（RFC 9113 的 24 位帧长度字段）、
+  `http2.connectionWindowSize ≥ 65535b`（RFC 9113 初始窗口）、`http2.initialWindowSize ≥ 0b`、
+  `http2.headerTableSize ≥ 0b`、`connection.drainSize ≥ 0b`、`idleReclaim.minReturnSize ≥ 0b`。
+- **字节上限由 `int` 放宽为 `long`**：`form.maxSize`、`form.maxMultipartFieldSize`、
+  `webSocket.maxBufferedSize`、`webSocket.maxFrameSize`、`webSocket.maxMessageSize`。
+  `connection.bufferSize` 仍是 `int`——它直接用于 `new byte[]` 分配，不是上限而是尺寸。
 
 在 2.0 发布时，这是一次破坏性发布：JDK-compatible `com.sun.net.httpserver`
 API surface 当时保持不变，project-specific classes 被重命名，死 API 被删除，
