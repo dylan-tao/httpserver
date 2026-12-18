@@ -236,7 +236,8 @@ HttpContext c = server.createContext("/ws", h);
 | `com.beeico.httpserver.maxIdleConnections` | int | `200` | 最大空闲连接数。超过时清理器关闭最旧的空闲连接 |
 | `com.beeico.httpserver.idleInterval` | long | `30`（秒） | 连接空闲判定间隔。超过此时间无活动且不在请求中的连接被清理器关闭 |
 | `com.beeico.httpserver.idleReclaimQuiet` | long | `300`（秒） | 深度空闲回收窗口。服务器持续无请求分发到达该时长后，一次性释放跨连接的状态：HPACK 首字符大小写缓存，以及实现 `Reclaimable` 的已注册 handler（如 `ProxyHandler` 的上游连接池）。每次进入空闲只执行一次，请求恢复即取消；`0` 关闭 |
-| `com.beeico.httpserver.idleReclaimGcPause` | long | `0`（关闭） | 深度空闲回收愿意付出的一次显式 GC 停顿上限（毫秒）。`0` 表示库永不代替应用触发 GC；正值时仅在 G1 上生效，且只有自上次回收后 committed 堆又增长 ≥64MB 才发起，用来把空闲下来的堆归还操作系统。ZGC/Shenandoah 自行归还、Serial/Parallel 不归还，因此不触发。一旦测到停顿超出预算、或请求被 `-XX:+DisableExplicitGC` 吞掉，整个进程内不再尝试 |
+| `com.beeico.httpserver.idleReclaimGcPause` | long | `0`（关闭） | 深度空闲回收愿意付出的一次显式 GC 停顿上限（毫秒）。`0` 表示库永不代替应用触发 GC；正值时仅在 G1 上生效，且只有自上次回收后 committed 堆又增长达到 `idleReclaimGcMinReturnMb` 才发起，用来把空闲下来的堆归还操作系统。发起前会重新确认服务器此刻无在途请求（缓存清理与 handler 清扫本身耗时，其间到达的请求不该为这次停顿买单）。ZGC/Shenandoah 自行归还、Serial/Parallel 不归还，因此不触发。一旦测到停顿超出预算、或请求被 `-XX:+DisableExplicitGC` 吞掉，整个进程内不再尝试 |
+| `com.beeico.httpserver.idleReclaimGcMinReturnMb` | long | `64`（MB） | 上面那次显式 GC 的收益门槛：自上次回收以来 committed 堆至少要增长这么多才值得再付一次停顿。衡量的是"这次能拿回多少"，不是空闲空间（空闲服务器上垃圾尚未回收，`freeMemory()` 与老年代占用都会读成"无利可图"）。256MB 小堆上 64MB 可能永远达不到、功能形同关闭，数 GB 堆上 64MB 又过于廉价，按堆容量调整。`0` 表示只要不低于上次结算的水位即可发起 |
 | `com.beeico.httpserver.clockTick` | long | `10000`（毫秒，10 秒） | 清理器运行周期 |
 | `com.beeico.httpserver.drainAmount` | long | `65536`（字节） | handler 未读完请求体时，连接复用前最多排空的字节数。超过则关闭连接（防走私）。排空等待上限 1 秒。负值按 `0` 处理（不排空、直接关闭连接） |
 | `com.beeico.httpserver.maxReqTime` | long | `-1`（无限） | 请求处理最长允许时间（秒）。超时的请求中连接被清理器关闭 |

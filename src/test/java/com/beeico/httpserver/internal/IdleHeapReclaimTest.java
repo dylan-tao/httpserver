@@ -28,6 +28,9 @@ public class IdleHeapReclaimTest {
   /** dead megabytes stranded on the heap: comfortably over the pass's own 64MB floor */
   private static final int GATE_MILLIONS = 100;
 
+  /** the configured default, restated here so a change to it is a deliberate edit in both files */
+  private static final long FLOOR_BYTES = 64L << 20;
+
   /** bytes held reachable for the body of a test, so a collection has nothing to return */
   private final List<byte[]> live = new ArrayList<>();
 
@@ -46,12 +49,12 @@ public class IdleHeapReclaimTest {
   @Test
   public void anUnconfiguredBudgetAsksForNothing() {
     strand();
-    Assert.assertTrue(IdleHeapReclaim.worthIt(IdleHeapReclaim.heapCommitted()),
+    Assert.assertTrue(IdleHeapReclaim.worthIt(IdleHeapReclaim.heapCommitted(), FLOOR_BYTES),
         "dead committed capacity did not open the gate on this JVM");
     GarbageCollectorMXBean oldGen = IdleHeapReclaim.g1OldGen();
     long collections = oldGen == null ? -1 : oldGen.getCollectionCount();
-    Assert.assertNull(IdleHeapReclaim.reclaim(0), "budget 0 must not collect");
-    Assert.assertNull(IdleHeapReclaim.reclaim(-1), "a negative budget must not collect");
+    Assert.assertNull(IdleHeapReclaim.reclaim(0, FLOOR_BYTES), "budget 0 must not collect");
+    Assert.assertNull(IdleHeapReclaim.reclaim(-1, FLOOR_BYTES), "a negative budget must not collect");
     if (oldGen != null) {
       Assert.assertEquals(oldGen.getCollectionCount(), collections, "an off switch asked the JVM to collect anyway");
     }
@@ -95,9 +98,9 @@ public class IdleHeapReclaimTest {
   @Test
   public void anOpenGateReportsCommittedAndPause() {
     strand();
-    Assert.assertTrue(IdleHeapReclaim.worthIt(IdleHeapReclaim.heapCommitted()),
+    Assert.assertTrue(IdleHeapReclaim.worthIt(IdleHeapReclaim.heapCommitted(), FLOOR_BYTES),
         "the gate stayed shut, so the reporting branch is untested");
-    IdleReclaimReport.Heap heap = IdleHeapReclaim.reclaim(60_000);
+    IdleReclaimReport.Heap heap = IdleHeapReclaim.reclaim(60_000, FLOOR_BYTES);
     if (heap == null) {
       Assert.assertTrue(IdleHeapReclaim.isDisabled(), "an open gate that declines must be a JVM this feature cannot serve");
       return;
@@ -121,16 +124,16 @@ public class IdleHeapReclaimTest {
       Arrays.fill(chunk, (byte) i);
       live.add(chunk);
     }
-    IdleReclaimReport.Heap heap = IdleHeapReclaim.reclaim(60_000);
+    IdleReclaimReport.Heap heap = IdleHeapReclaim.reclaim(60_000, FLOOR_BYTES);
     if (heap == null) {
       Assert.assertTrue(IdleHeapReclaim.isDisabled(), "an open gate that declines must be a JVM this feature cannot serve");
       return;
     }
-    Assert.assertFalse(IdleHeapReclaim.worthIt(IdleHeapReclaim.heapCommitted()),
+    Assert.assertFalse(IdleHeapReclaim.worthIt(IdleHeapReclaim.heapCommitted(), FLOOR_BYTES),
         "a heap that was just collected and is still mostly live is worth collecting again: " + heap);
     GarbageCollectorMXBean oldGen = IdleHeapReclaim.g1OldGen();
     long collections = oldGen == null ? -1 : oldGen.getCollectionCount();
-    Assert.assertNull(IdleHeapReclaim.reclaim(60_000), "the pass asked again about a heap it had just settled");
+    Assert.assertNull(IdleHeapReclaim.reclaim(60_000, FLOOR_BYTES), "the pass asked again about a heap it had just settled");
     if (oldGen != null) {
       Assert.assertEquals(oldGen.getCollectionCount(), collections, "a settled heap was collected a second time");
     }
@@ -147,7 +150,7 @@ public class IdleHeapReclaimTest {
     strand();
     GarbageCollectorMXBean oldGen = IdleHeapReclaim.g1OldGen();
     long collections = oldGen == null ? -1 : oldGen.getCollectionCount();
-    IdleReclaimReport.Heap heap = IdleHeapReclaim.reclaim(1);
+    IdleReclaimReport.Heap heap = IdleHeapReclaim.reclaim(1, FLOOR_BYTES);
     if (heap != null) {
       Assert.assertTrue(heap.pauseMillis() <= 1, "a pause over the budget was reported as if it had been paid for: " + heap);
       Assert.assertFalse(IdleHeapReclaim.isDisabled());
@@ -157,6 +160,32 @@ public class IdleHeapReclaimTest {
       Assert.assertTrue(IdleHeapReclaim.isDisabled(),
           "a collection that happened and goes unreported must have cost the process the feature");
     }
+  }
+
+  /**
+   * the growth floor belongs to the caller now, and both of its edges are checkable without
+   * a JVM that cooperates: a floor above everything committed has to decline on arithmetic and
+   * then decline in the method too, without spending the process-wide give-up on a pause the
+   * caller never priced
+   */
+  @Test
+  public void theFloorIsTheCallersToMove() {
+    strand();
+    long committed = IdleHeapReclaim.heapCommitted();
+    Assert.assertTrue(IdleHeapReclaim.worthIt(committed, 0), "a zero floor refused the heap it was handed");
+    Assert.assertTrue(IdleHeapReclaim.worthIt(committed, FLOOR_BYTES),
+        "the default floor stayed shut on " + (committed >> 20) + "MB of stranded dead committed heap");
+    Assert.assertFalse(IdleHeapReclaim.worthIt(committed, committed + (512L << 20)),
+        "a floor past every committed byte on hand still opened the gate");
+    GarbageCollectorMXBean oldGen = IdleHeapReclaim.g1OldGen();
+    long collections = oldGen == null ? -1 : oldGen.getCollectionCount();
+    Assert.assertNull(IdleHeapReclaim.reclaim(60_000, committed + (512L << 20)),
+        "an unreachable floor still paid for a collection");
+    if (oldGen != null) {
+      Assert.assertEquals(oldGen.getCollectionCount(), collections, "an unreachable floor asked the JVM to collect anyway");
+    }
+    Assert.assertFalse(IdleHeapReclaim.isDisabled(),
+        "declining because the caller priced the ask too high says nothing about this JVM: it must not disable it for the process");
   }
 
   /**

@@ -31,13 +31,18 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   `IdleReclaimTest`).
 - The same pass can hand the freed memory back to the operating system, off by
   default: `com.beeico.httpserver.idleReclaimGcPause` (millis, `0`) is the pause
-  ceiling the pass may pay for one explicit collection. `IdleHeapReclaim` drives
-  G1 only, requires the committed heap to have grown ≥64MB since the pass last
-  settled it, and gives up for the whole process the first time the request is
+  ceiling the pass may pay for one explicit collection, and
+  `com.beeico.httpserver.idleReclaimGcMinReturnMb` (megabytes, `64`) is how much
+  committed heap has to have grown since the pass last settled it before that
+  pause is worth asking for - the figure a 256MB heap can never reach and a
+  several-gigabyte heap should not settle for. `IdleHeapReclaim` drives
+  G1 only, re-reads the server's idle state immediately before asking (the memo
+  clear and the handler sweeps run in between and cost time), and gives up for the
+  whole process the first time the request is
   swallowed (`-XX:+DisableExplicitGC`) or the measured pause overruns the budget.
   It needs nothing beyond `java.management`, so it works on a `java.se` runtime
   image; `module-info` declares that one `requires`. The outcome is the `heap`
-  component of `IdleReclaimReport` (`IdleHeapReclaimTest`).
+  component of `IdleReclaimReport` (`IdleHeapReclaimTest`, `IdleReclaimTest`).
 - Opt-in websocket Origin policy (RFC 6455 10.2):
   `com.beeico.httpserver.websocketAllowedOrigins` (comma separated, case folded,
   `*` accepts any origin that is present) answers a handshake from an unlisted

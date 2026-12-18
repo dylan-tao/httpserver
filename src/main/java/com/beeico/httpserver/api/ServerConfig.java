@@ -32,6 +32,15 @@ public final class ServerConfig {
    */
   private static final long DEFAULT_IDLE_RECLAIM_GC_PAUSE_MILLIS = 0;
 
+  /**
+   * committed-heap growth, in megabytes, that has to be at stake before the deep-idle pass
+   * pays another collection. The figure is measured against what the last collection left
+   * standing, not against free space: on a heap that has already been collected, only growth
+   * is evidence that a pause has something to return. 0 asks on any collection at all and is
+   * a way to make the step cheap to exercise on a small heap
+   */
+  private static final long DEFAULT_IDLE_RECLAIM_GC_MIN_RETURN_MB = 64;
+
   private static final int DEFAULT_MAX_CONNECTIONS = -1;
 
   private static final int DEFAULT_MAX_IDLE_CONNECTIONS = 200;
@@ -97,6 +106,8 @@ public final class ServerConfig {
   private final long idleReclaimQuietMillis;
 
   private final long idleReclaimGcPauseMillis;
+
+  private final long idleReclaimGcMinReturnMb;
 
   private final long drainAmount;
 
@@ -258,6 +269,7 @@ public final class ServerConfig {
     maxConnections = intProp(props, "maxConnections", DEFAULT_MAX_CONNECTIONS);
     idleReclaimQuietMillis = Math.max(longProp(props, "idleReclaimQuiet", DEFAULT_IDLE_RECLAIM_QUIET_SECS) * 1000, 0);
     idleReclaimGcPauseMillis = Math.max(longProp(props, "idleReclaimGcPause", DEFAULT_IDLE_RECLAIM_GC_PAUSE_MILLIS), 0);
+    idleReclaimGcMinReturnMb = Math.max(longProp(props, "idleReclaimGcMinReturnMb", DEFAULT_IDLE_RECLAIM_GC_MIN_RETURN_MB), 0);
     maxIdleConnections = intProp(props, "maxIdleConnections", DEFAULT_MAX_IDLE_CONNECTIONS);
     drainAmount = Math.max(longProp(props, "drainAmount", DEFAULT_DRAIN_AMOUNT), 0);
     maxReqHeaders = positiveOrDefault(intProp(props, "maxReqHeaders", DEFAULT_MAX_REQ_HEADERS), DEFAULT_MAX_REQ_HEADERS);
@@ -345,6 +357,11 @@ public final class ServerConfig {
   /** Returns the process-wide {@code com.beeico.httpserver.idleReclaimGcPause} value, in millis. */
   public static long idleReclaimGcPauseMillis() {
     return DEFAULT.idleReclaimGcPauseMillis;
+  }
+
+  /** Returns the process-wide {@code com.beeico.httpserver.idleReclaimGcMinReturnMb} value, in megabytes. */
+  public static long idleReclaimGcMinReturnMb() {
+    return DEFAULT.idleReclaimGcMinReturnMb;
   }
 
   /** Returns the process-wide {@code com.beeico.httpserver.drainAmount} value. */
@@ -528,6 +545,8 @@ public final class ServerConfig {
   public long getIdleReclaimQuietMillis() { return idleReclaimQuietMillis; }
 
   public long getIdleReclaimGcPauseMillis() { return idleReclaimGcPauseMillis; }
+
+  public long getIdleReclaimGcMinReturnMb() { return idleReclaimGcMinReturnMb; }
 
   public long getDrainAmount() { return drainAmount; }
 

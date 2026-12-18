@@ -104,6 +104,18 @@ public class IdleReclaimTest {
   }
 
   /**
+   * the same, with the growth floor lowered to nothing: the question these tests ask is
+   * whether the pass was quiet, and a size gate in the way would answer a different one
+   */
+  private static ServerConfig floorless(String quietSecs, String pauseMillis) {
+    Properties props = new Properties();
+    props.setProperty("idleReclaimQuiet", quietSecs);
+    props.setProperty("idleReclaimGcPause", pauseMillis);
+    props.setProperty("idleReclaimGcMinReturnMb", "0");
+    return ServerConfig.from(props);
+  }
+
+  /**
    * runs first: the give-up latch is process-wide, so the assertion that a server without a
    * budget never collects is only worth anything before another test has measured anything
    */
@@ -162,6 +174,117 @@ public class IdleReclaimTest {
           "a collection cannot commit more heap than it started with: " + heap);
     } finally {
       server.stop();
+    }
+  }
+
+  /** stands in for a handler whose sweep is slow enough for traffic to arrive inside it */
+  private static final class BusySweep implements HttpHandler, Reclaimable {
+
+    final AtomicInteger sweeps = new AtomicInteger();
+
+    final CountDownLatch entered = new CountDownLatch(1);
+
+    final CountDownLatch release = new CountDownLatch(1);
+
+    volatile HttpServerImpl impl;
+
+    volatile int port;
+
+    volatile boolean idleAtSweepEnd = true;
+
+    @Override
+    public int reclaimIdle() {
+      sweeps.incrementAndGet();
+      Thread requester = new Thread(() -> {
+        try {
+          get(port, "/slow");
+        } catch (IOException e) {
+          // the response is not what this test reads: the exchange being in flight is
+        }
+      });
+      requester.setDaemon(true);
+      requester.start();
+      try {
+        entered.await(5, TimeUnit.SECONDS);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+      }
+      idleAtSweepEnd = impl.server.fullyIdle();
+      return SWEPT;
+    }
+
+    @Override
+    public void handle(HttpExchange exchange) throws IOException {
+      byte[] body = "ok".getBytes(StandardCharsets.UTF_8);
+      exchange.sendResponseHeaders(200, body.length);
+      try (var out = exchange.getResponseBody()) {
+        out.write(body);
+      }
+    }
+
+    void slow(HttpExchange exchange) throws IOException {
+      entered.countDown();
+      try {
+        release.await(10, TimeUnit.SECONDS);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+      }
+      byte[] body = "done".getBytes(StandardCharsets.UTF_8);
+      exchange.sendResponseHeaders(200, body.length);
+      try (var out = exchange.getResponseBody()) {
+        out.write(body);
+      }
+    }
+
+  }
+
+  /**
+   * the entry gate cannot be carried down to the heap step: the memo clear and every handler
+   * sweep run in between, and a request that lands inside them must not be paused by a
+   * collection whose premise is that the server stopped working. The control half is what
+   * keeps the negative half honest - the same configuration and the same lowered floor, with a
+   * sweep that stays quiet, does collect, so a null heap below is the re-check rather than a
+   * gate that never opened
+   */
+  @Test(dependsOnMethods = "abudgetedPassReachesTheHeapStep")
+  public void trafficLandingInsideTheSweepCancelsTheCollection() throws Exception {
+    if (!heapStepIsDrivenHere()) {
+      throw new SkipException("this JVM runs no G1 or ignores explicit collections: the heap step gives up by design");
+    }
+    strandHeap();
+    Probe control = new Probe();
+    var idle = ServerBuilder.http().port(0).config(floorless("1", "60000")).listener(control).context("/", new Pool()).build();
+    idle.start();
+    try {
+      get(idle, "/");
+      Assert.assertTrue(control.reclaimed.await(15, TimeUnit.SECONDS), "the control pass never ran");
+      Assert.assertNotNull(control.report.get().heap(),
+          "the control pass declined to collect, so nothing the next half reports can be attributed to the re-check");
+    } finally {
+      idle.stop();
+    }
+    strandHeap();
+    BusySweep busy = new BusySweep();
+    Probe probe = new Probe();
+    HttpServerImpl server =
+        new HttpServerImpl(new InetSocketAddress("127.0.0.1", 0), 0, ServerOptions.defaults(), floorless("1", "60000"), probe);
+    server.createContext("/", busy);
+    server.createContext("/slow", busy::slow);
+    server.start();
+    busy.impl = server;
+    busy.port = server.getAddress().getPort();
+    try {
+      get(busy.port, "/");
+      Assert.assertTrue(probe.reclaimed.await(15, TimeUnit.SECONDS), "the idle pass never ran once the server went quiet");
+      IdleReclaimReport report = probe.report.get();
+      Assert.assertEquals(report.handlersSwept(), 1, "the heap step displaced the handler sweep");
+      Assert.assertEquals(report.handlerResources(), SWEPT);
+      Assert.assertFalse(busy.idleAtSweepEnd, "no request was in flight when the sweep ended, so this ran the plain idle path");
+      Assert.assertNull(report.heap(),
+          "a request in flight at the heap step was paused by a collection meant for an idle server");
+    } finally {
+      busy.release.countDown();
+      server.stop(0);
     }
   }
 
@@ -317,7 +440,10 @@ public class IdleReclaimTest {
   }
 
   private static void get(com.beeico.httpserver.api.ServerRuntime server, String path) throws IOException {
-    int port = ((InetSocketAddress) server.address()).getPort();
+    get(((InetSocketAddress) server.address()).getPort(), path);
+  }
+
+  private static void get(int port, String path) throws IOException {
     try (Socket client = new Socket("127.0.0.1", port)) {
       client.setSoTimeout(10_000);
       client.getOutputStream()

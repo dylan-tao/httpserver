@@ -17,10 +17,12 @@ import com.beeico.httpserver.api.IdleReclaimReport;
  * collection sweeps the whole JVM, including the host application's objects, and its
  * duration tracks the LIVE set rather than the committed size - a few milliseconds for
  * a server that holds 10MB, unbounded for one that holds gigabytes. Three things contain
- * that: the caller has to name a pause budget (the feature is off otherwise), the
- * committed heap has to have grown since this pass last collected, and the first outcome
- * that either overran the budget or did not happen at all disables the behaviour for the
- * process. A deployment that neutralises explicit collections (-XX:+DisableExplicitGC) is
+ * that: the caller has to name a pause budget (the feature is off otherwise) and the
+ * growth it expects to buy back (64MB by default, which is a figure no smaller heap can
+ * reach and no larger heap should settle for), the committed heap has to have grown past
+ * that since this pass last collected, and the first outcome that either overran the
+ * budget or did not happen at all disables the behaviour for the process. A deployment
+ * that neutralises explicit collections (-XX:+DisableExplicitGC) is
  * detected by the same measurement rather than by reading a flag it would take
  * jdk.management to see.
  * <p>Only G1 is driven: ZGC and Shenandoah uncommit on their own (ZUncommit is on by
@@ -30,14 +32,8 @@ import com.beeico.httpserver.api.IdleReclaimReport;
 public final class IdleHeapReclaim {
 
   /**
-   * Committed growth that has to be at stake before any pause is worth paying. Measured: a
-   * second pass over a settled heap returned 0MB for a few ms of pause.
-   */
-  private static final long MIN_RETURNABLE = 64L << 20;
-
-  /**
    * committed heap left standing after the last collection this pass asked for. A server
-   * has to grow it by {@link #MIN_RETURNABLE} before another pause is worth paying, which is
+   * has to grow it by the caller's minimum before another pause is worth paying, which is
    * what stops a settled heap from being collected on every idle entry. A process starts at
    * zero: nothing measured yet, so nothing earned.
    */
@@ -55,11 +51,14 @@ public final class IdleHeapReclaim {
   /**
    * @param pauseBudgetMillis the ceiling the caller will pay for the collection;
    *          anything but a positive value skips it entirely
+   * @param minReturnBytes committed growth that has to be at stake to ask at all; a floor this
+   *          JVM cannot reach keeps the step from ever firing, one it clears by a hair turns
+   *          the pause into a rounding error
    * @return what the collection did, or null when nothing was attempted
    */
-  public static IdleReclaimReport.Heap reclaim(long pauseBudgetMillis) {
+  public static IdleReclaimReport.Heap reclaim(long pauseBudgetMillis, long minReturnBytes) {
     long committedBefore = heapCommitted();
-    if (pauseBudgetMillis <= 0 || DISABLED.get() || !worthIt(committedBefore)) {
+    if (pauseBudgetMillis <= 0 || DISABLED.get() || !worthIt(committedBefore, minReturnBytes)) {
       return null;
     }
     GarbageCollectorMXBean oldGen = g1OldGen();
@@ -104,8 +103,8 @@ public final class IdleHeapReclaim {
    * whose traffic stopped, which is also what stopped its collections. Growth past the last
    * collection is the quantity that is true at the time the pass runs.
    */
-  static boolean worthIt(long committedBytes) {
-    return committedBytes >= SETTLED_COMMITTED.get() + MIN_RETURNABLE;
+  static boolean worthIt(long committedBytes, long minReturnableBytes) {
+    return committedBytes >= SETTLED_COMMITTED.get() + minReturnableBytes;
   }
 
   /** the G1 old-generation collector, or null when this JVM is not running G1 */
