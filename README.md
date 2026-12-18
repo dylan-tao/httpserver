@@ -231,6 +231,17 @@ HttpContext c = server.createContext("/ws", h);
 - **是否启用一律用 boolean**：`idleReclaimEnabled`、`idleReclaimGcEnabled`、`http2AutoTuneEnabled`、`http2KeepAlivePingEnabled`，不再用 `0`/负数当开关。
 - **无法兑现的取值启动即报错**：`ServerBuilder.build()` 调用 `ServerConfig.validate()`，一次性列出所有被拒绝的键值（越界、`0` 上限、`yes` 之类的布尔拼写、超出协议范围的帧尺寸）。非数字值仍按旧行为：告警并回退默认值。
 
+单位后缀字典（数值键必须以此结尾，`ServerConfigNamingTest` 直接扫描 `ServerConfig` 的解析块守门，新增键无需登记）：
+
+| 后缀 | 量纲 | 例 |
+|---|---|---|
+| `Millis` / `Seconds` / `Minutes` / `Hours` / `Days` | 时长 | `cleanerIntervalMillis`、`idleReclaimQuietSeconds` |
+| `Bytes` / `Kb` / `Mb` / `Gb` | 容量 | `bufferBytes`、`idleReclaimGcMinReturnMb` |
+| `Count` | 个数 | `maxConnectionCount`、`maxReqHeaderCount` |
+| `Percent` / `BasisPoints` | 比例 | 预留给 6.x（限流/采样类配置） |
+
+裸 `Size`、`Amount` 与下划线键名一律视为违规（守门用例覆盖）；布尔开关不得带单位后缀。
+
 ### 核心服务器
 
 | 属性 | 类型 | 默认值 | 说明 |

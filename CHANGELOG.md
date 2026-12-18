@@ -67,7 +67,10 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   defaults. Parsing itself still never throws - an uncaught throw inside the static
   `DEFAULT` initializer used to become `ExceptionInInitializerError` and take the
   whole JVM down - and a non-numeric value keeps the old warn-and-fall-back path
-  (`ServerConfigHardeningTest`).
+  (`ServerConfigHardeningTest`). `ServerConfigNamingTest` guards the naming itself: it
+  reads the keys out of the parse block, so a new key without a unit suffix, a bare
+  `Size` / `Amount`, a snake_case key, or a boolean spelled as a number fails the
+  build without anyone registering it.
 
 ### Removed
 - JDK-compatibility leftovers: `AccessController` wrapper, `jdk.httpserver.maxConnections`
