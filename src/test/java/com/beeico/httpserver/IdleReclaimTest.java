@@ -3,15 +3,21 @@ package com.beeico.httpserver;
 import java.io.IOException;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.lang.management.GarbageCollectorMXBean;
+import java.lang.management.ManagementFactory;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Properties;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.testng.Assert;
+import org.testng.SkipException;
 import org.testng.annotations.Test;
 import com.beeico.httpserver.api.HttpExchange;
 import com.beeico.httpserver.api.HttpHandler;
@@ -33,6 +39,9 @@ import com.beeico.httpserver.api.ServerOptions;
 public class IdleReclaimTest {
 
   private static final int SWEPT = 3;
+
+  /** enough dead heap to clear the pass's own floor on a default-sized test JVM */
+  private static final int GATE_MILLIONS = 120;
 
   /** stands in for ProxyHandler: reports how many times the idle pass reached it */
   private static final class Pool implements HttpHandler, Reclaimable {
@@ -86,8 +95,21 @@ public class IdleReclaimTest {
     return ServerConfig.from(props);
   }
 
+  /** a deep-idle pass that is allowed to spend a pause buying committed heap back */
+  private static ServerConfig budgeted(String quietSecs, String pauseMillis) {
+    Properties props = new Properties();
+    props.setProperty("idleReclaimQuiet", quietSecs);
+    props.setProperty("idleReclaimGcPause", pauseMillis);
+    return ServerConfig.from(props);
+  }
+
+  /**
+   * runs first: the give-up latch is process-wide, so the assertion that a server without a
+   * budget never collects is only worth anything before another test has measured anything
+   */
   @Test
   public void quietWindowRunsOnePassThatSweepsReclaimableHandlers() throws Exception {
+    strandHeap();
     Pool pool = new Pool();
     Probe probe = new Probe();
     var server = ServerBuilder.http().port(0).config(config("1")).listener(probe).context("/", pool).build();
@@ -102,12 +124,76 @@ public class IdleReclaimTest {
       Assert.assertEquals(report.handlersSwept(), 1);
       Assert.assertEquals(report.handlerResources(), SWEPT, "the report dropped what the handler returned");
       Assert.assertEquals(report.connectionsQuiet(), 0, "the closed client connection is still counted");
+      Assert.assertNull(report.heap(), "a server with no pause budget configured must never be able to make the JVM collect");
       // the whole point of one-shot: another window of silence reclaims nothing new
       Thread.sleep(3000);
       Assert.assertEquals(probe.queued.get(), 1, "a dormant server keeps re-arming the pass");
       Assert.assertEquals(pool.sweeps.get(), 1, "the reclaim pass runs periodically instead of once");
     } finally {
       server.stop();
+    }
+  }
+
+  /**
+   * the wiring between a configured budget and the report: a server that never names a
+   * pause ceiling must never make the JVM collect, and one that does must reach the heap
+   * step after the sweeps, so the collection sees what this pass made unreachable
+   */
+  @Test(dependsOnMethods = "quietWindowRunsOnePassThatSweepsReclaimableHandlers")
+  public void abudgetedPassReachesTheHeapStep() throws Exception {
+    if (!heapStepIsDrivenHere()) {
+      throw new SkipException("this JVM runs no G1 or ignores explicit collections: the heap step gives up by design");
+    }
+    strandHeap();
+    Pool pool = new Pool();
+    Probe probe = new Probe();
+    var server = ServerBuilder.http().port(0).config(budgeted("1", "60000")).listener(probe).context("/", pool).build();
+    server.start();
+    try {
+      get(server, "/");
+      Assert.assertTrue(probe.reclaimed.await(15, TimeUnit.SECONDS), "the idle pass never ran once the server went quiet");
+      IdleReclaimReport report = probe.report.get();
+      Assert.assertEquals(report.handlersSwept(), 1, "the heap step displaced the handler sweep");
+      Assert.assertEquals(report.handlerResources(), SWEPT);
+      IdleReclaimReport.Heap heap = report.heap();
+      Assert.assertNotNull(heap, "a stranded committed heap and a pause budget on file, yet the pass reported no heap");
+      Assert.assertTrue(heap.pauseMillis() >= 0);
+      Assert.assertTrue(heap.committedBeforeMb() >= heap.committedAfterMb(),
+          "a collection cannot commit more heap than it started with: " + heap);
+    } finally {
+      server.stop();
+    }
+  }
+
+  /** the two JVM facts that make the heap step a no-op by design rather than by bug */
+  private static boolean heapStepIsDrivenHere() {
+    boolean g1 = false;
+    for (String option : ManagementFactory.getRuntimeMXBean().getInputArguments()) {
+      if (option.equals("-XX:+DisableExplicitGC")) {
+        return false;
+      }
+    }
+    for (GarbageCollectorMXBean bean : ManagementFactory.getGarbageCollectorMXBeans()) {
+      g1 |= bean.getName().startsWith("G1");
+    }
+    return g1;
+  }
+
+  /** grow committed by allocating, then let it die: the shape a server has after traffic stops */
+  private static void strandHeap() {
+    List<byte[]> chunks = new ArrayList<>();
+    for (int i = 0; i < GATE_MILLIONS; i++) {
+      byte[] chunk = new byte[1 << 20];
+      Arrays.fill(chunk, (byte) i);
+      chunks.add(chunk);
+    }
+    chunks.clear();
+    for (int round = 0; round < 3; round++) {
+      List<byte[]> churn = new ArrayList<>();
+      for (int i = 0; i < 24; i++) {
+        churn.add(new byte[1 << 20]);
+      }
+      Assert.assertEquals(churn.size(), 24);
     }
   }
 

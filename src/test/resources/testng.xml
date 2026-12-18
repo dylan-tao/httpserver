@@ -103,6 +103,7 @@
       <class name="com.beeico.httpserver.internal.GatheringByteChannelSliceTest"/>
       <class name="com.beeico.httpserver.internal.NoSyncBufferedInputStreamTest"/>
       <class name="com.beeico.httpserver.internal.HeaderNameNormalizationTest"/>
+      <class name="com.beeico.httpserver.internal.IdleHeapReclaimTest"/>
       <class name="com.beeico.httpserver.http2.H2StreamBufferHandoffTest"/>
       <class name="com.beeico.httpserver.DefaultExecutorTest"/>
       <class name="com.beeico.httpserver.ActiveExchangeDrainTest"/>

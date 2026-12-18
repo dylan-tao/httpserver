@@ -46,4 +46,11 @@
     <Match><Bug pattern="RV_RETURN_VALUE_IGNORED_BAD_PRACTICE"/>
         <Class name="com.beeico.httpserver.http2.frame.DataFrameBodyPool"/>
     </Match>
+    <!-- the deep-idle heap step is an explicit collection by design: off
+         unless a pause budget is configured, G1 only, and it switches itself
+         off for the process the first time the request is swallowed or the
+         measured pause overruns that budget -->
+    <Match><Bug pattern="DM_GC"/>
+        <Class name="com.beeico.httpserver.internal.IdleHeapReclaim"/>
+    </Match>
 </FindBugsFilter>

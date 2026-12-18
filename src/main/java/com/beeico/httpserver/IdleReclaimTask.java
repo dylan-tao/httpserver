@@ -6,6 +6,7 @@ import com.beeico.httpserver.api.IdleReclaimReport;
 import com.beeico.httpserver.api.Reclaimable;
 import com.beeico.httpserver.api.ServerListener;
 import com.beeico.httpserver.http2.hpack.Http2HeaderField;
+import com.beeico.httpserver.internal.IdleHeapReclaim;
 
 /**
  * The one-shot deep-idle pass, scheduled when a server's traffic stops and gone
@@ -19,6 +20,10 @@ import com.beeico.httpserver.http2.hpack.Http2HeaderField;
  * it releases is a cache with a rebuild path: a folded header name costs one
  * concat, a swept pooled socket was already past its TTL. Nothing here closes a
  * live connection or disturbs an in-flight exchange.
+ * <p>Turning that released memory back to the operating system is opt-in and off
+ * by default, because it costs the process a safepoint: {@link IdleHeapReclaim}
+ * is reached only when a pause budget was configured. It runs last so the
+ * collection can see everything this pass made unreachable.
  */
 class IdleReclaimTask extends TimerTask {
 
@@ -56,8 +61,9 @@ class IdleReclaimTask extends TimerTask {
         server.logger().log(java.lang.System.Logger.Level.WARNING, () -> "reclaimIdle failed for " + handler + ": " + t);
       }
     }
+    IdleReclaimReport.Heap heap = IdleHeapReclaim.reclaim(server.config().getIdleReclaimGcPauseMillis());
     IdleReclaimReport report =
-        new IdleReclaimReport(quiet, server.allConnections().size(), cachesCleared, handlersSwept, handlerResources);
+        new IdleReclaimReport(quiet, server.allConnections().size(), cachesCleared, handlersSwept, handlerResources, heap);
     ServerListener listener = server.listener();
     if (listener != null) {
       try {
