@@ -30,6 +30,7 @@
       <class name="com.beeico.httpserver.http2.hpack.HuffmanDecodeTest"/>
       <class name="com.beeico.httpserver.http2.hpack.HuffmanTest"/>
       <class name="com.beeico.httpserver.http2.hpack.HPackTableSizeTest"/>
+      <class name="com.beeico.httpserver.http2.hpack.HeaderCaseCacheTest"/>
       <class name="com.beeico.httpserver.http2.H2ComplianceTest"/>
       <class name="com.beeico.httpserver.http2.PreRenderedTest"/>
       <class name="com.beeico.httpserver.http2.PreRenderedInlineTest"/>

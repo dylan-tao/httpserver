@@ -90,6 +90,21 @@ public class Http2HeaderField {
   }
 
   /**
+   * drop both case memos. they are bounded, but nothing ever released them, so an
+   * attacker who sprays distinct header names keeps that footprint for the life of
+   * the process even after the connections are gone. the memos exist purely to skip
+   * a first-char concat, so clearing them costs the next request one allocation per
+   * name and no correctness at all - which makes them safe for an idle pass.
+   * @return how many entries were held
+   */
+  public static int clearCaseCaches() {
+    int held = UPPER_CACHE.size() + LOWER_CACHE.size();
+    UPPER_CACHE.clear();
+    LOWER_CACHE.clear();
+    return held;
+  }
+
+  /**
    * Encode an ASCII-only header name/value straight into a caller scratch.
    * Returns the byte count, or -1 if the string contains non-ASCII (the
    * caller then falls back to {@code String.getBytes(UTF_8)}). HTTP header
