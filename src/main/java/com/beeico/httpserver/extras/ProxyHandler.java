@@ -24,17 +24,18 @@ import javax.net.ssl.SSLSocketFactory;
 import com.beeico.httpserver.api.HeaderMap;
 import com.beeico.httpserver.api.HttpExchange;
 import com.beeico.httpserver.api.HttpHandler;
+import com.beeico.httpserver.api.Reclaimable;
 
 /**
  * proxy requests to another host
  */
-public class ProxyHandler implements HttpHandler {
+public class ProxyHandler implements HttpHandler, Reclaimable {
 
   public record HostPort(String server, int port, String scheme) {}
 
   private final Optional<HostPort> defaultProxy;
 
-  /** idle upstream keep-alive sockets, bounded per target and swept on acquire */
+  /** idle upstream keep-alive sockets, bounded per target, expired on acquire and by {@link #reclaimIdle()} */
   private final Map<PoolKey, ArrayDeque<Pooled>> pool = new HashMap<>();
 
   private static final int MAX_IDLE_PER_KEY = 8;
@@ -682,6 +683,72 @@ public class ProxyHandler implements HttpHandler {
       }
     }
     pool.clear();
+  }
+
+  @Override
+  public int reclaimIdle() {
+    return sweepIdle(IDLE_TTL_MS);
+  }
+
+  /**
+   * expire pooled upstream sockets that went quiet for longer than the TTL and
+   * drop the target keys left empty. the TTL was only ever compared inside
+   * {@link #acquire}, so a target that stopped receiving traffic kept its
+   * sockets - and the file descriptors behind them - indefinitely: the sweep a
+   * dormant pool needs is the one nothing ever calls it for. Entries are
+   * appended on release with the release timestamp, so each deque is ordered
+   * oldest-first and the scan can stop at the first live entry.
+   * @param ttlMillis close the entries quiet for longer than this
+   * @return how many sockets were closed
+   */
+  int sweepIdle(long ttlMillis) {
+    long now = System.currentTimeMillis();
+    int closed = 0;
+    synchronized (pool) {
+      for (var keys = pool.keySet().iterator(); keys.hasNext();) {
+        ArrayDeque<Pooled> queue = pool.get(keys.next());
+        while (!queue.isEmpty()) {
+          Pooled head = queue.peekFirst();
+          if (head.lastUsed + ttlMillis > now) {
+            break;
+          }
+          queue.pollFirst();
+          closeQuietly(head.socket);
+          closed++;
+        }
+        if (queue.isEmpty()) {
+          keys.remove();
+        }
+      }
+    }
+    return closed;
+  }
+
+  /**
+   * how many upstream sockets the pool currently holds. a read-only seam so
+   * ProxyIdleSweepTest can wait for a release to land in the pool instead of
+   * guessing a settle window (a non-destructive probe is the only way to tell
+   * "pooled" from "not yet pooled")
+   */
+  int idlePoolSize() {
+    int size = 0;
+    synchronized (pool) {
+      for (ArrayDeque<Pooled> queue : pool.values()) {
+        size += queue.size();
+      }
+    }
+    return size;
+  }
+
+  /**
+   * how many target keys the pool still carries. empty keys are not free: the
+   * {@code MAX_IDLE_KEYS} budget is counted in keys, so a stale one displaces a
+   * live target and triggers the full {@link #closeAllIdle()} drop early
+   */
+  int idleTargetKeys() {
+    synchronized (pool) {
+      return pool.size();
+    }
   }
 
   private static void closeQuietly(Socket s) {
