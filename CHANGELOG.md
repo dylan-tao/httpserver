@@ -135,7 +135,7 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   Spring dependency is involved - the path is a convention some indexers read - and
   the file is rendered from `ServerConfig.schema()` by a build hook instead of being
   checked in, so it cannot outlive a rename. The hook is an `exec` execution bound to
-  `process-classes` running `src/generator/java/ConfigSchema.java` through the JDK's
+  `process-classes` running `src/generator/java/ConfigurationMetadata.java` through the JDK's
   single-file source mode: after the main classes exist, before `maven-jar-plugin`
   collects `target/classes`, and outside the test lifecycle, so a jar built with
   `-DskipTests` or `-Dmaven.test.skip` contains it too. The generator itself refuses

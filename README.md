@@ -256,7 +256,7 @@ HttpContext c = server.createContext("/ws", h);
 `ServerConfig.describe()` 打印的就是这张表：每个键的 accepts / range / default / meaning / needs / renamed。
 `ServerConfig.schema()` 输出同源的 JSON（Spring Boot 配置元数据形状）。这份 JSON 是**构建期生成、不入库**的：
 `pom.xml` 里 `exec-maven-plugin` 的 `config-editor-metadata` 绑定到 `process-classes`，用 JDK 单文件源码模式跑
-`src/generator/java/ConfigSchema.java`，把 `schema()` 写到 `target/classes/META-INF/spring-configuration-metadata.json`
+`src/generator/java/ConfigurationMetadata.java`，把 `schema()` 写到 `target/classes/META-INF/spring-configuration-metadata.json`
 再随 jar 打包，因此 IDE 在 `.properties` 里能直接补全键名、类型、单位化默认值与 policy 枚举。
 生成器不在任何 test 生命周期里，也不属于源码根：`-DskipTests` 与 `-Dmaven.test.skip=true` 打出的 jar 都含它，
 而 `src/generator` 不会被编译进 jar、也不会给导出 API 增加一个带 `main` 的公共类。
