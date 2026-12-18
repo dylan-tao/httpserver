@@ -3,6 +3,8 @@ package com.beeico.httpserver;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadFactory;
 import com.beeico.httpserver.api.ServerConfig;
 
 /**
@@ -15,24 +17,53 @@ import com.beeico.httpserver.api.ServerConfig;
  * that need tryLock (h2 connection, websocket watchdog) keep
  * ReentrantLock for that semantic, not for pinning.
  * opt out with {@code com.beeico.httpserver.virtualThreads=false}
+ * <p>
+ * The virtual-thread path starts the thread directly instead of going through
+ * {@code Executors.newThreadPerTaskExecutor}: that executor keeps every live
+ * thread in a {@code ConcurrentHashMap} so {@code shutdownNow()} can interrupt
+ * them and {@code awaitTermination()} can wait for them, and neither is part of
+ * this server's contract — {@code ServerImpl.stop()} only needs tasks submitted
+ * after {@link #shutdown()} to be rejected (the h2 reader turns that into
+ * REFUSED_STREAM, StopDrainsHttp2Test guards the ordering). The registry cost
+ * was ~10% of HTTP/2 CPU in the 8-connection x 32-lane profile.
  */
 final class DefaultExecutor implements Executor {
 
+  /** set on the virtual-thread path, where no thread bookkeeping is needed */
+  private final ThreadFactory virtualFactory;
+
+  /** set on the platform-thread path, which needs the idle-thread reaping */
   private final ExecutorService executor;
 
+  private volatile boolean shutdown;
+
   DefaultExecutor(ServerConfig config) {
-    executor =
-        config.getVirtualThreads() ? Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("httpserver-vt-", 0).factory())
-            : Executors.newCachedThreadPool();
+    if (config.getVirtualThreads()) {
+      virtualFactory = Thread.ofVirtual().name("httpserver-vt-", 0).factory();
+      executor = null;
+    } else {
+      virtualFactory = null;
+      executor = Executors.newCachedThreadPool();
+    }
   }
 
   @Override
   public void execute(Runnable task) {
+    if (shutdown) {
+      throw new RejectedExecutionException("executor is shut down");
+    }
+    if (virtualFactory != null) {
+      virtualFactory.newThread(task).start();
+      return;
+    }
     executor.execute(task);
   }
 
   public void shutdown() {
-    executor.shutdown();
+    shutdown = true;
+    if (executor != null) {
+      executor.shutdown();
+    }
   }
 
 }
