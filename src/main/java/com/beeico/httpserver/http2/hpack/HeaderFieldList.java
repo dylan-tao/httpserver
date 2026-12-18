@@ -164,12 +164,6 @@ public class HeaderFieldList implements Iterable<Http2HeaderField> {
     return true;
   }
 
-  public void addAll(List<Http2HeaderField> httpFields) throws Http2Exception {
-    for (Http2HeaderField field : httpFields) {
-      addHeaderField(field);
-    }
-  }
-
   /**
    * recycle this container for the next request on the same (reader)
    * thread: drops the field list and the pseudo-header map. the
