@@ -32,7 +32,8 @@ public class HeaderNameNormalizationTest {
   @Test
   public void equalContentFromDistinctObjectsAgrees() {
     for (int i = 0; i < 80; i++) {
-      Assert.assertEquals(HeaderMap.normalize(new String("x-custom-Header")), "X-custom-header", "variant " + i);
+      Assert.assertEquals(HeaderMap.normalize(String.valueOf("x-custom-Header".toCharArray())), "X-custom-header",
+          "variant " + i);
     }
   }
 
