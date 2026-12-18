@@ -237,6 +237,12 @@ strict proxy in front of it read the same bytes as two different messages:
   head into one write, and forwards Content-Length (3815 -> ~9500 rps).
 - h1 chunked writes of 64KB or more emit one chunk and reach the direct
   write path (384 -> ~1200 rps for 1MB responses).
+- The default executor starts its virtual threads directly instead of through
+  `Executors.newThreadPerTaskExecutor`: the JDK keeps every live thread in a map
+  only so `shutdownNow`/`awaitTermination` can reach them, and `stop()` needs
+  neither. HTTP/2 CPU per request drops 11% (4 connections x 16 lanes) and 17%
+  (8 x 32); h1 is unchanged because it submits per connection
+  (`DefaultExecutorTest`).
 
 ### Internal
 - Structural diet: ServerImpl 1662 -> 1113 -> 877 lines and ExchangeImpl
