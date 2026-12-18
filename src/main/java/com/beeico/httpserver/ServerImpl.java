@@ -37,6 +37,7 @@ import java.net.URISyntaxException;
 import java.nio.channels.ServerSocketChannel;
 import java.time.Duration;
 import java.util.Collections;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.Timer;
@@ -150,6 +151,28 @@ class ServerImpl {
   private final Object cleanerTaskLock = new Object();
 
   /**
+   * how long this server must be quiet before the one-shot reclaim pass runs,
+   * snapshotted from its config (0 disables the pass entirely)
+   */
+  private final long idleReclaimQuietMillis;
+
+  /**
+   * the queued deep-idle pass, or null. shares cleanerTaskLock with the cleaner:
+   * the arming sites are the ones that already take that monitor
+   */
+  private TimerTask idleTask;
+
+  /**
+   * whether a pass is queued. a plain volatile flag, not an atomic: it only
+   * dedupes scheduling, and the two ways a racer can lose (cancelling an already
+   * cancelled task, queueing a pass whose own check no-ops it) are both harmless
+   */
+  private volatile boolean idleArmed;
+
+  /** wall-clock of the last dispatched request, which the quiet window is measured from */
+  private volatile long lastActivityAt;
+
+  /**
    * separate from the cleaner timer: ping writes can block on a stalled
    * peer's connection lock and must not freeze connection management.
    * created lazily by h2ConnectionRegistered(): java.util.Timer starts
@@ -234,6 +257,8 @@ class ServerImpl {
     this.listener = listener;
     this.idleTimerTaskSchedule = config.getIdleTimerScheduleMillis();
     this.h2PingIntervalMillis = config.getHttp2PingIntervalMillis();
+    this.idleReclaimQuietMillis = config.getIdleReclaimQuietMillis();
+    this.lastActivityAt = System.currentTimeMillis();
 
     // a single shared logger: per-instance logger names (identityHashCode)
     // accumulate in the LogManager forever when servers are created and
@@ -544,11 +569,14 @@ class ServerImpl {
       // under cleanerTaskLock: connectionRegistered() re-checks finished
       // inside the same lock, so an accept racing this cancel either sees
       // finished (and skips) or its timer is covered by this cancel - a
-      // bare racy null-check could strand a live cleaner timer past stop
+      // bare racy null-check could strand a live cleaner timer past stop.
+      // cancelling the timer also drops a queued deep-idle pass: it shares it
       synchronized (cleanerTaskLock) {
         if (cleanerTimer != null) {
           cleanerTimer.cancel();
         }
+        idleTask = null;
+        idleArmed = false;
       }
       // under pingTaskLock: h2ConnectionRegistered() re-checks finished
       // inside the same lock, so a registration racing this cancel either
@@ -646,9 +674,10 @@ class ServerImpl {
   /**
    * true when no connection is parsing or handling a request (h1
    * inRequest, or h2 streams in progress) - used by stop(delay)'s
-   * early-exit so mid-flight requests are not abandoned
+   * early-exit so mid-flight requests are not abandoned, and by the
+   * deep-idle pass which must never run against a busy registry
    */
-  private boolean noConnectionBusy() {
+  boolean noConnectionBusy() {
     for (var c : allConnections) {
       // hasPartialLine: the h1 request-line read window between endRequest()
       // and beginRequest() is in-flight parse work stop() must wait for -
@@ -783,6 +812,11 @@ class ServerImpl {
     return logger;
   }
 
+  /** the observability fan-out, for the extracted idle pass */
+  ServerListener listener() {
+    return listener;
+  }
+
   void closeConnection(HttpConnection conn) {
     // the connection's own thread: deliver any pending coalesced response
     closeConnection(conn, true);
@@ -911,7 +945,86 @@ class ServerImpl {
           cleanerTask = null;
         }
       }
+      // this is also the moment the server stops being able to clean anything
+      // up on its own: with the cleaner detached, no periodic code touches this
+      // server again, so the reclaim pass is queued here rather than left to
+      // a timer that no longer exists
+      armIdleReclaim();
     }
+  }
+
+  /**
+   * queue the single deep-idle reclaim pass. rides the connection-cleaner timer
+   * because that thread already exists on any server that has accepted a
+   * connection, so a reclaim costs no new thread, and it is one-shot: an idle
+   * server runs it once and never again until traffic returns. callers are the
+   * two places that observe the server going quiet - the last connection closing
+   * and a cleaner pass that found nothing in flight
+   */
+  void armIdleReclaim() {
+    long quiet = idleReclaimQuietMillis;
+    if (finished || quiet <= 0 || idleArmed) {
+      return;
+    }
+    // measured from the last request, not from this call: a keep-alive that went
+    // quiet before the cleaner noticed must not extend the window by a schedule
+    long delay = Math.max(quiet - quietMillis(), 0);
+    synchronized (cleanerTaskLock) {
+      if (finished || idleArmed || cleanerTimer == null) {
+        return;
+      }
+      IdleReclaimTask task = new IdleReclaimTask(this);
+      cleanerTimer.schedule(task, delay);
+      idleTask = task;
+      idleArmed = true;
+    }
+    if (listener != null) {
+      try {
+        listener.idleQueued(quiet);
+      } catch (Throwable e) {
+        logger.log(Level.WARNING, () -> "idleQueued listener failed: " + e);
+      }
+    }
+  }
+
+  /**
+   * a request landed, so the idle window restarted and the queued pass is void.
+   * kept off the lock on purpose: this runs on the request path, and a stale pass
+   * that slips through the race re-checks the quiet clock when it fires
+   */
+  private void disarmIdleReclaim() {
+    if (!idleArmed) {
+      return;
+    }
+    idleArmed = false;
+    TimerTask task = idleTask;
+    idleTask = null;
+    if (task != null) {
+      task.cancel();
+    }
+  }
+
+  /** whether a deep-idle pass is currently queued (test seam) */
+  boolean idlePassQueued() {
+    return idleArmed;
+  }
+
+  /** millis this server has been free of dispatched requests */
+  long quietMillis() {
+    return System.currentTimeMillis() - lastActivityAt;
+  }
+
+  /** the reclaim pass may only run with nothing in flight and no connection parsing */
+  boolean fullyIdle() {
+    return activeExchanges.get() == 0 && noConnectionBusy();
+  }
+
+  long idleReclaimQuietMillis() {
+    return idleReclaimQuietMillis;
+  }
+
+  List<HttpHandler> registeredHandlers() {
+    return contexts.handlers();
   }
 
   /**
@@ -930,6 +1043,8 @@ class ServerImpl {
         logger.log(Level.WARNING, () -> "requestStarted listener failed: " + e);
       }
     }
+    lastActivityAt = System.currentTimeMillis();
+    disarmIdleReclaim();
     activeExchanges.incrementAndGet();
     try {
       chain.doFilter(exchange);

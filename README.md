@@ -235,6 +235,7 @@ HttpContext c = server.createContext("/ws", h);
 | `com.beeico.httpserver.maxConnections` | int | `-1`（无限） | 最大并发连接数。超过时新连接直接关闭 |
 | `com.beeico.httpserver.maxIdleConnections` | int | `200` | 最大空闲连接数。超过时清理器关闭最旧的空闲连接 |
 | `com.beeico.httpserver.idleInterval` | long | `30`（秒） | 连接空闲判定间隔。超过此时间无活动且不在请求中的连接被清理器关闭 |
+| `com.beeico.httpserver.idleReclaimQuiet` | long | `300`（秒） | 深度空闲回收窗口。服务器持续无请求分发到达该时长后，一次性释放跨连接的状态：HPACK 首字符大小写缓存，以及实现 `Reclaimable` 的已注册 handler（如 `ProxyHandler` 的上游连接池）。每次进入空闲只执行一次，请求恢复即取消；`0` 关闭 |
 | `com.beeico.httpserver.clockTick` | long | `10000`（毫秒，10 秒） | 清理器运行周期 |
 | `com.beeico.httpserver.drainAmount` | long | `65536`（字节） | handler 未读完请求体时，连接复用前最多排空的字节数。超过则关闭连接（防走私）。排空等待上限 1 秒。负值按 `0` 处理（不排空、直接关闭连接） |
 | `com.beeico.httpserver.maxReqTime` | long | `-1`（无限） | 请求处理最长允许时间（秒）。超时的请求中连接被清理器关闭 |

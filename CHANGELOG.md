@@ -15,6 +15,20 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
 - Per-server configuration: `ServerConfig.from(Properties)` plus
   `ServerBuilder.config(...)`; process-wide `ServerConfig.defaults()` is kept
   for context-free helpers.
+- Self-reclaiming idle pass: `com.beeico.httpserver.idleReclaimQuiet` (default
+  300s, `0` disables) queues a one-shot pass when a server stops receiving
+  requests. It is armed by the last connection closing and by a cleaner pass
+  that found nothing in flight, and cancelled by the next request, so it runs
+  once per idle entry and never on a recurring timer. The pass releases state
+  that outlives connections: the HPACK first-char case memos
+  (`Http2HeaderField.clearCaseCaches()`, bounded but previously never released)
+  and every registered handler implementing the new `Reclaimable` SPI.
+  `ProxyHandler` implements it, which closes a real leak: pooled upstream
+  sockets were only expired inside `acquire()`, so a target that stopped
+  receiving traffic kept its sockets - and their descriptors - for the life of
+  the process. `ServerListener.idleQueued` / `idleReclaimed(IdleReclaimReport)`
+  report the outcome (`ProxyIdleSweepTest`, `HeaderCaseCacheTest`,
+  `IdleReclaimTest`).
 - Opt-in websocket Origin policy (RFC 6455 10.2):
   `com.beeico.httpserver.websocketAllowedOrigins` (comma separated, case folded,
   `*` accepts any origin that is present) answers a handshake from an unlisted

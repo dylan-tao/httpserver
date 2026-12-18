@@ -25,10 +25,12 @@
 
 package com.beeico.httpserver;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import com.beeico.httpserver.api.HttpHandler;
 
 class ContextList {
 
@@ -68,6 +70,18 @@ class ContextList {
 
   boolean contains(HttpContextImpl ctx) {
     return findContext(ctx.getProtocol(), ctx.getPath(), true) != null;
+  }
+
+  /**
+   * snapshot of the registered handlers, for the idle reclaim pass. CopyOnWrite
+   * iteration, so a concurrent createContext needs no lock here
+   */
+  List<HttpHandler> handlers() {
+    List<HttpHandler> out = new ArrayList<>(list.size());
+    for (HttpContextImpl ctx : list) {
+      out.add(ctx.getHandler());
+    }
+    return out;
   }
 
   /*

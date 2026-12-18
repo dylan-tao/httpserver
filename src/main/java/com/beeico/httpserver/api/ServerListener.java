@@ -27,6 +27,17 @@ public interface ServerListener {
   /** A request failed before producing a final response. */
   default void requestFailed(String method, String path, Throwable error) {}
 
+  /**
+   * The server went quiet and queued its one-shot idle reclaim pass, due once it has
+   * been silent for its whole {@code idleReclaimQuiet} window. Traffic that resumes
+   * inside the window voids the pass and queues a new one, so the count of these
+   * events tracks how often the server stopped, not how many passes ran.
+   */
+  default void idleQueued(long quietMillis) {}
+
+  /** The idle reclaim pass ran at the end of a quiet window, reporting what it released. */
+  default void idleReclaimed(IdleReclaimReport report) {}
+
   /** Fans an event out to every registered listener. */
   final class Multicast implements ServerListener {
 
@@ -72,6 +83,16 @@ public interface ServerListener {
     @Override
     public void requestFailed(String method, String path, Throwable error) {
       each("requestFailed", l -> l.requestFailed(method, path, error));
+    }
+
+    @Override
+    public void idleQueued(long quietMillis) {
+      each("idleQueued", l -> l.idleQueued(quietMillis));
+    }
+
+    @Override
+    public void idleReclaimed(IdleReclaimReport report) {
+      each("idleReclaimed", l -> l.idleReclaimed(report));
     }
 
   }

@@ -22,6 +22,12 @@ public final class TestServers {
     return new HttpServerImpl(address, backlog);
   }
 
+  /** a server whose lifecycle intervals come from per-server config, not JVM properties */
+  public static HttpServer create(InetSocketAddress address, int backlog, java.util.Properties props) throws IOException {
+    return new HttpServerImpl(address, backlog, com.beeico.httpserver.api.ServerOptions.defaults(),
+        com.beeico.httpserver.api.ServerConfig.from(props));
+  }
+
   /**
    * h2c properties for a per-server {@link com.beeico.httpserver.api.ServerConfig}
    * snapshot. the cleartext-h2 gate is read from the SERVER's config

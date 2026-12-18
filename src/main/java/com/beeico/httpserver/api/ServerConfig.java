@@ -20,6 +20,12 @@ public final class ServerConfig {
 
   private static final long DEFAULT_IDLE_INTERVAL_IN_SECS = 30;
 
+  /**
+   * how long this server must be entirely quiet - nothing in flight and no request
+   * dispatched - before its one-shot deep-idle reclaim pass runs. 0 disables the pass
+   */
+  private static final long DEFAULT_IDLE_RECLAIM_QUIET_SECS = 300;
+
   private static final int DEFAULT_MAX_CONNECTIONS = -1;
 
   private static final int DEFAULT_MAX_IDLE_CONNECTIONS = 200;
@@ -81,6 +87,8 @@ public final class ServerConfig {
   private final long idleIntervalMillis;
 
   private final long idleTimerScheduleMillis;
+
+  private final long idleReclaimQuietMillis;
 
   private final long drainAmount;
 
@@ -240,6 +248,7 @@ public final class ServerConfig {
     idleTimerScheduleMillis =
         positiveOrDefault(longProp(props, "clockTick", DEFAULT_IDLE_TIMER_SCHEDULE_MILLIS), DEFAULT_IDLE_TIMER_SCHEDULE_MILLIS);
     maxConnections = intProp(props, "maxConnections", DEFAULT_MAX_CONNECTIONS);
+    idleReclaimQuietMillis = Math.max(longProp(props, "idleReclaimQuiet", DEFAULT_IDLE_RECLAIM_QUIET_SECS) * 1000, 0);
     maxIdleConnections = intProp(props, "maxIdleConnections", DEFAULT_MAX_IDLE_CONNECTIONS);
     drainAmount = Math.max(longProp(props, "drainAmount", DEFAULT_DRAIN_AMOUNT), 0);
     maxReqHeaders = positiveOrDefault(intProp(props, "maxReqHeaders", DEFAULT_MAX_REQ_HEADERS), DEFAULT_MAX_REQ_HEADERS);
@@ -317,6 +326,11 @@ public final class ServerConfig {
   /** Returns the process-wide {@code com.beeico.httpserver.clockTick} value. */
   public static long idleTimerScheduleMillis() {
     return DEFAULT.idleTimerScheduleMillis;
+  }
+
+  /** Returns the process-wide {@code com.beeico.httpserver.idleReclaimQuiet} value, in millis. */
+  public static long idleReclaimQuietMillis() {
+    return DEFAULT.idleReclaimQuietMillis;
   }
 
   /** Returns the process-wide {@code com.beeico.httpserver.drainAmount} value. */
@@ -496,6 +510,8 @@ public final class ServerConfig {
   public long getIdleIntervalMillis() { return idleIntervalMillis; }
 
   public long getIdleTimerScheduleMillis() { return idleTimerScheduleMillis; }
+
+  public long getIdleReclaimQuietMillis() { return idleReclaimQuietMillis; }
 
   public long getDrainAmount() { return drainAmount; }
 

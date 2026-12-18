@@ -6,7 +6,8 @@ package com.beeico.httpserver.api;
  * the pass actually released, not a configured limit, so a listener can tell a
  * server that had nothing to reclaim from one that silently did nothing.
  * @param quietMillis how long the server had been idle when the pass ran
- * @param connectionsQuiet connections still open but past the quiet threshold
+ * @param connectionsQuiet connections still open while the pass ran, none of
+ *          them parsing or handling a request
  * @param cachesCleared memo entries dropped from process-wide case caches
  * @param handlersSwept registered handlers implementing {@link Reclaimable}
  * @param handlerResources resources those handlers reported releasing

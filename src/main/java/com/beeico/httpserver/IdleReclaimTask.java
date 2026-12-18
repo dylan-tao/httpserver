@@ -1,0 +1,71 @@
+package com.beeico.httpserver;
+
+import java.util.TimerTask;
+import com.beeico.httpserver.api.HttpHandler;
+import com.beeico.httpserver.api.IdleReclaimReport;
+import com.beeico.httpserver.api.Reclaimable;
+import com.beeico.httpserver.api.ServerListener;
+import com.beeico.httpserver.http2.hpack.Http2HeaderField;
+
+/**
+ * The one-shot deep-idle pass, scheduled when a server's traffic stops and gone
+ * once it fires. The connection cleaner already handles the seconds scale: it
+ * idle-closes, shrinks h2 buffers and caps the idle pool on every keep-alive.
+ * What it cannot do is touch state that outlives the connections - the shared
+ * hpack case memos, or a handler's own idle pool - because those are keyed by
+ * name and target, not by a connection that eventually closes.
+ * <p>The pass runs at most once per idle entry and never on a timer, so a server
+ * that stays dormant for a week does nothing after that single pass. Everything
+ * it releases is a cache with a rebuild path: a folded header name costs one
+ * concat, a swept pooled socket was already past its TTL. Nothing here closes a
+ * live connection or disturbs an in-flight exchange.
+ */
+class IdleReclaimTask extends TimerTask {
+
+  private final ServerImpl server;
+
+  IdleReclaimTask(ServerImpl server) {
+    this.server = server;
+  }
+
+  /**
+   * every condition is re-read at fire time. the request path cancels this task
+   * when traffic resumes, but a request can also land between the cancel check
+   * and the timer delivering the task, so the quiet clock and the busy registry
+   * are both verified here rather than trusted from the arming side
+   */
+  @Override
+  public void run() {
+    long quiet = server.quietMillis();
+    if (quiet < server.idleReclaimQuietMillis() || !server.fullyIdle()) {
+      return;
+    }
+    int cachesCleared = Http2HeaderField.clearCaseCaches();
+    int handlersSwept = 0;
+    int handlerResources = 0;
+    for (HttpHandler handler : server.registeredHandlers()) {
+      if (!(handler instanceof Reclaimable reclaimable)) {
+        continue;
+      }
+      handlersSwept++;
+      try {
+        handlerResources += reclaimable.reclaimIdle();
+      } catch (Throwable t) {
+        // one broken handler must not silently skip the listeners: the pass
+        // reports what it did manage to reclaim
+        server.logger().log(java.lang.System.Logger.Level.WARNING, () -> "reclaimIdle failed for " + handler + ": " + t);
+      }
+    }
+    IdleReclaimReport report =
+        new IdleReclaimReport(quiet, server.allConnections().size(), cachesCleared, handlersSwept, handlerResources);
+    ServerListener listener = server.listener();
+    if (listener != null) {
+      try {
+        listener.idleReclaimed(report);
+      } catch (Throwable t) {
+        server.logger().log(java.lang.System.Logger.Level.WARNING, () -> "idleReclaimed listener failed: " + t);
+      }
+    }
+  }
+
+}

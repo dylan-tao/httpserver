@@ -67,6 +67,7 @@ class ConnectionCleanerTask extends TimerTask {
     long maxReqTime = server.config().getMaxReqTimeMillis();
     idleKeep.clear();
     idleOverflow.clear();
+    boolean anyBusy = false;
 
     for (HttpConnection c : server.allConnections()) {
       // an h2c connection's inRequest is only true during the upgrade window
@@ -74,6 +75,10 @@ class ConnectionCleanerTask extends TimerTask {
       // busy state is requestsInProgress: streams in progress must not be
       // idle-closed mid-flight
       boolean busy = c.inRequest || (c.http2Connection != null && c.http2Connection.requestsInProgress.get() > 0);
+      // a handed-off tunnel (websocket/CONNECT) is busy by flag but not by
+      // traffic, and the idle-cap logic already treats it as idle once quiet,
+      // so it must not pin the server in a permanently non-idle state
+      anyBusy |= busy && !c.streamsHandedOff;
       if (c.drainingAt != 0 && now - c.drainingAt >= idleInterval / 2) {
         server.closeConnection(c, false);
         continue;
@@ -143,6 +148,12 @@ class ConnectionCleanerTask extends TimerTask {
       // which the websocket close chain handles (its close path is
       // hardened by WebSocketDoubleCloseTest)
       server.closeConnection(c, false);
+    }
+    // a registry of quiet connections is the only observable form of "this server
+    // has gone idle": keep-alive sockets stay open, so connectionClosed() may
+    // never fire and the reclaim would otherwise never be queued
+    if (!anyBusy) {
+      server.armIdleReclaim();
     }
   }
 

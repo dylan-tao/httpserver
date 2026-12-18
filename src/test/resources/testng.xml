@@ -107,6 +107,7 @@
       <class name="com.beeico.httpserver.DefaultExecutorTest"/>
       <class name="com.beeico.httpserver.ActiveExchangeDrainTest"/>
       <class name="com.beeico.httpserver.LoopbackOwnershipTest"/>
+      <class name="com.beeico.httpserver.IdleReclaimTest"/>
     </classes>
   </test>
 </suite>

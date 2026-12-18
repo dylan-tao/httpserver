@@ -12,6 +12,7 @@ package com.beeico.httpserver.api;
  * disturb in-flight work, and must not require a following call to rebuild state
  * - whatever is released is expected to be re-created on demand.
  */
+@FunctionalInterface
 public interface Reclaimable {
 
   /**
