@@ -22,10 +22,16 @@ import com.beeico.httpserver.api.ServerConfig;
  * {@code Executors.newThreadPerTaskExecutor}: that executor keeps every live
  * thread in a {@code ConcurrentHashMap} so {@code shutdownNow()} can interrupt
  * them and {@code awaitTermination()} can wait for them, and neither is part of
- * this server's contract — {@code ServerImpl.stop()} only needs tasks submitted
- * after {@link #shutdown()} to be rejected (the h2 reader turns that into
- * REFUSED_STREAM, StopDrainsHttp2Test guards the ordering). The registry cost
- * was ~10% of HTTP/2 CPU in the 8-connection x 32-lane profile.
+ * this server's contract — {@code ServerImpl.stop()} drains by waiting for the
+ * in-flight exchange counter, never by interrupting or joining these threads.
+ * What stop() does rely on is {@link #execute} rejecting once it observes the
+ * shutdown flag (the h2 reader turns that into REFUSED_STREAM,
+ * StopDrainsHttp2Test guards the ordering). Note that is a check-then-act
+ * guarantee, not a barrier: a submission racing {@link #shutdown()} still
+ * starts, exactly as it did through {@code ThreadPerTaskExecutor}. Adding a
+ * wait-for-completion or interrupt-all requirement would mean reintroducing the
+ * registry, whose cost was ~10% of HTTP/2 CPU in the 8-connection x 32-lane
+ * profile.
  */
 final class DefaultExecutor implements Executor {
 
