@@ -765,6 +765,15 @@ class ServerImpl {
     return allConnections;
   }
 
+  /**
+   * in-flight exchanges right now: the value stop(delay) drains against, exposed
+   * so ActiveExchangeDrainTest can assert the counting directly instead of
+   * inferring it from how long stop() happened to take
+   */
+  long activeExchangeCount() {
+    return activeExchanges.get();
+  }
+
   // package-private accessors for the extracted Http2ConnectionHandler
   Set<Http2ConnectionHandler> allHttp2Connections() {
     return allHttp2Connections;

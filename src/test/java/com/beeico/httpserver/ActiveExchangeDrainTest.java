@@ -20,10 +20,15 @@ import com.beeico.httpserver.api.HttpServer;
  * (audit P1-10): the counter is the ONLY thing that keeps a graceful stop
  * from sweeping a connection whose handler is still running, and the only
  * thing that lets an idle stop return early instead of sleeping the whole
- * delay. both halves are pinned here because the counter was swapped from a
- * single AtomicInteger to a striped adder: a missing increment silently
- * truncates responses under load, a missing decrement silently turns every
- * stop(delay) into a full-delay wait.
+ * delay. both halves are pinned because a missing increment silently truncates
+ * responses under load and a missing decrement silently turns every
+ * stop(delay) into a full-delay wait - consequences no response-level test
+ * reproduces reliably.
+ * <p>
+ * the counter itself is read through {@code ServerImpl.activeExchangeCount()}
+ * and the states are waited for (handler parked, count reached) instead of
+ * slept for, per the repo rule of waiting on observable state; the elapsed-time
+ * bounds stay because the drain behavior is what they assert.
  */
 public class ActiveExchangeDrainTest {
 
@@ -31,11 +36,16 @@ public class ActiveExchangeDrainTest {
 
   private CountDownLatch release;
 
+  /** set by the /hold handler the moment it is parked: the drain window is only observable through it */
+  private volatile boolean handlerParked;
+
   @BeforeMethod
   public void setUp() throws IOException {
     release = new CountDownLatch(1);
+    handlerParked = false;
     server = TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext("/hold", exchange -> {
+      handlerParked = true;
       try {
         if (!release.await(10, TimeUnit.SECONDS)) {
           throw new IOException("test never released the handler");
@@ -78,8 +88,15 @@ public class ActiveExchangeDrainTest {
       OutputStream out = socket.getOutputStream();
       out.write("GET /hold HTTP/1.1\r\nHost: a.b\r\nConnection: close\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
       out.flush();
-      // the handler is parked on the latch: only the counter can see it
-      Thread.sleep(400);
+      // wait for the handler to actually be parked on the latch, not for an
+      // arbitrary settle window: until this flips, the exchange has not reached
+      // the counter and stop() would legitimately return at once
+      long deadline = System.currentTimeMillis() + 10000;
+      while (!handlerParked && System.currentTimeMillis() < deadline) {
+        Thread.sleep(10);
+      }
+      Assert.assertTrue(handlerParked, "the request never reached the handler");
+      Assert.assertTrue(awaitCounter(1, 5000), "the parked exchange is not counted as in-flight - the increment is lost");
       Thread releaser = new Thread(() -> {
         try {
           Thread.sleep(700);
@@ -117,13 +134,28 @@ public class ActiveExchangeDrainTest {
       out.flush();
       Assert.assertTrue(readAll(socket.getInputStream()).endsWith("ok"));
     }
-    // let the decrement land (it runs on the connection's virtual thread,
-    // after the response bytes were already observable to the client)
-    Thread.sleep(300);
+    // the decrement lands on the connection's virtual thread after the response
+    // bytes were already observable to the client: wait for it to be visible
+    // rather than guessing a settle time, otherwise stop() has no reason to
+    // take the early exit yet
+    Assert.assertTrue(awaitCounter(0, 5000), "the completed exchange never released its count");
     long start = System.currentTimeMillis();
     server.stop(4);
     long elapsed = System.currentTimeMillis() - start;
     Assert.assertTrue(elapsed < 3500, "stop(4) waited out the delay after an exchange completed (" + elapsed + "ms)");
+  }
+
+  /** poll the in-flight counter until it reads {@code expected}, or report the timeout */
+  private boolean awaitCounter(long expected, long millis) throws InterruptedException {
+    ServerImpl impl = ((HttpServerImpl) server).server;
+    long deadline = System.currentTimeMillis() + millis;
+    while (System.currentTimeMillis() < deadline) {
+      if (impl.activeExchangeCount() == expected) {
+        return true;
+      }
+      Thread.sleep(10);
+    }
+    return impl.activeExchangeCount() == expected;
   }
 
   private static String readAll(InputStream in) throws IOException {
