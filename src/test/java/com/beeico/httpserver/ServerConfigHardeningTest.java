@@ -245,6 +245,25 @@ public class ServerConfigHardeningTest {
     Assert.assertEquals(frames.violations().size(), 1, "one frame must not outrun the message budget: " + frames.violations());
   }
 
+  /**
+   * a refused value is refused once, and the fallback it fell back to is not reported as if it had
+   * been asked for: {@code maxIdleCount=0} already has its own problem line, and pairing the default
+   * it fell back to against another key would tell the operator they wrote a number they never wrote
+   */
+  @Test
+  public void aRefusedValueIsNotAlsoJudgedAsAPair() {
+    ServerConfig parsed = config2("connection.maxCount", "100", "connection.maxIdleCount", "0");
+    Assert.assertEquals(parsed.violations().size(), 1, parsed.violations().toString());
+    Assert.assertTrue(parsed.violations().get(0).contains("\"0\""),
+        "the one problem must be about the value written: " + parsed.violations().get(0));
+    Assert.assertFalse(parsed.violations().get(0).contains("pools more idle connections"),
+        "the fallback default was paired against maxCount as if it had been written: " + parsed.violations().get(0));
+
+    ServerConfig message = config2("webSocket.maxMessageSize", "0", "webSocket.maxFrameSize", "8mb");
+    Assert.assertEquals(message.violations().size(), 1, message.violations().toString());
+    Assert.assertTrue(message.violations().get(0).contains("\"0\""), message.violations().get(0));
+  }
+
   /** a policy is a closed set, and the allow-list means nothing while the policy ignores origins */
   @Test
   public void aPolicyValueIsFromItsClosedSet() {
@@ -330,10 +349,16 @@ public class ServerConfigHardeningTest {
   public void anOriginListIsEitherOriginsOrNone() {
     Assert.assertEquals(config2("webSocket.originPolicy", "requireMatch", "webSocket.allowedOrigins", "none").violations(),
         List.of(), "the policy needs a list, but none on its own still says no origins");
-    for (String written : new String[] {"none,https://ok.example", "https://ok.example,", "https://a.com,,https://b.com"}) {
-      ServerConfig parsed = config2("webSocket.originPolicy", "requireMatch", "webSocket.allowedOrigins", written);
-      Assert.assertEquals(parsed.violations().size(), 1, written + ": " + parsed.violations());
+    for (String[] row : new String[][] {{"none,https://ok.example", "none"}, {"https://ok.example,", "an empty entry"},
+        {"https://a.com,,https://b.com", "an empty entry"}, {"https://a.com,,https://b.com,", "2 empty entries"},
+        {"none,,x", "none and an empty entry"}, {"none,,", "none and 2 empty entries"}}) {
+      ServerConfig parsed = config2("webSocket.originPolicy", "requireMatch", "webSocket.allowedOrigins", row[0]);
+      Assert.assertEquals(parsed.violations().size(), 1,
+          row[0] + " reported " + parsed.violations().size() + " problems: " + parsed.violations());
       Assert.assertTrue(parsed.violations().get(0).contains("stand alone"), parsed.violations().get(0));
+      // the one block says which token was the mistake, so a list of ten does not have to be read twice
+      Assert.assertTrue(parsed.violations().get(0).contains("this one has " + row[1]),
+          row[0] + " does not name what it found: " + parsed.violations().get(0));
     }
     ServerConfig mixed =
         config2("webSocket.originPolicy", "requireMatch", "webSocket.allowedOrigins", "none,https://ok.example");

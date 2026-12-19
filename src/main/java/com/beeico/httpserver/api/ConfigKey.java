@@ -498,10 +498,19 @@ public final class ConfigKey {
     if (kind == Kind.SWITCH && !isSwitchText(defaultValue)) {
       throw new IllegalStateException(path + " is a switch and its default must read true or false, not " + defaultValue);
     }
+    boolean numeric = kind.quantity() || kind == Kind.COUNT;
+    if (numeric && role == Role.NONE) {
+      throw new IllegalStateException(
+          path + " holds a number but is Role.NONE, and check() reads that role as a key with no sentinels "
+              + "and no range to enforce");
+    }
+    if (!numeric && (min != null || max != null)) {
+      throw new IllegalStateException(path + " declares a range, but " + kind + " values are not read as numbers");
+    }
     if (min != null && max != null && min > max) {
       throw new IllegalStateException(path + " ranges from " + render(min, kind) + " down to " + render(max, kind));
     }
-    if (kind.quantity() || kind == Kind.COUNT) {
+    if (numeric) {
       String refusal = check(defaultBase);
       if (refusal != null) {
         throw new IllegalStateException(path + " defaults to " + defaultValue + ", which it refuses: " + refusal);
@@ -805,15 +814,30 @@ public final class ConfigKey {
       return trimmed.equalsIgnoreCase("none") ? List.of() : List.of(trimmed.toLowerCase(Locale.ROOT));
     }
     List<String> entries = new ArrayList<>();
+    List<String> standAlone = new ArrayList<>(2);
+    int empty = 0;
     for (String token : tokens) {
       String entry = token.trim().toLowerCase(Locale.ROOT);
-      if (entry.isEmpty() || entry.equals("none")) {
-        bad.add(block(text, "none and an empty entry each stand alone; a comma separated list mixes origins only"));
+      if (entry.isEmpty()) {
+        empty++;
+        continue;
+      }
+      if (entry.equals("none")) {
+        if (!standAlone.contains("none")) {
+          standAlone.add("none");
+        }
         continue;
       }
       if (!entries.contains(entry)) {
         entries.add(entry);
       }
+    }
+    if (empty > 0) {
+      standAlone.add(empty == 1 ? "an empty entry" : empty + " empty entries");
+    }
+    if (!standAlone.isEmpty()) {
+      bad.add(block(text, "none and an empty entry each stand alone; a comma separated list mixes origins only, "
+          + "and this one has " + String.join(" and ", standAlone)));
     }
     return List.copyOf(entries);
   }

@@ -251,12 +251,17 @@ strict proxy in front of it read the same bytes as two different messages:
   supported instead of quietly becoming `false`.
 - the Origin list refuses `none` beside an origin, an empty entry and a trailing comma, because
   each of those reads as "no origins" to one parser and "a broken origin" to another.
-- one mistake is reported once: a child sitting behind a gate that was itself refused, or a value
-  that was refused at all, no longer also draws a `has no effect while ...` block.
+- one mistake is reported once. A child sitting behind a gate that was itself refused, or a value
+  that was refused at all, no longer also draws a `has no effect while ...` block; a list with two
+  bad tokens draws one block naming them (`a,b,,` said it twice), and a pair rule skips a value that
+  was refused, so `connection.maxIdleCount=0` no longer reports the default it fell back to as if
+  somebody had written it.
 - `ConfigKey` checks its own row while the table is being built: a policy with no choices or a
   default outside them, a switch default that is not `true`/`false`, `min` above `max`, a default
-  the key would refuse, a gate on a key that does not exist or is not a switch, and an off value
-  that gate does not accept all fail the build instead of shipping a table that lies to readers.
+  the key would refuse, a gate on a key that does not exist or is not a switch, an off value that
+  gate does not accept, a numeric key shipped as `Role.NONE` (whose range no check would ever reach)
+  and a non-numeric key shipped with a range all fail the build instead of shipping a table that
+  lies to readers.
 - rename guidance says what the rename alone cannot. `http2AutoTuneMaxWindow` is an alias of
   `http2.autoTuneMaxWindowSize` again - it held bytes, and `0` meant off - and the inverted keys
   (`http2DisableFlushDelay`, `http2DisablePreRenderedInline`, `websocketAllowMissingOrigin`) print

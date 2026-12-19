@@ -223,21 +223,25 @@ public final class ServerConfig {
    * actually wrote is refused: an untouched default that happens to exceed a lowered ceiling was
    * never a request, and rejecting it would turn every small deployment into an argument about a
    * number nobody set. a deployment that means something unusual can say so by raising the other key.
+   * <p>A refused value is skipped for the same reason a refused gate is: the field already fell back
+   * to its default, so the pair would be judged on a number nobody wrote, and one typo would arrive
+   * as two problems.
    */
   private void checkPairs(Properties props, List<String> bad) {
-    if (written(props, ConfigKey.CONNECTION_MAX_IDLE_COUNT) && connectionMaxCount != UNLIMITED
-        && connectionMaxIdleCount > connectionMaxCount) {
+    if (usable(props, ConfigKey.CONNECTION_MAX_IDLE_COUNT) && !ConfigKey.CONNECTION_MAX_COUNT.refused(props)
+        && connectionMaxCount != UNLIMITED && connectionMaxIdleCount > connectionMaxCount) {
       bad.add(
           ConfigKey.CONNECTION_MAX_IDLE_COUNT.block(String.valueOf(connectionMaxIdleCount), "pools more idle connections than "
               + ConfigKey.CONNECTION_MAX_COUNT.fullName() + " = " + connectionMaxCount + " allows to exist"));
     }
-    if (written(props, ConfigKey.HTTP2_AUTO_TUNE_MAX_WINDOW_SIZE) && http2AutoTuneEnabled
-        && http2AutoTuneMaxWindowSize < http2InitialWindowSize) {
+    if (usable(props, ConfigKey.HTTP2_AUTO_TUNE_MAX_WINDOW_SIZE) && !ConfigKey.HTTP2_INITIAL_WINDOW_SIZE.refused(props)
+        && http2AutoTuneEnabled && http2AutoTuneMaxWindowSize < http2InitialWindowSize) {
       bad.add(ConfigKey.HTTP2_AUTO_TUNE_MAX_WINDOW_SIZE.block(ConfigKey.render(http2AutoTuneMaxWindowSize, ConfigKey.Kind.SIZE),
           "is a ceiling below the window " + ConfigKey.HTTP2_INITIAL_WINDOW_SIZE.fullName()
               + " already starts every stream at, so tuning can only ever shrink it"));
     }
-    if (written(props, ConfigKey.WEBSOCKET_MAX_MESSAGE_SIZE) && webSocketMaxMessageSize < webSocketMaxFrameSize) {
+    if (usable(props, ConfigKey.WEBSOCKET_MAX_MESSAGE_SIZE) && !ConfigKey.WEBSOCKET_MAX_FRAME_SIZE.refused(props)
+        && webSocketMaxMessageSize < webSocketMaxFrameSize) {
       bad.add(ConfigKey.WEBSOCKET_MAX_MESSAGE_SIZE.block(ConfigKey.render(webSocketMaxMessageSize, ConfigKey.Kind.SIZE),
           "is below one frame (" + ConfigKey.WEBSOCKET_MAX_FRAME_SIZE.fullName() + " = "
               + ConfigKey.render(webSocketMaxFrameSize, ConfigKey.Kind.SIZE)
@@ -247,6 +251,15 @@ public final class ServerConfig {
 
   private static boolean written(Properties props, ConfigKey key) {
     return props.containsKey(key.fullName());
+  }
+
+  /**
+   * a value the operator wrote that this key accepted. a refused one is skipped because the field
+   * already fell back to its default, and a contradiction between two defaults is not something
+   * anybody asked for
+   */
+  private static boolean usable(Properties props, ConfigKey key) {
+    return written(props, key) && !key.refused(props);
   }
 
   /**

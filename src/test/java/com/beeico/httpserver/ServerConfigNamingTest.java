@@ -284,6 +284,26 @@ public class ServerConfigNamingTest {
   }
 
   /**
+   * a range is only real on a row whose role makes the row's numbers mean something: {@code NONE} is
+   * read as "this kind holds no numbers", so its checks return before the range does. a numeric key
+   * shipped as {@code NONE}, or a switch shipped with a range, would carry bounds nobody enforces
+   */
+  @Test
+  public void aRangeOnlySitsOnARowThatCanEnforceIt() {
+    int ranged = 0;
+    for (ConfigKey key : table()) {
+      boolean numeric = key.kind.quantity() || key.kind == ConfigKey.Kind.COUNT;
+      if (key.min != null || key.max != null) {
+        ranged++;
+        Assert.assertTrue(numeric, key.fullName() + " declares a range, but " + key.kind + " values are not numbers");
+      }
+      Assert.assertFalse(numeric && key.role == ConfigKey.Role.NONE,
+          key.fullName() + " holds a number as Role.NONE, so its range and its sentinels are both ignored");
+    }
+    Assert.assertTrue(ranged >= 20, "only " + ranged + " keys declare a bound worth enforcing");
+  }
+
+  /**
    * an error may only point at a switch the row actually declares, and only at the sentinel the row
    * actually allows. the wording used to be shared by every key, so half the table told an operator to
    * go turn something off that does not exist
