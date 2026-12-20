@@ -56,6 +56,7 @@
       <class name="com.beeico.httpserver.StopPartialRequestLineTest"/>
       <class name="com.beeico.httpserver.TruncatedHeaderBlockTest"/>
       <class name="com.beeico.httpserver.ConnectionTokenCloseTest"/>
+      <class name="com.beeico.httpserver.KeepAliveTimeoutHeaderTest"/>
       <class name="com.beeico.httpserver.ConnectionCountConservationTest"/>
       <class name="com.beeico.httpserver.ContextListCacheTest"/>
       <class name="com.beeico.httpserver.internal.NoSyncBufferedOutputStreamTest"/>

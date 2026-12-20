@@ -48,7 +48,7 @@
 - handler 侧：`exchange.config()`；连接层：`server.config()`。
 - 确实没有服务器的调用方（脱离服务器单独跑解析器）用 `ServerConfig.defaults()` 取快照，
   再传给带 `ServerConfig` 参数的重载。
-- 45 个键现在都只有实例 getter（`getRequestMaxHeaderCount()`），`ServerConfig` 的
+- 54 个键现在都只有实例 getter（`getRequestMaxHeaderCount()`），`ServerConfig` 的
   `public static` 只剩 `defaults()` / `from()` / `describe()` / `schema()`。
 - 约束由 `ServerConfigNamingTest.theConfigIsOnlyEverReadFromAServer` 与
   `noMainCodeReadsTheProcessWideAccessors` 在构建期守住。

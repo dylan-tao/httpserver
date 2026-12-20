@@ -287,6 +287,12 @@ strict proxy in front of it read the same bytes as two different messages:
   closed every busy connection per sweep - is now a refused value at build time.
 
 ### Fixed
+- the `Keep-Alive: timeout=` an HTTP/1.0 keep-alive response advertises is clamped to whole seconds
+  the client can act on. It was a bare `int` cast of `connection.idleDuration / 1000`, so the
+  sub-second windows the key permits advertised `timeout=0` - hang up now - on a connection the
+  server fully intends to keep, and a window past ~68 years wrapped to a negative timeout. A
+  millisecond window now reads `timeout=1` and an absurd one saturates at `Integer.MAX_VALUE`, while
+  the ordinary `30s` still advertises `30` (`KeepAliveTimeoutHeaderTest`).
 - four settings still read the JVM-wide snapshot instead of the server they belong to, so a
   per-server override applied to whichever server happened to start first:
   `ProxyHandler` capped an upstream response by the process-wide `request.maxHeaderCount` (a server

@@ -429,7 +429,12 @@ class Http1ConnectionHandler implements Runnable {
         tx.close = true;
       } else if (connectionKeepAlive) {
         rheaders.setNormalized("Connection", "keep-alive");
-        int idleSeconds = (int) (server.config().getConnectionIdleDuration() / 1000);
+        // the advertised number is in whole seconds while the window is a duration, so the
+        // conversion has to stay inside what a client can act on: a sub-second window is real
+        // ("sweep fast") but timeout=0 tells the peer to hang up on a connection that will be
+        // kept, and a window past ~68 years wraps to a negative timeout
+        long idleMillis = server.config().getConnectionIdleDuration();
+        int idleSeconds = (int) Math.min(Math.max(idleMillis / 1000, 1), Integer.MAX_VALUE);
         String val = "timeout=" + idleSeconds;
         rheaders.setNormalized("Keep-alive", val);
       }
