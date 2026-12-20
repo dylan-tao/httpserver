@@ -103,20 +103,24 @@ public class H2DataInPoolDrainTest {
 
   @SuppressWarnings("unchecked")
   private static int poolSize() throws Exception {
-    Field f = com.beeico.httpserver.http2.frame.DataFrameBodyPool.class.getDeclaredField("POOL");
+    Field f = com.beeico.httpserver.http2.frame.DataFrameBodyPool.class.getDeclaredField("BUCKETS");
     f.setAccessible(true);
-    var pool = (java.util.concurrent.ArrayBlockingQueue<byte[]>) f.get(null);
-    synchronized (pool) {
-      return pool.size();
+    var buckets = (java.util.concurrent.ConcurrentMap<Integer, java.util.concurrent.ArrayBlockingQueue<byte[]>>) f.get(null);
+    int retained = 0;
+    for (java.util.concurrent.ArrayBlockingQueue<byte[]> bucket : buckets.values()) {
+      retained += bucket.size();
     }
+    return retained;
   }
 
   @SuppressWarnings("unchecked")
   private static void drainPool() throws Exception {
-    Field f = com.beeico.httpserver.http2.frame.DataFrameBodyPool.class.getDeclaredField("POOL");
+    Field f = com.beeico.httpserver.http2.frame.DataFrameBodyPool.class.getDeclaredField("BUCKETS");
     f.setAccessible(true);
-    var pool = (java.util.concurrent.ArrayBlockingQueue<byte[]>) f.get(null);
-    pool.clear();
+    var buckets = (java.util.concurrent.ConcurrentMap<Integer, java.util.concurrent.ArrayBlockingQueue<byte[]>>) f.get(null);
+    for (java.util.concurrent.ArrayBlockingQueue<byte[]> bucket : buckets.values()) {
+      bucket.clear();
+    }
   }
 
 }

@@ -93,6 +93,13 @@ public class WebSocketFrame {
    * opcodes, fragmented control frames, non-minimal length encodings,
    * control payload caps and the configured max frame size are all
    * rejected here. a Close frame is returned as a {@link CloseFrame}
+   * <p>
+   * the frame cap here is the JVM-wide default, not the cap of whichever
+   * server the stream belongs to: a parser mounted on two servers with
+   * different {@code http2.maxFrameSize} / {@code webSocket.maxMessageSize}
+   * settings would accept what the stricter one refuses. use the
+   * {@link #read(InputStream, ServerConfig)} overload with
+   * {@code exchange.config()} whenever a server is at hand.
    */
   public static WebSocketFrame read(InputStream in) throws IOException {
     return read(in, ServerConfig.defaults());

@@ -45,8 +45,8 @@ public class ProxyUpstreamHeaderCapTest {
   }
 
   /** answer the proxied request with {@code fields} header lines, then close */
-  private void floodUpstream(int fields) throws IOException {
-    try (Socket peer = upstream.accept()) {
+  private void floodUpstream(ServerSocket origin, int fields) throws IOException {
+    try (Socket peer = origin.accept()) {
       drainRequest(peer.getInputStream());
       StringBuilder head = new StringBuilder("HTTP/1.1 200 OK\r\n");
       for (int i = 0; i < fields; i++) {
@@ -70,8 +70,8 @@ public class ProxyUpstreamHeaderCapTest {
     }
   }
 
-  private String proxyGet() throws IOException {
-    try (Socket socket = new Socket("127.0.0.1", front.getAddress().getPort())) {
+  private String proxyGet(HttpServer via) throws IOException {
+    try (Socket socket = new Socket("127.0.0.1", via.getAddress().getPort())) {
       socket.setSoTimeout(8000);
       socket.getOutputStream()
           .write("GET /x HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
@@ -95,13 +95,13 @@ public class ProxyUpstreamHeaderCapTest {
   public void normalUpstreamHeadersStillForward() throws Exception {
     Thread serving = new Thread(() -> {
       try {
-        floodUpstream(20);
+        floodUpstream(upstream, 20);
       } catch (IOException ignored) {
         // the proxy closed early: asserted below
       }
     });
     serving.start();
-    String response = proxyGet();
+    String response = proxyGet(front);
     serving.join(5000);
     Assert.assertTrue(response.startsWith("HTTP/1.1 200"), response);
     Assert.assertTrue(response.toLowerCase().contains("x-flood-19"), "an ordinary reply must forward every field: " + response);
@@ -112,18 +112,50 @@ public class ProxyUpstreamHeaderCapTest {
   public void upstreamHeaderFloodIsRefused() throws Exception {
     Thread serving = new Thread(() -> {
       try {
-        floodUpstream(400);
+        floodUpstream(upstream, 400);
       } catch (IOException ignored) {
         // the proxy hung up mid-write: that IS the expected outcome
       }
     });
     serving.start();
-    String response = proxyGet();
+    String response = proxyGet(front);
     serving.join(5000);
     Assert.assertFalse(response.startsWith("HTTP/1.1 200"),
         "a flooded upstream header block must not be forwarded: " + response);
     Assert.assertFalse(response.toLowerCase().contains("x-flood-399"),
         "the flood must be bounded, not accumulated: " + response);
+  }
+
+  /**
+   * the pair that proves the ceiling is per-server: one process, two servers, and the one
+   * configured for 10 fields refuses a 20-field reply the default server forwards. the proxy
+   * used to read the process-wide snapshot here, so both behaved like whichever started first
+   */
+  @Test
+  public void upstreamHeaderCapFollowsTheServersOwnConfig() throws Exception {
+    java.util.Properties props = new java.util.Properties();
+    props.setProperty("request.maxHeaderCount", "10");
+    ServerSocket strictOrigin = new ServerSocket(0, 16, InetAddress.getLoopbackAddress());
+    HttpServer strict = com.beeico.httpserver.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0, props);
+    strict.createContext("/", new ProxyHandler(new ProxyHandler.HostPort("127.0.0.1", strictOrigin.getLocalPort(), "http")));
+    strict.start();
+    try {
+      Thread serving = new Thread(() -> {
+        try {
+          floodUpstream(strictOrigin, 20);
+        } catch (IOException ignored) {
+          // the proxy hung up at field 10: asserted below
+        }
+      });
+      serving.start();
+      String response = proxyGet(strict);
+      serving.join(5000);
+      Assert.assertFalse(response.startsWith("HTTP/1.1 200"),
+          "a server capped at 10 fields must refuse 20 from an upstream: " + response);
+    } finally {
+      strict.stop(0);
+      strictOrigin.close();
+    }
   }
 
 }

@@ -13,14 +13,13 @@ public class FrameParser {
    * caller-owned reusable 9-byte buffer: the reader thread calls this per
    * frame, and the per-frame allocation was pure churn. the FrameHeader
    * record itself is NOT reusable - every frame object retains its header.
+   * <p>{@code config} is the connection's own server config: it sets both the frame
+   * size cap and the body bucket the pool keeps arrays in, so a frame borrowed on a
+   * 32KB-frame server is returned to the 32KB bucket instead of being dropped.
    */
-  public static BaseFrame deserialize(InputStream inputStream, byte[] headerScratch)
+  public static BaseFrame deserialize(InputStream inputStream, byte[] headerScratch, ServerConfig config)
       throws Http2Exception, java.io.IOException {
-    return deserialize(inputStream, headerScratch, ServerConfig.http2MaxFrameSize());
-  }
-
-  public static BaseFrame deserialize(InputStream inputStream, byte[] headerScratch, int maxFrameSize)
-      throws Http2Exception, java.io.IOException {
+    int maxFrameSize = config.getHttp2MaxFrameSize();
 
     Http2Connection.readFully(inputStream, headerScratch);
     FrameHeader frameHeader = FrameHeader.parse(headerScratch);
@@ -43,7 +42,8 @@ public class FrameParser {
     // full frame allocates fresh). the PADDED flag is known before the body
     // is read, so padded bodies allocate directly
     boolean isUnpaddedData = frameHeader.type() == FrameType.DATA && !frameHeader.flags().contains(FrameFlag.PADDED);
-    byte[] body = isUnpaddedData ? DataFrameBodyPool.borrow(frameHeader.length()) : new byte[frameHeader.length()];
+    byte[] body =
+        isUnpaddedData ? DataFrameBodyPool.borrow(frameHeader.length(), maxFrameSize) : new byte[frameHeader.length()];
     Http2Connection.readFully(inputStream, body);
 
     return switch (frameHeader.type()) {

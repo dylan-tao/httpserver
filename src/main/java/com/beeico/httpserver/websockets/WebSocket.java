@@ -87,7 +87,11 @@ public abstract class WebSocket {
 
   private static final int ABS_MAX_FRAGMENTS = 1024 * 1024;
 
-  /** package-private: the fragment-limit regression test sends exactly this many frames */
+  /**
+   * package-private: the fragment-limit regression test sends exactly this many frames. the
+   * JVM-wide default is what a caller with no server would get, which is why no shipped path uses
+   * it - {@link #checkFragmentCount()} derives the cap from the connection's own config
+   */
   static int maxFragments() {
     return maxFragments(ServerConfig.defaults());
   }

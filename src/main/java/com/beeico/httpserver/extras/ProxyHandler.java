@@ -25,6 +25,7 @@ import com.beeico.httpserver.api.HeaderMap;
 import com.beeico.httpserver.api.HttpExchange;
 import com.beeico.httpserver.api.HttpHandler;
 import com.beeico.httpserver.api.Reclaimable;
+import com.beeico.httpserver.api.ServerConfig;
 
 /**
  * proxy requests to another host
@@ -160,6 +161,7 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
     boolean replayable = "GET".equals(method) || "HEAD".equals(method) || "OPTIONS".equals(method) || "TRACE".equals(method);
 
     PoolKey key = new PoolKey(connectHost, connectPort, https);
+    ServerConfig config = exchange.config();
     Pooled upstream = acquire(key, https);
     boolean reusable = false;
     boolean retried = false;
@@ -215,7 +217,7 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
             status = readStatus(in);
             interimOnly = status < 200;
             if (interimOnly) {
-              HeaderMap interim = readResponseHeaders(in);
+              HeaderMap interim = readResponseHeaders(in, config);
               for (String h : hopByHopUnion(interim)) {
                 interim.remove(h);
               }
@@ -234,7 +236,7 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
           }
           throw stale;
         }
-        HeaderMap responseHeaders = readResponseHeaders(in);
+        HeaderMap responseHeaders = readResponseHeaders(in, config);
         boolean upstreamClose = responseHeaders.containsTokenNormalized("Connection", "close");
         String responseLength = responseHeaders.getFirstNormalized("Content-length");
         boolean chunked = isChunked(responseHeaders);
@@ -370,17 +372,21 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
   }
 
   /**
-   * bound on one upstream response's header block. readAsciiLine already caps a
-   * SINGLE line at 16KB, but an endless sequence of legal-sized lines was still
-   * unbounded memory per exchange: a hostile or broken origin could make the
-   * proxy allocate as much as it liked before the body even started. the field
-   * count limit reuses this server's own inbound header policy
+   * backstop on one upstream response's header block, deliberately wider than any configured
+   * inbound ceiling. readAsciiLine already caps a SINGLE line at 16KB, but an endless sequence of
+   * legal-sized lines was still unbounded memory per exchange: a hostile or broken origin could
+   * make the proxy allocate as much as it liked before the body even started. the field count is
+   * the operator's setting and comes from this exchange's server; this byte cap is a memory guard,
+   * not a policy, so it stays a constant
    */
   private static final int MAX_UPSTREAM_HEADER_BLOCK_BYTES = 256 * 1024;
 
-  private static HeaderMap readResponseHeaders(BufferedInputStream in) throws IOException {
+  private HeaderMap readResponseHeaders(BufferedInputStream in, ServerConfig config) throws IOException {
     HeaderMap headers = new HeaderMap();
-    int maxFields = com.beeico.httpserver.api.ServerConfig.requestMaxHeaderCount();
+    // the front server's own inbound header policy, read from the exchange: one ProxyHandler can be
+    // mounted on two servers with different ceilings, and a process-wide snapshot would make the
+    // stricter one forward blocks it refuses to accept from its own clients
+    int maxFields = config.getRequestMaxHeaderCount();
     int blockBytes = 0;
     while (true) {
       String line = readAsciiLine(in);

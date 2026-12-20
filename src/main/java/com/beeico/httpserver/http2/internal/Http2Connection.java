@@ -554,7 +554,7 @@ public class Http2Connection {
       // the activity timestamp as of BEFORE this frame's bytes were
       // read: a PING ACK must not count as activity (see the PING case)
       long preFrameActivity = httpConnection.lastActivityTime();
-      BaseFrame frame = FrameParser.deserialize(inputStream, headerScratch, config.getHttp2MaxFrameSize());
+      BaseFrame frame = FrameParser.deserialize(inputStream, headerScratch, config);
 
       int streamId = frame.getHeader().streamIdentifier();
       // reuse a boxed id from the reader-owned ring: every registry

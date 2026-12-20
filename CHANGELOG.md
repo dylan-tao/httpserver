@@ -70,7 +70,10 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   defaults. Each refusal prints the full dotted key, what the value was, why it was
   rejected and the guidance that fixes it: accepted units, the legal range, the
   default and what the setting is for - plus, for a child behind a disabled switch,
-  the switch to flip and its on value, and for a renamed key the name it became.
+  the switch to flip and its on value, and for a name no key answers to the nearest registered
+  key it probably meant plus a pointer to `ServerConfig.describe()`. A key that was never written
+  takes its declared default and nothing else: there is no path where a written value is repaired,
+  rounded, or accepted and then ignored.
   Validation covers five layers a per-key range check cannot see on its own:
   unit-against-suffix, hard and functional ranges, contradicting pairs written
   together, a value set behind a switch that turns the feature off, and a key nobody
@@ -85,6 +88,11 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   validator does not actually refuse the wrong unit family all fail the build.
 
 ### Removed
+- the superseded property-name table (`ConfigKey.legacy`, its builder, and the lookup that fed the
+  refusal message). This branch keeps no mapping from a pre-rename spelling to a current key, so an
+  old name is not translated or hinted at as a rename - it is an unread key, refused at startup like
+  any other, and the refusal sends the operator to the key list. The rename map was a second source
+  of truth for names nothing reads (`ServerConfigNamingTest.noKeyKeepsAnEarlierSpelling`).
 - JDK-compatibility leftovers: `AccessController` wrapper, `jdk.httpserver.connection.maxCount`
   property (renamed to `com.beeico.httpserver.connection.maxCount`), JDK logger names,
   jtreg `@modules` metadata, the compile-only `test_mains` corpus, and the
@@ -242,6 +250,18 @@ strict proxy in front of it read the same bytes as two different messages:
   closed every busy connection per sweep - is now a refused value at build time.
 
 ### Fixed
+- four settings still read the JVM-wide snapshot instead of the server they belong to, so a
+  per-server override applied to whichever server happened to start first:
+  `ProxyHandler` capped an upstream response by the process-wide `request.maxHeaderCount` (a server
+  set to 10 fields forwarded 200), `BufferedWebSocket` built its single static drain executor from
+  the process-wide `virtualThreadEnabled`, `DataFrameBodyPool` kept one bucket sized from the
+  process-wide `http2.maxFrameSize` (any other size never hit the pool, and a size above the
+  retention cap retained an oversized array anyway), and `FrameParser` had an overload that bounded
+  a frame by that same process-wide value. All three values now come from the connection's own
+  `ServerConfig`, the unused overload is gone, and the body pool is bucketed per frame size.
+  `ServerConfigNamingTest.noMainCodeReadsTheProcessWideAccessors` fails the build if any main-source
+  call outside `ServerConfig` reads a static accessor again
+  (`ProxyUpstreamHeaderCapTest`, `BufferedWebSocketTest`, `H2DataFrameBucketTest`, `H2DataInPoolDrainTest`).
 - a refused `0` now says how *this* key is switched off, or that it cannot be. The wording was
   shared by every key, so a ceiling was told to blame a switch it does not have and an ungated
   amount was offered `-1`. Bare `0` and unit-bearing `0b` / `0ms` are refused the same way, while
@@ -249,6 +269,14 @@ strict proxy in front of it read the same bytes as two different messages:
   `http2.headerTableSize`, `idleReclaim.minReturnSize`) keeps accepting both.
 - a `Switch` reads `true` or `false` and nothing else: `yes`, `on` and `1` are refused as not
   supported instead of quietly becoming `false`.
+- `-0` no longer draws the unit-less refusal, which ends by naming the bare sentinels and so reads as
+  though `-0` were one character from legal. A negative that is not the unlimited sentinel is refused
+  for being negative (`ServerConfigNamingTest.aNegativeIsRefusedForBeingNegative`).
+- the generated editor metadata states a real class in `"type"` (`java.lang.String` /
+  `java.lang.Boolean`). It used to emit `java.lang.String (unit-bearing value)`, which an indexer
+  resolves as a class named nothing, so the row autocompleted without its grammar; the units and the
+  range now ride in `"description"`, the field the hover shows
+  (`ServerConfigNamingTest.editorMetadataTypesResolveAndUnitBearingRowsSayTheirUnits`).
 - the Origin list refuses `none` beside an origin, an empty entry and a trailing comma, because
   each of those reads as "no origins" to one parser and "a broken origin" to another.
 - one mistake is reported once. A child sitting behind a gate that was itself refused, or a value

@@ -1,12 +1,13 @@
 package com.beeico.httpserver.websockets;
 
 import java.io.IOException;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.locks.ReentrantLock;
 import com.beeico.httpserver.AttributeKeys;
 import com.beeico.httpserver.api.HttpExchange;
 import com.beeico.httpserver.api.ServerConfig;
@@ -18,14 +19,14 @@ import com.beeico.httpserver.api.ServerConfig;
  */
 public abstract class BufferedWebSocket extends WebSocket {
 
-  private static ExecutorService executor;
-
   /**
-   * guards lazy executor creation; a ReentrantLock rather than a static
-   * synchronized method (monitor-based locking is banned for virtual thread
-   * safety, JEP 444)
+   * one drain pool per virtual-thread setting. keyed on the value each socket's own
+   * server carries, so a server that switched virtual threads off does not inherit the
+   * pool a different server in the same process created first. two entries at most, and
+   * {@code computeIfAbsent} is what makes creation single-winner - no lock, which also
+   * keeps this off the monitor-based locking banned under virtual threads (JEP 444)
    */
-  private static final ReentrantLock EXECUTOR_LOCK = new ReentrantLock();
+  private static final ConcurrentMap<Boolean, ExecutorService> EXECUTORS = new ConcurrentHashMap<>(2);
 
   /** bounds the queue so a fast producer cannot exhaust memory */
   private static final int MAX_PENDING_FRAMES = 1024;
@@ -74,18 +75,13 @@ public abstract class BufferedWebSocket extends WebSocket {
    */
   private volatile Thread drainThread;
 
-  private static ExecutorService getExecutor() {
-    EXECUTOR_LOCK.lock();
-    try {
-      if (executor == null) {
-        executor = ServerConfig.virtualThreadEnabled()
-            ? Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("buffered-ws-", 0).factory())
-            : Executors.newCachedThreadPool();
-      }
-      return executor;
-    } finally {
-      EXECUTOR_LOCK.unlock();
-    }
+  private static ExecutorService executor(HttpExchange exchange) {
+    return EXECUTORS.computeIfAbsent(exchange.config().getVirtualThreadEnabled(), BufferedWebSocket::newExecutor);
+  }
+
+  private static ExecutorService newExecutor(boolean virtualThreads) {
+    return virtualThreads ? Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("buffered-ws-", 0).factory())
+        : Executors.newCachedThreadPool();
   }
 
   private final Future<?> future;
@@ -107,7 +103,7 @@ public abstract class BufferedWebSocket extends WebSocket {
     if (kernelBufferSizeBytes != 0) {
       exchange.setAttribute(AttributeKeys.SOCKET_WRITE_BUFFER, kernelBufferSizeBytes);
     }
-    future = getExecutor().submit(() -> {
+    future = executor(exchange).submit(() -> {
       drainThread = Thread.currentThread();
       sendFrames();
     });

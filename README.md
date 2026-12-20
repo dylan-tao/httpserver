@@ -255,7 +255,7 @@ HttpContext c = server.createContext("/ws", h);
   越界、单位串族、`yes` 之类的布尔拼写、写在已关闭开关后面的子键、互相矛盾的两个键、以及没人读的第 4/5 层校验
   都会失败。静态初始化本身仍不会抛异常（避免整库 `ExceptionInInitializerError`），拒绝只记录到 `violations()`。
 
-`ServerConfig.describe()` 打印的就是这张表：每个键的 accepts / range / default / meaning / needs / renamed。
+`ServerConfig.describe()` 打印的就是这张表：每个键的 accepts / range / default / meaning / needs。
 `ServerConfig.schema()` 输出同源的 JSON（Spring Boot 配置元数据形状）。这份 JSON 是**构建期生成、不入库**的：
 `pom.xml` 里 `exec-maven-plugin` 的 `config-editor-metadata` 绑定到 `process-classes`，用 JDK 单文件源码模式跑
 `src/generator/java/ConfigurationMetadata.java`，把 `schema()` 写到 `target/classes/META-INF/spring-configuration-metadata.json`

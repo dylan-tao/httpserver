@@ -19,10 +19,13 @@ import java.util.Map;
 public class FormParser {
 
   /**
+   * parse a form whose size cap is the JVM-wide default rather than the cap of the server that
+   * received it: a caller holding an exchange should hand it over instead
    * @param encoding the content encoding or null for the default encoding
    * @param is
    * @return a map of the provided parameters
    * @throws IOException
+   * @see #parse(String, InputStream, ServerConfig)
    */
   public static Map<String, List<String>> parse(String encoding, InputStream is) throws IOException {
     return parse(encoding, is, ServerConfig.defaults());

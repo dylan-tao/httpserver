@@ -207,14 +207,35 @@ public class ServerConfigHardeningTest {
     Assert.assertTrue(typo.violations().get(0).contains("connection.maxCount"),
         "a typo gets a suggestion: " + typo.violations().get(0));
 
-    // every spelling that shipped in a released build has to be named, not just the last one
-    for (String[] old : new String[][] {{"bufferSize", "connection.bufferSize"}, {"bufferBytes", "connection.bufferSize"},
-        {"drainAmount", "connection.drainSize"}, {"http2Nodelay", "http2.tcpNoDelayEnabled"}}) {
-      ServerConfig renamed = config(old[0], "65536");
-      Assert.assertEquals(renamed.violations().size(), 1, old[0] + ": " + renamed.violations());
-      Assert.assertTrue(renamed.violations().get(0).contains("is no longer read"), renamed.violations().get(0));
-      Assert.assertTrue(renamed.violations().get(0).contains("com.beeico.httpserver." + old[1]),
-          old[0] + " says what to write instead: " + renamed.violations().get(0));
+    // this branch keeps no rename map, so every spelling that shipped in an older build is refused
+    // the way a typo is - and the refusal has to send the operator to the dictionary, because it can
+    // no longer name the key they meant
+    for (String stale : new String[] {"bufferSize", "bufferBytes", "drainAmount", "http2Nodelay", "maxWebSocketFrameBytes",
+        "idleIntervalSeconds", "websocketAllowedOrigins", "maxFormBytes", "http2OverSSL"}) {
+      ServerConfig unmapped = config(stale, "65536");
+      Assert.assertEquals(unmapped.violations().size(), 1, stale + ": " + unmapped.violations());
+      Assert.assertTrue(unmapped.violations().get(0).contains("matches no setting"), unmapped.violations().get(0));
+      Assert.assertTrue(unmapped.violations().get(0).contains("ServerConfig.describe()"),
+          stale + " is refused with a pointer to the key list: " + unmapped.violations().get(0));
+      Assert.assertTrue(Assert.expectThrows(IllegalStateException.class, unmapped::validate).getMessage().contains(stale),
+          stale + " must be named in the startup failure");
+    }
+  }
+
+  /**
+   * writing a key with nothing after the equals sign is configuring it, not leaving it alone: every
+   * kind refuses it, so the operator learns the value never landed instead of running on a default
+   * nobody asked for
+   */
+  @Test
+  public void anEmptyValueIsRefusedRatherThanTreatedAsUnset() {
+    for (String key : new String[] {"request.maxBodySize", "connection.idleInterval", "http2.maxFrameSize",
+        "connection.maxCount", "webSocket.originPolicy", "connection.tcpNoDelayEnabled", "webSocket.allowedOrigins"}) {
+      ServerConfig written = config(key, "");
+      Assert.assertEquals(written.violations().size(), 1, key + "= took an empty value: " + written.violations());
+      Assert.assertTrue(written.violations().get(0).contains(key), written.violations().get(0));
+      Assert.assertTrue(written.violations().get(0).contains("accepts"),
+          key + " = must still show the grammar it broke: " + written.violations().get(0));
     }
   }
 
@@ -376,23 +397,23 @@ public class ServerConfigHardeningTest {
   }
 
   /**
-   * a rename that changed meaning has to say so: an inverted flag, an old number that was really a
-   * switch, and a boolean that became one of three policies
+   * a rename that changed meaning has to still explain itself: an inverted flag, an old number that
+   * was really a switch, and a boolean that became one of three policies. the superseded spellings
+   * are gone from the registry, so the explanation lives on the row and shows in the row's own
+   * refusal - which is the only place a migrator can still be told that the new key does not mean
+   * what the old one meant
    */
   @Test
-  public void aRenamedKeySaysHowToReproduceTheOldBehaviour() {
-    for (String[] row : new String[][] {{"http2DisableFlushDelay", "http2.flushDelayEnabled", "inverted"},
-        {"http2DisablePreRenderedInline", "http2.preRenderedInlineEnabled", "inverted"},
-        {"http2AutoTuneMaxWindow", "http2.autoTuneMaxWindowSize", "0 meant off"},
-        {"websocketAllowMissingOrigin", "webSocket.originPolicy", "requireMatchOrMissing"}}) {
-      ServerConfig renamed = config(row[0], "true");
-      Assert.assertEquals(renamed.violations().size(), 1, row[0] + ": " + renamed.violations());
-      String message = renamed.violations().get(0);
-      Assert.assertTrue(message.contains("com.beeico.httpserver." + row[1]), row[0] + " names its successor: " + message);
-      Assert.assertTrue(message.contains(row[2]), row[0] + " explains the trap: " + message);
-      // the successor is shown the way a refused value is, so a migrator sees the units as well as the name
+  public void aKeyThatChangedMeaningExplainsItsTrap() {
+    for (String[] row : new String[][] {{"http2.flushDelayEnabled", "yes", "inverted"},
+        {"http2.preRenderedInlineEnabled", "yes", "inverted"}, {"http2.autoTuneMaxWindowSize", "5s", "0 meant off"},
+        {"webSocket.originPolicy", "true", "requireMatchOrMissing"}}) {
+      ServerConfig written = config(row[0], row[1]);
+      Assert.assertEquals(written.violations().size(), 1, row[0] + "=" + row[1] + ": " + written.violations());
+      String message = written.violations().get(0);
+      Assert.assertTrue(message.contains(row[2]), row[0] + " does not explain the trap: " + message);
       Assert.assertTrue(message.contains("accepts") && message.contains("range"),
-          row[0] + " only names the key, not its grammar: " + message);
+          row[0] + " refuses without showing its grammar: " + message);
     }
   }
 

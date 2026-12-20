@@ -101,7 +101,11 @@ public class MultipartFormParser {
   /**
    * parse a multipart input stream, write files to storage. The caller is
    * responsible to delete files when they are no longer needed.
+   * <p>
+   * the part size cap is the JVM-wide default rather than the cap of the server that received the
+   * upload: a caller holding an exchange should hand its config over instead
    * @return a map of key to either a String (non-file) or a File
+   * @see #parse(String, String, InputStream, Path, ServerConfig)
    */
   public static Map<String, List<Part>> parse(String encoding, String contentType, InputStream is, Path storage)
       throws IOException {

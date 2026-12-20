@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Properties;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.testng.Assert;
@@ -252,23 +253,17 @@ public class ServerConfigNamingTest {
     Assert.assertTrue(gated >= 5, "only " + gated + " keys declare a gate");
   }
 
-  /** legacy names are the rename map, and an ambiguous one would make the refusal a guess */
+  /**
+   * this branch keeps no rename map: a stale spelling is refused and sent to the dictionary rather
+   * than translated. an alias list is a second source of truth about what a key used to be called,
+   * and it rots the first time a key moves
+   */
   @Test
-  public void aLegacyNameBelongsToExactlyOneKey() {
-    Set<String> current = new HashSet<>();
-    for (ConfigKey key : table()) {
-      current.add(key.path);
+  public void noKeyKeepsAnEarlierSpelling() {
+    for (Field field : ConfigKey.class.getFields()) {
+      Assert.assertFalse(field.getName().toLowerCase(Locale.ROOT).contains("legacy"),
+          "the registry keeps superseded spellings in " + field.getName());
     }
-    Set<String> seen = new HashSet<>();
-    for (ConfigKey key : table()) {
-      for (String legacy : key.legacy) {
-        Assert.assertFalse(legacy.contains("."), legacy + " predates the dot layering: keep the old flat spelling");
-        Assert.assertFalse(current.contains(legacy), legacy + " is both a current key and a rename of " + key.path);
-        Assert.assertTrue(seen.add(legacy), legacy + " is claimed by more than one key");
-        Assert.assertFalse(legacy.equals(key.path), key.path + " lists itself as a legacy name");
-      }
-    }
-    Assert.assertTrue(seen.size() >= 40, "only " + seen.size() + " legacy names are mapped");
   }
 
   /** the documented spelling of "no ceiling", which no numeric key may spell any other way */
@@ -387,6 +382,94 @@ public class ServerConfigNamingTest {
       }
     }
     Assert.assertEquals(hits, List.of(), "these link to a key path, not to an accessor");
+  }
+
+  /**
+   * a config value is read from a {@link ServerConfig} instance, never from the process-wide
+   * snapshot. the accessors below {@code defaults()} exist for callers that genuinely have no
+   * server to ask, and every one of them was once a bug: a ProxyHandler that capped an upstream
+   * reply by whichever server started first, a WebSocket drain pool picked the same way, a frame
+   * parser whose optional overload quietly used the global frame size. this walk is what keeps a
+   * fourth one from being written.
+   */
+  @Test
+  public void noMainCodeReadsTheProcessWideAccessors() throws Exception {
+    Path root = Path.of("src/main/java");
+    if (!Files.isDirectory(root)) {
+      return;
+    }
+    Pattern accessorCall = Pattern.compile("ServerConfig\\.[a-z][A-Za-z0-9]*\\(");
+    List<String> allowed =
+        List.of("ServerConfig.defaults(", "ServerConfig.from(", "ServerConfig.describe(", "ServerConfig.schema(");
+    List<String> hits = new ArrayList<>();
+    try (Stream<Path> files = Files.walk(root)) {
+      List<Path> sources = files.filter(path -> path.toString().endsWith(".java"))
+          // the snapshot lives here: its own static accessors are the thing everyone else is barred from calling
+          .filter(path -> !path.endsWith(Path.of("api", "ServerConfig.java"))).toList();
+      for (Path source : sources) {
+        for (String line : Files.readAllLines(source)) {
+          if (accessorCall.matcher(line).find() && allowed.stream().noneMatch(line::contains)) {
+            hits.add(source + ": " + line.trim());
+          }
+        }
+      }
+    }
+    Assert.assertEquals(hits, List.of(), "these read the JVM-wide snapshot instead of the server's own config");
+  }
+
+  /**
+   * "-0" is a bare number that is neither a magnitude nor a sentinel. The refusal for a unit-less
+   * value ends by naming the bare sentinels, which reads as though -0 were one character from legal,
+   * so a negative that is not the unlimited sentinel has to be refused for being negative.
+   */
+  @Test
+  public void aNegativeIsRefusedForBeingNegative() {
+    int checked = 0;
+    for (ConfigKey key : table()) {
+      if (!key.kind.quantity()) {
+        continue;
+      }
+      Properties props = new Properties();
+      if (key.gatePath != null) {
+        props.setProperty(byPath(key.gatePath).fullName(), key.gateOnValue());
+      }
+      props.setProperty(key.fullName(), "-0");
+      List<String> bad = ServerConfig.from(props).violations().stream().filter(line -> line.contains(key.path)).toList();
+      Assert.assertEquals(bad.size(), 1, key.fullName() + "=-0: " + bad);
+      Assert.assertFalse(bad.get(0).contains("written bare"),
+          key.fullName() + "=-0 was told to write a bare sentinel: " + bad.get(0));
+      checked++;
+    }
+    Assert.assertTrue(checked >= 10, "only " + checked + " unit-bearing keys reached the negative probe");
+  }
+
+  /**
+   * the editor metadata is a second rendering of the same table, and an indexer resolves
+   * {@code "type"} as a class: a parenthetical there is not a comment on the type, it is a type that
+   * matches nothing and the entry autocompletes as plain text. the unit grammar has to sit in the
+   * description, which is the field the hover actually shows.
+   */
+  @Test
+  public void editorMetadataTypesResolveAndUnitBearingRowsSayTheirUnits() {
+    List<String> lines = ServerConfig.schema().lines().filter(line -> line.contains("\"name\": \"")).toList();
+    Assert.assertEquals(lines.size(), ConfigKey.values().size(), "the metadata lost a row");
+    for (ConfigKey key : table()) {
+      String line = lines.stream().filter(each -> each.contains(key.fullName())).findFirst()
+          .orElseThrow(() -> new AssertionError(key.fullName() + " is missing from the editor metadata"));
+      String type = field(line, "type");
+      Assert.assertTrue(type.equals("java.lang.String") || type.equals("java.lang.Boolean"),
+          key.fullName() + " declares an editor type that resolves to no class: " + type);
+      if (key.kind.quantity()) {
+        Assert.assertTrue(field(line, "description").contains(key.kind.units()),
+            key.fullName() + " is a magnitude but its hover text never says which units");
+      }
+    }
+  }
+
+  private static String field(String jsonLine, String name) {
+    Matcher matcher = Pattern.compile("\"" + name + "\": \"([^\"]*)\"").matcher(jsonLine);
+    Assert.assertTrue(matcher.find(), "no " + name + " field in " + jsonLine);
+    return matcher.group(1);
   }
 
   private static String decapitalize(String name) {

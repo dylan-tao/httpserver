@@ -43,7 +43,9 @@
 5.0 起键名是 `<域>.<叶子>` 的 lowerCamelCase，**量纲写在值里而不是键名里**：
 `ServerConfig` 的字段、静态访问器与实例 getter 同步改名。旧键不再被读取，且不像历史那样
 “静默落回默认值”——未注册的键与被拒绝的取值都会让 `ServerBuilder.build()` 失败，
-错误里给出该改成的新键。部署方的 `-D` 参数与 `Properties` 覆盖必须逐条改名。
+错误把未注册的键列为“matches no setting”，在编辑距离够近时给出最像的键，并指向
+`ServerConfig.describe()` 这份完整字典。本分支**不保留任何旧名映射表**：旧名不会被翻译成
+新键，下表只是给人对照用的。部署方的 `-D` 参数与 `Properties` 覆盖必须逐条改名。
 
 | 旧键 | 新键 | 旧写法 → 新写法 |
 | --- | --- | --- |
@@ -92,7 +94,7 @@
 | `idleReclaimGcMinReturnMb` | `idleReclaim.minReturnSize` | `64` → `64mb`，`0` → `0b` |
 | `virtualThreads` | `virtualThreadEnabled` | `true` / `false`（唯一不带域段的键） |
 
-`ServerConfig.describe()` 打印每个键的 accepts / range / default / meaning / needs / renamed，
+`ServerConfig.describe()` 打印每个键的 accepts / range / default / meaning / needs，
 就是这张表的权威来源；`ServerConfig.schema()` 给出同源 JSON，构建时会作为
 `META-INF/spring-configuration-metadata.json` 打进 jar（IDE 补全用，不入库）。
 

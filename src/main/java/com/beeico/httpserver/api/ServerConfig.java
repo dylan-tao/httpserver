@@ -383,7 +383,7 @@ public final class ServerConfig {
       ConfigKey key = keys.get(i);
       text.append("    {\"name\": \"").append(key.fullName()).append("\", \"type\": \"").append(jsonType(key.kind))
           .append("\", \"defaultValue\": \"").append(key.defaultValue).append("\", \"description\": \"")
-          .append(escape(key.description)).append('\"');
+          .append(escape(jsonDescription(key))).append('\"');
       if (key.kind == ConfigKey.Kind.POLICY) {
         text.append(", \"enum\": [").append(quoted(key.allowedValues())).append(']');
       }
@@ -393,11 +393,16 @@ public final class ServerConfig {
   }
 
   private static String jsonType(ConfigKey.Kind kind) {
-    return switch (kind) {
-      case SIZE, COUNT, TIMEOUT, INTERVAL, DURATION -> "java.lang.String (unit-bearing value)";
-      case SWITCH -> "java.lang.Boolean";
-      case POLICY, LIST -> "java.lang.String";
-    };
+    return kind == ConfigKey.Kind.SWITCH ? "java.lang.Boolean" : "java.lang.String";
+  }
+
+  /**
+   * an indexer resolves {@code type} as a class and reads anything else as a plain string, so the
+   * unit a value has to carry is said where it is actually shown: in the hover text.
+   */
+  private static String jsonDescription(ConfigKey key) {
+    return key.kind.quantity() ? key.description + " Written as " + key.kind.units() + ", range " + key.rangeText() + "."
+        : key.description;
   }
 
   private static String quoted(List<String> values) {

@@ -42,6 +42,7 @@
       <class name="com.beeico.httpserver.http2.H2PhantomStreamTest"/>
       <class name="com.beeico.httpserver.http2.H2StreamZeroFrameTest"/>
       <class name="com.beeico.httpserver.http2.H2DataInPoolDrainTest"/>
+      <class name="com.beeico.httpserver.http2.H2DataFrameBucketTest"/>
       <class name="com.beeico.httpserver.websockets.WebSocketIdleCapTest"/>
       <class name="com.beeico.httpserver.http2.H2InterimResponseTest"/>
       <class name="com.beeico.httpserver.http2.H2SemanticsGapTest"/>

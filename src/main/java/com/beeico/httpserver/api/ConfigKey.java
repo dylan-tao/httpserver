@@ -163,61 +163,52 @@ public final class ConfigKey {
 
   private static final Map<String, ConfigKey> BY_PATH = new LinkedHashMap<>();
 
-  private static final Map<String, ConfigKey> BY_LEGACY = new LinkedHashMap<>();
-
   private static final List<ConfigKey> TABLE = new ArrayList<>();
 
   // connection: sockets, the cleaner, and what one connection may cost
 
   /** the per connection read buffer; allocated as new byte[], so its floor is an allocation floor */
-  public static final ConfigKey CONNECTION_BUFFER_SIZE =
-      entry("connection.bufferSize", Role.AMOUNT, Kind.SIZE).range("512b", MAX_INT + "b").value("16kb")
-          .legacy("bufferSize", "bufferBytes").doc("read and write buffer size allocated per connection").build();
+  public static final ConfigKey CONNECTION_BUFFER_SIZE = entry("connection.bufferSize", Role.AMOUNT, Kind.SIZE)
+      .range("512b", MAX_INT + "b").value("16kb").doc("read and write buffer size allocated per connection").build();
 
   /** leftover request body bytes a connection may discard and still be reused */
-  public static final ConfigKey CONNECTION_DRAIN_SIZE =
-      entry("connection.drainSize", Role.ZERO_OK, Kind.SIZE).range("0b", null).value("64kb").legacy("drainAmount", "drainBytes")
-          .doc("bytes of unread request body a keep-alive connection may drain instead of closing").build();
+  public static final ConfigKey CONNECTION_DRAIN_SIZE = entry("connection.drainSize", Role.ZERO_OK, Kind.SIZE).range("0b", null)
+      .value("64kb").doc("bytes of unread request body a keep-alive connection may drain instead of closing").build();
 
   /** the process wide connection ceiling */
-  public static final ConfigKey CONNECTION_MAX_COUNT =
-      entry("connection.maxCount", Role.LIMIT, Kind.COUNT).range("1", MAX_INT).value("-1")
-          .legacy("maxConnections", "maxConnectionCount").doc("most connections served at once by this process").build();
+  public static final ConfigKey CONNECTION_MAX_COUNT = entry("connection.maxCount", Role.LIMIT, Kind.COUNT).range("1", MAX_INT)
+      .value("-1").doc("most connections served at once by this process").build();
 
   /** pooled idle keep-alive connections */
   public static final ConfigKey CONNECTION_MAX_IDLE_COUNT = entry("connection.maxIdleCount", Role.LIMIT, Kind.COUNT)
-      .range("1", MAX_INT).value("200").legacy("maxIdleConnections", "maxIdleConnectionCount")
-      .doc("most idle keep-alive connections held open for reuse").build();
+      .range("1", MAX_INT).value("200").doc("most idle keep-alive connections held open for reuse").build();
 
   /** how long a connection must carry no traffic to count as idle */
-  public static final ConfigKey CONNECTION_IDLE_INTERVAL =
-      entry("connection.idleInterval", Role.AMOUNT, Kind.INTERVAL).value("30s").legacy("idleInterval", "idleIntervalSeconds")
-          .doc("traffic-free time after which a connection is considered idle").build();
+  public static final ConfigKey CONNECTION_IDLE_INTERVAL = entry("connection.idleInterval", Role.AMOUNT, Kind.INTERVAL)
+      .value("30s").doc("traffic-free time after which a connection is considered idle").build();
 
   /** how often the sweep runs, which is also the resolution of every deadline it enforces */
   public static final ConfigKey CONNECTION_CLEANER_INTERVAL = entry("connection.cleanerInterval", Role.AMOUNT, Kind.INTERVAL)
-      .range("1ms", null).value("10s").legacy("clockTick", "cleanerIntervalMillis")
-      .doc("how often idle, expired and oversized connections are swept").build();
+      .range("1ms", null).value("10s").doc("how often idle, expired and oversized connections are swept").build();
 
   /** socket option, spelled positively */
   public static final ConfigKey CONNECTION_TCP_NO_DELAY_ENABLED = entry("connection.tcpNoDelayEnabled", Role.NONE, Kind.SWITCH)
-      .value("true").legacy("nodelay", "noDelay").doc("TCP_NODELAY on accepted sockets").build();
+      .value("true").doc("TCP_NODELAY on accepted sockets").build();
 
   /** the 5.0 behaviour change: header tables are recycled unless this is off */
   public static final ConfigKey CONNECTION_HEADER_POOLING_ENABLED =
-      entry("connection.headerPoolingEnabled", Role.NONE, Kind.SWITCH).value("true").legacy("poolRequestHeaders")
+      entry("connection.headerPoolingEnabled", Role.NONE, Kind.SWITCH).value("true")
           .doc("recycle request header tables when an exchange closes; handlers must not retain them past close").build();
 
   // request: what one request may look like
 
   /** how long one exchange may take */
   public static final ConfigKey REQUEST_TIMEOUT = entry("request.timeout", Role.LIMIT, Kind.TIMEOUT).value("-1")
-      .legacy("maxReqTime", "maxReqTimeSeconds").doc("time one exchange may occupy its connection and worker").build();
+      .doc("time one exchange may occupy its connection and worker").build();
 
   /** declared body ceiling */
-  public static final ConfigKey REQUEST_MAX_BODY_SIZE =
-      entry("request.maxBodySize", Role.LIMIT, Kind.SIZE).value("-1").legacy("maxRequestBodySize", "maxRequestBodyBytes")
-          .doc("largest request body accepted; a declared oversize body gets 413").build();
+  public static final ConfigKey REQUEST_MAX_BODY_SIZE = entry("request.maxBodySize", Role.LIMIT, Kind.SIZE).value("-1")
+      .doc("largest request body accepted; a declared oversize body gets 413").build();
 
   /**
    * request line ceiling. an amount, not a ceiling: the parser sizes a line buffer as
@@ -225,151 +216,140 @@ public final class ConfigKey {
    * "unlimited", and the bound keeps that arithmetic inside an int
    */
   public static final ConfigKey REQUEST_MAX_LINE_SIZE = entry("request.maxLineSize", Role.AMOUNT, Kind.SIZE).range("64b", "1mb")
-      .value("64kb").legacy("maxReqLineSize", "maxReqLineBytes")
-      .doc("longest request line accepted, counted before the method is parsed").build();
+      .value("64kb").doc("longest request line accepted, counted before the method is parsed").build();
 
   /** header field count ceiling, consumed as a direct comparison */
   public static final ConfigKey REQUEST_MAX_HEADER_COUNT = entry("request.maxHeaderCount", Role.AMOUNT, Kind.COUNT)
-      .range("1", MAX_INT).value("200").legacy("maxReqHeaders", "maxReqHeaderCount")
-      .doc("most header fields in one request; beyond it the request gets 431").build();
+      .range("1", MAX_INT).value("200").doc("most header fields in one request; beyond it the request gets 431").build();
 
   /** header block byte budget, consumed as a direct comparison */
-  public static final ConfigKey REQUEST_MAX_HEADER_BLOCK_SIZE = entry("request.maxHeaderBlockSize", Role.AMOUNT, Kind.SIZE)
-      .range("128b", MAX_INT + "b").value("8kb").legacy("maxReqHeaderSize", "maxReqHeaderBlockBytes")
-      .doc("total bytes of one request header block, in line with Tomcat, Jetty and Netty").build();
+  public static final ConfigKey REQUEST_MAX_HEADER_BLOCK_SIZE =
+      entry("request.maxHeaderBlockSize", Role.AMOUNT, Kind.SIZE).range("128b", MAX_INT + "b").value("8kb")
+          .doc("total bytes of one request header block, in line with Tomcat, Jetty and Netty").build();
 
   // form: parser budgets
 
   /** accumulated form body */
   public static final ConfigKey FORM_MAX_SIZE = entry("form.maxSize", Role.LIMIT, Kind.SIZE).value("10mb")
-      .legacy("max_form_bytes", "maxFormBytes").doc("largest urlencoded or multipart body the parsers will accumulate").build();
+      .doc("largest urlencoded or multipart body the parsers will accumulate").build();
 
   /** form field count */
   public static final ConfigKey FORM_MAX_PARAM_COUNT = entry("form.maxParamCount", Role.LIMIT, Kind.COUNT).range("1", MAX_INT)
-      .value("1000").legacy("max_form_params", "maxFormParamCount").doc("most parameters one form may carry").build();
+      .value("1000").doc("most parameters one form may carry").build();
 
   /** one multipart field */
   public static final ConfigKey FORM_MAX_MULTIPART_FIELD_SIZE = entry("form.maxMultipartFieldSize", Role.LIMIT, Kind.SIZE)
-      .value("1mb").legacy("max_multipart_field_bytes", "maxMultipartFieldBytes")
-      .doc("largest single name or value inside one multipart request").build();
+      .value("1mb").doc("largest single name or value inside one multipart request").build();
 
   // webSocket: framing limits and the Origin policy
 
   /** one frame's payload */
   public static final ConfigKey WEBSOCKET_MAX_FRAME_SIZE = entry("webSocket.maxFrameSize", Role.AMOUNT, Kind.SIZE)
-      .range("1b", null).value("4mb").legacy("maxWebSocketFrameSize", "maxWebSocketFrameBytes")
-      .doc("largest single websocket frame payload accepted").build();
+      .range("1b", null).value("4mb").doc("largest single websocket frame payload accepted").build();
 
   /** one reassembled message */
   public static final ConfigKey WEBSOCKET_MAX_MESSAGE_SIZE = entry("webSocket.maxMessageSize", Role.AMOUNT, Kind.SIZE)
-      .range("1b", null).value("4mb").legacy("maxWebSocketMessageSize", "maxWebSocketMessageBytes")
-      .doc("largest fragmented websocket message accepted").build();
+      .range("1b", null).value("4mb").doc("largest fragmented websocket message accepted").build();
 
   /** what a buffering websocket may hold */
-  public static final ConfigKey WEBSOCKET_MAX_BUFFERED_SIZE =
-      entry("webSocket.maxBufferedSize", Role.LIMIT, Kind.SIZE).value("16mb").legacy("maxBufferedWebSocketBytes")
-          .doc("bytes BufferedWebSocket holds per socket before it drops the connection").build();
+  public static final ConfigKey WEBSOCKET_MAX_BUFFERED_SIZE = entry("webSocket.maxBufferedSize", Role.LIMIT, Kind.SIZE)
+      .value("16mb").doc("bytes BufferedWebSocket holds per socket before it drops the connection").build();
 
   /** the Origin handshake policy, which replaced a boolean that only worked next to a non-empty list */
   public static final ConfigKey WEBSOCKET_ORIGIN_POLICY = entry("webSocket.originPolicy", Role.NONE, Kind.POLICY)
       .value("ignore").choices(ORIGIN_IGNORE, ORIGIN_REQUIRE_MATCH, ORIGIN_REQUIRE_MATCH_OR_MISSING)
-      .legacy("websocketAllowMissingOrigin", "webSocketAllowMissingOrigin")
+
       .note("the old websocketAllowMissingOrigin = true is requireMatchOrMissing, and false is requireMatch")
       .doc(
           "ignore upgrades every origin, requireMatch needs the allow-list, requireMatchOrMissing also admits an absent Origin")
       .build();
 
   /** the Origin allow-list, gated by the policy because a list means nothing while the policy ignores it */
-  public static final ConfigKey WEBSOCKET_ALLOWED_ORIGINS = entry("webSocket.allowedOrigins", Role.NONE, Kind.LIST)
-      .value("none").legacy("websocketAllowedOrigins", "webSocketAllowedOrigins").gate("webSocket.originPolicy", "ignore")
-      .doc("origins compared case-insensitively against the handshake Origin header").build();
+  public static final ConfigKey WEBSOCKET_ALLOWED_ORIGINS =
+      entry("webSocket.allowedOrigins", Role.NONE, Kind.LIST).value("none").gate("webSocket.originPolicy", "ignore")
+          .doc("origins compared case-insensitively against the handshake Origin header").build();
 
   // http2: the SETTINGS we advertise and the framing we accept
 
   /** h2 over TLS */
   public static final ConfigKey HTTP2_OVER_SSL_ENABLED = entry("http2.overSslEnabled", Role.NONE, Kind.SWITCH).value("false")
-      .legacy("http2OverSSL").doc("negotiate h2 through ALPN on TLS listeners").build();
+      .doc("negotiate h2 through ALPN on TLS listeners").build();
 
   /** h2 over plaintext */
   public static final ConfigKey HTTP2_OVER_PLAINTEXT_ENABLED = entry("http2.overPlaintextEnabled", Role.NONE, Kind.SWITCH)
-      .value("false").legacy("http2OverNonSSL").doc("accept the h2 connection preface on non-TLS listeners").build();
+      .value("false").doc("accept the h2 connection preface on non-TLS listeners").build();
 
   /** SETTINGS_MAX_FRAME_SIZE: an RFC domain, so the ceiling is declared and -1 is not meaningful */
-  public static final ConfigKey HTTP2_MAX_FRAME_SIZE = entry("http2.maxFrameSize", Role.AMOUNT, Kind.SIZE)
-      .range(RFC_FRAME_MIN, RFC_FRAME_MAX).value("16kb").legacy("http2MaxFrameSize", "http2MaxFrameBytes")
-      .doc("SETTINGS_MAX_FRAME_SIZE advertised to peers; RFC 9113 bounds it to the 24 bit frame length field").build();
+  public static final ConfigKey HTTP2_MAX_FRAME_SIZE =
+      entry("http2.maxFrameSize", Role.AMOUNT, Kind.SIZE).range(RFC_FRAME_MIN, RFC_FRAME_MAX).value("16kb")
+          .doc("SETTINGS_MAX_FRAME_SIZE advertised to peers; RFC 9113 bounds it to the 24 bit frame length field").build();
 
   /** SETTINGS_INITIAL_WINDOW_SIZE */
-  public static final ConfigKey HTTP2_INITIAL_WINDOW_SIZE = entry("http2.initialWindowSize", Role.ZERO_OK, Kind.SIZE)
-      .range("0b", MAX_INT + "b").value(RFC_WINDOW_INITIAL).legacy("http2InitialWindowSize", "http2InitialWindowBytes")
-      .doc("SETTINGS_INITIAL_WINDOW_SIZE per stream; 2^16-1 is what a peer starts with").build();
+  public static final ConfigKey HTTP2_INITIAL_WINDOW_SIZE =
+      entry("http2.initialWindowSize", Role.ZERO_OK, Kind.SIZE).range("0b", MAX_INT + "b").value(RFC_WINDOW_INITIAL)
+          .doc("SETTINGS_INITIAL_WINDOW_SIZE per stream; 2^16-1 is what a peer starts with").build();
 
   /** the connection control window, which the per-stream setting deliberately does not move */
-  public static final ConfigKey HTTP2_CONNECTION_WINDOW_SIZE =
-      entry("http2.connectionWindowSize", Role.AMOUNT, Kind.SIZE).range(RFC_WINDOW_INITIAL, MAX_INT + "b")
-          .value(RFC_WINDOW_INITIAL).legacy("http2ConnectionWindowSize", "http2ConnectionWindowBytes")
-          .doc("stream 0 flow control window; RFC 9113 6.9.2 leaves it to an explicit WINDOW_UPDATE").build();
+  public static final ConfigKey HTTP2_CONNECTION_WINDOW_SIZE = entry("http2.connectionWindowSize", Role.AMOUNT, Kind.SIZE)
+      .range(RFC_WINDOW_INITIAL, MAX_INT + "b").value(RFC_WINDOW_INITIAL)
+      .doc("stream 0 flow control window; RFC 9113 6.9.2 leaves it to an explicit WINDOW_UPDATE").build();
 
   /** SETTINGS_MAX_CONCURRENT_STREAMS */
   public static final ConfigKey HTTP2_MAX_CONCURRENT_STREAM_COUNT =
       entry("http2.maxConcurrentStreamCount", Role.LIMIT, Kind.COUNT).range("1", MAX_INT).value("100")
-          .legacy("http2MaxConcurrentStreams", "http2MaxConcurrentStreamCount")
+
           .doc("SETTINGS_MAX_CONCURRENT_STREAMS advertised to peers").build();
 
   /** decoded h2 header block */
   public static final ConfigKey HTTP2_MAX_HEADER_BLOCK_SIZE = entry("http2.maxHeaderBlockSize", Role.LIMIT, Kind.SIZE)
-      .range("1b", MAX_INT + "b").value("128kb").legacy("http2MaxHeaderBlockSize", "http2MaxHeaderBlockBytes")
-      .doc("largest HPACK header block accepted on one stream").build();
+      .range("1b", MAX_INT + "b").value("128kb").doc("largest HPACK header block accepted on one stream").build();
 
   /** SETTINGS_MAX_HEADER_LIST_SIZE */
-  public static final ConfigKey HTTP2_MAX_HEADER_LIST_SIZE = entry("http2.maxHeaderListSize", Role.LIMIT, Kind.SIZE)
-      .range("1b", MAX_INT + "b").value("64kb").legacy("http2MaxHeaderListSize", "http2MaxHeaderListBytes")
-      .doc("SETTINGS_MAX_HEADER_LIST_SIZE advertised to peers, in decoded octets").build();
+  public static final ConfigKey HTTP2_MAX_HEADER_LIST_SIZE =
+      entry("http2.maxHeaderListSize", Role.LIMIT, Kind.SIZE).range("1b", MAX_INT + "b").value("64kb")
+          .doc("SETTINGS_MAX_HEADER_LIST_SIZE advertised to peers, in decoded octets").build();
 
   /** SETTINGS_HEADER_TABLE_SIZE, where 0 legitimately means a dynamic table is not wanted */
-  public static final ConfigKey HTTP2_HEADER_TABLE_SIZE = entry("http2.headerTableSize", Role.ZERO_OK, Kind.SIZE)
-      .range("0b", MAX_INT + "b").value("4kb").legacy("http2HeaderTableSize", "http2HeaderTableBytes")
-      .doc("SETTINGS_HEADER_TABLE_SIZE advertised to peers; RFC 7541 4.1 charges 32 octets per entry").build();
+  public static final ConfigKey HTTP2_HEADER_TABLE_SIZE =
+      entry("http2.headerTableSize", Role.ZERO_OK, Kind.SIZE).range("0b", MAX_INT + "b").value("4kb")
+          .doc("SETTINGS_HEADER_TABLE_SIZE advertised to peers; RFC 7541 4.1 charges 32 octets per entry").build();
 
   /** window auto-tuning, split out of the old byte valued key whose 0 meant off */
   public static final ConfigKey HTTP2_AUTO_TUNE_ENABLED = entry("http2.autoTuneEnabled", Role.NONE, Kind.SWITCH).value("true")
       .doc("grow receive windows with sustained traffic").build();
 
   /** auto-tuning ceiling, which is what the old key carried as a number of bytes */
-  public static final ConfigKey HTTP2_AUTO_TUNE_MAX_WINDOW_SIZE = entry("http2.autoTuneMaxWindowSize", Role.AMOUNT, Kind.SIZE)
-      .range("1b", MAX_INT + "b").value("512kb").legacy("http2AutoTuneMaxWindow", "http2AutoTuneMaxWindowBytes")
-      .gate("http2.autoTuneEnabled", "false").note("the old key held bytes and 0 meant off: write the ceiling here, "
-          + "or http2.autoTuneEnabled = false to stop tuning")
-      .doc("largest receive window auto-tuning may reach").build();
+  public static final ConfigKey HTTP2_AUTO_TUNE_MAX_WINDOW_SIZE =
+      entry("http2.autoTuneMaxWindowSize", Role.AMOUNT, Kind.SIZE).range("1b", MAX_INT + "b").value("512kb")
+          .gate("http2.autoTuneEnabled", "false").note("the old key held bytes and 0 meant off: write the ceiling here, "
+              + "or http2.autoTuneEnabled = false to stop tuning")
+          .doc("largest receive window auto-tuning may reach").build();
 
   /** keepalive probing */
   public static final ConfigKey HTTP2_PING_ENABLED = entry("http2.pingEnabled", Role.NONE, Kind.SWITCH).value("true")
-      .legacy("http2KeepAlivePingEnabled").doc("probe idle h2 connections with a PING to find a dead peer").build();
+      .doc("probe idle h2 connections with a PING to find a dead peer").build();
 
   /** ping cadence */
-  public static final ConfigKey HTTP2_PING_INTERVAL = entry("http2.pingInterval", Role.AMOUNT, Kind.INTERVAL).value("5s")
-      .legacy("http2PingIntervalMillis").gate("http2.pingEnabled", "false")
-      .doc("how often an idle h2 connection is probed; a dead peer surfaces within twice this").build();
+  public static final ConfigKey HTTP2_PING_INTERVAL =
+      entry("http2.pingInterval", Role.AMOUNT, Kind.INTERVAL).value("5s").gate("http2.pingEnabled", "false")
+          .doc("how often an idle h2 connection is probed; a dead peer surfaces within twice this").build();
 
   /** h2 socket option */
-  public static final ConfigKey HTTP2_TCP_NO_DELAY_ENABLED =
-      entry("http2.tcpNoDelayEnabled", Role.NONE, Kind.SWITCH).value("false").legacy("http2NoDelay", "http2Nodelay")
-          .doc("TCP_NODELAY on h2 connections; left off, Nagle coalesces small frames").build();
+  public static final ConfigKey HTTP2_TCP_NO_DELAY_ENABLED = entry("http2.tcpNoDelayEnabled", Role.NONE, Kind.SWITCH)
+      .value("false").doc("TCP_NODELAY on h2 connections; left off, Nagle coalesces small frames").build();
 
   /** reader threading model */
-  public static final ConfigKey HTTP2_PLATFORM_READER_ENABLED =
-      entry("http2.platformReaderEnabled", Role.NONE, Kind.SWITCH).value("false").legacy("http2PlatformReader")
-          .doc("run the h2 connection reader on a platform thread instead of a virtual one").build();
+  public static final ConfigKey HTTP2_PLATFORM_READER_ENABLED = entry("http2.platformReaderEnabled", Role.NONE, Kind.SWITCH)
+      .value("false").doc("run the h2 connection reader on a platform thread instead of a virtual one").build();
 
   /** response flush timing, positive spelling of what used to be a disable flag */
-  public static final ConfigKey HTTP2_FLUSH_DELAY_ENABLED =
-      entry("http2.flushDelayEnabled", Role.NONE, Kind.SWITCH).value("true").legacy("http2DisableFlushDelay")
-          .note("inverted: the old http2DisableFlushDelay = true is this key = false")
-          .doc("defer the flush so pipelined responses coalesce").build();
+  public static final ConfigKey HTTP2_FLUSH_DELAY_ENABLED = entry("http2.flushDelayEnabled", Role.NONE, Kind.SWITCH)
+      .value("true").note("inverted: the old http2DisableFlushDelay = true is this key = false")
+      .doc("defer the flush so pipelined responses coalesce").build();
 
   /** inline pre-rendered bodies, positive spelling of what used to be a disable flag */
   public static final ConfigKey HTTP2_PRE_RENDERED_INLINE_ENABLED =
-      entry("http2.preRenderedInlineEnabled", Role.NONE, Kind.SWITCH).value("true").legacy("http2DisablePreRenderedInline")
+      entry("http2.preRenderedInlineEnabled", Role.NONE, Kind.SWITCH).value("true")
           .note("inverted: the old http2DisablePreRenderedInline = true is this key = false")
           .doc("send a pre-rendered body inline with its headers instead of in a separate DATA frame").build();
 
@@ -377,48 +357,45 @@ public final class ConfigKey {
 
   /** parent switch for the whole reclaim path */
   public static final ConfigKey IDLE_RECLAIM_ENABLED = entry("idleReclaim.enabled", Role.NONE, Kind.SWITCH).value("true")
-      .legacy("idleReclaimEnabled").doc("run the deep-idle reclaim pass when a server goes quiet").build();
+      .doc("run the deep-idle reclaim pass when a server goes quiet").build();
 
   /** quiet period */
-  public static final ConfigKey IDLE_RECLAIM_QUIET_DURATION = entry("idleReclaim.quietDuration", Role.AMOUNT, Kind.DURATION)
-      .value("300s").legacy("idleReclaimQuiet", "idleReclaimQuietSeconds").gate("idleReclaim.enabled", "false")
-      .doc("how long a server must be entirely quiet - nothing in flight, nothing dispatched - before its reclaim pass runs")
-      .build();
+  public static final ConfigKey IDLE_RECLAIM_QUIET_DURATION =
+      entry("idleReclaim.quietDuration", Role.AMOUNT, Kind.DURATION).value("300s").gate("idleReclaim.enabled", "false")
+          .doc(
+              "how long a server must be entirely quiet - nothing in flight, nothing dispatched - before its reclaim pass runs")
+          .build();
 
   /** child switch: the reclaim pass may ask for a collection */
   public static final ConfigKey IDLE_RECLAIM_GC_ENABLED = entry("idleReclaim.gcEnabled", Role.NONE, Kind.SWITCH).value("false")
-      .legacy("idleReclaimGcEnabled").gate("idleReclaim.enabled", "false")
+      .gate("idleReclaim.enabled", "false")
       .doc(
           "allow the deep-idle pass to ask the JVM for one heap-shrinking collection; a library-wide System.gc() stays the application's call")
       .build();
 
   /** pause budget for that collection */
   public static final ConfigKey IDLE_RECLAIM_GC_PAUSE_DURATION =
-      entry("idleReclaim.gcPauseDuration", Role.AMOUNT, Kind.DURATION).value("500ms")
-          .legacy("idleReclaimGcPause", "idleReclaimGcPauseMillis").gate("idleReclaim.gcEnabled", "false")
+      entry("idleReclaim.gcPauseDuration", Role.AMOUNT, Kind.DURATION).value("500ms").gate("idleReclaim.gcEnabled", "false")
           .doc("wall-clock ceiling the reclaim pass may pay for one collection").build();
 
   /** heap growth that has to be at stake before a pause is worth it */
   public static final ConfigKey IDLE_RECLAIM_MIN_RETURN_SIZE = entry("idleReclaim.minReturnSize", Role.ZERO_OK, Kind.SIZE)
-      .range("0b", null).value("64mb").legacy("idleReclaimGcMinReturnMb").gate("idleReclaim.gcEnabled", "false")
+      .range("0b", null).value("64mb").gate("idleReclaim.gcEnabled", "false")
       .doc("committed-heap growth, measured against what the last collection left standing, that justifies a pause").build();
 
   // ssl and the threading model, which have no domain of their own
 
   /** TLS handshake deadline */
   public static final ConfigKey SSL_HANDSHAKE_TIMEOUT = entry("ssl.handshakeTimeout", Role.AMOUNT, Kind.TIMEOUT).value("30s")
-      .legacy("sslHandshakeTimeout", "sslHandshakeTimeoutSeconds")
+
       .doc("how long a TLS handshake may take before the socket is closed").build();
 
   /** threading model */
   public static final ConfigKey VIRTUAL_THREAD_ENABLED = entry("virtualThreadEnabled", Role.NONE, Kind.SWITCH).value("true")
-      .legacy("virtualThreads").doc("dispatch exchanges on virtual threads instead of the platform-thread executor").build();
+      .doc("dispatch exchanges on virtual threads instead of the platform-thread executor").build();
 
   /** the dot separated key, without the prefix */
   public final String path;
-
-  /** every earlier spelling, kept only so a stale deployment can be told what to write */
-  public final List<String> legacy;
 
   /** the value grammar, and the leaf suffix that promises it */
   public final Kind kind;
@@ -468,16 +445,9 @@ public final class ConfigKey {
     this.gateOffValue = row.gateOffValue;
     this.note = row.note;
     this.allowed = row.allowed == null ? List.of() : List.copyOf(row.allowed);
-    this.legacy = List.of(row.legacy);
     checkRow();
     if (BY_PATH.put(fullName(path), this) != null) {
       throw new IllegalStateException("duplicate config key " + path);
-    }
-    for (String name : legacy) {
-      ConfigKey prior = BY_LEGACY.put(fullName(name), this);
-      if (prior != null) {
-        throw new IllegalStateException(name + " is claimed by both " + prior.path + " and " + path);
-      }
     }
     TABLE.add(this);
   }
@@ -573,22 +543,12 @@ public final class ConfigKey {
     return BY_PATH.get(qualified);
   }
 
-  /** the key an older spelling meant, so the message can name what to write instead */
-  static ConfigKey legacyLookup(String qualified) {
-    return BY_LEGACY.get(qualified);
-  }
-
   /**
    * a name under the prefix that no key answers to, described well enough to be fixed. an
    * unregistered key used to fall through to the default in silence, which is how a renamed
    * deployment keeps serving on settings nobody configured
    */
   static String unknown(String qualified, List<ConfigKey> all) {
-    ConfigKey intended = legacyLookup(qualified);
-    if (intended != null) {
-      return qualified + " is no longer read\n  reason   renamed before 5.0, and no alias is kept\n  use      "
-          + intended.fullName() + '\n' + intended.usage(false);
-    }
     ConfigKey closest = closest(qualified, all);
     return qualified + " matches no setting\n  reason   not a registered key; every key is listed by ServerConfig.describe()"
         + (closest == null ? "" : "\n  did you mean  " + closest.fullName())
@@ -888,24 +848,13 @@ public final class ConfigKey {
    * a startup error never state the rule two different ways
    */
   public String usage() {
-    return usage(true);
-  }
-
-  /**
-   * @param renamedLine false when the caller has already said the written name is gone, so the row
-   *          does not repeat it
-   */
-  String usage(boolean renamedLine) {
-    List<String> lines = new ArrayList<>(7);
+    List<String> lines = new ArrayList<>(6);
     lines.add("  accepts  " + kind.units());
     lines.add("  range    " + rangeText());
     lines.add("  default  " + (kind.quantity() ? defaultValue + " (" + kind.baseUnit() + ")" : defaultValue));
     lines.add("  meaning  " + description);
     if (gatePath != null) {
       lines.add("  needs    " + PREFIX + '.' + gatePath + " = " + gateOnValue() + ", not " + gateOffValue);
-    }
-    if (renamedLine && !legacy.isEmpty()) {
-      lines.add("  renamed  " + String.join(", ", legacy) + " is no longer read");
     }
     if (note != null) {
       lines.add("  note     " + note);
@@ -1006,6 +955,11 @@ public final class ConfigKey {
     if (!lower.isEmpty() && Character.isLetter(lower.charAt(lower.length() - 1))) {
       return "\"" + raw + "\" spells a unit this key does not accept: " + kind.units();
     }
+    if (lower.startsWith("-")) {
+      return "\"" + raw
+          + "\" is neither a value nor a sentinel: -1 is no ceiling where the range allows it, and a magnitude is written with one of "
+          + kind.units();
+    }
     return "\"" + raw + "\" carries no unit; this key needs one of " + kind.units() + ", or -1 / 0 written bare";
   }
 
@@ -1092,8 +1046,6 @@ public final class ConfigKey {
 
     private String value;
 
-    private String[] legacy = new String[0];
-
     private String doc = "";
 
     private String gatePath;
@@ -1118,11 +1070,6 @@ public final class ConfigKey {
 
     Builder value(String canonical) {
       this.value = canonical;
-      return this;
-    }
-
-    Builder legacy(String... names) {
-      this.legacy = names;
       return this;
     }
 

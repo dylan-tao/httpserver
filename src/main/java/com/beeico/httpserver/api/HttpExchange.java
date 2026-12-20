@@ -58,7 +58,12 @@ public interface HttpExchange extends AutoCloseable {
 
   HttpContext getHttpContext();
 
-  /** Effective per-server configuration for this exchange. */
+  /**
+   * the configuration of the server handling this exchange, which is what every size and timeout on
+   * the request is bounded by. the default is the JVM-wide snapshot, so an exchange implementation
+   * that knows its server has to override it rather than inherit an answer from whichever server
+   * started first
+   */
   default ServerConfig config() {
     return ServerConfig.defaults();
   }

@@ -59,9 +59,19 @@ public class BufferedWebSocketTest {
   }
 
   static HttpExchange stubExchange(OutputStream responseBody) {
+    return stubExchange(responseBody, com.beeico.httpserver.api.ServerConfig.defaults());
+  }
+
+  /** a stub carrying the server config under test: the drain pool is picked from it */
+  static HttpExchange stubExchange(OutputStream responseBody, com.beeico.httpserver.api.ServerConfig config) {
     return new HttpExchange() {
 
       private final AttributeStore typedAttributes = AttributeStore.create();
+
+      @Override
+      public com.beeico.httpserver.api.ServerConfig config() {
+        return config;
+      }
 
       @Override
       public AttributeStore attributes() {
@@ -296,6 +306,64 @@ public class BufferedWebSocketTest {
         "the ledger never settled (pending=" + ws.pending() + ", queuedBytes=" + ws.queuedBytesLeft() + ")");
     Assert.assertEquals(ws.pending(), 0, "a closed websocket must not carry stranded-frame pending accounting");
     Assert.assertEquals(ws.queuedBytesLeft(), 0, "a closed websocket must not carry stranded queuedBytes accounting");
+  }
+
+  /**
+   * the drain executor used to be one static pool, built from the process-wide snapshot by
+   * whichever socket arrived first: a server that switched {@code virtualThread.enabled} off kept
+   * draining frames on the pool another server in the same process had chosen. the pool is now
+   * picked from this socket's own server config.
+   */
+  @Test(timeOut = 15_000)
+  public void testDrainPoolFollowsTheServersVirtualThreadSetting() throws Exception {
+    java.util.Properties off = new java.util.Properties();
+    off.setProperty("virtualThreadEnabled", "false");
+    BufferedWebSocket platform =
+        new BufferedWebSocket(stubExchange(new BlockedOutputStream(), com.beeico.httpserver.api.ServerConfig.from(off))) {
+
+          @Override
+          protected void onClose(CloseCode code, String reason, boolean initiatedByRemote) {}
+
+          @Override
+          protected void onMessage(WebSocketFrame message) {}
+
+          @Override
+          protected void onPong(WebSocketFrame pong) {}
+
+        };
+    BufferedWebSocket virtual = new BufferedWebSocket(stubExchange()) {
+
+      @Override
+      protected void onClose(CloseCode code, String reason, boolean initiatedByRemote) {}
+
+      @Override
+      protected void onMessage(WebSocketFrame message) {}
+
+      @Override
+      protected void onPong(WebSocketFrame pong) {}
+
+    };
+    try {
+      Assert.assertTrue(Await.until(5000, () -> drained(platform) != null), "the platform drain never started");
+      Assert.assertTrue(Await.until(5000, () -> drained(virtual) != null), "the virtual drain never started");
+      Assert.assertFalse(drained(platform).isVirtual(),
+          "a server with virtualThreadEnabled=false must not drain frames on a virtual thread");
+      Assert.assertTrue(drained(virtual).isVirtual(),
+          "the default server drains on virtual threads, and its own socket is unaffected by the other one");
+    } finally {
+      platform.doClose(CloseCode.NormalClosure, "test done", false);
+      virtual.doClose(CloseCode.NormalClosure, "test done", false);
+    }
+  }
+
+  private static Thread drained(BufferedWebSocket ws) {
+    try {
+      java.lang.reflect.Field field = BufferedWebSocket.class.getDeclaredField("drainThread");
+      field.setAccessible(true);
+      return (Thread) field.get(ws);
+    } catch (ReflectiveOperationException e) {
+      throw new IllegalStateException("BufferedWebSocket no longer names its drain thread", e);
+    }
   }
 
 }
