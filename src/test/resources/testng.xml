@@ -66,6 +66,7 @@
       <class name="com.beeico.httpserver.websockets.WebSocketInvalidCloseCodeTest"/>
       <class name="com.beeico.httpserver.websockets.WebSocketOpenNullTest"/>
       <class name="com.beeico.httpserver.websockets.WebSocketFragmentLimitTest"/>
+      <class name="com.beeico.httpserver.websockets.WebSocketCloseHandshakeTimeoutTest"/>
       <class name="com.beeico.httpserver.websockets.WebSocketMaskRoundTripTest"/>
       <class name="com.beeico.httpserver.extras.FormParserTest"/>
       <class name="com.beeico.httpserver.extras.QueryParametersTest"/>

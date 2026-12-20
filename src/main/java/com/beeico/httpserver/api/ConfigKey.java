@@ -187,8 +187,13 @@ public final class ConfigKey {
       .range("1", MAX_INT).value("200").doc("most idle keep-alive connections held open for reuse").build();
 
   /** how long a connection must carry no traffic to count as idle */
-  public static final ConfigKey CONNECTION_IDLE_INTERVAL = entry("connection.idleInterval", Role.AMOUNT, Kind.INTERVAL)
+  public static final ConfigKey CONNECTION_IDLE_DURATION = entry("connection.idleDuration", Role.AMOUNT, Kind.DURATION)
       .value("30s").doc("traffic-free time after which a connection is considered idle").build();
+
+  /** connection.drainSize is a setting, so the wait that goes with it cannot be a constant */
+  public static final ConfigKey CONNECTION_DRAIN_TIMEOUT =
+      entry("connection.drainTimeout", Role.AMOUNT, Kind.TIMEOUT).range("1ms", MAX_MILLIS).value("1s")
+          .doc("how long draining a leftover request body waits for straggling bytes before giving up on keep-alive").build();
 
   /** how often the sweep runs, which is also the resolution of every deadline it enforces */
   public static final ConfigKey CONNECTION_CLEANER_INTERVAL = entry("connection.cleanerInterval", Role.AMOUNT, Kind.INTERVAL)
@@ -257,6 +262,11 @@ public final class ConfigKey {
   /** what a buffering websocket may hold */
   public static final ConfigKey WEBSOCKET_MAX_BUFFERED_SIZE = entry("webSocket.maxBufferedSize", Role.LIMIT, Kind.SIZE)
       .value("16mb").doc("bytes BufferedWebSocket holds per socket before it drops the connection").build();
+
+  /** RFC 6455 8.1 leaves the close-handshake timeout to the endpoint, so it belongs to the server */
+  public static final ConfigKey WEBSOCKET_CLOSE_HANDSHAKE_TIMEOUT =
+      entry("webSocket.closeHandshakeTimeout", Role.AMOUNT, Kind.TIMEOUT).range("1ms", MAX_MILLIS).value("10s")
+          .doc("how long the peer is given to echo a close frame before the socket is torn down").build();
 
   /** the Origin handshake policy, which replaced a boolean that only worked next to a non-empty list */
   public static final ConfigKey WEBSOCKET_ORIGIN_POLICY = entry("webSocket.originPolicy", Role.NONE, Kind.POLICY)
@@ -422,16 +432,24 @@ public final class ConfigKey {
       entry("proxy.idleRetentionDuration", Role.AMOUNT, Kind.DURATION).value("30s")
           .doc("age past which a pooled upstream socket is closed instead of reused, and what the idle sweep expires").build();
 
-  // ssl and the threading model, which have no domain of their own
+  /** the ceiling ProxyHandler puts on what it reads back from an upstream */
+  public static final ConfigKey PROXY_MAX_HEADER_BLOCK_SIZE = entry("proxy.maxHeaderBlockSize", Role.AMOUNT, Kind.SIZE)
+      .range("1b", MAX_INT + "b").value("256kb")
+      .doc("decoded bytes of one upstream response header block before the forward is abandoned; deliberately wider than any "
+          + "inbound ceiling, because an origin is not the client being policed")
+      .build();
+
+  // ssl
 
   /** TLS handshake deadline */
   public static final ConfigKey SSL_HANDSHAKE_TIMEOUT = entry("ssl.handshakeTimeout", Role.AMOUNT, Kind.TIMEOUT).value("30s")
-
       .doc("how long a TLS handshake may take before the socket is closed").build();
 
+  // dispatch: which threads run a handler
+
   /** threading model */
-  public static final ConfigKey VIRTUAL_THREAD_ENABLED = entry("virtualThreadEnabled", Role.NONE, Kind.SWITCH).value("true")
-      .doc("dispatch exchanges on virtual threads instead of the platform-thread executor").build();
+  public static final ConfigKey DISPATCH_VIRTUAL_THREAD_ENABLED = entry("dispatch.virtualThreadEnabled", Role.NONE, Kind.SWITCH)
+      .value("true").doc("dispatch exchanges on virtual threads instead of the platform-thread executor").build();
 
   /** the dot separated key, without the prefix */
   public final String path;

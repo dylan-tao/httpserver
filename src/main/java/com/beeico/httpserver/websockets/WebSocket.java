@@ -107,12 +107,6 @@ public abstract class WebSocket {
   /** shared daemon timer for the close-handshake watchdog (RFC 6455 8.1) */
   private static final java.util.Timer CLOSE_WATCHDOG = new java.util.Timer("websocket-close-watchdog", true);
 
-  /**
-   * how long to wait for the peer's close echo before forcing the
-   * connection down
-   */
-  private static final long CLOSE_HANDSHAKE_TIMEOUT_MILLIS = 10_000;
-
   /** watchdog retry period when the lock is contended by a stalled write */
   private static final long WATCHDOG_RETRY_MILLIS = 1_000;
 
@@ -209,10 +203,10 @@ public abstract class WebSocket {
   /**
    * initiate (or acknowledge) the close handshake: sends a Close frame
    * with the given code and reason; the connection fully closes once the
-   * peer echoes (or the 10s watchdog forces it). safe to call more than
-   * once - only the first call has an effect. the 3-arg variant is
-   * internal: initiatedByRemote is a fact the framework tracks, not a
-   * parameter for the caller to guess
+   * peer echoes (or the watchdog set by webSocket.closeHandshakeTimeout
+   * forces it). safe to call more than once - only the first call has an
+   * effect. the 3-arg variant is internal: initiatedByRemote is a fact
+   * the framework tracks, not a parameter for the caller to guess
    */
   public void close(CloseCode code, String reason) throws IOException {
     close(code, reason, false);
@@ -262,7 +256,7 @@ public abstract class WebSocket {
       } catch (IOException sendFailure) {
         // the close frame could not be queued; the read loop still needs
         // a bound on how long it waits for an echo that may never come
-        scheduleCloseWatchdog(CLOSE_HANDSHAKE_TIMEOUT_MILLIS);
+        scheduleCloseWatchdog(config.getWebSocketCloseHandshakeTimeout());
         throw sendFailure;
       }
       completeClose = false;
@@ -271,7 +265,7 @@ public abstract class WebSocket {
       // loop, the virtual thread and the socket forever. RFC 6455
       // 8.1: the endpoint SHOULD close the connection after a
       // timeout - schedule that here
-      scheduleCloseWatchdog(CLOSE_HANDSHAKE_TIMEOUT_MILLIS);
+      scheduleCloseWatchdog(config.getWebSocketCloseHandshakeTimeout());
     } finally {
       lock.unlock();
     }

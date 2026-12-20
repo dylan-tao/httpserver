@@ -310,6 +310,46 @@ public class ProxyForwardingTest {
     }
   }
 
+  /**
+   * the proxy used to size its own copy buffers at a private 16KB constant no server could
+   * change; they now come from {@code connection.bufferSize}, so a front allowed 512 bytes per
+   * buffer still moves a 4KB upload and an 8KB reply byte for byte
+   */
+  @Test
+  public void testCopyBuffersComeFromTheServersConnectionBufferSize() throws Exception {
+    backend.createContext("/count", exchange -> {
+      byte[] body = exchange.getRequestBody().readAllBytes();
+      byte[] reply = Integer.toString(body.length).getBytes(StandardCharsets.UTF_8);
+      exchange.sendResponseHeaders(200, reply.length);
+      try (OutputStream os = exchange.getResponseBody()) {
+        os.write(reply);
+      }
+    });
+    backend.createContext("/bulk", exchange -> {
+      exchange.sendResponseHeaders(200, 8192);
+      try (OutputStream os = exchange.getResponseBody()) {
+        os.write(new byte[8192]);
+      }
+    });
+    java.util.Properties props = new java.util.Properties();
+    props.setProperty("connection.bufferSize", "512b");
+    HttpServer tight = com.beeico.httpserver.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0, props);
+    tight.createContext("/", new ProxyHandler(new ProxyHandler.HostPort("127.0.0.1", backend.getAddress().getPort(), "http")));
+    tight.start();
+    try {
+      String counted = proxyPost("/count", "x".repeat(4096), tight);
+      Assert.assertTrue(headOf(counted).startsWith("HTTP/1.1 200"), headOf(counted));
+      Assert.assertTrue(counted.endsWith("4096"), "a 512 byte buffer must still forward the whole upload: " + headOf(counted));
+
+      String bulk = proxyGet("", "/bulk", tight);
+      Assert.assertTrue(bulk.startsWith("HTTP/1.1 200"), headOf(bulk));
+      Assert.assertEquals(bulk.indexOf("\r\n\r\n") + 4, bulk.length() - 8192,
+          "every reply byte must survive a 512 byte buffer: " + headOf(bulk));
+    } finally {
+      tight.stop(0);
+    }
+  }
+
   /** send an absolute-form GET through the proxy and return the raw response */
   private String proxyGet(String extraHeaders) throws IOException {
     return proxyGet(extraHeaders, "/");

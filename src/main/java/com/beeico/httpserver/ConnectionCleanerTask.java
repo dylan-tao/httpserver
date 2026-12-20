@@ -63,7 +63,7 @@ class ConnectionCleanerTask extends TimerTask {
     // sides of the comparison must use the same source
     long now = System.currentTimeMillis();
     int maxIdleConnectionCount = server.config().getConnectionMaxIdleCount();
-    long idleIntervalMillis = server.config().getConnectionIdleInterval();
+    long idleDurationMillis = server.config().getConnectionIdleDuration();
     long requestTimeoutMillis = server.config().getRequestTimeout();
     idleKeep.clear();
     idleOverflow.clear();
@@ -84,12 +84,12 @@ class ConnectionCleanerTask extends TimerTask {
       // most sampled instants, so the pass was being queued on every cleaner
       // tick of a fully loaded server. a connection that moved bytes inside
       // the recent-activity window is traffic even between requests
-      anyBusy |= !c.streamsHandedOff && (busy || now - c.lastActivityTime() < idleIntervalMillis / 4);
-      if (c.drainingAt != 0 && now - c.drainingAt >= idleIntervalMillis / 2) {
+      anyBusy |= !c.streamsHandedOff && (busy || now - c.lastActivityTime() < idleDurationMillis / 4);
+      if (c.drainingAt != 0 && now - c.drainingAt >= idleDurationMillis / 2) {
         server.closeConnection(c, false);
         continue;
       }
-      if (now - c.lastActivityTime >= idleIntervalMillis && !busy) {
+      if (now - c.lastActivityTime >= idleDurationMillis && !busy) {
         server.logger().log(java.lang.System.Logger.Level.DEBUG, "closing idle connection");
         server.closeConnection(c, false);
       } else if (requestTimeoutMillis != ServerConfig.UNLIMITED && busy && !c.streamsHandedOff
@@ -101,7 +101,7 @@ class ConnectionCleanerTask extends TimerTask {
             server.logger().log(java.lang.System.Logger.Level.WARNING, "closing connection due to request processing time");
             server.closeConnection(c, false);
           } else {
-            if (!busy && now - c.lastActivityTime >= idleIntervalMillis / 4) {
+            if (!busy && now - c.lastActivityTime >= idleDurationMillis / 4) {
               // idle but not yet closeable. h2 releases every buffer directly
               // under its own lock. h1 output staging shrinks at the
               // request boundary instead: a parked h1 connection is blocked
@@ -116,7 +116,7 @@ class ConnectionCleanerTask extends TimerTask {
               }
             }
             if (maxIdleConnectionCount != ServerConfig.UNLIMITED && (!busy || c.streamsHandedOff)
-                && now - c.lastActivityTime() >= idleIntervalMillis / 2) {
+                && now - c.lastActivityTime() >= idleDurationMillis / 2) {
               // candidate for the idle-count cap. recency of
               // lastActivityTime is the additional signal that an h2
               // connection is still serving: without it the cap would

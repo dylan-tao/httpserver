@@ -90,11 +90,22 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
 
 - the `ProxyHandler` upstream bounds are settings: `proxy.connectTimeout` (`30s`),
   `proxy.upstreamResponseTimeout` (`60s`), `proxy.tunnelSilenceDuration` (`30s`),
-  `proxy.maxIdlePerHostCount` (`8`), `proxy.maxIdleHostCount` (`64`) and
-  `proxy.idleRetentionDuration` (`30s`). Every default is the constant it replaces, so an
-  unconfigured proxy behaves exactly as before; what changes is that two servers mounting one
-  `ProxyHandler` now bound their own forwards and sweeps, and a test shrinks a bound by configuring
-  its own server instead of writing a static field.
+  `proxy.maxIdlePerHostCount` (`8`), `proxy.maxIdleHostCount` (`64`),
+  `proxy.idleRetentionDuration` (`30s`) and `proxy.maxHeaderBlockSize` (`256kb`). Every default is the
+  constant it replaces, so an unconfigured proxy behaves exactly as before; what changes is that two
+  servers mounting one `ProxyHandler` now bound their own forwards and sweeps, and a test shrinks a
+  bound by configuring its own server instead of writing a static field. The proxy copy buffers read
+  the same `connection.bufferSize` as the rest of the connection layer, so the forward no longer keeps
+  a second, unrelated buffer size.
+
+- two waits that lived as private constants are per-server settings:
+  `connection.drainTimeout` (`1s`) bounds how long draining an unread request body waits for
+  straggling bytes before the connection is given up on, and
+  `webSocket.closeHandshakeTimeout` (`10s`) is how long a peer is given to echo a Close frame before
+  the socket is torn down. RFC 6455 8.1 deliberately leaves that second number to the endpoint, which
+  is an argument for it being a setting, not for it being one constant shared by every server in the
+  JVM - a silent peer used to hold its socket, and the watchdog slot behind it, for ten seconds no
+  matter what the server was otherwise configured to do.
 
 ### Removed
 - `ServerConfig`'s 30 process-wide key accessors (`ServerConfig.requestMaxHeaderCount()` and the
@@ -141,12 +152,19 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   renamed to `com.beeico.httpserver` / `com.beeico.httpserver.*`.
 - **Breaking:** every `com.beeico.httpserver.*` property key, its `ServerConfig`
   field, its static accessor and its instance getter were renamed onto one grammar:
-  a key is `<domain>.<leaf>` in lowerCamelCase (`connection.idleInterval`,
+  a key is `<domain>.<leaf>` in lowerCamelCase (`connection.idleDuration`,
   `request.timeout`, `webSocket.maxFrameSize`), and the leaf ends in the suffix of
   what it measures - `Size`, `Count`, `Timeout`, `Interval`, `Duration`, `Enabled`,
   plus `Policy` and the one list key. The suffix is the validator: it selects the
   value grammar (`16kb`, `30s`, `200`, `true`), the sentinel policy and the range,
-  so the unit moved out of the key name and into the value. Flat legacy names
+  so the unit moved out of the key name and into the value. Both halves are required:
+  the domain groups a key with the settings it belongs to, so a bare leaf -
+  `virtualThreadEnabled` was the last one - is now refused at startup rather than
+  accepted as a process-wide setting, and two leaves that read as "30 seconds" are
+  distinguished by their kind rather than by their name: `connection.idleDuration`
+  is how long a connection must be quiet before it counts as idle, `connection.cleanerInterval`
+  is how often the sweep runs, and `ssl.handshakeTimeout` is when a caller is given up on.
+  Flat legacy names
   (`idleInterval`, `bufferBytes`, `maxReqTimeSeconds`, `max_form_bytes`) no longer
   parse and no aliases are kept: an unregistered key is a startup failure naming the
   key it probably meant, not a silent fall back to a default, so every deployment
@@ -175,7 +193,7 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   `0` - or any negative - as "no limit" now rejects it at startup; anything below
   `-1` is rejected too, and `-1` itself is only accepted where a ceiling means
   something - writing it to a rate or a working budget (`connection.bufferSize`,
-  `connection.idleInterval`, `http2.pingInterval`) is a refusal rather than a
+  `connection.idleDuration`, `http2.pingInterval`) is a refusal rather than a
   surprise. Consumers that tested `> 0` / `!= 0` test
   `!= ServerConfig.UNLIMITED` instead. Byte ceilings that a client can push past
   `2GB` (`form.maxSize`, `form.maxMultipartFieldSize`, `webSocket.maxBufferedSize`,
@@ -233,7 +251,7 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   `-Dcom.beeico.httpserver.http2.pingInterval=1s`; the interval no longer reads a
   non-positive number as "off" - `-Dcom.beeico.httpserver.http2.pingEnabled=false` is.
 - Quiet websocket/CONNECT tunnel connections now count toward
-  `connection.maxIdleCount` (default 200) once quiet for connection.idleInterval/2:
+  `connection.maxIdleCount` (default 200) once quiet for connection.idleDuration/2:
   their permanent "busy" mark (inRequest stays true for the tunnel's
   lifetime) previously exempted them from the idle cap, making the
   retained population unbounded. Active tunnels (any traffic within
@@ -273,7 +291,7 @@ strict proxy in front of it read the same bytes as two different messages:
   per-server override applied to whichever server happened to start first:
   `ProxyHandler` capped an upstream response by the process-wide `request.maxHeaderCount` (a server
   set to 10 fields forwarded 200), `BufferedWebSocket` built its single static drain executor from
-  the process-wide `virtualThreadEnabled`, `DataFrameBodyPool` kept one bucket sized from the
+  the process-wide `dispatch.virtualThreadEnabled`, `DataFrameBodyPool` kept one bucket sized from the
   process-wide `http2.maxFrameSize` (any other size never hit the pool, and a size above the
   retention cap retained an oversized array anyway), and `FrameParser` had an overload that bounded
   a frame by that same process-wide value. All three values now come from the connection's own

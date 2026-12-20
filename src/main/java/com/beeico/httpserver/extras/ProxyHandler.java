@@ -191,9 +191,9 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
         if (hasRequestBody) {
           try (InputStream requestBody = exchange.getRequestBody()) {
             if (incomingChunked) {
-              writeChunkedBody(requestBody, out);
+              writeChunkedBody(requestBody, out, config.getConnectionBufferSize());
             } else {
-              transfer(requestBody, out);
+              transfer(requestBody, out, config.getConnectionBufferSize());
             }
           }
         }
@@ -251,7 +251,7 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
         } else if (chunked) {
           exchange.sendResponseHeaders(status, 0);
           try (InputStream body = new ChunkedDecoder(in); OutputStream os = exchange.getResponseBody()) {
-            transfer(body, os);
+            transfer(body, os, config.getConnectionBufferSize());
           }
           reusable = !upstreamClose;
         } else if (responseLength != null) {
@@ -260,7 +260,7 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
           long len = Long.parseLong(responseLength.trim());
           exchange.sendResponseHeaders(status, len);
           try (OutputStream os = exchange.getResponseBody()) {
-            copyFully(in, os, len);
+            copyFully(in, os, len, config.getConnectionBufferSize());
           }
           reusable = !upstreamClose;
         } else {
@@ -268,7 +268,7 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
           // cannot be reused
           exchange.sendResponseHeaders(status, 0);
           try (OutputStream os = exchange.getResponseBody()) {
-            transfer(in, os);
+            transfer(in, os, config.getConnectionBufferSize());
           }
         }
         done = true;
@@ -302,8 +302,6 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
     return false;
   }
 
-  private static final int DEFAULT_BUFFER_SIZE = 16384;
-
   private static String originForm(URI uri) {
     String path = uri.getRawPath() == null || uri.getRawPath().isEmpty() ? "/" : uri.getRawPath();
     String query = uri.getRawQuery();
@@ -314,8 +312,8 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
     out.write(text.getBytes(StandardCharsets.ISO_8859_1));
   }
 
-  private static void writeChunkedBody(InputStream in, OutputStream out) throws IOException {
-    byte[] buffer = new byte[DEFAULT_BUFFER_SIZE];
+  private static void writeChunkedBody(InputStream in, OutputStream out, int bufferSize) throws IOException {
+    byte[] buffer = new byte[bufferSize];
     int n;
     while ((n = in.read(buffer)) >= 0) {
       if (n == 0) {
@@ -354,17 +352,16 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
    * inbound ceiling. readAsciiLine already caps a SINGLE line at 16KB, but an endless sequence of
    * legal-sized lines was still unbounded memory per exchange: a hostile or broken origin could
    * make the proxy allocate as much as it liked before the body even started. the field count is
-   * the operator's setting and comes from this exchange's server; this byte cap is a memory guard,
-   * not a policy, so it stays a constant
+   * {@code request.maxHeaderCount} and the byte ceiling {@code proxy.maxHeaderBlockSize}, both read
+   * from the server that received the request
    */
-  private static final int MAX_UPSTREAM_HEADER_BLOCK_BYTES = 256 * 1024;
-
   private HeaderMap readResponseHeaders(BufferedInputStream in, ServerConfig config) throws IOException {
     HeaderMap headers = new HeaderMap();
     // the front server's own inbound header policy, read from the exchange: one ProxyHandler can be
     // mounted on two servers with different ceilings, and a process-wide snapshot would make the
     // stricter one forward blocks it refuses to accept from its own clients
     int maxFields = config.getRequestMaxHeaderCount();
+    int maxBlockBytes = config.getProxyMaxHeaderBlockSize();
     int blockBytes = 0;
     while (true) {
       String line = readAsciiLine(in);
@@ -372,8 +369,8 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
         return headers;
       }
       blockBytes += line.length() + 2;
-      if (blockBytes > MAX_UPSTREAM_HEADER_BLOCK_BYTES) {
-        throw new IOException("upstream header block exceeds " + MAX_UPSTREAM_HEADER_BLOCK_BYTES + " bytes");
+      if (blockBytes > maxBlockBytes) {
+        throw new IOException("upstream header block exceeds " + maxBlockBytes + " bytes");
       }
       int colon = line.indexOf(':');
       if (colon > 0) {
@@ -524,7 +521,7 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
     Runnable progress = () -> lastProgress.set(System.currentTimeMillis());
     executor.execute(() -> {
       try {
-        transfer(s.getInputStream(), exchange.getResponseBody(), progress);
+        transfer(s.getInputStream(), exchange.getResponseBody(), progress, exchange.config().getConnectionBufferSize());
       } catch (IOException ex) {
         logger.log(System.Logger.Level.DEBUG, "tunnel upstream->client ended: " + ex);
       } finally {
@@ -532,7 +529,7 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
       }
     });
     try {
-      transfer(exchange.getRequestBody(), s.getOutputStream(), progress);
+      transfer(exchange.getRequestBody(), s.getOutputStream(), progress, exchange.config().getConnectionBufferSize());
     } catch (IOException ex) {
       logger.log(System.Logger.Level.DEBUG, "tunnel client->upstream ended: " + ex);
     } finally {
@@ -597,9 +594,9 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
 
     long lastUsed;
 
-    Pooled(Socket socket) throws IOException {
+    Pooled(Socket socket, int bufferSize) throws IOException {
       this.socket = socket;
-      this.input = new BufferedInputStream(socket.getInputStream(), DEFAULT_BUFFER_SIZE);
+      this.input = new BufferedInputStream(socket.getInputStream(), bufferSize);
     }
 
   }
@@ -622,7 +619,7 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
     try {
       socket.setTcpNoDelay(true);
       socket.connect(new InetSocketAddress(key.host(), key.port()), (int) config.getProxyConnectTimeout());
-      return new Pooled(socket);
+      return new Pooled(socket, config.getConnectionBufferSize());
     } catch (IOException | RuntimeException e) {
       closeQuietly(socket);
       throw e;
@@ -742,13 +739,13 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
     } catch (IOException ignored) {}
   }
 
-  private static void transfer(InputStream in, OutputStream out) throws IOException {
-    transfer(in, out, null);
+  private static void transfer(InputStream in, OutputStream out, int bufferSize) throws IOException {
+    transfer(in, out, null, bufferSize);
   }
 
   /** copy exactly {@code length} bytes so a keep-alive upstream stays framed */
-  private static void copyFully(InputStream in, OutputStream out, long length) throws IOException {
-    byte[] buffer = new byte[DEFAULT_BUFFER_SIZE];
+  private static void copyFully(InputStream in, OutputStream out, long length, int bufferSize) throws IOException {
+    byte[] buffer = new byte[bufferSize];
     long remaining = length;
     while (remaining > 0) {
       int n = in.read(buffer, 0, (int) Math.min(buffer.length, remaining));
@@ -761,11 +758,11 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
   }
 
   /** a tunneled copy; {@code progress} (when non-null) marks each read+write as tunnel progress */
-  private static void transfer(InputStream in, OutputStream out, Runnable progress) throws IOException {
+  private static void transfer(InputStream in, OutputStream out, Runnable progress, int bufferSize) throws IOException {
     Objects.requireNonNull(out, "out");
-    byte[] buffer = new byte[DEFAULT_BUFFER_SIZE];
+    byte[] buffer = new byte[bufferSize];
     int read;
-    while ((read = in.read(buffer, 0, DEFAULT_BUFFER_SIZE)) >= 0) {
+    while ((read = in.read(buffer, 0, bufferSize)) >= 0) {
       out.write(buffer, 0, read);
       out.flush();
       if (progress != null) {

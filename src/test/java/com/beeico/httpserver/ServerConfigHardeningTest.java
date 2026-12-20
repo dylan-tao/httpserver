@@ -1,5 +1,6 @@
 package com.beeico.httpserver;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Properties;
 import org.testng.Assert;
@@ -163,7 +164,7 @@ public class ServerConfigHardeningTest {
     Assert.assertEquals(config("request.maxBodySize", "-1").getRequestMaxBodySize(), ServerConfig.UNLIMITED);
     Assert.assertEquals(config("webSocket.maxBufferedSize", "-1").getWebSocketMaxBufferedSize(), ServerConfig.UNLIMITED);
     // a rate or a size that is consumed as a working budget has no "unlimited" to mean
-    for (String key : new String[] {"connection.bufferSize", "connection.idleInterval", "http2.pingInterval",
+    for (String key : new String[] {"connection.bufferSize", "connection.idleDuration", "http2.pingInterval",
         "request.maxLineSize", "idleReclaim.quietDuration"}) {
       ServerConfig parsed = live(key, "-1");
       Assert.assertEquals(parsed.violations().size(), 1, key + "=-1 must be refused");
@@ -176,7 +177,8 @@ public class ServerConfigHardeningTest {
   @Test
   public void enableSwitchesMustBeBoolean() {
     for (String key : new String[] {"idleReclaim.enabled", "idleReclaim.gcEnabled", "http2.autoTuneEnabled",
-        "http2.pingEnabled", "connection.headerPoolingEnabled", "virtualThreadEnabled", "http2.preRenderedInlineEnabled"}) {
+        "http2.pingEnabled", "connection.headerPoolingEnabled", "dispatch.virtualThreadEnabled",
+        "http2.preRenderedInlineEnabled"}) {
       for (String value : new String[] {"yes", "1", "0", "-1", "on"}) {
         ServerConfig parsed = config(key, value);
         Assert.assertEquals(parsed.violations().size(), 1, key + "=" + value + " must be refused");
@@ -185,6 +187,28 @@ public class ServerConfigHardeningTest {
       Assert.assertTrue(config(key, "TRUE").violations().isEmpty(), key + " must accept true in any case");
       Assert.assertTrue(config(key, "false").violations().isEmpty(), key + " must accept false");
     }
+  }
+
+  /**
+   * the promise every converted constant made on its way into the table: the row's default, read in
+   * the base unit the kind promises, is the number that used to sit in the code. an operator who
+   * configures nothing must not be able to tell the difference.
+   */
+  @Test
+  public void aConvertedDefaultIsTheNumberItReplaced() {
+    Assert.assertEquals(ConfigKey.CONNECTION_BUFFER_SIZE.defaultBase, 16_384);
+    Assert.assertEquals(ConfigKey.CONNECTION_DRAIN_TIMEOUT.defaultBase, 1_000);
+    Assert.assertEquals(ConfigKey.WEBSOCKET_CLOSE_HANDSHAKE_TIMEOUT.defaultBase, 10_000);
+    Assert.assertEquals(ConfigKey.PROXY_CONNECT_TIMEOUT.defaultBase, 30_000);
+    Assert.assertEquals(ConfigKey.PROXY_UPSTREAM_RESPONSE_TIMEOUT.defaultBase, 60_000);
+    Assert.assertEquals(ConfigKey.PROXY_TUNNEL_SILENCE_DURATION.defaultBase, 30_000);
+    Assert.assertEquals(ConfigKey.PROXY_MAX_IDLE_PER_HOST_COUNT.defaultBase, 8);
+    Assert.assertEquals(ConfigKey.PROXY_MAX_IDLE_HOST_COUNT.defaultBase, 64);
+    Assert.assertEquals(ConfigKey.PROXY_IDLE_RETENTION_DURATION.defaultBase, 30_000);
+    Assert.assertEquals(ConfigKey.PROXY_MAX_HEADER_BLOCK_SIZE.defaultBase, 256 * 1024);
+    // renamed rows keep their value, only the spelling and the kind moved
+    Assert.assertEquals(ConfigKey.CONNECTION_IDLE_DURATION.defaultBase, 30_000);
+    Assert.assertTrue(ConfigKey.DISPATCH_VIRTUAL_THREAD_ENABLED.readBoolean(new Properties(), new ArrayList<>()));
   }
 
   /** a hard range is enforced, not clamped: the operator hears about it before the traffic does */
@@ -211,7 +235,9 @@ public class ServerConfigHardeningTest {
     // the way a typo is - and the refusal has to send the operator to the dictionary, because it can
     // no longer name the key they meant
     for (String stale : new String[] {"bufferSize", "bufferBytes", "drainAmount", "http2Nodelay", "maxWebSocketFrameBytes",
-        "idleIntervalSeconds", "websocketAllowedOrigins", "maxFormBytes", "http2OverSSL"}) {
+        "idleIntervalSeconds", "websocketAllowedOrigins", "maxFormBytes", "http2OverSSL",
+        // retired by this round: the bare leaf gained its domain, and the idle bound is a duration
+        "virtualThreadEnabled", "connection.idleInterval"}) {
       ServerConfig unmapped = config(stale, "65536");
       Assert.assertEquals(unmapped.violations().size(), 1, stale + ": " + unmapped.violations());
       Assert.assertTrue(unmapped.violations().get(0).contains("matches no setting"), unmapped.violations().get(0));
@@ -229,7 +255,7 @@ public class ServerConfigHardeningTest {
    */
   @Test
   public void anEmptyValueIsRefusedRatherThanTreatedAsUnset() {
-    for (String key : new String[] {"request.maxBodySize", "connection.idleInterval", "http2.maxFrameSize",
+    for (String key : new String[] {"request.maxBodySize", "connection.idleDuration", "http2.maxFrameSize",
         "connection.maxCount", "webSocket.originPolicy", "connection.tcpNoDelayEnabled", "webSocket.allowedOrigins"}) {
       ServerConfig written = config(key, "");
       Assert.assertEquals(written.violations().size(), 1, key + "= took an empty value: " + written.violations());

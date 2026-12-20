@@ -32,8 +32,11 @@ public class ServerConfigNamingTest {
   /** the unit belongs in the value; a name that repeats it is a name that can disagree with it */
   private static final Pattern UNIT_IN_A_NAME = Pattern.compile("(?i).*(millis|second|minute|hour|day|byte|kb|mb|gb).*");
 
-  /** a domain then one leaf: the layering stops before it becomes a path nobody types correctly */
-  private static final Pattern DOT_LAYERED_CAMEL = Pattern.compile("[a-z][A-Za-z0-9]*(\\.[a-z][A-Za-z0-9]*)?");
+  /**
+   * a domain then one leaf, always both: a bare leaf is a setting nobody can group, and the layering
+   * stops before it becomes a path nobody types correctly
+   */
+  private static final Pattern DOT_LAYERED_CAMEL = Pattern.compile("[a-z][A-Za-z0-9]*\\.[a-z][A-Za-z0-9]*");
 
   private static List<ConfigKey> table() {
     List<ConfigKey> all = ConfigKey.values();
@@ -96,7 +99,7 @@ public class ServerConfigNamingTest {
   public void keysAreDotLayeredCamelCase() {
     for (ConfigKey key : table()) {
       Assert.assertTrue(DOT_LAYERED_CAMEL.matcher(key.path).matches(),
-          key.fullName() + " must be <domain>.<leaf> or a bare leaf, lowerCamelCase, no separators");
+          key.fullName() + " must be <domain>.<leaf>, lowerCamelCase, no separators");
       Assert.assertFalse(key.path.contains("_"), key.fullName() + " must not use snake_case");
     }
   }

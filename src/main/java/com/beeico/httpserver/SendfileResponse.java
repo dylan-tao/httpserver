@@ -82,7 +82,7 @@ final class SendfileResponse extends OutputStream {
         // the park loop is bounded so the connection cannot be pinned past the
         // idle budget (request.timeout cannot help here - the sendfile bypass kept
         // the activity clock stale, which is also stamped below)
-        long stallLimit = Math.max(1000, t.config().getConnectionIdleInterval());
+        long stallLimit = Math.max(1000, t.config().getConnectionIdleDuration());
         while (pos < length) {
           long n = fc.transferTo(pos, length - pos, channel);
           if (n > 0) {

@@ -369,7 +369,7 @@ public class IdleReclaimTest {
     Properties props = new Properties();
     props.setProperty("idleReclaim.quietDuration", "300s"); // out of reach on purpose: only the arm is observable here
     props.setProperty("connection.cleanerInterval", "200ms");
-    props.setProperty("connection.idleInterval", "4s"); // the cleaner reads quiescence against a quarter of this
+    props.setProperty("connection.idleDuration", "4s"); // the cleaner reads quiescence against a quarter of this
     Pool pool = new Pool();
     Probe probe = new Probe();
     var server = ServerBuilder.http().port(0).config(ServerConfig.from(props)).listener(probe).context("/", pool).build();

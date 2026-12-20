@@ -44,13 +44,13 @@ public class SendfileStallTest {
   private final AtomicReference<IOException> served = new AtomicReference<>();
 
   /**
-   * @param idleIntervalSecs also drives the stall budget:
-   *          stallLimit = max(1000, idleIntervalMillis)
+   * @param idleDurationSecs also drives the stall budget:
+   *          stallLimit = max(1000, idleDurationMillis)
    */
-  private void start(long idleIntervalSecs) throws IOException {
+  private void start(long idleDurationSecs) throws IOException {
     served.set(null);
     Properties props = new Properties();
-    props.setProperty("connection.idleInterval", idleIntervalSecs + "s");
+    props.setProperty("connection.idleDuration", idleDurationSecs + "s");
     byte[] body = new byte[BODY_BYTES];
     for (int i = 0; i < body.length; i++) {
       body[i] = (byte) i;

@@ -429,7 +429,7 @@ class Http1ConnectionHandler implements Runnable {
         tx.close = true;
       } else if (connectionKeepAlive) {
         rheaders.setNormalized("Connection", "keep-alive");
-        int idleSeconds = (int) (server.config().getConnectionIdleInterval() / 1000);
+        int idleSeconds = (int) (server.config().getConnectionIdleDuration() / 1000);
         String val = "timeout=" + idleSeconds;
         rheaders.setNormalized("Keep-alive", val);
       }

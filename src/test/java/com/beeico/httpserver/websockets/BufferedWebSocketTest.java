@@ -317,7 +317,7 @@ public class BufferedWebSocketTest {
   @Test(timeOut = 15_000)
   public void testDrainPoolFollowsTheServersVirtualThreadSetting() throws Exception {
     java.util.Properties off = new java.util.Properties();
-    off.setProperty("virtualThreadEnabled", "false");
+    off.setProperty("dispatch.virtualThreadEnabled", "false");
     BufferedWebSocket platform =
         new BufferedWebSocket(stubExchange(new BlockedOutputStream(), com.beeico.httpserver.api.ServerConfig.from(off))) {
 
@@ -347,7 +347,7 @@ public class BufferedWebSocketTest {
       Assert.assertTrue(Await.until(5000, () -> drained(platform) != null), "the platform drain never started");
       Assert.assertTrue(Await.until(5000, () -> drained(virtual) != null), "the virtual drain never started");
       Assert.assertFalse(drained(platform).isVirtual(),
-          "a server with virtualThreadEnabled=false must not drain frames on a virtual thread");
+          "a server with dispatch.virtualThreadEnabled=false must not drain frames on a virtual thread");
       Assert.assertTrue(drained(virtual).isVirtual(),
           "the default server drains on virtual threads, and its own socket is unaffected by the other one");
     } finally {

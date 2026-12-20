@@ -269,20 +269,21 @@ HttpContext c = server.createContext("/ws", h);
 
 | 属性 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
-| `com.beeico.httpserver.virtualThreadEnabled` | boolean | `true` | 连接处理是否使用虚拟线程。`false` 回退到平台线程池（cachedThreadPool）。同时控制 BufferedWebSocket 的 drain 线程 |
+| `com.beeico.httpserver.dispatch.virtualThreadEnabled` | boolean | `true` | 连接处理是否使用虚拟线程。`false` 回退到平台线程池（cachedThreadPool）。同时控制 BufferedWebSocket 的 drain 线程 |
 | `com.beeico.httpserver.connection.tcpNoDelayEnabled` | boolean | `true` | **h1 连接**的 TCP_NODELAY。开启可防止 SSE/小响应的 Nagle+延迟确认 ~40ms 停顿；h1 无实测吞吐损失 |
 | `com.beeico.httpserver.http2.tcpNoDelayEnabled` | boolean | `false` | **h2 连接**的 TCP_NODELAY。默认关闭（Nagle 合并多路复用小帧写入，实测 NODELAY 开启会使 h2 多路复用吞吐 -8%）。h2 SSE 场景可设 `true` |
 | `com.beeico.httpserver.connection.bufferSize` | Size | `16kb` | 连接级输入/输出缓冲大小，同时用于 h2 流缓冲池和 multipart 预读。下限 `512b`。影响每连接内存 ~2×connection.bufferSize |
 | `com.beeico.httpserver.connection.maxCount` | Count | `-1`（不限） | 最大并发连接数。超过时新连接直接关闭。写 `0` 视为误配，启动报错 |
 | `com.beeico.httpserver.connection.maxIdleCount` | Count | `200` | 最大空闲连接数。超过时清理器关闭最旧的空闲连接。`-1` 为不限，`0` 启动报错 |
-| `com.beeico.httpserver.connection.idleInterval` | Interval | `30s` | 连接空闲判定间隔。超过此时间无活动且不在请求中的连接被清理器关闭 |
+| `com.beeico.httpserver.connection.idleDuration` | Duration | `30s` | 连接空闲判定时长。超过此时长无活动且不在请求中的连接被清理器关闭 |
 | `com.beeico.httpserver.idleReclaim.enabled` | boolean | `true` | 深度空闲回收总开关。`false` 时不再排队该次回收（不清 HPACK 缓存、不扫 `Reclaimable`、更不触发 GC） |
 | `com.beeico.httpserver.idleReclaim.quietDuration` | Duration | `300s` | 深度空闲回收窗口。服务器持续无请求分发到达该时长后，一次性释放跨连接的状态：HPACK 首字符大小写缓存，以及实现 `Reclaimable` 的已注册 handler（如 `ProxyHandler` 的上游连接池）。每次进入空闲只执行一次，请求恢复即取消。必须 `> 0`，关闭用 `idleReclaim.enabled=false` |
 | `com.beeico.httpserver.idleReclaim.gcEnabled` | boolean | `false` | 是否允许那次深度空闲回收把堆归还操作系统（显式 `System.gc()`）。默认关闭：成本是进程级 safepoint |
 | `com.beeico.httpserver.idleReclaim.gcPauseDuration` | Duration | `500ms` | `idleReclaim.gcEnabled=true` 时愿意为一次压缩 committed 堆的显式 GC 付出的停顿上限（毫秒）。仅在 G1 上生效，且只有自上次回收后 committed 堆又增长达到 `idleReclaim.minReturnSize` 才发起。发起前会重新确认服务器此刻无在途请求（缓存清理与 handler 清扫本身耗时，其间到达的请求不该为这次停顿买单）。ZGC/Shenandoah 自行归还、Serial/Parallel 不归还，因此不触发。一旦测到停顿超出预算、或请求被 `-XX:+DisableExplicitGC` 吞掉，整个进程内不再尝试。必须 `> 0`，关闭用 `idleReclaim.gcEnabled=false` |
 | `com.beeico.httpserver.idleReclaim.minReturnSize` | Size | `64mb` | 上面那次显式 GC 的收益门槛：自上次回收以来 committed 堆至少要增长这么多才值得再付一次停顿。衡量的是"这次能拿回多少"，不是空闲空间（空闲服务器上垃圾尚未回收，`freeMemory()` 与老年代占用都会读成"无利可图"）。256MB 小堆上 64MB 可能永远达不到、功能形同关闭，数 GB 堆上 64MB 又过于廉价，按堆容量调整。`0b` 合法，表示只要不低于上次结算的水位即可发起 |
 | `com.beeico.httpserver.connection.cleanerInterval` | Interval | `10s` | 清理器运行周期 |
-| `com.beeico.httpserver.connection.drainSize` | Size | `64kb` | handler 未读完请求体时，连接复用前最多排空的字节数。超过则关闭连接（防走私）。排空等待上限 `1s`。`0b` 合法（不排空、直接关闭连接），负值启动报错 |
+| `com.beeico.httpserver.connection.drainSize` | Size | `64kb` | handler 未读完请求体时，连接复用前最多排空的字节数。超过则关闭连接（防走私）。`0b` 合法（不排空、直接关闭连接），负值启动报错 |
+| `com.beeico.httpserver.connection.drainTimeout` | Timeout | `1s` | 一次排空最多等多久。有界的阻塞读：不设上限时，一个只发了一半请求体的客户端能把 keep-alive 连接与其后的线程一直占住。等不满就放弃复用、关闭连接。下限 `1ms`，写 `0` 报错 |
 | `com.beeico.httpserver.request.timeout` | Timeout | `-1`（不限） | 请求处理最长允许时间。超时的请求其连接被清理器关闭。不限写裸 `-1`，写 `0` 报错 |
 
 ### 请求限制（防 DoS）
@@ -334,6 +335,7 @@ HttpContext c = server.createContext("/ws", h);
 | `com.beeico.httpserver.proxy.maxIdlePerHostCount` | Count | `8` | 每个上游 host:port 保留的空闲 keep-alive 连接数，超出时关闭最旧的 |
 | `com.beeico.httpserver.proxy.maxIdleHostCount` | Count | `64` | 同时保留的上游目标数上限。预算按目标计数，所以一个陈旧目标会挤掉活跃目标并提前触发整个空闲池的丢弃 |
 | `com.beeico.httpserver.proxy.idleRetentionDuration` | Duration | `30s` | 池中连接空闲多久之后不再复用而是关闭，同时是服务器空闲清扫过期的门槛。仅在 `acquire` 里比较过的话，停止收到流量的目标会永远留着它的 socket 和背后的文件描述符 |
+| `com.beeico.httpserver.proxy.maxHeaderBlockSize` | Size | `256kb` | 单个上游响应头块解码后的字节上限，超过即放弃这次转发。刻意宽于任何入站上限：上游是源站而不是被管控的客户端。入站头数量仍由 `request.maxHeaderCount` 界定 |
 
 ### WebSocket
 
@@ -342,6 +344,7 @@ HttpContext c = server.createContext("/ws", h);
 | `com.beeico.httpserver.webSocket.maxFrameSize` | Size | `4mb` | 单帧最大字节数。超过时以 1009（MessageTooBig）关闭。必须 `> 0` |
 | `com.beeico.httpserver.webSocket.maxMessageSize` | Size | `4mb` | 分片聚合后的消息最大字节数。超过时以 1009 关闭。必须 `> 0` |
 | `com.beeico.httpserver.webSocket.maxBufferedSize` | Size | `16mb` | BufferedWebSocket 待发送队列的字节上限。消费端停滞时超过此值抛异常。`-1` 为不限（`0` 启动报错） |
+| `com.beeico.httpserver.webSocket.closeHandshakeTimeout` | Timeout | `10s` | 发出 Close 帧后等待对端回 Close 的时长，超时即拆掉 socket。RFC 6455 8.1 把这个时限交给端点自己定，因此它属于服务器配置：原先是私有的 10s 常量，一个不回 Close 的静默对端能占住 socket 与其后的看门狗槽位 10 秒。下限 `1ms`，写 `0` 报错 |
 | `com.beeico.httpserver.webSocket.allowedOrigins` | list | 空（仅在策略要求匹配时生效） | WebSocket 握手的 Origin 白名单（RFC 6455 10.2）。命中或配 `*` 才继续 101，否则 403。比较做大小写折叠（RFC 6454 权威源）；可经 `ServerBuilder.config(...)` 按服务器设置。写 `none` 表示空表且**只能单独写**，`none,https://a` 与尾逗号都报错——空项与 `none` 各自都表示“无源”，混在一列里会让读者分不清是没配还是配了零个源 |
 | `com.beeico.httpserver.webSocket.originPolicy` | policy | `ignore` | 握手的 Origin 校验策略（RFC 6455 10.2）：`ignore` 放行任意来源（默认，行为同 4.x）；`requireMatch` 要求命中白名单，缺 `Origin` 也拒；`requireMatchOrMissing` 同样要求命中，但放行不带 `Origin` 的非浏览器客户端。策略为 `ignore` 时白名单根本不被读取，先写列表再留默认策略会启动报错 |
 

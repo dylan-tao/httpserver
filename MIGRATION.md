@@ -57,7 +57,7 @@
 服务器**发起的一次 pass，过期门槛就该用那台服务器的配置，否则一个挂在两台不同配置服务器上的
 handler 会按它恰好读到的快照来淘汰。实现方加参数即可，语义不变。
 
-`ProxyHandler` 的四个进程级常量与两个可变 static 测试钩子进入注册表，成为可配置键：
+`ProxyHandler` 的五个进程级常量与两个可变 static 测试钩子进入注册表，成为可配置键：
 
 | 旧写法 | 新键 | 默认 |
 |---|---|---|
@@ -67,9 +67,18 @@ handler 会按它恰好读到的快照来淘汰。实现方加参数即可，语
 | `ProxyHandler.MAX_IDLE_PER_KEY = 8` | `proxy.maxIdlePerHostCount` | `8` |
 | `ProxyHandler.MAX_IDLE_KEYS = 64` | `proxy.maxIdleHostCount` | `64` |
 | `ProxyHandler.IDLE_TTL_MS = 30_000` | `proxy.idleRetentionDuration` | `30s` |
+| `ProxyHandler.MAX_UPSTREAM_HEADER_BLOCK_BYTES = 256 * 1024` | `proxy.maxHeaderBlockSize` | `256kb` |
+| `ProxyHandler.DEFAULT_BUFFER_SIZE = 16384` | 复用 `connection.bufferSize` | `16kb`（与旧常量同值） |
 
 默认值逐项等同旧常量，行为无变化；测试不再改写静态字段，而是给被测服务器
 `ServerBuilder.config(...)` / `-Dcom.beeico.httpserver.proxy.*` 设置一次。
+
+同样从私有常量变成可配置键的还有两处，默认值同样等同旧常量：
+
+| 旧写法 | 新键 | 默认 |
+|---|---|---|
+| `LeftOverInputStream.MAX_DRAIN_WAIT_MILLIS = 1000` | `connection.drainTimeout` | `1s` |
+| `WebSocket.CLOSE_HANDSHAKE_TIMEOUT_MILLIS = 10_000` | `webSocket.closeHandshakeTimeout` | `10s` |
 
 ## 5.0 属性改名对照（无别名，旧键启动即报错）
 
@@ -86,7 +95,7 @@ handler 会按它恰好读到的快照来淘汰。实现方加参数即可，语
 | `drainAmount` / `drainBytes` | `connection.drainSize` | `65536` → `64kb`，不排空写 `0b` |
 | `maxConnections` / `maxConnectionCount` | `connection.maxCount` | 裸数字，`-1` 不限 |
 | `maxIdleConnections` / `maxIdleConnectionCount` | `connection.maxIdleCount` | 裸数字 |
-| `idleInterval` / `idleIntervalSeconds` | `connection.idleInterval` | `30` → `30s` |
+| `idleInterval` / `idleIntervalSeconds` | `connection.idleDuration` | `30` → `30s`（它是“静默多久算空闲”，不是周期，故叶子随 `Duration`） |
 | `cleanerIntervalMillis` / `clockTick` | `connection.cleanerInterval` | `10000` → `10s` |
 | `nodelay` / `noDelay` | `connection.tcpNoDelayEnabled` | `true` / `false` |
 | `poolRequestHeaders` | `connection.headerPoolingEnabled` | `true` / `false` |
@@ -125,7 +134,7 @@ handler 会按它恰好读到的快照来淘汰。实现方加参数即可，语
 | `idleReclaimGcEnabled` | `idleReclaim.gcEnabled` | `true` / `false` |
 | `idleReclaimGcPause` / `idleReclaimGcPauseMillis` | `idleReclaim.gcPauseDuration` | `500` → `500ms` |
 | `idleReclaimGcMinReturnMb` | `idleReclaim.minReturnSize` | `64` → `64mb`，`0` → `0b` |
-| `virtualThreads` | `virtualThreadEnabled` | `true` / `false`（唯一不带域段的键） |
+| `virtualThreads` | `dispatch.virtualThreadEnabled` | `true` / `false`（原先是不带域段的 `virtualThreadEnabled`，现归入 `dispatch` 域） |
 
 `ServerConfig.describe()` 打印每个键的 accepts / range / default / meaning / needs，
 就是这张表的权威来源；`ServerConfig.schema()` 给出同源 JSON，构建时会作为

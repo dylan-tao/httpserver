@@ -212,29 +212,23 @@ abstract class LeftOverInputStream extends FilterInputStream {
   }
 
   /**
-   * how long drain() waits for straggling body bytes before giving up on
-   * keep-alive: a slow client still sending its body keeps the connection;
-   * a client that will never send more releases the exchange within a second
-   */
-  private static final long MAX_DRAIN_WAIT_MILLIS = 1000;
-
-  /**
    * read and discard up to l bytes or "eof" occurs,
    * (whichever is first). Then return true if the stream
    * is at eof (ie. all bytes were read) or false if not
    * (still bytes to be read).
    * Data that has not arrived yet is waited for, bounded by
-   * MAX_DRAIN_WAIT_MILLIS: a blocking read with no bound would stall the
+   * connection.drainTimeout: a blocking read with no bound would stall the
    * response forever when the client stops sending its body, while giving
    * up immediately would drop keep-alive for slow clients that are still
    * sending a small body.
    */
   public boolean drain(long l) throws IOException {
-    final long deadline = System.currentTimeMillis() + MAX_DRAIN_WAIT_MILLIS;
+    long waitMillis = server.config().getConnectionDrainTimeout();
+    final long deadline = System.currentTimeMillis() + waitMillis;
     var socket = t.connection.getSocket();
     int previousTimeout = socket.getSoTimeout();
     try {
-      socket.setSoTimeout((int) MAX_DRAIN_WAIT_MILLIS);
+      socket.setSoTimeout((int) waitMillis);
       while (l > 0) {
         if (server.isFinishing()) {
           break;

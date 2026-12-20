@@ -38,11 +38,13 @@ public final class ServerConfig {
 
   private final long connectionDrainSize;
 
+  private final long connectionDrainTimeout;
+
   private final int connectionMaxCount;
 
   private final int connectionMaxIdleCount;
 
-  private final long connectionIdleInterval;
+  private final long connectionIdleDuration;
 
   private final long connectionCleanerInterval;
 
@@ -77,6 +79,8 @@ public final class ServerConfig {
   private final long webSocketMaxMessageSize;
 
   private final long webSocketMaxBufferedSize;
+
+  private final long webSocketCloseHandshakeTimeout;
 
   private final List<String> webSocketAllowedOrigins;
 
@@ -144,11 +148,15 @@ public final class ServerConfig {
 
   private final long proxyIdleRetentionDuration;
 
-  // ssl and threading
+  private final int proxyMaxHeaderBlockSize;
+
+  // ssl
 
   private final long sslHandshakeTimeout;
 
-  private final boolean virtualThreadEnabled;
+  // dispatch
+
+  private final boolean dispatchVirtualThreadEnabled;
 
   /**
    * everything this snapshot refuses to honour: a value the grammar rejects, a number outside the
@@ -179,9 +187,10 @@ public final class ServerConfig {
 
     connectionBufferSize = (int) ConfigKey.CONNECTION_BUFFER_SIZE.read(props, bad);
     connectionDrainSize = ConfigKey.CONNECTION_DRAIN_SIZE.read(props, bad);
+    connectionDrainTimeout = ConfigKey.CONNECTION_DRAIN_TIMEOUT.read(props, bad);
     connectionMaxCount = (int) ConfigKey.CONNECTION_MAX_COUNT.read(props, bad);
     connectionMaxIdleCount = (int) ConfigKey.CONNECTION_MAX_IDLE_COUNT.read(props, bad);
-    connectionIdleInterval = ConfigKey.CONNECTION_IDLE_INTERVAL.read(props, bad);
+    connectionIdleDuration = ConfigKey.CONNECTION_IDLE_DURATION.read(props, bad);
     connectionCleanerInterval = ConfigKey.CONNECTION_CLEANER_INTERVAL.read(props, bad);
     connectionTcpNoDelayEnabled = ConfigKey.CONNECTION_TCP_NO_DELAY_ENABLED.readBoolean(props, bad);
     connectionHeaderPoolingEnabled = ConfigKey.CONNECTION_HEADER_POOLING_ENABLED.readBoolean(props, bad);
@@ -199,6 +208,7 @@ public final class ServerConfig {
     webSocketMaxFrameSize = ConfigKey.WEBSOCKET_MAX_FRAME_SIZE.read(props, bad);
     webSocketMaxMessageSize = ConfigKey.WEBSOCKET_MAX_MESSAGE_SIZE.read(props, bad);
     webSocketMaxBufferedSize = ConfigKey.WEBSOCKET_MAX_BUFFERED_SIZE.read(props, bad);
+    webSocketCloseHandshakeTimeout = ConfigKey.WEBSOCKET_CLOSE_HANDSHAKE_TIMEOUT.read(props, bad);
     webSocketOriginPolicy = ConfigKey.WEBSOCKET_ORIGIN_POLICY.readPolicy(props, bad);
     webSocketAllowedOrigins = ConfigKey.WEBSOCKET_ALLOWED_ORIGINS.readList(props, bad);
 
@@ -232,9 +242,10 @@ public final class ServerConfig {
     proxyMaxIdlePerHostCount = (int) ConfigKey.PROXY_MAX_IDLE_PER_HOST_COUNT.read(props, bad);
     proxyMaxIdleHostCount = (int) ConfigKey.PROXY_MAX_IDLE_HOST_COUNT.read(props, bad);
     proxyIdleRetentionDuration = ConfigKey.PROXY_IDLE_RETENTION_DURATION.read(props, bad);
+    proxyMaxHeaderBlockSize = (int) ConfigKey.PROXY_MAX_HEADER_BLOCK_SIZE.read(props, bad);
 
     sslHandshakeTimeout = ConfigKey.SSL_HANDSHAKE_TIMEOUT.read(props, bad);
-    virtualThreadEnabled = ConfigKey.VIRTUAL_THREAD_ENABLED.readBoolean(props, bad);
+    dispatchVirtualThreadEnabled = ConfigKey.DISPATCH_VIRTUAL_THREAD_ENABLED.readBoolean(props, bad);
 
     checkPairs(props, bad);
     checkGates(props, bad);
@@ -455,9 +466,11 @@ public final class ServerConfig {
 
   public int getConnectionMaxIdleCount() { return connectionMaxIdleCount; }
 
-  public long getConnectionIdleInterval() { return connectionIdleInterval; }
+  public long getConnectionIdleDuration() { return connectionIdleDuration; }
 
   public long getConnectionCleanerInterval() { return connectionCleanerInterval; }
+
+  public long getConnectionDrainTimeout() { return connectionDrainTimeout; }
 
   public boolean getConnectionTcpNoDelayEnabled() { return connectionTcpNoDelayEnabled; }
 
@@ -488,6 +501,8 @@ public final class ServerConfig {
   public List<String> getWebSocketAllowedOrigins() { return webSocketAllowedOrigins; }
 
   public String getWebSocketOriginPolicy() { return webSocketOriginPolicy; }
+
+  public long getWebSocketCloseHandshakeTimeout() { return webSocketCloseHandshakeTimeout; }
 
   public boolean getHttp2OverSslEnabled() { return http2OverSslEnabled; }
 
@@ -545,9 +560,11 @@ public final class ServerConfig {
 
   public long getProxyIdleRetentionDuration() { return proxyIdleRetentionDuration; }
 
+  public int getProxyMaxHeaderBlockSize() { return proxyMaxHeaderBlockSize; }
+
   public long getSslHandshakeTimeout() { return sslHandshakeTimeout; }
 
-  public boolean getVirtualThreadEnabled() { return virtualThreadEnabled; }
+  public boolean getDispatchVirtualThreadEnabled() { return dispatchVirtualThreadEnabled; }
 
   /**
    * Whether a websocket handshake carrying {@code Origin: origin} may upgrade (RFC 6455 10.2).

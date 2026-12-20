@@ -20,7 +20,7 @@ import com.beeico.httpserver.api.HttpServer;
  * a hostile or broken origin could stream an endless sequence of legal-sized
  * lines and the proxy would allocate all of them into one HeaderMap before the
  * body even started. The field count now follows this server's own inbound header
- * policy and the block gets a byte bound.
+ * policy and the block gets a byte bound (proxy.maxHeaderBlockSize).
  */
 public class ProxyUpstreamHeaderCapTest {
 
@@ -124,6 +124,38 @@ public class ProxyUpstreamHeaderCapTest {
         "a flooded upstream header block must not be forwarded: " + response);
     Assert.assertFalse(response.toLowerCase().contains("x-flood-399"),
         "the flood must be bounded, not accumulated: " + response);
+  }
+
+  /**
+   * the byte ceiling is the same per-server decision as the field count: one process, two fronts,
+   * and the one allowed a single byte of header block abandons a 20-field reply the default front
+   * forwards whole
+   */
+  @Test
+  public void upstreamBlockCeilingFollowsTheServersOwnConfig() throws Exception {
+    java.util.Properties props = new java.util.Properties();
+    props.setProperty("proxy.maxHeaderBlockSize", "1b");
+    ServerSocket tightOrigin = new ServerSocket(0, 16, InetAddress.getLoopbackAddress());
+    HttpServer tight = com.beeico.httpserver.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0, props);
+    tight.createContext("/", new ProxyHandler(new ProxyHandler.HostPort("127.0.0.1", tightOrigin.getLocalPort(), "http")));
+    tight.start();
+    try {
+      Thread serving = new Thread(() -> {
+        try {
+          floodUpstream(tightOrigin, 20);
+        } catch (IOException ignored) {
+          // the proxy hung up once the block passed one byte: asserted below
+        }
+      });
+      serving.start();
+      String response = proxyGet(tight);
+      serving.join(5000);
+      Assert.assertFalse(response.startsWith("HTTP/1.1 200"),
+          "a front allowed one byte of upstream header block must refuse 20 fields: " + response);
+    } finally {
+      tight.stop(0);
+      tightOrigin.close();
+    }
   }
 
   /**

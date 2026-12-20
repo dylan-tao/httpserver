@@ -76,6 +76,40 @@ public class SlowBodyKeepAliveTest {
     }
   }
 
+  /**
+   * the counterpart, and the proof that the bound is a setting: cut
+   * connection.drainTimeout to a millisecond and the same half-sent body is
+   * given up on instead of being waited out, so the connection is released
+   * rather than reused
+   */
+  @Test
+  public void testGivenUpDrainReleasesTheConnection() throws Exception {
+    java.util.Properties props = new java.util.Properties();
+    props.setProperty("connection.drainTimeout", "1ms");
+    HttpServer tight = com.beeico.httpserver.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0, props);
+    tight.createContext("/short", (HttpExchange exchange) -> {
+      exchange.sendResponseHeaders(200, 2);
+      try (var os = exchange.getResponseBody()) {
+        os.write("ok".getBytes(StandardCharsets.UTF_8));
+      }
+    });
+    tight.start();
+    try (Socket socket = new Socket("127.0.0.1", tight.getAddress().getPort())) {
+      socket.setSoTimeout(15_000);
+      var in = socket.getInputStream();
+      // 10KB promised, 5KB sent and never followed: drain() reads what landed,
+      // runs out its one-millisecond bound and closes
+      socket.getOutputStream().write("POST /short HTTP/1.1\r\nHost: x\r\nContent-Length: 10240\r\n\r\n".getBytes());
+      socket.getOutputStream().write(new byte[5120]);
+      socket.getOutputStream().flush();
+      Assert.assertTrue(readHead(in).startsWith("HTTP/1.1 200"));
+      Assert.assertEquals(readFully(in, 2), "ok");
+      Assert.assertEquals(in.read(), -1, "a given-up drain must release the connection instead of holding it a second");
+    } finally {
+      tight.stop(0);
+    }
+  }
+
   private static String readHead(InputStream in) throws IOException {
     StringBuilder sb = new StringBuilder();
     int c;

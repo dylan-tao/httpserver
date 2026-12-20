@@ -76,7 +76,7 @@ public abstract class BufferedWebSocket extends WebSocket {
   private volatile Thread drainThread;
 
   private static ExecutorService executor(HttpExchange exchange) {
-    return EXECUTORS.computeIfAbsent(exchange.config().getVirtualThreadEnabled(), BufferedWebSocket::newExecutor);
+    return EXECUTORS.computeIfAbsent(exchange.config().getDispatchVirtualThreadEnabled(), BufferedWebSocket::newExecutor);
   }
 
   private static ExecutorService newExecutor(boolean virtualThreads) {
