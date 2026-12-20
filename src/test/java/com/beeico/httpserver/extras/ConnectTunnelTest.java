@@ -121,7 +121,10 @@ public class ConnectTunnelTest {
         }
       });
 
-      HttpServer proxy = com.beeico.httpserver.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
+      // the drain bound is this proxy server's own setting, not a process-wide knob a test flips
+      java.util.Properties props = new java.util.Properties();
+      props.setProperty("proxy.tunnelSilenceDuration", TEST_DRAIN_SILENCE_MILLIS + "ms");
+      HttpServer proxy = com.beeico.httpserver.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0, props);
       proxy.createContext("/", new ProxyHandler(new HostPort("127.0.0.1", upstream.getLocalPort(), "http")) {
 
         @Override
@@ -131,8 +134,6 @@ public class ConnectTunnelTest {
 
       });
       proxy.start();
-      var previous = ProxyHandler.tunnelDrainSilenceMillis;
-      ProxyHandler.tunnelDrainSilenceMillis = TEST_DRAIN_SILENCE_MILLIS;
       try (Socket client = new Socket("127.0.0.1", proxy.getAddress().getPort())) {
         client.setSoTimeout(10_000);
         OutputStream out = client.getOutputStream();
@@ -158,7 +159,6 @@ public class ConnectTunnelTest {
         Assert.assertTrue(elapsed < 10_000,
             "the silent-upstream drain must be bounded by the read timeout, took " + elapsed + "ms");
       } finally {
-        ProxyHandler.tunnelDrainSilenceMillis = previous;
         proxy.stop(0);
       }
     }

@@ -38,10 +38,43 @@
 > 以下 1.x → 2.0 正文是历史存档，只描述 2.0 当时相对 1.x 的变化；
 > 其中“JDK-compatible API unchanged”等表述对 5.0 已不适用：5.0 已移除该兼容层。
 
+## 5.0 移除的全局配置入口（改为按服务器读取）
+
+`ServerConfig` 不再提供任何按键名的 `static` 访问器（原有 30 个，如
+`ServerConfig.requestMaxHeaderCount()`）。它们读的是进程级快照，答案取决于哪台服务器
+先启动，而不是当前这条连接属于谁：本分支上三处真实缺陷都出自这个形状（代理的上游头数上限、
+`BufferedWebSocket` 的 drain 线程池、h2 帧体池的桶尺寸）。
+
+- handler 侧：`exchange.config()`；连接层：`server.config()`。
+- 确实没有服务器的调用方（脱离服务器单独跑解析器）用 `ServerConfig.defaults()` 取快照，
+  再传给带 `ServerConfig` 参数的重载。
+- 45 个键现在都只有实例 getter（`getRequestMaxHeaderCount()`），`ServerConfig` 的
+  `public static` 只剩 `defaults()` / `from()` / `describe()` / `schema()`。
+- 约束由 `ServerConfigNamingTest.theConfigIsOnlyEverReadFromAServer` 与
+  `noMainCodeReadsTheProcessWideAccessors` 在构建期守住。
+
+`Reclaimable.reclaimIdle()` 的签名改为 `reclaimIdle(ServerConfig config)`：空闲清扫是**某台
+服务器**发起的一次 pass，过期门槛就该用那台服务器的配置，否则一个挂在两台不同配置服务器上的
+handler 会按它恰好读到的快照来淘汰。实现方加参数即可，语义不变。
+
+`ProxyHandler` 的四个进程级常量与两个可变 static 测试钩子进入注册表，成为可配置键：
+
+| 旧写法 | 新键 | 默认 |
+|---|---|---|
+| `ProxyHandler.CONNECT_TIMEOUT_MILLIS = 30_000` | `proxy.connectTimeout` | `30s` |
+| `ProxyHandler.upstreamResponseTimeout`（可变 static） | `proxy.upstreamResponseTimeout` | `60s` |
+| `ProxyHandler.tunnelDrainSilenceMillis`（可变 static） | `proxy.tunnelSilenceDuration` | `30s` |
+| `ProxyHandler.MAX_IDLE_PER_KEY = 8` | `proxy.maxIdlePerHostCount` | `8` |
+| `ProxyHandler.MAX_IDLE_KEYS = 64` | `proxy.maxIdleHostCount` | `64` |
+| `ProxyHandler.IDLE_TTL_MS = 30_000` | `proxy.idleRetentionDuration` | `30s` |
+
+默认值逐项等同旧常量，行为无变化；测试不再改写静态字段，而是给被测服务器
+`ServerBuilder.config(...)` / `-Dcom.beeico.httpserver.proxy.*` 设置一次。
+
 ## 5.0 属性改名对照（无别名，旧键启动即报错）
 
 5.0 起键名是 `<域>.<叶子>` 的 lowerCamelCase，**量纲写在值里而不是键名里**：
-`ServerConfig` 的字段、静态访问器与实例 getter 同步改名。旧键不再被读取，且不像历史那样
+`ServerConfig` 的字段与实例 getter 同步改名（进程级静态访问器已整体移除，见上一节）。旧键不再被读取，且不像历史那样
 “静默落回默认值”——未注册的键与被拒绝的取值都会让 `ServerBuilder.build()` 失败，
 错误把未注册的键列为“matches no setting”，在编辑距离够近时给出最像的键，并指向
 `ServerConfig.describe()` 这份完整字典。本分支**不保留任何旧名映射表**：旧名不会被翻译成

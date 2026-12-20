@@ -6,7 +6,6 @@ import java.lang.reflect.Modifier;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Properties;
@@ -35,9 +34,6 @@ public class ServerConfigNamingTest {
 
   /** a domain then one leaf: the layering stops before it becomes a path nobody types correctly */
   private static final Pattern DOT_LAYERED_CAMEL = Pattern.compile("[a-z][A-Za-z0-9]*(\\.[a-z][A-Za-z0-9]*)?");
-
-  /** the process-wide view, which is an accessor by another name */
-  private static final Set<String> STATIC_NON_ACCESSORS = Set.of("describe", "schema", "defaults");
 
   private static List<ConfigKey> table() {
     List<ConfigKey> all = ConfigKey.values();
@@ -203,24 +199,26 @@ public class ServerConfigNamingTest {
     Assert.assertTrue(checked >= 10, "only " + checked + " int accessors were reached");
   }
 
-  /** the static view is spelled from the same table, so it cannot keep a name the key dropped */
+  /**
+   * the process-wide view is gone, and this is the assertion that keeps it gone. a static per-key
+   * accessor reads whichever server started first, so a per-server setting silently stops being
+   * per-server; three shipped defects had a handler ask the JVM for a value its exchange already
+   * carried. the only statics left are the ones that hand over a ServerConfig or render the table
+   */
   @Test
-  public void staticAccessorsSpellRegisteredPaths() {
-    Set<String> paths = new HashSet<>();
-    for (ConfigKey key : table()) {
-      paths.add(decapitalize(pascal(key.path)));
-    }
-    int accessors = 0;
+  public void theConfigIsOnlyEverReadFromAServer() {
+    Set<String> allowed = Set.of("defaults", "from", "describe", "schema", "main");
+    List<String> hits = new ArrayList<>();
     for (Method method : ServerConfig.class.getDeclaredMethods()) {
-      if (!Modifier.isPublic(method.getModifiers()) || !Modifier.isStatic(method.getModifiers())
-          || method.getParameterCount() > 0 || STATIC_NON_ACCESSORS.contains(method.getName())) {
-        continue;
+      if (Modifier.isPublic(method.getModifiers()) && Modifier.isStatic(method.getModifiers())
+          && !allowed.contains(method.getName()) && !method.getName().equals("<clinit>")) {
+        hits.add(method.getName());
       }
-      Assert.assertTrue(paths.contains(method.getName()),
-          "ServerConfig." + method.getName() + "() matches no registered key path");
-      accessors++;
     }
-    Assert.assertTrue(accessors >= 20, "only " + accessors + " static accessors were checked");
+    Assert.assertEquals(hits, List.of(), "these read the JVM-wide snapshot instead of the server's own config");
+    for (ConfigKey key : table()) {
+      Assert.assertTrue(find("get" + pascal(key.path)) != null, "get" + pascal(key.path) + " is the per-server accessor");
+    }
   }
 
   /**

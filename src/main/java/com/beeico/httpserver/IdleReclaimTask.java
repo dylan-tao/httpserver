@@ -55,7 +55,7 @@ class IdleReclaimTask extends TimerTask {
       }
       handlersSwept++;
       try {
-        handlerResources += reclaimable.reclaimIdle();
+        handlerResources += reclaimable.reclaimIdle(server.config());
       } catch (Throwable t) {
         // one broken handler must not silently skip the listeners: the pass
         // reports what it did manage to reclaim

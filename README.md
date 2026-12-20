@@ -322,6 +322,19 @@ HttpContext c = server.createContext("/ws", h);
 | `com.beeico.httpserver.http2.pingEnabled` | boolean | `true` | 空闲 h2 连接 keepalive PING 总开关。`false` 时不排 PING 任务（死连接由空闲清理器兜底，行为同 h1） |
 | `com.beeico.httpserver.http2.pingInterval` | Interval | `5s` | 空闲 h2 连接的 keepalive PING 间隔（同时是死连接探测：PING 失败即关闭连接）。必须带单位，关闭用 `http2.pingEnabled=false`。原默认 `1s`，因空闲唤醒成本改为 `5s`（旧节奏写 `1s` 恢复） |
 
+### 反向代理（extras ProxyHandler）
+
+这些值属于收到请求的那台服务器：一个 `ProxyHandler` 挂到两台服务器上时，各自的连接、响应与隧道上限分别生效，空闲上游池由碰到它的那台服务器按自己的配置修剪。
+
+| 属性 | 类型 | 默认值 | 说明 |
+|---|---|---|---|
+| `com.beeico.httpserver.proxy.connectTimeout` | Timeout | `30s` | 与上游目标建立 TCP/TLS 连接的上限，转发与 CONNECT 隧道都用它。上游卡住时不会永久占住 handler 线程 |
+| `com.beeico.httpserver.proxy.upstreamResponseTimeout` | Timeout | `60s` | **无请求体**的转发等待上游状态行的上限。带请求体的转发不加此超时：上传本身已经是界限（旧的 60s 绑定会切断所有合法的慢速大上传） |
+| `com.beeico.httpserver.proxy.tunnelSilenceDuration` | Duration | `30s` | 客户端半关闭后，CONNECT 隧道允许连续静默多久再被拆掉（关闭是解开已卡在 read 里的 pump 的唯一可靠手段）。看门狗按同一周期唤醒，任何读写进展都会重置计时。界定的是静默而非总时长，慢速持续流不受影响 |
+| `com.beeico.httpserver.proxy.maxIdlePerHostCount` | Count | `8` | 每个上游 host:port 保留的空闲 keep-alive 连接数，超出时关闭最旧的 |
+| `com.beeico.httpserver.proxy.maxIdleHostCount` | Count | `64` | 同时保留的上游目标数上限。预算按目标计数，所以一个陈旧目标会挤掉活跃目标并提前触发整个空闲池的丢弃 |
+| `com.beeico.httpserver.proxy.idleRetentionDuration` | Duration | `30s` | 池中连接空闲多久之后不再复用而是关闭，同时是服务器空闲清扫过期的门槛。仅在 `acquire` 里比较过的话，停止收到流量的目标会永远留着它的 socket 和背后的文件描述符 |
+
 ### WebSocket
 
 | 属性 | 类型 | 默认值 | 说明 |

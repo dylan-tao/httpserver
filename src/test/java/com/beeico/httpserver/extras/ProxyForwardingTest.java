@@ -111,14 +111,15 @@ public class ProxyForwardingTest {
         os.write("ok".getBytes(StandardCharsets.UTF_8));
       }
     });
-    var previous = ProxyHandler.upstreamResponseTimeout;
-    ProxyHandler.upstreamResponseTimeout = java.time.Duration.ofMillis(300);
+    // a 300ms bound on this front server alone: the setting is per-server, so the shared
+    // default-configured front keeps its 60s and is not affected by this test
+    HttpServer strict = fastTimeoutFront();
     try {
-      String response = proxyPost("/slow-upload", "upload-payload");
+      String response = proxyPost("/slow-upload", "upload-payload", strict);
       Assert.assertTrue(response.startsWith("HTTP/1.1 200"),
           "a bodyful forward must not be cut by the response timeout (the JDK timeout spans the upload): " + headOf(response));
     } finally {
-      ProxyHandler.upstreamResponseTimeout = previous;
+      strict.stop(0);
     }
   }
 
@@ -136,17 +137,18 @@ public class ProxyForwardingTest {
         os.write("ok".getBytes(StandardCharsets.UTF_8));
       }
     });
-    var previous = ProxyHandler.upstreamResponseTimeout;
-    ProxyHandler.upstreamResponseTimeout = java.time.Duration.ofMillis(300);
+    // a 300ms bound on this front server alone: the setting is per-server, so the shared
+    // default-configured front keeps its 60s and is not affected by this test
+    HttpServer strict = fastTimeoutFront();
     try {
       long start = System.currentTimeMillis();
-      String response = proxyGet("User-Agent: proxy-test\r\n", "/slow-get");
+      String response = proxyGet("User-Agent: proxy-test\r\n", "/slow-get", strict);
       long elapsed = System.currentTimeMillis() - start;
       Assert.assertFalse(response.startsWith("HTTP/1.1 200"),
           "a bodyless forward must be cut by the response timeout, got: " + headOf(response));
       Assert.assertTrue(elapsed < 2000, "the cut must arrive at the timeout, not at the upstream's delay (" + elapsed + "ms)");
     } finally {
-      ProxyHandler.upstreamResponseTimeout = previous;
+      strict.stop(0);
     }
   }
 
@@ -313,6 +315,16 @@ public class ProxyForwardingTest {
     return proxyGet(extraHeaders, "/");
   }
 
+  /** a front server whose own upstream response-arrival bound is 300ms */
+  private HttpServer fastTimeoutFront() throws IOException {
+    java.util.Properties props = new java.util.Properties();
+    props.setProperty("proxy.upstreamResponseTimeout", "300ms");
+    HttpServer strict = com.beeico.httpserver.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0, props);
+    strict.createContext("/", new ProxyHandler(new ProxyHandler.HostPort("127.0.0.1", backend.getAddress().getPort(), "http")));
+    strict.start();
+    return strict;
+  }
+
   /** send an absolute-form POST with a fixed body through the proxy */
   private String proxyPost(String path, String body) throws IOException {
     String request = "POST http://127.0.0.1:" + backend.getAddress().getPort() + path + " HTTP/1.1\r\n" + "Host: 127.0.0.1:"
@@ -320,10 +332,22 @@ public class ProxyForwardingTest {
     return rawExchange(request);
   }
 
+  private String proxyPost(String path, String body, HttpServer via) throws IOException {
+    String request = "POST http://127.0.0.1:" + backend.getAddress().getPort() + path + " HTTP/1.1\r\n" + "Host: 127.0.0.1:"
+        + backend.getAddress().getPort() + "\r\n" + "Content-length: " + body.length() + "\r\nConnection: close\r\n\r\n" + body;
+    return rawExchange(request, via);
+  }
+
   private String proxyGet(String extraHeaders, String path) throws IOException {
     String request = "GET http://127.0.0.1:" + backend.getAddress().getPort() + path + " HTTP/1.1\r\n" + "Host: 127.0.0.1:"
         + backend.getAddress().getPort() + "\r\n" + extraHeaders + "Connection: close\r\n\r\n";
     return rawExchange(request);
+  }
+
+  private String proxyGet(String extraHeaders, String path, HttpServer via) throws IOException {
+    String request = "GET http://127.0.0.1:" + backend.getAddress().getPort() + path + " HTTP/1.1\r\n" + "Host: 127.0.0.1:"
+        + backend.getAddress().getPort() + "\r\n" + extraHeaders + "Connection: close\r\n\r\n";
+    return rawExchange(request, via);
   }
 
   /** write the raw request to the proxy and read to EOF */

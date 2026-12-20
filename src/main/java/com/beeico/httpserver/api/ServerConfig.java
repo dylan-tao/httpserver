@@ -8,8 +8,11 @@ import java.util.Properties;
 /**
  * Immutable server settings. {@link #defaults()} snapshots the process-wide system properties;
  * {@link #from(Properties)} builds an independent snapshot with overrides, so each server can be
- * tuned separately via {@code ServerBuilder.config(...)}. Helpers without a server context
- * (WebSocket, h2 frame codec, multipart parser) continue to read {@link #defaults()}.
+ * tuned separately via {@code ServerBuilder.config(...)}. Nothing in this class exposes a key as a
+ * {@code static}: a process-wide read answers "which setting?" with "whichever server started
+ * first", so a handler asks the exchange it is serving. {@link #defaults()} stays for a caller that
+ * genuinely has no server - a standalone parser run outside any server - and is never what a
+ * running server reads.
  * <p>Every key this class reads is declared once, in {@link ConfigKey}: its dotted path, what kind
  * of value it takes, which sentinels it honours, its bounds, its default and what it is for. The
  * table is the only place a key is named, so the grammar, the guidance in a startup error,
@@ -127,6 +130,20 @@ public final class ServerConfig {
 
   private final long idleReclaimMinReturnSize;
 
+  // proxy
+
+  private final long proxyConnectTimeout;
+
+  private final long proxyUpstreamResponseTimeout;
+
+  private final long proxyTunnelSilenceDuration;
+
+  private final int proxyMaxIdlePerHostCount;
+
+  private final int proxyMaxIdleHostCount;
+
+  private final long proxyIdleRetentionDuration;
+
   // ssl and threading
 
   private final long sslHandshakeTimeout;
@@ -208,6 +225,13 @@ public final class ServerConfig {
     idleReclaimGcEnabled = ConfigKey.IDLE_RECLAIM_GC_ENABLED.readBoolean(props, bad);
     idleReclaimGcPauseDuration = ConfigKey.IDLE_RECLAIM_GC_PAUSE_DURATION.read(props, bad);
     idleReclaimMinReturnSize = ConfigKey.IDLE_RECLAIM_MIN_RETURN_SIZE.read(props, bad);
+
+    proxyConnectTimeout = ConfigKey.PROXY_CONNECT_TIMEOUT.read(props, bad);
+    proxyUpstreamResponseTimeout = ConfigKey.PROXY_UPSTREAM_RESPONSE_TIMEOUT.read(props, bad);
+    proxyTunnelSilenceDuration = ConfigKey.PROXY_TUNNEL_SILENCE_DURATION.read(props, bad);
+    proxyMaxIdlePerHostCount = (int) ConfigKey.PROXY_MAX_IDLE_PER_HOST_COUNT.read(props, bad);
+    proxyMaxIdleHostCount = (int) ConfigKey.PROXY_MAX_IDLE_HOST_COUNT.read(props, bad);
+    proxyIdleRetentionDuration = ConfigKey.PROXY_IDLE_RETENTION_DURATION.read(props, bad);
 
     sslHandshakeTimeout = ConfigKey.SSL_HANDSHAKE_TIMEOUT.read(props, bad);
     virtualThreadEnabled = ConfigKey.VIRTUAL_THREAD_ENABLED.readBoolean(props, bad);
@@ -417,187 +441,11 @@ public final class ServerConfig {
     return text.replace("\\", "\\\\").replace("\"", "\\\"");
   }
 
-  // connection
-
-  /** Returns the process-wide {@code com.beeico.httpserver.connection.bufferSize} value, in bytes. */
-  public static int connectionBufferSize() {
-    return DEFAULT.connectionBufferSize;
-  }
-
-  /** Returns the process-wide {@code com.beeico.httpserver.connection.drainSize} value, in bytes. */
-  public static long connectionDrainSize() {
-    return DEFAULT.connectionDrainSize;
-  }
-
-  /** Returns the process-wide {@code com.beeico.httpserver.connection.maxCount} value. */
-  public static int connectionMaxCount() {
-    return DEFAULT.connectionMaxCount;
-  }
-
-  /** Returns the process-wide {@code com.beeico.httpserver.connection.maxIdleCount} value. */
-  public static int connectionMaxIdleCount() {
-    return DEFAULT.connectionMaxIdleCount;
-  }
-
-  /** Returns the process-wide {@code com.beeico.httpserver.connection.idleInterval} value, in millis. */
-  public static long connectionIdleInterval() {
-    return DEFAULT.connectionIdleInterval;
-  }
-
-  /** Returns the process-wide {@code com.beeico.httpserver.connection.cleanerInterval} value, in millis. */
-  public static long connectionCleanerInterval() {
-    return DEFAULT.connectionCleanerInterval;
-  }
-
-  /** Returns the process-wide {@code com.beeico.httpserver.connection.tcpNoDelayEnabled} value. */
-  public static boolean connectionTcpNoDelayEnabled() {
-    return DEFAULT.connectionTcpNoDelayEnabled;
-  }
-
-  /**
-   * Returns the process-wide {@code com.beeico.httpserver.connection.headerPoolingEnabled} value.
-   * Enabled by default in 5.0; handlers must not retain header views past exchange close.
-   */
-  public static boolean connectionHeaderPoolingEnabled() {
-    return DEFAULT.connectionHeaderPoolingEnabled;
-  }
-
-  // request
-
-  /** Returns the process-wide {@code com.beeico.httpserver.request.timeout} value, in millis. */
-  public static long requestTimeout() {
-    return DEFAULT.requestTimeout;
-  }
-
-  /** Returns the process-wide {@code com.beeico.httpserver.request.maxBodySize} value, in bytes. */
-  public static long requestMaxBodySize() {
-    return DEFAULT.requestMaxBodySize;
-  }
-
-  /** Returns the process-wide {@code com.beeico.httpserver.request.maxLineSize} value, in bytes. */
-  public static int requestMaxLineSize() {
-    return DEFAULT.requestMaxLineSize;
-  }
-
-  /** Returns the process-wide {@code com.beeico.httpserver.request.maxHeaderCount} value. */
-  public static int requestMaxHeaderCount() {
-    return DEFAULT.requestMaxHeaderCount;
-  }
-
-  /** Returns the process-wide {@code com.beeico.httpserver.request.maxHeaderBlockSize} value, in bytes. */
-  public static int requestMaxHeaderBlockSize() {
-    return DEFAULT.requestMaxHeaderBlockSize;
-  }
-
-  // form
-
-  /** Returns the process-wide {@code com.beeico.httpserver.form.maxSize} value, in bytes. */
-  public static long formMaxSize() {
-    return DEFAULT.formMaxSize;
-  }
-
-  /** Returns the process-wide {@code com.beeico.httpserver.form.maxParamCount} value. */
-  public static int formMaxParamCount() {
-    return DEFAULT.formMaxParamCount;
-  }
-
-  /** Returns the process-wide {@code com.beeico.httpserver.form.maxMultipartFieldSize} value, in bytes. */
-  public static long formMaxMultipartFieldSize() {
-    return DEFAULT.formMaxMultipartFieldSize;
-  }
-
-  // webSocket
-
-  /** Returns the process-wide {@code com.beeico.httpserver.webSocket.maxFrameSize} value, in bytes. */
-  public static long webSocketMaxFrameSize() {
-    return DEFAULT.webSocketMaxFrameSize;
-  }
-
-  /** Returns the process-wide {@code com.beeico.httpserver.webSocket.maxMessageSize} value, in bytes. */
-  public static long webSocketMaxMessageSize() {
-    return DEFAULT.webSocketMaxMessageSize;
-  }
-
-  /** Returns the process-wide {@code com.beeico.httpserver.webSocket.maxBufferedSize} value, in bytes. */
-  public static long webSocketMaxBufferedSize() {
-    return DEFAULT.webSocketMaxBufferedSize;
-  }
-
-  // http2
-
-  /** Returns the process-wide {@code com.beeico.httpserver.http2.overSslEnabled} value. */
-  public static boolean http2OverSslEnabled() {
-    return DEFAULT.http2OverSslEnabled;
-  }
-
-  /** Returns the process-wide {@code com.beeico.httpserver.http2.overPlaintextEnabled} value. */
-  public static boolean http2OverPlaintextEnabled() {
-    return DEFAULT.http2OverPlaintextEnabled;
-  }
-
-  /** Returns the process-wide {@code com.beeico.httpserver.http2.maxFrameSize} value, in bytes. */
-  public static int http2MaxFrameSize() {
-    return DEFAULT.http2MaxFrameSize;
-  }
-
-  /** Returns the process-wide {@code com.beeico.httpserver.http2.maxConcurrentStreamCount} value. */
-  public static int http2MaxConcurrentStreamCount() {
-    return DEFAULT.http2MaxConcurrentStreamCount;
-  }
-
-  /** Returns the process-wide {@code com.beeico.httpserver.http2.autoTuneEnabled} value. */
-  public static boolean http2AutoTuneEnabled() {
-    return DEFAULT.http2AutoTuneEnabled;
-  }
-
-  /** Returns the process-wide {@code com.beeico.httpserver.http2.pingEnabled} value. */
-  public static boolean http2PingEnabled() {
-    return DEFAULT.http2PingEnabled;
-  }
-
-  /** Returns the process-wide {@code com.beeico.httpserver.http2.pingInterval} value, in millis. */
-  public static long http2PingInterval() {
-    return DEFAULT.http2PingInterval;
-  }
-
-  /**
-   * Whether h2 connection readers use a dedicated platform thread executor (default off). JFR shows
-   * ForkJoinPool.deactivate/park dominating when connection readers park on socket reads. A platform
-   * thread per live h2 connection avoids that scheduler churn; request handlers stay on the ordinary
-   * executor.
-   * <p><b>Keep this off for short-lived connections</b> (browser-style request-per-connection
-   * bursts): the executor is thread-per-task, so every fresh connection pays an OS-thread
-   * create/destroy, while a virtual thread is ~1us to create and parks for free. A 12-round A/B with
-   * one request per new connection measured <b>-28.6% rps</b> with this on. It only pays off for
-   * long-lived, high-throughput connections where one thread creation is amortized over many requests
-   * (mux8 A/B: +9.3%).
-   */
-  public static boolean http2PlatformReaderEnabled() {
-    return DEFAULT.http2PlatformReaderEnabled;
-  }
-
-  // idleReclaim
-
-  /** Returns the process-wide {@code com.beeico.httpserver.idleReclaim.enabled} value. */
-  public static boolean idleReclaimEnabled() {
-    return DEFAULT.idleReclaimEnabled;
-  }
-
-  /** Returns the process-wide {@code com.beeico.httpserver.idleReclaim.gcEnabled} value. */
-  public static boolean idleReclaimGcEnabled() {
-    return DEFAULT.idleReclaimGcEnabled;
-  }
-
-  // ssl and threading
-
-  /** Returns the process-wide {@code com.beeico.httpserver.virtualThreadEnabled} value. */
-  public static boolean virtualThreadEnabled() {
-    return DEFAULT.virtualThreadEnabled;
-  }
-
-  // Per-instance view used by ServerBuilder.config(...). The static accessors above remain the
-  // process-wide default for helpers that have no server context; each returns a base unit, which
-  // is what the key's kind promises.
+  // One view per server, which is what ServerBuilder.config(...) installs and what an exchange
+  // hands to its handlers. There is deliberately no process-wide accessor: a static read makes a
+  // per-server setting depend on which server started first, and every helper that once asked the
+  // JVM had a server in reach and ignored it. Each accessor below returns a base unit, which is
+  // what the key's kind promises.
 
   public int getConnectionBufferSize() { return connectionBufferSize; }
 
@@ -684,6 +532,18 @@ public final class ServerConfig {
   public long getIdleReclaimGcPauseDuration() { return idleReclaimGcPauseDuration; }
 
   public long getIdleReclaimMinReturnSize() { return idleReclaimMinReturnSize; }
+
+  public long getProxyConnectTimeout() { return proxyConnectTimeout; }
+
+  public long getProxyUpstreamResponseTimeout() { return proxyUpstreamResponseTimeout; }
+
+  public long getProxyTunnelSilenceDuration() { return proxyTunnelSilenceDuration; }
+
+  public int getProxyMaxIdlePerHostCount() { return proxyMaxIdlePerHostCount; }
+
+  public int getProxyMaxIdleHostCount() { return proxyMaxIdleHostCount; }
+
+  public long getProxyIdleRetentionDuration() { return proxyIdleRetentionDuration; }
 
   public long getSslHandshakeTimeout() { return sslHandshakeTimeout; }
 

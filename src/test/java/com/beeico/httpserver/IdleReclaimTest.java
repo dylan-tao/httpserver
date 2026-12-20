@@ -49,7 +49,7 @@ public class IdleReclaimTest {
     final AtomicInteger sweeps = new AtomicInteger();
 
     @Override
-    public int reclaimIdle() {
+    public int reclaimIdle(ServerConfig config) {
       sweeps.incrementAndGet();
       return SWEPT;
     }
@@ -231,7 +231,7 @@ public class IdleReclaimTest {
     volatile boolean idleAtSweepEnd = true;
 
     @Override
-    public int reclaimIdle() {
+    public int reclaimIdle(ServerConfig config) {
       sweeps.incrementAndGet();
       Thread requester = new Thread(() -> {
         try {

@@ -14,6 +14,7 @@ import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
 import com.beeico.httpserver.api.HttpServer;
+import com.beeico.httpserver.api.ServerConfig;
 
 /**
  * A pooled upstream socket is only ever expired by the code that borrows it, so a
@@ -86,8 +87,25 @@ public class ProxyIdleSweepTest {
     answerKeepAlive("body");
     get("/a");
     Assert.assertTrue(awaitPooled(1), "the upstream socket was never returned to the pool");
-    Assert.assertEquals(proxy.reclaimIdle(), 0, "reclaimIdle() closed a socket still inside the 30s TTL");
+    Assert.assertEquals(proxy.reclaimIdle(ServerConfig.defaults()), 0,
+        "reclaimIdle() closed a socket still inside the 30s default retention");
     Assert.assertEquals(proxy.sweepIdle(0), 1, "the same entry must drop once it is past its TTL");
+  }
+
+  /**
+   * the sweep belongs to the server asking for it: a short proxy.idleRetentionDuration expires the
+   * same young entry the default retention keeps, which one shared TTL could not express
+   */
+  @Test
+  public void reclaimIdleExpiresByTheSweepingServersRetention() throws Exception {
+    answerKeepAlive("body");
+    get("/a");
+    Assert.assertTrue(awaitPooled(1), "the upstream socket was never returned to the pool");
+    java.util.Properties props = new java.util.Properties();
+    props.setProperty("proxy.idleRetentionDuration", "1ms");
+    Thread.sleep(20);
+    Assert.assertEquals(proxy.reclaimIdle(ServerConfig.from(props)), 1,
+        "a server retaining pooled sockets for one millisecond kept one anyway");
   }
 
   private static boolean awaitPoolSize(java.util.function.IntSupplier probe, int expected, long millis)

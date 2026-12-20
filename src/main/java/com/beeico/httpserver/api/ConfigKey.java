@@ -161,6 +161,9 @@ public final class ConfigKey {
   /** the int ceiling, for keys whose value ends up in an int field or on the wire as one */
   private static final String MAX_INT = "2147483647";
 
+  /** the same ceiling for a millis valued key, which is what a socket timeout is handed as */
+  private static final String MAX_MILLIS = "2147483647ms";
+
   private static final Map<String, ConfigKey> BY_PATH = new LinkedHashMap<>();
 
   private static final List<ConfigKey> TABLE = new ArrayList<>();
@@ -382,6 +385,42 @@ public final class ConfigKey {
   public static final ConfigKey IDLE_RECLAIM_MIN_RETURN_SIZE = entry("idleReclaim.minReturnSize", Role.ZERO_OK, Kind.SIZE)
       .range("0b", null).value("64mb").gate("idleReclaim.gcEnabled", "false")
       .doc("committed-heap growth, measured against what the last collection left standing, that justifies a pause").build();
+
+  // proxy: the sockets ProxyHandler dials on behalf of a server
+
+  /** dialing an upstream, which no client-facing deadline covers */
+  public static final ConfigKey PROXY_CONNECT_TIMEOUT =
+      entry("proxy.connectTimeout", Role.AMOUNT, Kind.TIMEOUT).range("1ms", MAX_MILLIS).value("30s")
+          .doc("how long connecting to an upstream target may take before the forward fails").build();
+
+  /** waiting for the upstream to start answering a bodyless request */
+  public static final ConfigKey PROXY_UPSTREAM_RESPONSE_TIMEOUT =
+      entry("proxy.upstreamResponseTimeout", Role.AMOUNT, Kind.TIMEOUT).range("1ms", MAX_MILLIS).value("60s")
+          .doc("how long an upstream may take to return a status line; a forwarded request with a body is bounded by its "
+              + "upload instead")
+          .build();
+
+  /** how long a tunneled CONNECT may go quiet before the proxy tears it down */
+  public static final ConfigKey PROXY_TUNNEL_SILENCE_DURATION =
+      entry("proxy.tunnelSilenceDuration", Role.AMOUNT, Kind.DURATION).value("30s")
+          .doc("traffic-free time after which a tunneled connection is closed; the watchdog wakes on this same period, and "
+              + "any read progress restarts it")
+          .build();
+
+  /** idle upstream sockets remembered per target */
+  public static final ConfigKey PROXY_MAX_IDLE_PER_HOST_COUNT =
+      entry("proxy.maxIdlePerHostCount", Role.AMOUNT, Kind.COUNT).range("1", MAX_INT).value("8")
+          .doc("most idle keep-alive sockets held per upstream host and port; the oldest is closed past it").build();
+
+  /** distinct targets remembered */
+  public static final ConfigKey PROXY_MAX_IDLE_HOST_COUNT =
+      entry("proxy.maxIdleHostCount", Role.AMOUNT, Kind.COUNT).range("1", MAX_INT).value("64")
+          .doc("most distinct upstream targets pooled at once; the whole idle pool is dropped past it").build();
+
+  /** how stale a pooled socket may be and still be reused */
+  public static final ConfigKey PROXY_IDLE_RETENTION_DURATION =
+      entry("proxy.idleRetentionDuration", Role.AMOUNT, Kind.DURATION).value("30s")
+          .doc("age past which a pooled upstream socket is closed instead of reused, and what the idle sweep expires").build();
 
   // ssl and the threading model, which have no domain of their own
 

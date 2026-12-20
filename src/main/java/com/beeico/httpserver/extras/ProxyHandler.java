@@ -36,14 +36,11 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
 
   private final Optional<HostPort> defaultProxy;
 
-  /** idle upstream keep-alive sockets, bounded per target, expired on acquire and by {@link #reclaimIdle()} */
+  /**
+   * idle upstream keep-alive sockets, bounded per target and expired by the proxy.* keys of
+   * whichever server the request arrived on
+   */
   private final Map<PoolKey, ArrayDeque<Pooled>> pool = new HashMap<>();
-
-  private static final int MAX_IDLE_PER_KEY = 8;
-
-  private static final int MAX_IDLE_KEYS = 64;
-
-  private static final long IDLE_TTL_MS = 30_000;
 
   protected final System.Logger logger = System.getLogger("com.beeico.httpserver.ProxyHandler");
 
@@ -91,7 +88,7 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
         try {
           // bound the connect attempt so a stalled upstream cannot
           // hold the tunnel thread indefinitely
-          s.connect(addr, CONNECT_TIMEOUT_MILLIS);
+          s.connect(addr, (int) exchange.config().getProxyConnectTimeout());
         } catch (Exception e) {
           logger.log(System.Logger.Level.WARNING, "failed to connect to " + addr + ": " + e);
           exchange.sendResponseHeaders(502, -1);
@@ -162,7 +159,7 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
 
     PoolKey key = new PoolKey(connectHost, connectPort, https);
     ServerConfig config = exchange.config();
-    Pooled upstream = acquire(key, https);
+    Pooled upstream = acquire(key, https, config);
     boolean reusable = false;
     boolean retried = false;
     try {
@@ -204,7 +201,7 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
         // a bodyful forward is bounded by its own upload and the operator's
         // limits; only a bodyless forward gets the response-arrival bound
         if (!hasRequestBody) {
-          socket.setSoTimeout((int) upstreamResponseTimeout.toMillis());
+          socket.setSoTimeout((int) config.getProxyUpstreamResponseTimeout());
         }
 
         BufferedInputStream in = upstream.input;
@@ -230,7 +227,7 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
           // in the pool; replay an idempotent bodyless request once
           if (upstream.fromPool && !hasRequestBody && replayable && !retried) {
             discard(upstream);
-            upstream = acquire(key, https);
+            upstream = acquire(key, https, config);
             retried = true;
             continue;
           }
@@ -278,7 +275,7 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
       }
     } finally {
       if (reusable) {
-        release(key, upstream);
+        release(key, upstream, config);
       } else {
         discard(upstream);
       }
@@ -306,25 +303,6 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
   }
 
   private static final int DEFAULT_BUFFER_SIZE = 16384;
-
-  private static final int CONNECT_TIMEOUT_MILLIS = 30_000;
-
-  /**
-   * read-silence bound for the tunnel drain after the client half-closed
-   * one idle interval - the response direction gets this
-   * long per read to make progress before its pump fails. bounds silence,
-   * not duration: a slowly streaming response resets the clock on every
-   * read. package-private and non-final so the regression tests can shrink
-   * it
-   */
-  static int tunnelDrainSilenceMillis = 30_000;
-
-  /**
-   * response-arrival bound for a BODYLESS forwarded request. requests WITH a
-   * body carry no timeout: the upload itself bounds them. package-private
-   * and non-final so regression tests can shrink it.
-   */
-  static java.time.Duration upstreamResponseTimeout = java.time.Duration.ofSeconds(60);
 
   private static String originForm(URI uri) {
     String path = uri.getRawPath() == null || uri.getRawPath().isEmpty() ? "/" : uri.getRawPath();
@@ -567,7 +545,7 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
         // the upstream socket already failed: nothing to mirror
       }
       // bound the remaining drain (see the method comment)
-      watchDrain(done, lastProgress, s);
+      watchDrain(done, lastProgress, s, exchange.config().getProxyTunnelSilenceDuration());
       done.countDown();
     }
     try {
@@ -593,17 +571,17 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
    * read. progress (a slowly streaming response) reschedules the check
    */
   private void watchDrain(java.util.concurrent.CountDownLatch done, java.util.concurrent.atomic.AtomicLong lastProgress,
-      Socket s) {
+      Socket s, long silenceMillis) {
     TUNNEL_WATCHDOG.schedule(() -> {
       if (done.getCount() == 0) {
         return; // the drain finished: nothing to bound
       }
-      if (System.currentTimeMillis() - lastProgress.get() >= tunnelDrainSilenceMillis) {
+      if (System.currentTimeMillis() - lastProgress.get() >= silenceMillis) {
         closeQuietly(s);
         return;
       }
-      watchDrain(done, lastProgress, s);
-    }, tunnelDrainSilenceMillis, java.util.concurrent.TimeUnit.MILLISECONDS);
+      watchDrain(done, lastProgress, s, silenceMillis);
+    }, silenceMillis, java.util.concurrent.TimeUnit.MILLISECONDS);
   }
 
   private record PoolKey(String host, int port, boolean tls) {}
@@ -626,13 +604,14 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
 
   }
 
-  private Pooled acquire(PoolKey key, boolean tls) throws IOException {
+  private Pooled acquire(PoolKey key, boolean tls, ServerConfig config) throws IOException {
     long now = System.currentTimeMillis();
+    long retention = config.getProxyIdleRetentionDuration();
     synchronized (pool) {
       ArrayDeque<Pooled> queue = pool.get(key);
       while (queue != null && !queue.isEmpty()) {
         Pooled pooled = queue.pollLast();
-        if (now - pooled.lastUsed <= IDLE_TTL_MS && pooled.socket.isConnected() && !pooled.socket.isClosed()) {
+        if (now - pooled.lastUsed <= retention && pooled.socket.isConnected() && !pooled.socket.isClosed()) {
           pooled.fromPool = true;
           return pooled;
         }
@@ -642,7 +621,7 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
     Socket socket = tls ? sslSocketFactory().createSocket() : SocketFactory.getDefault().createSocket();
     try {
       socket.setTcpNoDelay(true);
-      socket.connect(new InetSocketAddress(key.host(), key.port()), CONNECT_TIMEOUT_MILLIS);
+      socket.connect(new InetSocketAddress(key.host(), key.port()), (int) config.getProxyConnectTimeout());
       return new Pooled(socket);
     } catch (IOException | RuntimeException e) {
       closeQuietly(socket);
@@ -650,7 +629,7 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
     }
   }
 
-  private void release(PoolKey key, Pooled pooled) {
+  private void release(PoolKey key, Pooled pooled, ServerConfig config) {
     if (pooled.socket.isClosed()) {
       return;
     }
@@ -665,11 +644,11 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
     pooled.lastUsed = System.currentTimeMillis();
     pooled.fromPool = true;
     synchronized (pool) {
-      if (pool.size() >= MAX_IDLE_KEYS) {
+      if (pool.size() >= config.getProxyMaxIdleHostCount()) {
         closeAllIdle();
       }
       ArrayDeque<Pooled> queue = pool.computeIfAbsent(key, k -> new ArrayDeque<>());
-      while (queue.size() >= MAX_IDLE_PER_KEY) {
+      while (queue.size() >= config.getProxyMaxIdlePerHostCount()) {
         closeQuietly(queue.pollFirst().socket);
       }
       queue.addLast(pooled);
@@ -692,8 +671,8 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
   }
 
   @Override
-  public int reclaimIdle() {
-    return sweepIdle(IDLE_TTL_MS);
+  public int reclaimIdle(ServerConfig config) {
+    return sweepIdle(config.getProxyIdleRetentionDuration());
   }
 
   /**
@@ -748,7 +727,7 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
 
   /**
    * how many target keys the pool still carries. empty keys are not free: the
-   * {@code MAX_IDLE_KEYS} budget is counted in keys, so a stale one displaces a
+   * {@code proxy.maxIdleHostCount} budget is counted in keys, so a stale one displaces a
    * live target and triggers the full {@link #closeAllIdle()} drop early
    */
   int idleTargetKeys() {

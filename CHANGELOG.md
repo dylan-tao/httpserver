@@ -13,8 +13,9 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
 - `ServerListener` (`ServerBuilder.listener(...)`) observes connection open/close
   and request start/completion/failure on both h1 and h2 paths.
 - Per-server configuration: `ServerConfig.from(Properties)` plus
-  `ServerBuilder.config(...)`; process-wide `ServerConfig.defaults()` is kept
-  for context-free helpers.
+  `ServerBuilder.config(...)`. A server's own snapshot is what every handler and connection reads,
+  through `server.config()` or `exchange.config()`; `ServerConfig.defaults()` remains for a caller
+  with no server at all, such as a parser run outside any server.
 - Self-reclaiming idle pass: `com.beeico.httpserver.idleReclaim.enabled` (default `true`)
   switches the pass on and `com.beeico.httpserver.idleReclaim.quietDuration` (default 300s)
   is how long a server must stay quiet before it runs. It is armed by the last
@@ -87,7 +88,20 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   `int` accessor over an unbounded key, a gate that names nothing, and a suffix whose
   validator does not actually refuse the wrong unit family all fail the build.
 
+- the `ProxyHandler` upstream bounds are settings: `proxy.connectTimeout` (`30s`),
+  `proxy.upstreamResponseTimeout` (`60s`), `proxy.tunnelSilenceDuration` (`30s`),
+  `proxy.maxIdlePerHostCount` (`8`), `proxy.maxIdleHostCount` (`64`) and
+  `proxy.idleRetentionDuration` (`30s`). Every default is the constant it replaces, so an
+  unconfigured proxy behaves exactly as before; what changes is that two servers mounting one
+  `ProxyHandler` now bound their own forwards and sweeps, and a test shrinks a bound by configuring
+  its own server instead of writing a static field.
+
 ### Removed
+- `ServerConfig`'s 30 process-wide key accessors (`ServerConfig.requestMaxHeaderCount()` and the
+  rest). A static read answers "which server's setting?" with "whichever one started first", which is
+  the defect behind three shipped bugs on this branch; every key is now reached through the server it
+  belongs to. `defaults()`, `from()`, `describe()` and `schema()` are the only remaining statics, and
+  none of them returns a single setting.
 - the superseded property-name table (`ConfigKey.legacy`, its builder, and the lookup that fed the
   refusal message). This branch keeps no mapping from a pre-rename spelling to a current key, so an
   old name is not translated or hinted at as a rename - it is an unread key, refused at startup like
@@ -114,6 +128,11 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
 - Tracked `.pyc` / `.iml` build artifacts; CI now triggers for `5.*` branches.
 
 ### Changed
+- `Reclaimable.reclaimIdle()` takes the config of the server running the pass:
+  `reclaimIdle(ServerConfig config)`. The idle pass is a per-server event, so the retention it
+  enforces is that server's setting; a handler registered on two servers with different
+  `proxy.idleRetentionDuration` values no longer expires by whichever snapshot it read last.
+
 - `HeaderMap` is no longer a `Map`: hot paths use normalized direct accessors
   (`getFirstNormalized`, `setNormalized`, `countNormalized`, `forEachRaw`);
   `AbstractMap` views, `compute/merge/replace` and `Map.Entry` allocation are gone.
