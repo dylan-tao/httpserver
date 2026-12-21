@@ -40,6 +40,9 @@
 `BufferedWebSocket` 的 drain 线程池、h2 帧体池的桶尺寸）。
 
 - handler 侧：`exchange.config()`；连接层：`server.config()`。
+  `HttpExchange.config()` 在 5.0 是**抽象方法**：原先那个返回进程级快照的 `default` 已经删掉，
+  自己实现 `HttpExchange` 的适配器与测试替身必须说出这条 exchange 属于哪台服务器
+  （脱离服务器跑的测试就返回 `ServerConfig.defaults()`）。
 - 确实没有服务器的调用方（脱离服务器单独跑解析器）用 `ServerConfig.defaults()` 取快照，
   再传给带 `ServerConfig` 参数的重载。
 - 每个键只有实例 getter（如 `getRequestMaxHeaderCount()`），`ServerConfig` 的 `public static` 只剩
@@ -62,12 +65,13 @@ handler 会按它恰好读到的快照来淘汰。实现方加参数即可，语
   `Size` 用 `b`/`kb`/`mb`/`gb`（1024 进制），时间用 `ms`/`s`/`m`/`h`/`d`。
   `connection.bufferSize=16384` 会被拒绝，错误同时列出该键支持的单位、区间、默认值与用途。
 - **`-1` 是全项目唯一的“不限”**，且必须裸写；只在“上限”角色的键上合法，
-  写给速率或工作预算（`connection.bufferSize=-1`）报错。
+  写给速率或工作预算（`connection.bufferSize=-1`）报错。带单位的 `-1b`/`-1ms` 也不再被折算成哨兵，
+  而是一次文法错误——`-1` 是一个词，不是一个量。
 - **`0` 在受限的数值键上是受保护值**：设 `0` 直接启动失败，**裸 `0` 与带单位的 `0b`/`0ms` 一律拒绝**，
   不给“近似合法”的第三种写法留缝。拒绝语按这个角色真正能关的方式给指引，按角色分三类：
   - 有“不限”选项的键（`connection.maxCount`、`connection.maxIdleCount`、`request.maxBodySize`、`request.timeout`、
     `form.maxSize`、`form.maxParamCount`、`form.maxMultipartFieldSize`、`webSocket.maxBufferedSize`、
-    `http2.maxConcurrentStreamCount`、`http2.pingInterval`、`http2.maxHeaderBlockSize`、`http2.maxHeaderListSize`）
+    `http2.maxConcurrentStreamCount`、`http2.pingInterval`、`http2.maxHeaderListSize`）
     指向裸 `-1`；
   - 其余数值键只是一份预算，没有“不限”这一选项：有开关的指向 `xxxEnabled = false`，
     两者都没有的（`connection.bufferSize`）只报自己的下限 `512b`，不指向不存在的开关；

@@ -244,12 +244,13 @@ HttpContext c = server.createContext("/ws", h);
 
 - **只有 `Count` 允许裸数字**：数量没有量纲可言。其余数值键必须带显式单位，缺失即启动报错。
 - **`-1` 是全项目唯一的“不限”**，且必须**裸写**（`request.timeout=-1`）；它只在语义上存在上限的地方合法，
-  写给一个速率或一份工作预算（`connection.bufferSize=-1`）会被拒绝。
+  写给一个速率或一份工作预算（`connection.bufferSize=-1`）会被拒绝。带单位的 `-1b`/`-1ms` 同样拒绝：
+  `-1` 是一个词而不是一个量，不会被折算成“不限”。
 - **`0` 在受限的数值键上是受保护值**（零上限读起来像“不设限”，实际是拒绝一切），裸 `0` 与带单位的 `0b`/`0ms`
   同样启动报错；错误按这个角色真正能关的方式给指引。按角色分三类：
   - 有“不限”选项的键（`connection.maxCount`、`connection.maxIdleCount`、`request.maxBodySize`、`request.timeout`、
     `form.maxSize`、`form.maxParamCount`、`form.maxMultipartFieldSize`、`webSocket.maxBufferedSize`、
-    `http2.maxConcurrentStreamCount`、`http2.pingInterval`、`http2.maxHeaderBlockSize`、`http2.maxHeaderListSize`）
+    `http2.maxConcurrentStreamCount`、`http2.pingInterval`、`http2.maxHeaderListSize`）
     指向裸 `-1`；
   - 其余数值键只是一份预算，没有“不限”这一选项：有开关的指向 `xxxEnabled = false`，两者都没有的只报自己的下限；
   - `0` 本身有意义的键（`connection.drainSize`、`http2.initialWindowSize`、`http2.headerTableSize`、
@@ -321,7 +322,7 @@ HttpContext c = server.createContext("/ws", h);
 | `beeico.bixi.http2.connectionWindowSize` | Size | `65535b` | 连接级流控窗口大小。下限 `65535b`（RFC 9113 初始窗口），低于则启动报错 |
 | `beeico.bixi.http2.autoTuneMaxWindowSize` | Size | `512kb` | 接收窗口自动调优上限（字节）。持续发送的连接/流按活跃度倍增其通告窗口直至该上限（空闲对端维持配置窗口）；流级增长信用随 handler 消费释放，慢 handler 不放大窗口。`0b` 即关闭自动调优（窗口固定为配置值），该键允许 `0`，裸 `0` 与 `0b` 同义 |
 | `beeico.bixi.http2.maxConcurrentStreamCount` | Count | `100` | 每连接最大并发流数。超过时新流收 REFUSED_STREAM（客户端可重试）。`-1` 为无限。100 对齐浏览器行为 |
-| `beeico.bixi.http2.maxHeaderBlockSize` | Size | `128kb` | 单个头块（HEADERS+CONTINUATION 累计）最大字节数。超过返回 ENHANCE_YOUR_CALM（防 CONTINUATION 洪水） |
+| `beeico.bixi.http2.maxHeaderBlockSize` | Size | `128kb` | 单个头块（HEADERS+CONTINUATION 累计）最大字节数。超过返回 ENHANCE_YOUR_CALM（防 CONTINUATION 洪水）。这是一份预算而非上限：头块长度直接与它比较，`-1` 与 `0` 都会启动报错（最下界 `1b`） |
 | `beeico.bixi.http2.headerTableSize` | Size | `4kb` | 本端通告的 SETTINGS_HEADER_TABLE_SIZE（对端 HPACK 动态表大小）。增大可降低头压缩率开销但增加对端内存 |
 | `beeico.bixi.http2.maxHeaderListSize` | Size | `64kb` | 本端通告的 SETTINGS_MAX_HEADER_LIST_SIZE（对端允许发送的头列表上限） |
 | `beeico.bixi.http2.flushDelayEnabled` | boolean | `true` | 默认 `true`：推迟 flush 让流水线响应合并成帧写出，吞吐更高。设 `false` 则每帧写后立即 flush（低延迟模式），SSE 场景建议 `false` |

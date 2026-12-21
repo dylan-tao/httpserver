@@ -55,6 +55,7 @@ import com.beeico.bixi.api.HttpHandler;
 import com.beeico.bixi.api.HttpPrincipal;
 import com.beeico.bixi.api.HttpServer;
 import com.beeico.bixi.api.RequestTarget;
+import com.beeico.bixi.api.ServerConfig;
 
 /** Tests for the project-owned HeaderMap API (no Map compatibility surface). */
 public class HeadersTest {
@@ -431,6 +432,11 @@ public class HeadersTest {
     private final HeaderMap headers;
 
     private final AttributeStore typedAttributes = AttributeStore.create();
+
+    @Override
+    public ServerConfig config() {
+      return ServerConfig.defaults();
+    }
 
     @Override
     public AttributeStore attributes() {

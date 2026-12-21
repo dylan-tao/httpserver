@@ -148,6 +148,21 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   enforces is that server's setting; a handler registered on two servers with different
   `proxy.idleRetentionDuration` values no longer expires by whichever snapshot it read last.
 
+- **Breaking:** `HttpExchange.config()` is abstract. It was a `default` returning
+  `ServerConfig.defaults()`, so an exchange implementation that forgot to override it answered with
+  whichever server started first - the same process-wide view this release removed from
+  `ServerConfig`. Every implementation now names the server its exchange belongs to; the built-in
+  ones already did, so only third-party adapters and test doubles need the one method.
+- A sentinel is bare or it is not a sentinel: `request.maxBodySize=-1kb` and
+  `connection.idleDuration=-1ms` used to scale onto the sentinel and be accepted as "no ceiling",
+  which is a value nobody wrote on purpose. `-1` is read only as the whole token, on the keys whose
+  role makes it mean no ceiling; a unit-bearing negative is a grammar error and says so.
+- `http2.maxHeaderBlockSize` changed role from a ceiling to a budget. The accumulated header block is
+  compared against it directly, so the `-1` its old role advertised as "no limit" rejected every
+  HEADERS frame on every stream, and `0` did the same. Both spellings are now refused at
+  `ServerBuilder.build()`, and the key that genuinely disables its check on a non-positive value,
+  `http2.maxHeaderListSize`, keeps the ceiling role.
+
 - `HeaderMap` is no longer a `Map`: hot paths use normalized direct accessors
   (`getFirstNormalized`, `setNormalized`, `countNormalized`, `forEachRaw`);
   `AbstractMap` views, `compute/merge/replace` and `Map.Entry` allocation are gone.
@@ -177,8 +192,11 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   arguments and `Properties` overrides against the README key table.
   `ConfigKey` is the single registry the parser, the refusal text,
   `ServerConfig.describe()`, `ServerConfig.schema()` and the README table all render
-  from, and `ServerConfigNamingTest` fails the build when a declared key does not
-  keep its suffix, its accessor or its gate honest.
+  from. The grammar is enforced where a key is declared, not beside it: a row whose leaf
+  does not end in its kind's suffix, or that spells a unit in its name, fails
+  `ConfigKey`'s own static check and never becomes readable, while
+  `ServerConfigNamingTest` fails the build when a declared key does not
+  keep its accessor or its gate honest.
 - The jar now ships the same table as
   `META-INF/spring-configuration-metadata.json`, so an IDE autocompletes every
   `beeico.bixi.*` key with its type, its unit-bearing default and, for a

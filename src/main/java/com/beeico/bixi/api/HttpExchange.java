@@ -60,13 +60,10 @@ public interface HttpExchange extends AutoCloseable {
 
   /**
    * the configuration of the server handling this exchange, which is what every size and timeout on
-   * the request is bounded by. the default is the JVM-wide snapshot, so an exchange implementation
-   * that knows its server has to override it rather than inherit an answer from whichever server
-   * started first
+   * the request is bounded by. There is no inherited answer: the process-wide snapshot depends on
+   * which server started first, so an implementation states which server it belongs to.
    */
-  default ServerConfig config() {
-    return ServerConfig.defaults();
-  }
+  ServerConfig config();
 
   /** Primary facade alias for the routing context. */
   default HttpContext context() {

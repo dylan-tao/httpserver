@@ -207,6 +207,29 @@ public class ServerConfigHardeningTest {
     Assert.assertTrue(budgets > 10, "the table has amounts to guard, saw " + budgets);
   }
 
+  /**
+   * -1 is a word, not a magnitude: scaling "-1kb" onto the sentinel meant a value nobody wrote became
+   * "no ceiling", so a unit on the sentinel is refused as the grammar error it is, at every scale.
+   */
+  @Test
+  public void aSentinelCarriesNoUnit() {
+    int quantities = 0;
+    for (ConfigKey key : ConfigKey.values()) {
+      if (!key.kind.quantity()) {
+        continue;
+      }
+      quantities++;
+      String larger = key.kind == ConfigKey.Kind.SIZE ? "-1kb" : "-1s";
+      for (String written : new String[] {"-1" + key.kind.baseSymbol(), larger}) {
+        ServerConfig parsed = config(key.path, written);
+        Assert.assertEquals(parsed.violations().size(), 1, key.path + "=" + written + " must be refused");
+        Assert.assertTrue(parsed.violations().get(0).contains("puts a unit on the sentinel"),
+            key.path + "=" + written + ": " + parsed.violations().get(0));
+      }
+    }
+    Assert.assertTrue(quantities > 20, "the table has unit-bearing keys to guard, saw " + quantities);
+  }
+
   /** an enable switch is a boolean: 0, -1 and "yes" are all refusals, not spellings of false */
   @Test
   public void enableSwitchesMustBeBoolean() {

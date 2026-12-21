@@ -32,6 +32,7 @@ import com.beeico.bixi.api.HttpExchange;
 import com.beeico.bixi.api.HttpPrincipal;
 import com.beeico.bixi.api.RequestBody;
 import com.beeico.bixi.api.RequestTarget;
+import com.beeico.bixi.api.ServerConfig;
 import com.beeico.bixi.api.ResponseBody;
 import com.beeico.bixi.internal.ExchangeState;
 
@@ -492,6 +493,11 @@ public class ApiSecondBatchTest {
     private final ByteArrayOutputStream body = new ByteArrayOutputStream();
 
     private final AttributeStore typedAttributes = AttributeStore.create();
+
+    @Override
+    public ServerConfig config() {
+      return ServerConfig.defaults();
+    }
 
     @Override
     public AttributeStore attributes() {

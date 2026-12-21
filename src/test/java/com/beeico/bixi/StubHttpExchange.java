@@ -9,10 +9,16 @@ import com.beeico.bixi.api.HttpContext;
 import com.beeico.bixi.api.HttpExchange;
 import com.beeico.bixi.api.HttpPrincipal;
 import com.beeico.bixi.api.RequestTarget;
+import com.beeico.bixi.api.ServerConfig;
 
 public class StubHttpExchange implements HttpExchange {
 
   private final AttributeStore typedAttributes = AttributeStore.create();
+
+  @Override
+  public ServerConfig config() {
+    return ServerConfig.defaults();
+  }
 
   @Override
   public AttributeStore attributes() {

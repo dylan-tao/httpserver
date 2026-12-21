@@ -12,39 +12,71 @@ import org.testng.annotations.Test;
 import com.beeico.bixi.api.HttpServer;
 
 /**
- * The Keep-Alive header is the one place where a duration leaves the server as seconds: the window
- * is milliseconds, the advertisement is whole seconds, and the client acts on what it reads. A
- * bare int cast of the division makes a sub-second window - an aggressive
- * sweeper, which the key permits down to 1ms - advertise "timeout=0": hang up now, on a connection
- * the server intends to keep. The same cast wraps past roughly 68 years, which is what an
- * unbounded duration key allows a typo to reach.
+ * The Keep-Alive header is the one place where a duration leaves the server as seconds: the window is
+ * milliseconds, the advertisement is whole seconds, and the client acts on what it reads. So the
+ * conversion is rounded up and, below a second, not made at all. A window of 1500ms advertised as
+ * {@code timeout=1} invites the client to reuse a socket this side has dropped; {@code timeout=2}
+ * only ever means the client hangs up a moment early. And a sub-second window has no honest seconds
+ * in it - {@code timeout=1} would describe a connection that dies in 400ms, and the floor-clamped
+ * older spelling {@code timeout=0} told the client to hang up on a connection being kept.
  */
 public class KeepAliveTimeoutHeaderTest {
 
-  /** an HTTP/1.0 keep-alive request against a server whose idle window is under a second */
+  /** a window shorter than the unit the header speaks has nothing true left to say */
   @Test
-  public void subSecondWindowStillAdvisesAWait() throws Exception {
-    Assert.assertTrue(advertised("500ms") >= 1,
-        "a sub-second idle window must not advertise timeout=0, which tells the client to close a connection the server keeps");
+  public void subSecondWindowAdvertisesNoTimeout() throws Exception {
+    Assert.assertNull(keepAliveValue("500ms"),
+        "a sub-second idle window must omit Keep-Alive rather than advertise a timeout it cannot honor");
   }
 
-  /** the ordinary window is advertised as itself, so the clamp is not silently rewriting real values */
+  /** omitting the advisory does not drop persistence itself */
+  @Test
+  public void subSecondWindowStillPersistsTheConnection() throws Exception {
+    Assert.assertTrue(rawHead("500ms").contains("Connection: keep-alive"),
+        "an HTTP/1.0 keep-alive response stays persistent with no timeout to advertise");
+  }
+
+  /** the ordinary window is advertised as itself, so the rounding is not silently rewriting real values */
   @Test
   public void ordinaryWindowAdvertisesItsOwnSeconds() throws Exception {
-    Assert.assertEquals(advertised("30s"), 30, "connection.idleDuration=30s must read back as timeout=30");
+    Assert.assertEquals(seconds("30s"), 30, "connection.idleDuration=30s must read back as timeout=30");
+  }
+
+  /** the rounding direction: a partial second is rounded up, never down onto a socket already closed */
+  @Test
+  public void partialSecondIsRoundedUp() throws Exception {
+    Assert.assertEquals(seconds("1500ms"), 2, "a window of 1.5s may not advertise 1s");
+    Assert.assertEquals(seconds("60s"), 60, "an exact window is advertised exactly");
   }
 
   /** a duration no connection will ever live through is still a number a client can use */
   @Test
   public void oversizedWindowDoesNotWrapIntoANegativeTimeout() throws Exception {
-    Assert.assertTrue(advertised("25000d") > 0, "the seconds cast must saturate instead of wrapping negative");
+    Assert.assertTrue(seconds("25000d") > 0, "the seconds conversion must saturate instead of wrapping negative");
+  }
+
+  private static int seconds(String idleDuration) throws IOException {
+    String value = keepAliveValue(idleDuration);
+    Assert.assertNotNull(value, "an idle window of a second or more must advertise its own seconds");
+    Assert.assertTrue(value.startsWith("timeout="), "the Keep-Alive parameter is timeout: " + value);
+    return Integer.parseInt(value.substring("timeout=".length()));
+  }
+
+  /** the Keep-Alive header value the server sent, or null when it sent no such header */
+  private static String keepAliveValue(String idleDuration) throws IOException {
+    for (String line : rawHead(idleDuration).split("\r\n")) {
+      if (line.toLowerCase().startsWith("keep-alive:")) {
+        return line.substring(line.indexOf(':') + 1).trim();
+      }
+    }
+    return null;
   }
 
   /**
    * start a server with the given idle window, send one HTTP/1.0 keep-alive request and return the
-   * advertised timeout seconds
+   * response head
    */
-  private static int advertised(String idleDuration) throws IOException {
+  private static String rawHead(String idleDuration) throws IOException {
     java.util.Properties props = new java.util.Properties();
     props.setProperty("connection.idleDuration", idleDuration);
     HttpServer server = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0, props);
@@ -60,15 +92,7 @@ public class KeepAliveTimeoutHeaderTest {
       socket.getOutputStream()
           .write("GET / HTTP/1.0\r\nHost: x\r\nConnection: keep-alive\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
       socket.getOutputStream().flush();
-      String head = readHead(socket.getInputStream());
-      for (String line : head.split("\r\n")) {
-        if (line.toLowerCase().startsWith("keep-alive:")) {
-          String value = line.substring(line.indexOf(':') + 1).trim();
-          Assert.assertTrue(value.startsWith("timeout="), "the Keep-Alive parameter is timeout: " + value);
-          return Integer.parseInt(value.substring("timeout=".length()));
-        }
-      }
-      throw new AssertionError("an HTTP/1.0 keep-alive response must advertise its own idle window: " + head);
+      return readHead(socket.getInputStream());
     } finally {
       server.stop(0);
     }

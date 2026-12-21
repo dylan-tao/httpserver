@@ -8,6 +8,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * The whole description of every {@code com.beeico.bixi.*} setting: its path, what kind of
@@ -15,10 +16,12 @@ import java.util.Set;
  * setting is answered with.
  * <p>A key is {@code <domain>.<leaf>} and the leaf ends in the suffix its {@link Kind} requires.
  * The suffix is not decoration - it <em>is</em> the validator: a {@link Kind#SIZE} key cannot be
- * handed a bare number, a {@link Kind#COUNT} key cannot be handed a unit, and a
- * {@link Kind#INTERVAL} key cannot be handed {@code -1} because "never sweep again" is a switch,
- * not a duration. The grammar, the sentinel policy and the range all follow from the declared kind,
- * so {@link ServerConfig#validate()}, {@link ServerConfig#describe()}, the generated editor
+ * handed a bare number, a {@link Kind#COUNT} key cannot be handed a unit, and no kind accepts a value
+ * outside its declared range. What a number may <em>mean</em> at its boundaries is a second, separate
+ * promise carried by the key's {@link Role}: {@code -1} is a ceiling only where that role is
+ * {@link Role#LIMIT}, so an {@link Kind#INTERVAL} key reads as "never repeat" only there. The grammar,
+ * the sentinel policy and the range together follow from the declared kind and role, so
+ * {@link ServerConfig#validate()}, {@link ServerConfig#describe()}, the generated editor
  * metadata and the README table are four renderings of one table rather than four copies of one
  * decision.
  */
@@ -36,6 +39,12 @@ public final class ConfigKey {
 
   /** the only spelling of "no ceiling", legal only where the role says so */
   static final long UNLIMITED = -1;
+
+  /**
+   * a unit is something a value says about itself; a key that repeats it can disagree with the value
+   * it never reads, so a name carrying one is refused at declaration
+   */
+  private static final Pattern UNIT_IN_A_NAME = Pattern.compile("(?i).*(millis|second|minute|hour|day|byte|kb|mb|gb).*");
 
   /**
    * what a key measures. {@link #suffix()} is the leaf spelling that promises it, {@link #units()}
@@ -332,8 +341,11 @@ public final class ConfigKey {
           .doc("SETTINGS_MAX_CONCURRENT_STREAMS advertised to peers").build();
 
   /** decoded h2 header block */
-  public static final ConfigKey HTTP2_MAX_HEADER_BLOCK_SIZE = entry("http2.maxHeaderBlockSize", Role.LIMIT, Kind.SIZE)
-      .range("1b", MAX_INT + "b").value("128kb").doc("largest HPACK header block accepted on one stream").build();
+  public static final ConfigKey HTTP2_MAX_HEADER_BLOCK_SIZE =
+      entry("http2.maxHeaderBlockSize", Role.AMOUNT, Kind.SIZE).range("1b", MAX_INT + "b").value("128kb")
+          .note("a budget, not a ceiling: the accumulated block is compared against this directly, so 0 or "
+              + "-1 would reject every HEADERS frame rather than lift the limit")
+          .doc("largest HPACK header block accepted on one stream").build();
 
   /** SETTINGS_MAX_HEADER_LIST_SIZE */
   public static final ConfigKey HTTP2_MAX_HEADER_LIST_SIZE =
@@ -543,6 +555,19 @@ public final class ConfigKey {
    * value, which {@link #read} records and moves on from - it fails here
    */
   private void checkRow() {
+    String leaf = path.substring(path.lastIndexOf('.') + 1);
+    if (kind == Kind.LIST) {
+      if (!leaf.equals("allowedOrigins")) {
+        throw new IllegalStateException(
+            path + " is a list, and a list is the one kind whose leaf is fixed: " + "allowedOrigins");
+      }
+    } else if (!leaf.toLowerCase(Locale.ROOT).endsWith(kind.suffix().toLowerCase(Locale.ROOT))) {
+      throw new IllegalStateException(path + " is declared " + kind + " and must end in " + kind.suffix()
+          + ", because that suffix is the grammar its value is read with");
+    }
+    if (UNIT_IN_A_NAME.matcher(path).matches()) {
+      throw new IllegalStateException(path + " spells a unit in its name; the unit lives in the value");
+    }
     if (kind == Kind.POLICY && allowed.isEmpty()) {
       throw new IllegalStateException(path + " is a policy with no choices");
     }
@@ -1013,6 +1038,10 @@ public final class ConfigKey {
       number = Long.parseLong(digits);
     } catch (NumberFormatException e) {
       throw new IllegalArgumentException("\"" + digits + "\" before the unit is not an integer", e);
+    }
+    if (number < 0) {
+      throw new IllegalArgumentException(
+          "\"" + raw + "\" puts a unit on the sentinel: -1 is written bare, " + "and only where this key is a ceiling");
     }
     try {
       return Math.multiplyExact(number, scale);

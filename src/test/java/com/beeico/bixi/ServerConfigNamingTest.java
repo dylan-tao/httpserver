@@ -26,14 +26,13 @@ import com.beeico.bixi.api.ServerConfig;
  * bytes, {@code Count} promises it carries nothing, {@code Enabled} promises a boolean. The unit
  * moved out of the name and into the value, so a name that still spells one - {@code ...Millis},
  * {@code ...Mb} - is a key that claims a rule it does not enforce.
- * <p>Every assertion here walks {@link ConfigKey#values()} rather than a list copied into this
- * file, so a setting is guarded the moment it is declared, and one that does not fit the grammar
- * fails rather than widening the exception.
+ * <p>A leaf suffix that disagreed with its declared kind, or a name that still spelled its unit, could
+ * not survive to be asserted on: {@code ConfigKey.checkRow()} rejects such a row while the registry is
+ * being built, so the grammar is one decision made where the key is written. What remains here is what
+ * only the whole table can show - that every key has a getter of exactly one shape, that the docs and
+ * the generated metadata are renderings of the registry, and that config is read from a server.
  */
 public class ServerConfigNamingTest {
-
-  /** the unit belongs in the value; a name that repeats it is a name that can disagree with it */
-  private static final Pattern UNIT_IN_A_NAME = Pattern.compile("(?i).*(millis|second|minute|hour|day|byte|kb|mb|gb).*");
 
   /**
    * a domain then one leaf, always both: a bare leaf is a setting nobody can group, and the layering
@@ -72,29 +71,6 @@ public class ServerConfigNamingTest {
       Assert.assertFalse(key.description.isBlank(), key.fullName() + " has no meaning line");
       Assert.assertTrue(key.description.contains(" "), key.fullName() + " is described by a word, not a sentence");
       Assert.assertFalse(key.defaultValue.isBlank(), key.fullName() + " has no default");
-    }
-  }
-
-  /** the leaf suffix and the declared kind are one decision written twice, so they cannot drift */
-  @Test
-  public void aLeafEndsWithTheSuffixItsKindPromises() {
-    for (ConfigKey key : table()) {
-      String leaf = key.path.substring(key.path.lastIndexOf('.') + 1);
-      if (key.kind == ConfigKey.Kind.LIST) {
-        Assert.assertEquals(leaf, "allowedOrigins", "a list is the one kind a fixed suffix cannot describe");
-        continue;
-      }
-      Assert.assertTrue(leaf.toLowerCase(Locale.ROOT).endsWith(key.kind.suffix().toLowerCase(Locale.ROOT)),
-          key.fullName() + " must end in " + key.kind.suffix());
-    }
-  }
-
-  /** the counter-rule: a name that still carries a unit is a name that promises a unit the value lacks */
-  @Test
-  public void noKeyNameSpellsItsUnit() {
-    for (ConfigKey key : table()) {
-      Assert.assertFalse(UNIT_IN_A_NAME.matcher(key.path).matches(),
-          key.fullName() + " carries a unit in its name; the value carries the unit");
     }
   }
 
@@ -224,15 +200,16 @@ public class ServerConfigNamingTest {
    * the process-wide view is gone, and this is the assertion that keeps it gone. a static per-key
    * accessor reads whichever server started first, so a per-server setting silently stops being
    * per-server; three shipped defects had a handler ask the JVM for a value its exchange already
-   * carried. the only statics left are the ones that hand over a ServerConfig or render the table
+   * carried. the only statics left are the four the migration document names, which is exactly the set
+   * a caller can reach without holding a server
    */
   @Test
   public void theConfigIsOnlyEverReadFromAServer() {
-    Set<String> allowed = Set.of("defaults", "from", "describe", "schema", "main");
+    Set<String> allowed = Set.of("defaults", "from", "describe", "schema");
     List<String> hits = new ArrayList<>();
     for (Method method : ServerConfig.class.getDeclaredMethods()) {
       if (Modifier.isPublic(method.getModifiers()) && Modifier.isStatic(method.getModifiers())
-          && !allowed.contains(method.getName()) && !method.getName().equals("<clinit>")) {
+          && !allowed.contains(method.getName())) {
         hits.add(method.getName());
       }
     }
