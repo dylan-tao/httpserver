@@ -383,7 +383,7 @@ class ServerImpl {
     }
     if (config.getHttp2PlatformReaderEnabled()) {
       h2ReaderExecutor = java.util.concurrent.Executors
-          .newThreadPerTaskExecutor(Thread.ofPlatform().daemon(true).name("httpserver-h2-reader-", 0).factory());
+          .newThreadPerTaskExecutor(Thread.ofPlatform().daemon(true).name("beeico-bixi-h2-reader-", 0).factory());
       logger.log(Level.INFO, "h2 readers use dedicated platform threads");
     }
     logger.log(Level.INFO, "using " + executor + " as executor");

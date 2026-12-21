@@ -372,12 +372,13 @@ public class ServerConfigHardeningTest {
     props.setProperty(PREFIX + "request.maxBodySize", "0");
     props.setProperty(PREFIX + "http2.maxFrameSize", "1");
     props.setProperty(PREFIX + "idleReclaim.enabled", "maybe");
-    props.setProperty(PREFIX + "maxReqTimeSeconds", "30");
+    // unregistered name: the unit belongs in the value, never in the leaf
+    props.setProperty(PREFIX + "request.maxBodyBytes", "30");
     String message = Assert.expectThrows(IllegalStateException.class, () -> ServerConfig.from(props).validate()).getMessage();
     Assert.assertTrue(message.contains("request.maxBodySize"), message);
     Assert.assertTrue(message.contains("http2.maxFrameSize"), message);
     Assert.assertTrue(message.contains("idleReclaim.enabled"), message);
-    Assert.assertTrue(message.contains("maxReqTimeSeconds"), message);
+    Assert.assertTrue(message.contains("request.maxBodyBytes"), message);
     Assert.assertTrue(message.contains("4 problems"), message);
   }
 

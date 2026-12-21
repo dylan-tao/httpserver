@@ -44,7 +44,7 @@ public class DefaultExecutorTest {
     Assert.assertTrue(done.await(5, TimeUnit.SECONDS), "task never ran");
     Thread t = seen.get();
     Assert.assertTrue(t.isVirtual(), "default config must dispatch on virtual threads");
-    Assert.assertTrue(t.getName().startsWith("httpserver-vt-"), "unexpected thread name " + t.getName());
+    Assert.assertTrue(t.getName().startsWith("beeico-bixi-vt-"), "unexpected thread name " + t.getName());
     executor.shutdown();
   }
 

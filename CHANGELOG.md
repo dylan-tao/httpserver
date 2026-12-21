@@ -151,9 +151,8 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
 - `HeaderMap` is no longer a `Map`: hot paths use normalized direct accessors
   (`getFirstNormalized`, `setNormalized`, `countNormalized`, `forEachRaw`);
   `AbstractMap` views, `compute/merge/replace` and `Map.Entry` allocation are gone.
-- Package root and JPMS module renamed from `robaho.net.httpserver` to `com.beeico.bixi`, and the
-  Maven coordinates from `io.github.robaho:httpserver` to `com.beeico:beeico-bixi-server` (which is
-  also what the jar is called now). The system property prefix is the package without its
+- Package root and JPMS module are `com.beeico.bixi`; the Maven coordinates, and therefore the jar
+  name, are `com.beeico:beeico-bixi-server`. The system property prefix is the package without its
   reverse-DNS head, `beeico.bixi.`: the key an operator types and the package a developer imports
   are one name read from two sides, and the product word lives in the artifact name instead of in
   all 53 keys. `ConfigKey.PREFIX` is the single place the prefix is spelled.

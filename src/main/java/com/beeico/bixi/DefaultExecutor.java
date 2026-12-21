@@ -46,7 +46,7 @@ final class DefaultExecutor implements Executor {
 
   DefaultExecutor(ServerConfig config) {
     if (config.getDispatchVirtualThreadEnabled()) {
-      virtualFactory = Thread.ofVirtual().name("httpserver-vt-", 0).factory();
+      virtualFactory = Thread.ofVirtual().name("beeico-bixi-vt-", 0).factory();
       executor = null;
     } else {
       virtualFactory = null;
