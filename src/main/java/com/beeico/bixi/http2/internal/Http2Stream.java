@@ -275,16 +275,17 @@ public class Http2Stream {
     onUnregister();
 
     if (rstReceived) {
-      // the peer reset the stream: do NOT flush the stream buffer.
+      // the stream was reset - by the peer or by a server failure path,
+      // both set this flag: do NOT flush the stream buffer.
       // flushing would route the buffered bytes through write(), whose
       // rstReceived guard throws - and the catch below escalated that
-      // into a whole-connection close. the peer cancelled: the bytes
-      // are unwanted (RFC 7540 5.1). also do NOT detach/return the
-      // buffer: this runs on the reader thread and a handler thread
-      // may be mid-write into it (the arraycopy would hit the swapped
-      // EMPTY buffer or a pooled buffer now owned by another stream).
-      // the stream object - buffer included - becomes garbage when
-      // the handler exits.
+      // into a whole-connection close. the reset cancelled the exchange:
+      // the bytes are unwanted (RFC 7540 5.1). also do NOT detach/return
+      // the buffer: this branch can run on the reader thread while a
+      // handler thread is mid-write into it (the arraycopy would hit the
+      // swapped EMPTY buffer or a pooled buffer now owned by another
+      // stream). the stream object - buffer included - becomes garbage
+      // when the handler exits.
       try {
         dataIn.close();
       } catch (IOException e) {
@@ -382,8 +383,15 @@ public class Http2Stream {
    * not block waiting for more data on a reset stream
    */
   void resetAndClose(Http2ErrorCode code) throws IOException {
-    sendResetOnce(code);
-    closedAfterReset();
+    try {
+      sendResetOnce(code);
+    } finally {
+      // a failed RST socket write must not skip the local teardown: that
+      // is the same leak this path exists to plug (registered stream and
+      // its in-progress slot), and the write failing means the connection
+      // is going down with or without it
+      closedAfterReset();
+    }
   }
 
   /**
@@ -395,7 +403,7 @@ public class Http2Stream {
    * the whole connection into a cleaner teardown
    */
   void closedAfterReset() {
-    serverRstSent = true;
+    serverRstSent.set(true);
     rstReceived = true;
     halfClosed = true;
     close();
@@ -406,9 +414,12 @@ public class Http2Stream {
    * at most one RST_STREAM may ever go out per stream. reset paths nest
    * (a trailer content-length mismatch resets inside completeTrailer, and the
    * stale-HEADERS handling around it resets again), and a second RST on a
-   * stream the peer already forgets is itself a protocol violation
+   * stream the peer already forgets is itself a protocol violation. the flag
+   * is atomic because the two senders are the reader thread (stale frames)
+   * and the handler thread (a failed header write), and a check-then-set
+   * between them could still put two frames on the wire
    */
-  private volatile boolean serverRstSent = false;
+  private final java.util.concurrent.atomic.AtomicBoolean serverRstSent = new java.util.concurrent.atomic.AtomicBoolean();
 
   /**
    * send the stream's one allowed RST_STREAM; false when one already went out.
@@ -416,10 +427,9 @@ public class Http2Stream {
    * runs (the stale-HEADERS path must decode the pending HPACK block first)
    */
   boolean sendResetOnce(Http2ErrorCode code) throws IOException {
-    if (serverRstSent) {
+    if (!serverRstSent.compareAndSet(false, true)) {
       return false;
     }
-    serverRstSent = true;
     connection.sendResetStream(code, streamId);
     return true;
   }
@@ -948,9 +958,16 @@ public class Http2Stream {
         // attempt a second header block. the teardown itself runs when
         // the caller chains into close(), which sees rstReceived and
         // releases the in-progress count
-        sendResetOnce(Http2ErrorCode.INTERNAL_ERROR);
         rstReceived = true;
         streamOutputClosed = true;
+        try {
+          sendResetOnce(Http2ErrorCode.INTERNAL_ERROR);
+        } catch (IOException reset) {
+          // the reset write failing on the same broken socket must not
+          // displace the primary cause; the flags above already hold the
+          // stream closed locally and the caller's close path releases it
+          e.addSuppressed(reset);
+        }
         throw e;
       }
     }
@@ -1032,7 +1049,7 @@ public class Http2Stream {
         }
       }
       if (rstReceived) {
-        throw new IOException("stream " + streamId + " was reset by the peer");
+        throw new IOException("stream " + streamId + " was reset (no further frames allowed, RFC 7540 5.1)");
       }
       // volatile-read fast path: after the headers are long sent, the
       // CAS in writeResponseHeaders ran per DATA frame for nothing
@@ -1068,7 +1085,7 @@ public class Http2Stream {
             // close() makes the 50ms park return immediately
             // (sticky interrupt) and the writer spins hot, then
             // writes DATA to a reset stream once credit arrives
-            throw new IOException("stream " + streamId + " was reset by the peer");
+            throw new IOException("stream " + streamId + " was reset (no further frames allowed, RFC 7540 5.1)");
           }
           // record before parking: the pre-loop record only runs
           // when the STREAM window is exhausted, but a writer can
@@ -1090,7 +1107,7 @@ public class Http2Stream {
             // spin hot - continue recomputes _len to 0 and re-enters
             // this branch without ever parking
             if (rstReceived) {
-              throw new IOException("stream " + streamId + " was reset by the peer");
+              throw new IOException("stream " + streamId + " was reset (no further frames allowed, RFC 7540 5.1)");
             }
             if (connection.sendWindow.get() > 0 && sendWindow.get() > 0) {
               // credit landed between the _len computation and the
@@ -1124,7 +1141,7 @@ public class Http2Stream {
           } else {
             connection.sendWindow.addAndGet(_len);
           }
-          throw new IOException("stream " + streamId + " was reset by the peer");
+          throw new IOException("stream " + streamId + " was reset (no further frames allowed, RFC 7540 5.1)");
         }
         connection.lock();
         try {
@@ -1194,8 +1211,9 @@ public class Http2Stream {
           return;
         }
         if (rstReceived) {
-          // the peer reset this stream: no further frames may be
-          // sent for it (RFC 7540 5.1, closed state)
+          // the stream was reset - by the peer or by a server-side failure
+          // path (both land on this flag): no further frames may be sent
+          // for it (RFC 7540 5.1, closed state)
           releaseCounters();
           return;
         }
@@ -1209,9 +1227,10 @@ public class Http2Stream {
           // stream for one broken handler
           // release BEFORE the send: a failed RST socket write
           // (peer already gone) would otherwise skip the release, leaking
-          // the count
+          // the count. the one-shot gate keeps this send from joining an
+          // earlier reset the reader already put on the wire
           releaseCounters();
-          connection.sendResetStream(Http2ErrorCode.INTERNAL_ERROR, streamId);
+          sendResetOnce(Http2ErrorCode.INTERNAL_ERROR);
           return;
         }
         writeResponseHeaders(false);
