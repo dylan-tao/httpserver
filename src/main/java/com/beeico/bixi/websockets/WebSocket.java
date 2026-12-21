@@ -562,7 +562,12 @@ public abstract class WebSocket {
       doClose(CloseCode.InvalidFramePayloadData, e.toString(), false);
     } catch (IOException e) {
       onException(e);
-      if (e instanceof WebSocketException wse) {
+      if (this.state == WebSocketLifecycle.CLOSING) {
+        // an refused send against the closing handshake (or a read error
+        // after close() began) must NOT force doClose here: that would
+        // overwrite the recorded close code with AbnormalClosure. exiting
+        // the loop lets the finally complete the handshake's own close info
+      } else if (e instanceof WebSocketException wse) {
         doClose(wse.getCode(), wse.getReason(), false);
       } else {
         doClose(CloseCode.AbnormalClosure, e.toString(), false);

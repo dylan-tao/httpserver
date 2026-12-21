@@ -171,4 +171,46 @@ public class H2StreamErrorScopingTest {
     }
   }
 
+  /**
+   * RFC 7540 6.4: at most ONE RST_STREAM may go out per stream. The stale
+   * trailing-HEADERS path nests two resets - detection resets immediately, and
+   * the block completion closes the stream again (which would reset a second
+   * time on a content-length mismatch). Both must collapse to a single frame:
+   * a second RST on a stream the peer has already forgotten is itself a
+   * protocol violation. The block still has to be decoded before the stream
+   * closes, or the connection-level HPACK table desyncs and the next request
+   * dies - so the test also drives a fresh stream afterwards.
+   */
+  @Test
+  public void staleTrailingHeadersSendOnlyOneReset() throws Exception {
+    start(-1);
+    try (H2Client client = new H2Client(server.address().getPort())) {
+      // complete a request normally so the stream is half-closed: END_STREAM
+      // with an empty body satisfies content-length 0 and keeps the stream
+      // registered. use /hold so no handler response races the RST below
+      int stream = client.sendRequest("POST", "/hold", false, "content-length", "0");
+      client.sendData(stream, new byte[0], true);
+
+      // a trailing HEADERS block on that half-closed stream, complete in one
+      // frame. this drives the nested reset path: completeTrailer runs first
+      // (and would reset on a length mismatch), then resetAndClose(STREAM_CLOSED)
+      // resets again - both must collapse to a single frame on the wire
+      byte[] block = H2Client.encodeHeaders("x-trailer", "v");
+      client.writeRawFrame(H2Client.TYPE_HEADERS, H2Client.FLAG_END_STREAM | H2Client.FLAG_END_HEADERS, stream, block);
+
+      var response = client.awaitResponse(stream);
+      Assert.assertFalse(response.goaway(), "a stale trailer must stay stream-scoped, not GOAWAY the connection");
+      Assert.assertEquals(response.rstErrorCode(), Integer.valueOf(H2Client.STREAM_CLOSED),
+          "the detection reset must carry STREAM_CLOSED");
+      Assert.assertEquals(client.rstCount(stream), 1, "exactly one RST_STREAM must go out per stream");
+
+      // the HPACK block was decoded and the stream state cleared: a new stream
+      // must still be serviced on this connection
+      int next = client.sendRequest("GET", "/echo", true);
+      var nextResponse = client.awaitResponse(next);
+      Assert.assertEquals(nextResponse.status(), 200, "the connection must stay usable after the stale trailer (goaway="
+          + client.goawayReceived + " code=" + client.goawayErrorCode + " rst=" + client.rstCount(next) + ")");
+    }
+  }
+
 }

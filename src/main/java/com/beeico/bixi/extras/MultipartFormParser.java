@@ -213,7 +213,10 @@ public class MultipartFormParser {
           if (tail.isBlank()) {
             break;
           }
-          matchCount = 0;
+          // the forged line's CRLF was consumed by readLine, so the NEXT
+          // line can only start a boundary at its "--": restart from the
+          // same offset the initial scan uses for a body-opening delimiter
+          matchCount = 2;
           continue;
         }
       } else {
@@ -297,7 +300,9 @@ public class MultipartFormParser {
 
       // read to end of line
       s = readLine(charset, is, config.getFormMaxPartHeaderLineSize());
-      if ("--".equals(s)) {
+      // RFC 2046 transport padding is allowed before the CRLF of the closing
+      // delimiter line, so the same trim-comparison the first boundary uses
+      if ("--".equals(s.trim())) {
         return results;
       }
     }

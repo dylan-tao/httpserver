@@ -157,15 +157,19 @@ public class MultipartHardeningTest {
   /**
    * same rule on the FIRST boundary: a preamble line starting with the
    * boundary used to be accepted, so everything up to the real boundary was
-   * re-parsed as headers and a phantom part appeared that no sender put there
+   * re-parsed as headers and a phantom part appeared that no sender put there.
+   * the REAL boundary sits on the very next line: rejecting the forged line
+   * must restart the matcher at line-start, since its CRLF was consumed with
+   * the forged line
    */
   @Test
   public void testForgedFirstBoundaryInPreambleIsIgnored() throws IOException {
-    byte[] body = ("x\r\n--bQ\r\nContent-Disposition: form-data; name=\"phantom\"\r\n\r\np\r\n--b\r\n"
-        + "Content-Disposition: form-data; name=\"real\"\r\n\r\nv\r\n--b--\r\n").getBytes(StandardCharsets.UTF_8);
+    byte[] body = ("x\r\n--bQ\r\n--b\r\n" + "Content-Disposition: form-data; name=\"real\"\r\n\r\nv\r\n--b--\r\n")
+        .getBytes(StandardCharsets.UTF_8);
     var result = MultipartFormParser.parse("UTF-8", "multipart/form-data; boundary=b", new ByteArrayInputStream(body), storage);
     Assert.assertFalse(result.containsKey("phantom"),
         "the preamble forged boundary must not create a part: " + result.keySet());
+    Assert.assertEquals(result.size(), 1, String.valueOf(result.keySet()));
     Assert.assertEquals(result.get("real").get(0).data(), "v");
   }
 

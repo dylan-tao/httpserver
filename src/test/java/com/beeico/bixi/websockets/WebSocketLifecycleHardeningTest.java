@@ -95,6 +95,62 @@ public class WebSocketLifecycleHardeningTest {
     Assert.assertTrue(closeLatch.await(5, TimeUnit.SECONDS), "the close handshake must still complete");
   }
 
+  /**
+   * a send refused against the closing handshake (the RFC 6455 5.5.1 guard
+   * firing in an echoing onMessage that races a user-thread close()) must
+   * not overwrite the recorded close code: the session closed NormalClosure,
+   * and the rejected echo is the guard working, not an abnormal end
+   */
+  @Test
+  public void testFailedEchoDuringCloseKeepsRecordedCode() throws Exception {
+    java.util.concurrent.CountDownLatch inMessage = new java.util.concurrent.CountDownLatch(1);
+    java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+    java.util.concurrent.CountDownLatch closed = new java.util.concurrent.CountDownLatch(1);
+    AtomicReference<CloseCode> observed = new AtomicReference<>();
+    AtomicReference<WebSocket> holder = new AtomicReference<>();
+    server.createContext("/echo-ws", new WebSocketHandler() {
+
+      @Override
+      protected WebSocket openWebSocket(com.beeico.bixi.api.HttpExchange exchange) {
+        WebSocket ws = new WebSocket(exchange) {
+
+          @Override
+          protected void onMessage(WebSocketFrame message) throws WebSocketException {
+            inMessage.countDown();
+            try {
+              release.await(5, TimeUnit.SECONDS);
+              send("echo");
+            } catch (InterruptedException e) {
+              Thread.currentThread().interrupt();
+            } catch (IOException sendFailure) {
+              throw new WebSocketException(CloseCode.AbnormalClosure, sendFailure.getMessage());
+            }
+          }
+
+          @Override
+          protected void onClose(CloseCode code, String reason, boolean initiatedByRemote) {
+            observed.set(code);
+            closed.countDown();
+          }
+
+        };
+        holder.set(ws);
+        return ws;
+      }
+
+    });
+    var client = WebSocketClientUtil.createWSC(server.getAddress().getPort(), "/echo-ws", s -> {}, null);
+    client.sendText("hi", true).join();
+    Assert.assertTrue(inMessage.await(5, TimeUnit.SECONDS), "the handler must be inside onMessage");
+    WebSocket ws = holder.get();
+    Assert.assertNotNull(ws);
+    ws.close(CloseCode.NormalClosure, "bye");
+    release.countDown();
+    client.sendClose(1000, "done").join();
+    Assert.assertTrue(closed.await(5, TimeUnit.SECONDS), "the close must complete");
+    Assert.assertEquals(observed.get(), CloseCode.NormalClosure, "the refused echo must not replace the recorded close code");
+  }
+
   /** close(code, null) is a legal call and must not NPE */
   @Test
   public void testCloseWithNullReason() throws Exception {

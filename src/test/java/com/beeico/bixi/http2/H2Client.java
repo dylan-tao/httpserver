@@ -57,6 +57,9 @@ class H2Client implements AutoCloseable {
   /** error codes used by the tests (RFC 7540 7) */
   static final int PROTOCOL_ERROR = 1;
 
+  /** a frame arrived on a stream that is already closed or half-closed */
+  static final int STREAM_CLOSED = 5;
+
   /** a stream or connection went past the window it was granted */
   static final int FLOW_CONTROL_ERROR = 3;
 
@@ -80,6 +83,18 @@ class H2Client implements AutoCloseable {
   private final DataInputStream in;
 
   private final Deque<Frame> pending = new ArrayDeque<>();
+
+  /**
+   * every RST_STREAM seen on the wire, per stream. a response's rstErrorCode
+   * only exposes the frame that ended one await; the one-RST-per-stream guards
+   * need the total so a second frame sent by a nested reset path is visible.
+   */
+  private final java.util.Map<Integer, Integer> rstFrames = new java.util.HashMap<>();
+
+  /** how many RST_STREAM frames the server sent for this stream */
+  int rstCount(int streamId) {
+    return rstFrames.getOrDefault(streamId, 0);
+  }
 
   /** set when a GOAWAY frame has been seen on this connection */
   boolean goawayReceived;
@@ -609,6 +624,9 @@ class H2Client implements AutoCloseable {
     int streamId = (readInt32(header, 5) & 0x7FFFFFFF);
     byte[] payload = new byte[length];
     readFully(payload);
+    if (type == TYPE_RST_STREAM) {
+      rstFrames.merge(streamId, 1, Integer::sum);
+    }
     if (type == TYPE_DATA && payload.length > 0) {
       // return BOTH windows' credit at wire receipt: the bytes are
       // consumed from the socket regardless of which stream's

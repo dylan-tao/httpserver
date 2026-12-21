@@ -381,6 +381,14 @@ strict proxy in front of it read the same bytes as two different messages:
   and cost a compliant peer a 1002 (RFC 6455 5.5.1). Frames queued before `close()` still flush, and
   control frames - the handshake itself - stay sendable (`BufferedWebSocketTest`,
   `WebSocketLifecycleHardeningTest`)
+- a send refused against that guard no longer derails the handshake: an echo racing `close()` failed
+  with the guard's IOException, which the read loop escalated to an AbnormalClosure doClose -
+  overwriting the user's recorded close code in `onClose`. While CLOSING the read loop now exits
+  quietly and the finally completes the close with the recorded code
+  (`WebSocketLifecycleHardeningTest`)
+- rejecting a forged first multipart boundary restarts the scan at the next LINE start: the forged
+  line's CRLF is consumed by the tail check, and the real delimiter sitting on the very next line
+  is legitimate (RFC 2046 puts the CRLF in the preceding line) (`MultipartHardeningTest`)
 - chained `HttpExchange.with(...)` overrides now stack through delegating views. `DelegatingExchange`
   forwarded `with()` to the wrapped exchange, so every new override attached to the innermost delegate
   and silently dropped the overrides the chain already added - two `Filter.adaptRequest` passes, or the
