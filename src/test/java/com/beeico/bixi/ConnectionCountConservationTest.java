@@ -101,6 +101,59 @@ public class ConnectionCountConservationTest {
     }
   }
 
+  /**
+   * a socket accepted while the server is going down must not be counted against a registry that has
+   * already swept and will never see it again. stop() used to zero the counter as part of that sweep,
+   * so the straggler's own close path decremented a count that no longer included its reservation and
+   * left the server one below its true occupancy for the rest of its life - and every later
+   * {@code connection.maxCount} check started from that hole.
+   */
+  @Test
+  public void testStopDuringAcceptsConervesEveryReservation() throws Exception {
+    var racing = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 16);
+    racing.createContext("/", exchange -> {
+      exchange.sendResponseHeaders(200, 2);
+      try (var os = exchange.getResponseBody()) {
+        os.write("ok".getBytes(StandardCharsets.UTF_8));
+      }
+    });
+    racing.start();
+    int port = racing.getAddress().getPort();
+    var impl = (HttpServerImpl) racing;
+    var quitting = new java.util.concurrent.atomic.AtomicBoolean();
+    Runnable churn = () -> {
+      while (!quitting.get()) {
+        try (var socket = new Socket("127.0.0.1", port)) {
+          socket.getOutputStream()
+              .write("GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
+          socket.getOutputStream().flush();
+          socket.getInputStream().readAllBytes();
+        } catch (IOException expected) {
+          // the server is going away mid-request, which is the point
+        }
+      }
+    };
+    Thread client = new Thread(churn, "count-race");
+    client.setDaemon(true);
+    client.start();
+    try {
+      Thread.sleep(200);
+      racing.stop(0);
+      int active = impl.server.connectionCount().get();
+      Assert.assertTrue(active >= 0, "stop() must not drive the connection count negative, got " + active);
+      long deadline = System.currentTimeMillis() + 5000;
+      while (active != 0 && System.currentTimeMillis() < deadline) {
+        Thread.sleep(50);
+        active = impl.server.connectionCount().get();
+      }
+      Assert.assertEquals(active, 0, "every reservation taken around a stop must be released by its owner");
+    } finally {
+      quitting.set(true);
+      client.join(3000);
+      racing.stop(0);
+    }
+  }
+
   private int activeConnections() {
     return ((HttpServerImpl) server).server.connectionCount().get();
   }

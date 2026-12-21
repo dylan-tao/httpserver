@@ -109,6 +109,14 @@ class ServerImpl {
    */
   private final java.util.concurrent.atomic.AtomicInteger connectionCount = new java.util.concurrent.atomic.AtomicInteger();
 
+  /**
+   * pairs a registration with stop()'s decision to stop accepting: a socket that
+   * was set up while the server was going down must be refused before it is counted,
+   * not added after the sweep passed and then decremented against a registry that
+   * no longer tracks it, which is how the count went negative
+   */
+  private final Object registrationLock = new Object();
+
   // in-flight exchanges (h1 + h2 doFilter sections): lets stop(delay) return
   // as soon as the server goes idle instead of sleeping the full delay
   private final java.util.concurrent.atomic.AtomicInteger activeExchanges = new java.util.concurrent.atomic.AtomicInteger();
@@ -560,11 +568,20 @@ class ServerImpl {
       } finally {
         goawayExecutor.shutdownNow();
       }
-      for (HttpConnection c : allConnections) {
-        c.close(false);
+      // the snapshot is taken under the lock registerConnection uses, so a
+      // registration that was allowed (it saw finished still false) is
+      // necessarily in this list; each close then releases its own slot
+      // through closeConnection. wiping the registry and the count here
+      // instead discarded reservations that were still outstanding, and the
+      // connection that finally closed one drove the count below zero for the
+      // life of the server
+      java.util.List<HttpConnection> sweep;
+      synchronized (registrationLock) {
+        sweep = new java.util.ArrayList<>(allConnections);
       }
-      allConnections.clear();
-      connectionCount.set(0);
+      for (HttpConnection c : sweep) {
+        closeConnection(c, false);
+      }
       if (executor instanceof DefaultExecutor de) {
         // shut down only after the drain window and the connection sweep: the
         // private executor must not outlive a stopped server, but stopping it
@@ -855,6 +872,21 @@ class ServerImpl {
   /** the accepting ServerSocket (the dispatcher owns its accept loop). */
   java.net.ServerSocket serverSocket() {
     return socket;
+  }
+
+  /**
+   * add a freshly accepted connection to the registry, unless the server is already stopping.
+   * The caller holds the slot reservation either way: a {@code false} answer means the registry
+   * never saw the connection, so the caller releases the reservation and closes the socket itself.
+   */
+  boolean registerConnection(HttpConnection conn) {
+    synchronized (registrationLock) {
+      if (finished) {
+        return false;
+      }
+      allConnections.add(conn);
+      return true;
+    }
   }
 
   /**

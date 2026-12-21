@@ -202,6 +202,11 @@ public class Http2Stream {
     return connection.config;
   }
 
+  /** whether a frame of this size still fits the stream window, read before the body is allocated */
+  boolean receiveWindowAllows(int length) {
+    return receiveWindow.get() >= length;
+  }
+
   public HeaderMap getRequestHeaders() { return requestHeaders; }
 
   public HeaderMap getResponseHeaders() { return responseHeaders; }

@@ -84,6 +84,20 @@ public class Http2Connection {
   }
 
   /**
+   * the credit probe the parser runs before it allocates a DATA body: the connection window always
+   * applies, the stream window only to a stream still registered here. A frame addressing a closed or
+   * never-opened stream is not refused at the header - that stream path resets or discards it while
+   * still debiting the connection window - so it only has to fit the connection.
+   */
+  public boolean dataFrameFitsWindow(int streamId, int length) {
+    if (receiveWindow.get() < length) {
+      return false;
+    }
+    Http2Stream stream = http2Streams.get(boxStreamIdForRegistry(streamId));
+    return stream == null || stream.receiveWindowAllows(length);
+  }
+
+  /**
    * header block assembly state - touched only by the reader thread. a
    * HEADERS block may span HEADERS + CONTINUATION frames; while it is
    * incomplete no other frame type is legal on the connection (RFC 7540 6.2)
@@ -555,7 +569,7 @@ public class Http2Connection {
       // the activity timestamp as of BEFORE this frame's bytes were
       // read: a PING ACK must not count as activity (see the PING case)
       long preFrameActivity = httpConnection.lastActivityTime();
-      BaseFrame frame = FrameParser.deserialize(inputStream, headerScratch, config);
+      BaseFrame frame = FrameParser.deserialize(inputStream, headerScratch, config, this);
 
       int streamId = frame.getHeader().streamIdentifier();
       // reuse a boxed id from the reader-owned ring: every registry

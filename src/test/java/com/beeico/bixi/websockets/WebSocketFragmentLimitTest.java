@@ -6,19 +6,23 @@ import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.Properties;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import org.testng.Assert;
 import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
 import com.beeico.bixi.api.HttpExchange;
 import com.beeico.bixi.api.HttpServer;
+import com.beeico.bixi.api.ServerConfig;
 
 /**
  * regression guard for the websocket fragment-count cap: the byte cap
  * alone bounds the aggregated payload but not the object count - a 1-byte
  * x 4M-fragment flood stays under the 4MB byte cap while retaining ~330MB
  * of frame objects on a single connection. the count cap is DERIVED from
- * the message cap (maxFragments(): messageSize /64B, floored 1024) - a
+ * the message cap (maxFragments(config): messageSize /64B, floored 1024) - a
  * flat count limit either misses object floods or rejects legitimate
  * fine-grained fragmenting (a 4MB message in 2KB fragments is 2048
  * frames). the client is a raw socket with hand-built masked frames (the
@@ -26,58 +30,63 @@ import com.beeico.bixi.api.HttpServer;
  * close code is asserted server-side via onClose, the same contract
  * WebSocketFrameValidationTest pins for the error-path close (which sends
  * no Close frame on the wire).
+ * <p>Every fixture carries the {@link ServerConfig} its server was built from and derives its cap
+ * from that same object, so the number the test floods past is the number the connection enforces -
+ * not whichever server happened to start first and populate a process-wide snapshot.
  */
 public class WebSocketFragmentLimitTest {
 
-  private HttpServer server;
+  /** one running server, the config it runs, and what its close path reported */
+  private static final class Fixture {
 
-  private final java.util.concurrent.atomic.AtomicReference<String> closeInfo =
-      new java.util.concurrent.atomic.AtomicReference<>();
+    private final HttpServer server;
 
-  private java.util.concurrent.CountDownLatch closeLatch;
+    private final ServerConfig config;
 
-  @BeforeMethod
-  void setUp() throws IOException {
-    closeInfo.set(null);
-    closeLatch = new java.util.concurrent.CountDownLatch(1);
-    server = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
-    server.createContext("/ws", new WebSocketHandler() {
+    private final AtomicReference<String> closeInfo = new AtomicReference<>();
 
-      @Override
-      protected com.beeico.bixi.websockets.WebSocket openWebSocket(HttpExchange exchange) {
-        // fully qualified only for symmetry with the (absent) client
-        // import; nothing shadows the same-package server class here
-        return new com.beeico.bixi.websockets.WebSocket(exchange) {
+    private final CountDownLatch closed = new CountDownLatch(1);
 
-          @Override
-          protected void onOpen() {}
+    private Fixture(String maxMessageSize) throws IOException {
+      Properties props = new Properties();
+      // the registry refuses a message cap below one frame, so the frame cap moves with it
+      props.setProperty("webSocket.maxFrameSize", "1kb");
+      props.setProperty("webSocket.maxMessageSize", maxMessageSize);
+      config = ServerConfig.from(props);
+      server = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0, props);
+      server.createContext("/ws", new WebSocketHandler() {
 
-          @Override
-          protected void onClose(CloseCode code, String reason, boolean initiatedByRemote) {
-            closeInfo.set("code=" + code + ", reason=" + reason + ", remote=" + initiatedByRemote);
-            closeLatch.countDown();
-          }
+        @Override
+        protected WebSocket openWebSocket(HttpExchange exchange) {
+          return new WebSocket(exchange) {
 
-          @Override
-          protected void onMessage(WebSocketFrame message) {}
+            @Override
+            protected void onOpen() {}
 
-        };
-      }
+            @Override
+            protected void onClose(CloseCode code, String reason, boolean initiatedByRemote) {
+              closeInfo.set("code=" + code + ", reason=" + reason + ", remote=" + initiatedByRemote);
+              closed.countDown();
+            }
 
-    });
-    server.start();
-  }
+            @Override
+            protected void onMessage(WebSocketFrame message) {}
 
-  @AfterMethod
-  void tearDown() {
-    if (server != null) {
-      server.stop(0);
+          };
+        }
+
+      });
+      server.start();
     }
-  }
 
-  @Test
-  public void testFragmentFloodClosesWith1009() throws Exception {
-    try (Socket socket = new Socket("127.0.0.1", server.getAddress().getPort())) {
+    /** the fragment cap this server enforces, read from its own config */
+    int cap() {
+      return WebSocket.maxFragments(config);
+    }
+
+    /** an upgraded, hand-framed client against this server */
+    Socket connect() throws IOException {
+      Socket socket = new Socket("127.0.0.1", server.getAddress().getPort());
       socket.setSoTimeout(5000);
       OutputStream out = socket.getOutputStream();
       out.write(("GET /ws HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
@@ -85,26 +94,57 @@ public class WebSocketFragmentLimitTest {
               .getBytes(StandardCharsets.ISO_8859_1));
       out.flush();
       Assert.assertTrue(readResponseHead(socket).startsWith("HTTP/1.1 101"), "the websocket handshake must succeed");
+      return socket;
+    }
 
-      // frame 1: Text, fin=false; then continuation fragments. EXACTLY
-      // cap+1 frames total: the last trips the cap (cap already held),
-      // and nothing may remain unread inbound when the server closes -
-      // extra fragments in the server's receive buffer would turn the
-      // close into an RST. the cap is DERIVED from the message size (a
-      // fixed small count would reject legitimate fine-grained
-      // fragmenting - a 4MB message in 2KB fragments is 2048 frames)
-      int cap = WebSocket.maxFragments();
+    /**
+     * send {@code frames} one-byte fragments: a Text opener plus continuations, none of them FIN, so
+     * every one counts against the cap. EXACTLY the number that trips it and nothing more - fragments
+     * still unread in the server's receive buffer when it closes turn the close into an RST, which the
+     * read below could not tell apart from the intended end of connection.
+     */
+    void flood(Socket socket, int frames) throws IOException {
       byte[] key = {1, 2, 3, 4};
       byte[] payload = {'x'};
+      OutputStream out = socket.getOutputStream();
       WebSocketFrame first = new WebSocketFrame(OpCode.Text, false, payload);
       first.setMaskingKey(key);
       first.write(out);
-      for (int i = 1; i <= cap; i++) {
+      for (int i = 1; i < frames; i++) {
         WebSocketFrame fragment = new WebSocketFrame(OpCode.Continuation, false, payload);
         fragment.setMaskingKey(key);
         fragment.write(out);
       }
       out.flush();
+    }
+
+    void stop() {
+      server.stop(0);
+    }
+
+  }
+
+  private Fixture tight;
+
+  private Fixture generous;
+
+  @AfterMethod
+  void tearDown() {
+    if (tight != null) {
+      tight.stop();
+    }
+    if (generous != null) {
+      generous.stop();
+    }
+    tight = null;
+    generous = null;
+  }
+
+  @Test
+  public void testFragmentFloodClosesWith1009() throws Exception {
+    tight = new Fixture("128kb");
+    try (Socket socket = tight.connect()) {
+      tight.flood(socket, tight.cap() + 1);
 
       // the connection must END: the error-path close tears the socket
       // down (clean EOF, or a reset on some platforms)
@@ -117,10 +157,44 @@ public class WebSocketFragmentLimitTest {
 
       // the code is asserted via onClose (the error-path doClose sends no
       // Close frame - the same contract WebSocketFrameValidationTest pins)
-      Assert.assertTrue(closeLatch.await(5, java.util.concurrent.TimeUnit.SECONDS),
+      Assert.assertTrue(tight.closed.await(5, TimeUnit.SECONDS),
           "the fragment flood must close the connection instead of accumulating frames");
-      Assert.assertTrue(String.valueOf(closeInfo.get()).contains("code=MessageTooBig"),
-          "the fragment-count cap must close with MessageTooBig, got: " + closeInfo.get());
+      Assert.assertTrue(String.valueOf(tight.closeInfo.get()).contains("code=MessageTooBig"),
+          "the fragment-count cap must close with MessageTooBig, got: " + tight.closeInfo.get());
+    }
+  }
+
+  /**
+   * the cap comes from the server the connection belongs to: a flood sized against one message cap
+   * is legal traffic for a looser server, and a per-process snapshot would have made whichever server
+   * started first decide both answers.
+   */
+  @Test
+  public void eachServerEnforcesItsOwnFragmentCap() throws Exception {
+    tight = new Fixture("128kb");
+    generous = new Fixture("4mb");
+    Assert.assertTrue(generous.cap() > tight.cap(),
+        "a 4mb message cap must allow more fragments than a 128kb one, saw " + generous.cap() + " vs " + tight.cap());
+
+    try (Socket loose = generous.connect()) {
+      generous.flood(loose, tight.cap() + 1);
+      Assert.assertFalse(generous.closed.await(500, TimeUnit.MILLISECONDS),
+          "the same flood is legitimate fragmentation for the server with the wider message cap");
+      // still open: nothing to read, and the socket has not been torn down
+      loose.setSoTimeout(1500);
+      boolean quiet = false;
+      try {
+        WebSocketFrame.read(loose.getInputStream());
+      } catch (java.net.SocketTimeoutException noneArrived) {
+        quiet = true;
+      }
+      Assert.assertTrue(quiet, "the generous server must keep a connection its own cap allows");
+    }
+
+    try (Socket strict = tight.connect()) {
+      tight.flood(strict, tight.cap() + 1);
+      Assert.assertTrue(tight.closed.await(5, TimeUnit.SECONDS),
+          "the tight server must still cut off what it alone has no room for");
     }
   }
 

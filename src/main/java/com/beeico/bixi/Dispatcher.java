@@ -219,7 +219,17 @@ class Dispatcher implements Runnable {
 
       HttpConnection c = new HttpConnection(s, server);
       try {
-        server.allConnections().add(c);
+        if (!server.registerConnection(c)) {
+          // stop() had already begun while this socket was being set up (an SSL
+          // handshake can stretch that window by seconds). Its sweep snapshotted
+          // a registry this connection is not in and will never be added to, so
+          // nothing else will close it: refuse it here and let the reservation go
+          // back with the finally block below
+          try {
+            s.close();
+          } catch (IOException ignored) {}
+          return;
+        }
         // the reservation now belongs to the connection: its close path
         // (closeConnection) is what releases the slot
         registered = true;
@@ -228,15 +238,6 @@ class Dispatcher implements Runnable {
         // lands between the registration and here, the open event fires
         // before (or from within) the close path
         c.fireConnectionOpened();
-        if (server.isFinishing()) {
-          // stop()'s sweep may have completed between the entry
-          // check and this registration (the SSL handshake can
-          // stretch the window by seconds): nothing would ever
-          // close this connection - the sweep is done and the
-          // cleaner timer is cancelled. close it here
-          server.closeConnection(c);
-          return;
-        }
 
         if (http2) {
           if (c.getInputStream() instanceof NoSyncBufferedInputStream nis) {

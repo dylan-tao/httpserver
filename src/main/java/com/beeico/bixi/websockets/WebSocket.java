@@ -88,15 +88,12 @@ public abstract class WebSocket {
   private static final int ABS_MAX_FRAGMENTS = 1024 * 1024;
 
   /**
-   * package-private: the fragment-limit regression test sends exactly this many frames. the
-   * JVM-wide default is what a caller with no server would get, which is why no shipped path uses
-   * it - {@link #checkFragmentCount()} derives the cap from the connection's own config
+   * the fragment cap for one server's config. There is no no-arg form: the cap is derived from
+   * {@code webSocket.maxMessageSize}, which is a per-server setting, so a caller that wants the number
+   * hands over the config it is running - which is what {@link #checkFragmentCount()} does. The
+   * fragment-limit regression test passes the same config its server was built from.
    */
-  static int maxFragments() {
-    return maxFragments(ServerConfig.defaults());
-  }
-
-  private static int maxFragments(com.beeico.bixi.api.ServerConfig config) {
+  static int maxFragments(ServerConfig config) {
     long derived = (long) Math.ceil(config.getWebSocketMaxMessageSize() / (double) MIN_FRAGMENT_BYTES);
     return (int) Math.max(1024, Math.min(derived, ABS_MAX_FRAGMENTS));
   }
@@ -477,7 +474,7 @@ public abstract class WebSocket {
     }
   }
 
-  /** reject a fragment flood: see maxFragments() */
+  /** reject a fragment flood: see {@link #maxFragments(ServerConfig)} */
   private void checkFragmentCount() throws WebSocketException {
     int limit = maxFragments(config);
     if (continuousFrames.size() >= limit) {

@@ -323,14 +323,38 @@ strict proxy in front of it read the same bytes as two different messages:
   and there is no warn-and-fall-back path: a malformed numeric `-Dbeeico.bixi.*` property, including
   a `request.timeout` the cleaner used to read as a live 0 second budget (which closed every busy
   connection per sweep), is refused once at `ServerBuilder.build()`.
+- `WebSocket` had a package-private `maxFragments()` that derived the fragment cap from
+  `ServerConfig.defaults()` - the only remaining read of the process-wide snapshot inside shipped
+  code, and it existed solely so its regression test could size a flood. The cap comes from
+  `maxFragments(config)` now, and the test builds a `ServerConfig` for the server it starts, so what
+  it floods past is the number that connection enforces. Two servers with different
+  `webSocket.maxMessageSize` values are proved not to inherit each other's cap
+  (`WebSocketFragmentLimitTest`).
 
 ### Fixed
-- the `Keep-Alive: timeout=` an HTTP/1.0 keep-alive response advertises is clamped to whole seconds
-  the client can act on. It was a bare `int` cast of `connection.idleDuration / 1000`, so the
-  sub-second windows the key permits advertised `timeout=0` - hang up now - on a connection the
-  server fully intends to keep, and a window past ~68 years wrapped to a negative timeout. A
-  millisecond window now reads `timeout=1` and an absurd one saturates at `Integer.MAX_VALUE`, while
-  the ordinary `30s` still advertises `30` (`KeepAliveTimeoutHeaderTest`).
+- the `Keep-Alive: timeout=` an HTTP/1.0 keep-alive response advertises is rounded up to whole
+  seconds, and omitted below one second. It was a bare `int` cast of `connection.idleDuration / 1000`,
+  so the sub-second windows the key permitted advertised `timeout=0` - hang up now - on a connection
+  the server fully intends to keep, and a window past ~68 years wrapped to a negative timeout. A
+  window of 1.5s now reads `timeout=2` rather than inviting the client to reuse a socket this side has
+  already dropped, a window under 1000ms sends `Connection: keep-alive` with no number to misread, an
+  absurd one saturates at `Integer.MAX_VALUE`, and the ordinary `30s` still advertises `30`
+  (`KeepAliveTimeoutHeaderTest`).
+- an HTTP/2 DATA frame that arrives beyond the receive window is refused at its header. The frame
+  length was checked against `http2.maxFrameSize` and the body read and allocated first, so a peer
+  with no credit could still spend a 16MB buffer and the wire time for it before the debit at
+  `Http2Connection` / `Http2Stream` noticed and answered FLOW_CONTROL_ERROR. The parser now asks the
+  connection whether the frame fits both windows - the stream's only for a stream still registered,
+  since a frame for a closed stream is discarded there while still counting against the connection
+  window - and refuses before anything is allocated.
+- `stop()` no longer zeroes the connection count. It closed every registered connection, emptied the
+  registry and set the counter to zero, but a socket being accepted during that window had already
+  reserved its slot: it was added to a registry nobody would sweep again, closed by its own path, and
+  decremented a count that no longer held its reservation - leaving the server below its true
+  occupancy permanently, where every `connection.maxCount` check starts. Registrations now happen
+  under the same lock that publishes the stop, so one arriving after the sweep's snapshot is refused
+  and releases its own reservation, and each closed connection releases exactly the slot it holds
+  (`ConnectionCountConservationTest`).
 - four settings still read the JVM-wide snapshot instead of the server they belong to, so a
   per-server override applied to whichever server happened to start first:
   `ProxyHandler` capped an upstream response by the process-wide `request.maxHeaderCount` (a server
