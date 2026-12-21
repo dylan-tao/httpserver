@@ -167,6 +167,22 @@ public class Jdk25ParityTest {
   }
 
   @Test
+  public void headerValueOverLineSizeIs431() throws Exception {
+    server.createContext("/", ex -> respond(ex, "ok"));
+    server.start();
+    // a 70KB header VALUE is past request.maxLineSize (64kb): the same
+    // "one header line too large" the name path answers, so the reply is 431
+    // and not a demoted 400 (the README states 431 for either overflow)
+    StringBuilder sb = new StringBuilder("GET / HTTP/1.1\r\nHost: b\r\nX-Big: ");
+    for (int i = 0; i < 70000; i++) {
+      sb.append('v');
+    }
+    sb.append("\r\nConnection: close\r\n\r\n");
+    byte[] r = rawExchange(sb.toString().getBytes());
+    Assert.assertTrue(statusLine(r).startsWith("HTTP/1.1 431"), "expected 431, got: " + statusLine(r));
+  }
+
+  @Test
   public void alternatingUrisBeyondMemoSizeStayCorrect() throws Exception {
     for (int i = 0; i < 10; i++) {
       final int n = i;

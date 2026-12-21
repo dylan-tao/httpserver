@@ -336,8 +336,16 @@ public class Http2Stream {
     } finally {
       // return the stream buffer to the connection pool: sequential
       // streams on a connection reuse it instead of allocating 16KB
-      // per stream (at high h2 RPS this dominates young-gen allocation)
-      connection.offerStreamBuffer(outputStream.detachBuffer());
+      // per stream (at high h2 RPS this dominates young-gen allocation).
+      // only the stream's own writer may detach it (or an inline response
+      // running on this very thread): a reader-thread close races a
+      // handler still appending, and the recycled array would carry that
+      // handler's late bytes into the next stream that borrows it - the
+      // same hazard the rstReceived branch documents
+      Thread handler = thread;
+      if (handler == null || Thread.currentThread() == handler) {
+        connection.offerStreamBuffer(outputStream.detachBuffer());
+      }
     }
   }
 
@@ -374,7 +382,7 @@ public class Http2Stream {
    * not block waiting for more data on a reset stream
    */
   void resetAndClose(Http2ErrorCode code) throws IOException {
-    connection.sendResetStream(code, streamId);
+    sendResetOnce(code);
     closedAfterReset();
   }
 
@@ -387,9 +395,33 @@ public class Http2Stream {
    * the whole connection into a cleaner teardown
    */
   void closedAfterReset() {
+    serverRstSent = true;
     rstReceived = true;
     halfClosed = true;
     close();
+  }
+
+  /**
+   * one-shot guard for the SERVER side of the same rule RFC 7540 6.4 states:
+   * at most one RST_STREAM may ever go out per stream. reset paths nest
+   * (a trailer content-length mismatch resets inside completeTrailer, and the
+   * stale-HEADERS handling around it resets again), and a second RST on a
+   * stream the peer already forgets is itself a protocol violation
+   */
+  private volatile boolean serverRstSent = false;
+
+  /**
+   * send the stream's one allowed RST_STREAM; false when one already went out.
+   * does NOT close the stream locally - the caller decides when the teardown
+   * runs (the stale-HEADERS path must decode the pending HPACK block first)
+   */
+  boolean sendResetOnce(Http2ErrorCode code) throws IOException {
+    if (serverRstSent) {
+      return false;
+    }
+    serverRstSent = true;
+    connection.sendResetStream(code, streamId);
+    return true;
   }
 
   /**
@@ -438,8 +470,12 @@ public class Http2Stream {
       case HEADERS:
       case CONTINUATION:
         if (halfClosed) {
-          // stream error (RFC 7540 5.1): reset the stream, not the connection
-          connection.sendResetStream(Http2ErrorCode.STREAM_CLOSED, streamId);
+          // stream error (RFC 7540 5.1): reset the stream, not the
+          // connection - and close it locally too. a bare reset left the
+          // stream registered: every later frame on it sent another RST
+          // (RFC 7540 6.4 allows one), and the handler kept holding its
+          // requestsInProgress slot for work on a stream the peer forgets
+          resetAndClose(Http2ErrorCode.STREAM_CLOSED);
           return;
         }
         // END_STREAM is only defined on HEADERS (RFC 7540 6.10: a
@@ -468,11 +504,14 @@ public class Http2Stream {
           logger.log(Level.TRACE, "received data frame, length " + dataFrame.body.length + " on stream " + streamId);
         }
         if (halfClosed) {
-          connection.sendResetStream(Http2ErrorCode.STREAM_CLOSED, streamId);
+          // DATA after the request was complete: stream error, reset once
+          // and close locally (see the HEADERS branch above for why a bare
+          // reset is not enough)
+          resetAndClose(Http2ErrorCode.STREAM_CLOSED);
           return;
         }
         if (!streamOpen) {
-          connection.sendResetStream(Http2ErrorCode.PROTOCOL_ERROR, streamId);
+          sendResetOnce(Http2ErrorCode.PROTOCOL_ERROR);
           return;
         }
         // stream level flow control accounting happens on receipt and uses
@@ -902,8 +941,16 @@ public class Http2Stream {
         }
       } catch (IOException e) {
         // the response could not be encoded (e.g. missing :status):
-        // fail this stream rather than leaving the request hanging
-        connection.sendResetStream(Http2ErrorCode.INTERNAL_ERROR, streamId);
+        // fail this stream rather than leaving the request hanging.
+        // the RST also closes the stream locally: without the flags the
+        // caller's next write would emit DATA on a stream the peer
+        // already forgets (RFC 7540 5.1), and the close path would
+        // attempt a second header block. the teardown itself runs when
+        // the caller chains into close(), which sees rstReceived and
+        // releases the in-progress count
+        sendResetOnce(Http2ErrorCode.INTERNAL_ERROR);
+        rstReceived = true;
+        streamOutputClosed = true;
         throw e;
       }
     }

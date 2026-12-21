@@ -471,9 +471,9 @@ public class MultipartFormParser {
    * the storage directory. The original filename is still reported in
    * {@link Part#filename}.
    */
-  private static String sanitizeFilename(String filename) {
+  private static String sanitizeFilename(String filename) throws IOException {
     if (filename == null) {
-      throw new IllegalArgumentException("null filename in content-disposition");
+      throw new IOException("null filename in content-disposition");
     }
     // normalize separators so both unix and windows style paths are handled
     String name = filename.replace('\\', '/');
@@ -482,7 +482,10 @@ public class MultipartFormParser {
       name = name.substring(slash + 1);
     }
     if (name.isEmpty() || name.equals(".") || name.equals("..")) {
-      throw new IllegalArgumentException("illegal filename in content-disposition: " + filename);
+      // a client-supplied name that sanitizes to nothing is a malformed
+      // upload, refused on the IOException channel (a server-fault
+      // RuntimeException would log it as ours and answer 500)
+      throw new IOException("illegal filename in content-disposition");
     }
     return name;
   }

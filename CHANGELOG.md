@@ -353,6 +353,51 @@ strict proxy in front of it read the same bytes as two different messages:
   (`WebSocketFragmentLimitTest`).
 
 ### Fixed
+- a server-initiated RST_STREAM now goes out at most once per stream (RFC 7540 6.4). The reset paths
+  nested: `receiveTrailer` resets on a content-length mismatch, and the stale-HEADERS handling around it
+  reset again, so a stream could be answered with a second RST - itself a protocol violation - after the
+  peer had already forgotten it (`Http2Stream.sendResetOnce`).
+- a failed response-header write closes the stream locally as well. The RST frame went out but
+  `rstReceived` stayed clear, so the handler's following `write()` and the output-close path emitted DATA
+  on a stream the peer already forgets (RFC 7540 5.1).
+- DATA or HEADERS arriving on an already half-closed stream closes it locally instead of only resetting
+  it: every later frame drew a fresh RST out of the bare-send path and the handler kept holding its
+  `requestsInProgress` slot for work on a dead stream.
+- the reader-side connection-window replenish runs its read-target-add-send sequence under the connection
+  lock, like the consumption-side path it is documented not to race: two threads reading the same stale
+  `receiveWindow` each granted a full increment and pushed the connection window past its target,
+  loosening the very memory bound the gate exists to hold (`Http2Connection.sendWindowUpdate`).
+- the pooled 16KB stream buffer is only handed back by the stream's own writer. A reader-thread close
+  (connection teardown, stale-HEADERS) detached the buffer while the handler could still be appending
+  into it, so the recycled array could carry late bytes into whichever stream borrowed it next.
+- successive GOAWAYs from a client NARROW the accept boundary (RFC 7540 6.8): the tracked boundary is now
+  the smallest `last-stream-id` seen, where `Math.max` kept accepting streams in (new, old] after the
+  peer had committed to refuse exactly that range.
+- `SETTINGS_MAX_CONCURRENT_STREAMS` is accepted across the full 4-byte field. RFC 9113 6.5.2 defines no
+  domain for it beyond the wire width - 0xFFFFFFFF is the canonical "as many as you can" - and the old
+  `≤ 0x7FFFFFFF` check GOAWAYed conforming clients (`H2ProtocolHardeningTest`).
+- a malformed upstream response length no longer surfaces as a server-side RuntimeException, and the
+  client never sees the broken head verbatim: a non-numeric `Content-length` was a `NumberFormatException`,
+  a negative one was forwarded as `Content-length: -17` before exploding inside the fixed-length stream,
+  and the chunk-size parser signed (`-1` decoded to a negative read length and an
+  IndexOutOfBounds). All three refuse on the `IOException` channel and the poisoned pooled socket is
+  discarded (`ProxyForwardingTest`).
+- a tunnel pump rejected by a shutting-down executor counts its latch down: `done.await()` otherwise
+  parked the handler VT - and the tunnel fd with it - forever, since the drain watchdog closes the
+  socket, not the latch (`ProxyHandler.pumpBothDirections`).
+- a filename that sanitizes away entirely (`"../"`, `"."`, `".."`) is refused as an `IOException` rather
+  than an `IllegalArgumentException`: a malformed client upload must not travel the server-fault channel
+  (`MultipartFormParserTest`).
+- `ServerImpl.bound` and `started` are volatile: `isRunning()` and the bind/start guards answer from any
+  caller thread (monitoring, shutdown hooks) while `start()`/`stop()` run on another, and a plain boolean
+  carries no happens-before there.
+- `bodyDeclared` is reset at the top of `runPerRequest()`, before the request line is read: a rejection
+  raised while reading or parsing the line reached `sendReply`'s drain decision carrying the PREVIOUS
+  keep-alive request's declaration.
+- a header VALUE past `request.maxLineSize` is answered 431, the same as every other header-line overflow
+  as the README states. The name path threw the 431-mapped `HeaderTooLargeException` while the value path
+  threw a plain `IOException`, demoting the identical condition to 400 (`Jdk25ParityTest`,
+  `RequestHeadersTest`).
 - an over-limit h1 accept no longer leaks the socket it answers 503 to: the plaintext rejection write
   and the `s.close()` sat in one `try`, so a client that hung up first threw EPIPE past the close on a
   socket no cleaner could ever see (`Dispatcher`).

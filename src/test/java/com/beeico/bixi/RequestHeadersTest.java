@@ -239,12 +239,14 @@ public class RequestHeadersTest {
   @Test
   public void TestHeaderLineTooLong() throws IOException {
     // the per-builder limit: a value pushing past request.maxLineSize throws
+    // the 431-mapped exception, not the plain IOException that would demote
+    // it to a 400 (the name path throws the same type for the same condition)
     byte[] longValue = new byte[70 * 1024];
     java.util.Arrays.fill(longValue, (byte) 'v');
     String request = "GET blah\r\nKEY:" + new String(longValue) + "\r\n\r\n";
     var r = new Request(new ByteArrayInputStream(request.getBytes()), new ByteArrayOutputStream());
     assertEquals("GET blah", r.requestLine());
-    assertThrows(IOException.class, () -> r.headers());
+    assertThrows(Request.HeaderTooLargeException.class, () -> r.headers());
   }
 
   /**

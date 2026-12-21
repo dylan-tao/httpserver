@@ -154,7 +154,7 @@ public class MultipartFormParserTest {
   /**
    * filename="" is what browsers send for a file input left empty: the
    * upload must succeed (part stored as a field), not crash with
-   * IllegalArgumentException from sanitizeFilename
+   * the IOException sanitizeFilename raises for names that sanitize away
    */
   @Test
   public void testEmptyFilename() throws IOException {
@@ -175,6 +175,23 @@ public class MultipartFormParserTest {
     List<Part> values = results.get("upload");
     Assert.assertEquals(values.size(), 1);
     Assert.assertNull(values.get(0).file(), "an empty filename must not create a file part");
+  }
+
+  /**
+   * a filename that sanitizes away entirely (a traversal ending in a
+   * separator) is a malformed upload: refused on the IOException channel so
+   * the connection answers it as a client error, not a 500-shaped crash
+   */
+  @Test
+  public void testUnsanitizableFilenameIsIoException() throws IOException {
+    String body = "--boundary\r\n" + "Content-Disposition: form-data; name=\"upload\"; filename=\"../\"\r\n"
+        + "Content-Type: application/octet-stream\r\n" + "\r\npayload\r\n" + "--boundary--\r\n";
+
+    Path storage = Path.of("/tmp", "parser_test");
+    storage.toFile().mkdirs();
+
+    Assert.assertThrows(IOException.class, () -> parse("UTF-8", "Content-Type: multipart/form-data; boundary=boundary",
+        new ByteArrayInputStream(body.getBytes(StandardCharsets.UTF_8)), storage));
   }
 
   /** the 16KB block scanner must carry a boundary that straddles two reads */

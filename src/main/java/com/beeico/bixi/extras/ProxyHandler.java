@@ -264,7 +264,19 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
         } else if (responseLength != null) {
           // keeping the upstream socket aligned requires consuming exactly
           // the declared body; forwarding the length also avoids re-chunking
-          long len = Long.parseLong(responseLength.trim());
+          // the copy. an unparseable or negative length is a broken upstream
+          // response, not a server fault: refuse on the IOException channel
+          // (reusable stays false, so the pooled socket is discarded) rather
+          // than a NumberFormatException/IAE that surfaces as a 500
+          long len;
+          try {
+            len = Long.parseLong(responseLength.trim());
+          } catch (NumberFormatException bad) {
+            throw new IOException("upstream sent an unparseable Content-Length");
+          }
+          if (len < 0) {
+            throw new IOException("upstream sent a negative Content-Length");
+          }
           exchange.sendResponseHeaders(status, len);
           try (OutputStream os = exchange.getResponseBody()) {
             copyFully(in, os, len, config.getConnectionBufferSize());
@@ -487,6 +499,12 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
       } catch (NumberFormatException e) {
         throw new IOException("invalid chunk size: " + line, e);
       }
+      if (remaining < 0) {
+        // parseInt accepts a sign: "-1" decodes to a negative length that
+        // would reach read(b, off, negative) as an IndexOutOfBounds - a
+        // malformed upstream response, refused on the IOException channel
+        throw new IOException("negative chunk size: " + line);
+      }
       if (remaining == 0) {
         done = true;
         while (!readAsciiLine(in, maxLine).isEmpty()) {
@@ -543,15 +561,23 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
     // the drain watchdog compares against it
     var lastProgress = new java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis());
     Runnable progress = () -> lastProgress.set(System.currentTimeMillis());
-    executor.execute(() -> {
-      try {
-        transfer(s.getInputStream(), exchange.getResponseBody(), progress, exchange.config().getConnectionBufferSize());
-      } catch (IOException ex) {
-        logger.log(System.Logger.Level.DEBUG, "tunnel upstream->client ended: " + ex);
-      } finally {
-        done.countDown();
-      }
-    });
+    try {
+      executor.execute(() -> {
+        try {
+          transfer(s.getInputStream(), exchange.getResponseBody(), progress, exchange.config().getConnectionBufferSize());
+        } catch (IOException ex) {
+          logger.log(System.Logger.Level.DEBUG, "tunnel upstream->client ended: " + ex);
+        } finally {
+          done.countDown();
+        }
+      });
+    } catch (java.util.concurrent.RejectedExecutionException rejected) {
+      // the executor is shutting down: the pump will never run, and the
+      // latch owns two directions. without this compensation done.await()
+      // parks the handler VT - and the tunnel fd with it - forever, past
+      // even the watchdog (which closes the socket, not the latch)
+      done.countDown();
+    }
     try {
       transfer(exchange.getRequestBody(), s.getOutputStream(), progress, exchange.config().getConnectionBufferSize());
     } catch (IOException ex) {

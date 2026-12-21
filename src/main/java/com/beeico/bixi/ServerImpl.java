@@ -123,9 +123,12 @@ class ServerImpl {
 
   private volatile boolean finished = false;
 
-  private boolean bound = false;
+  // volatile: isRunning() and the executor bind/start guards answer from
+  // any caller thread (monitoring, shutdown hooks) while start()/stop()
+  // run on another - a plain boolean carries no happens-before there
+  private volatile boolean bound = false;
 
-  private boolean started = false;
+  private volatile boolean started = false;
 
   private final HttpServer wrapper;
 

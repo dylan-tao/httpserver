@@ -156,6 +156,25 @@ public class H2ProtocolHardeningTest {
     }
   }
 
+  /**
+   * SETTINGS_MAX_CONCURRENT_STREAMS=0xFFFFFFFF: RFC 9113 6.5.2 bounds no
+   * domain for this setting beyond the 4-byte field - the full width is the
+   * canonical "as many as you can" spelling, and GOAWAYing it would kill
+   * connections from conforming clients. this server opens no streams, so the
+   * value has no consumer either way
+   */
+  @Test
+  public void testMaxConcurrentStreamsFullRangeIsAccepted() throws Exception {
+    try (H2Client client = new H2Client(server.getAddress().getPort())) {
+      byte[] payload = {0x00, 0x03, (byte) 0xFF, (byte) 0xFF, (byte) 0xFF, (byte) 0xFF};
+      client.writeRawFrame(H2Client.TYPE_SETTINGS, 0, 0, payload);
+      int stream = client.sendRequest("GET", "/echo", true);
+      var response = client.awaitResponse(stream);
+      Assert.assertFalse(response.goaway(), "0xFFFFFFFF is inside the value domain, not a connection error");
+      Assert.assertEquals(response.status(), 200);
+    }
+  }
+
   /** a request without :authority is malformed: a clean 400, not an INTERNAL_ERROR reset */
   @Test
   public void testMissingAuthorityRejected400() throws Exception {

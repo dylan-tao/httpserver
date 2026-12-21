@@ -251,7 +251,9 @@ public final class ConfigKey {
    * "unlimited", and the bound keeps that arithmetic inside an int
    */
   public static final ConfigKey REQUEST_MAX_LINE_SIZE = entry("request.maxLineSize", Role.AMOUNT, Kind.SIZE).range("64b", "1mb")
-      .value("64kb").doc("longest request line accepted, counted before the method is parsed").build();
+      .value("64kb").doc("per-line byte cap: the longest request line (over it answers 414) and the "
+          + "longest single header line, name or value (over it answers 431)")
+      .build();
 
   /** header field count ceiling, consumed as a direct comparison */
   public static final ConfigKey REQUEST_MAX_HEADER_COUNT = entry("request.maxHeaderCount", Role.AMOUNT, Kind.COUNT)

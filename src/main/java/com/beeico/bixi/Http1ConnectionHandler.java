@@ -236,6 +236,11 @@ class Http1ConnectionHandler implements Runnable {
 
   private void runPerRequest() throws IOException {
     /* context will be null for new connections */
+    // reset BEFORE the request line is read: a rejection raised while
+    // reading or parsing (414, 400 malformed line) reaches sendReply's
+    // drain decision, and a bodyDeclared left over from the PREVIOUS
+    // keep-alive request would be read as this request's declaration
+    bodyDeclared = false;
 
     server.logger().log(Level.TRACE, "reading request");
 
@@ -288,7 +293,6 @@ class Http1ConnectionHandler implements Runnable {
     }
 
     connection.beginRequest();
-    bodyDeclared = false;
 
     if (requestLine.isEmpty()) {
       /* connection closed */

@@ -321,6 +321,66 @@ public class ProxyForwardingTest {
     }
   }
 
+  /**
+   * a broken upstream length - a negative Content-Length or a signed chunk
+   * size - is channel data, not a server fault: it must fail on the
+   * IOException path (never forwarding the malformed head to the client and
+   * never throwing a RuntimeException-shaped 500), discard the pooled socket,
+   * and leave the proxy serving the next request cleanly
+   */
+  @Test
+  public void testMalformedUpstreamLengthIsADiscardedChannelError() throws Exception {
+    var accepts = new java.util.concurrent.atomic.AtomicInteger();
+    try (var upstream = new java.net.ServerSocket(0, 0, java.net.InetAddress.getLoopbackAddress())) {
+      Thread serverThread = Thread.ofVirtual().start(() -> {
+        while (!upstream.isClosed()) {
+          try (Socket s = upstream.accept()) {
+            accepts.incrementAndGet();
+            var reader =
+                new java.io.BufferedReader(new java.io.InputStreamReader(s.getInputStream(), StandardCharsets.ISO_8859_1));
+            while (true) {
+              String line;
+              while ((line = reader.readLine()) != null && !line.isEmpty()) {
+                // consume the request head
+              }
+              if (line == null) {
+                break;
+              }
+              String head = switch (accepts.get()) {
+                case 1 -> "HTTP/1.1 200 OK\r\nContent-length: -17\r\n\r\n";
+                case 2 -> "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n-1\r\nxyz";
+                default -> "HTTP/1.1 200 OK\r\nContent-length: 5\r\n\r\nlucky";
+              };
+              s.getOutputStream().write(head.getBytes(StandardCharsets.ISO_8859_1));
+              s.getOutputStream().flush();
+            }
+          } catch (IOException ignored) {
+            return;
+          }
+        }
+      });
+      var target = new ProxyHandler.HostPort("127.0.0.1", upstream.getLocalPort(), "http");
+      HttpServer proxy = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
+      proxy.createContext("/", new ProxyHandler(target));
+      proxy.start();
+      try {
+        String probe =
+            "GET http://127.0.0.1:" + upstream.getLocalPort() + "/ HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
+        String first = rawExchange(probe, proxy);
+        Assert.assertFalse(first.toLowerCase().contains("content-length: -17"),
+            "the malformed upstream head must not be forwarded to the client: " + headOf(first));
+        rawExchange(probe, proxy);
+        String third = rawExchange(probe, proxy);
+        Assert.assertTrue(third.endsWith("lucky"), "the next request must be served cleanly: " + third);
+        Assert.assertEquals(accepts.get(), 3, "each poisoned socket must be discarded, not pooled");
+      } finally {
+        proxy.stop(0);
+        upstream.close();
+        serverThread.join(5000);
+      }
+    }
+  }
+
   /** RFC 9110 9.2.2: a bodyless non-idempotent request must not be replayed */
   @Test
   public void testBodylessPostIsNotReplayedOnStalePooledSocket() throws Exception {

@@ -709,10 +709,15 @@ class Request {
     return hdrs;
   }
 
-  /** append a raw slice to a builder under the per-builder line limit */
+  /**
+   * append a raw slice to a builder under the per-builder line limit. the
+   * overflow of a VALUE (or a continuation line) is the same condition the
+   * name path raises: one header line past request.maxLineSize, answered 431
+   * as the README states - a plain IOException here would demote it to 400
+   */
   private void appendLimited(BufferedBuilder b, byte[] src, int off, int len, int limit) throws IOException {
     if (b.count + len > limit) {
-      throw new IOException("header line too long (limit " + limit + " bytes)");
+      throw new HeaderTooLargeException("header line too long (limit " + limit + " bytes)");
     }
     b.appendBytes(src, off, len);
   }

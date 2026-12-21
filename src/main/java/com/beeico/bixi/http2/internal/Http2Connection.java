@@ -648,9 +648,13 @@ public class Http2Connection {
             // connection itself stays up until the peer (or the
             // idle cleaner) closes it - closing on our side would
             // break the REFUSED_STREAM delivery the client may
-            // still rely on. max: a later GOAWAY with a
-            // smaller id must not re-accept refused streams
-            clientGoawayStreamId = Math.max(clientGoawayStreamId, goaway.lastSeenStream);
+            // still rely on. min: RFC 7540 6.8 says a later GOAWAY
+            // NARROWS the boundary (its last-stream-id never grows),
+            // so the newest - smallest - id is the one the peer has
+            // committed to; keeping the max would accept a new stream
+            // the peer has already promised not to process
+            int goawayBoundary = goaway.lastSeenStream;
+            clientGoawayStreamId = clientGoawayStreamId < 0 ? goawayBoundary : Math.min(clientGoawayStreamId, goawayBoundary);
             logger.log(Level.DEBUG, () -> "received GOAWAY, last stream " + goaway.lastSeenStream + ", draining");
             continue;
           }
@@ -825,11 +829,13 @@ public class Http2Connection {
               inHeaders = true;
               inTrailerBlock = true;
               openStreamId = streamId;
-              sendResetStream(Http2ErrorCode.STREAM_CLOSED, streamId);
+              stream.sendResetOnce(Http2ErrorCode.STREAM_CLOSED);
               // the block must still be assembled before the stream can be
               // closed (an undecoded HPACK block desyncs the connection
               // table), so the close is deferred to the CONTINUATION
-              // completion below; a second RST there is forbidden
+              // completion below; a second RST there is forbidden (the
+              // one-shot flag also absorbs the reset receiveTrailer may
+              // run on a content-length mismatch)
               trailerBlockServerReset = true;
               continue;
             }
@@ -1218,24 +1224,34 @@ public class Http2Connection {
   }
 
   public void sendWindowUpdate() throws IOException {
-    int current = receiveWindow.get();
-    int increment = windowTarget - current;
-    if (increment <= 0) {
-      // nothing to replenish - either the window is already at the
-      // target, or the configured connection window is below the RFC
-      // 7540 initial 65535 the counter started from. a zero or
-      // negative increment is a protocol error for the peer (the
-      // negative value decodes as ~4G unsigned)
-      return;
-    }
+    // the whole read-target-add-send sequence must be atomic against the
+    // consumption-side replenishGatedConnectionWindow (handler thread, under
+    // the same lock): two threads reading the same stale `current` would
+    // each grant a full increment and push the connection window past its
+    // target, loosening exactly the memory bound the gate exists for
+    lock();
     try {
-      receiveWindow.addAndGet(increment);
-      WindowUpdateFrame frame = new WindowUpdateFrame(0, increment);
-      writeFrame(frame.encode());
-    } finally {
-      if (logger.isLoggable(Level.DEBUG)) {
-        logger.log(Level.DEBUG, () -> "sent connection window update, previous " + current + ", now " + receiveWindow.get());
+      int current = receiveWindow.get();
+      int increment = windowTarget - current;
+      if (increment <= 0) {
+        // nothing to replenish - either the window is already at the
+        // target, or the configured connection window is below the RFC
+        // 7540 initial 65535 the counter started from. a zero or
+        // negative increment is a protocol error for the peer (the
+        // negative value decodes as ~4G unsigned)
+        return;
       }
+      try {
+        receiveWindow.addAndGet(increment);
+        WindowUpdateFrame frame = new WindowUpdateFrame(0, increment);
+        writeFrame(frame.encode());
+      } finally {
+        if (logger.isLoggable(Level.DEBUG)) {
+          logger.log(Level.DEBUG, () -> "sent connection window update, previous " + current + ", now " + receiveWindow.get());
+        }
+      }
+    } finally {
+      unlock();
     }
   }
 

@@ -40,7 +40,10 @@ public enum SettingIdentifier {
       // permission this server never uses, so accepting it costs nothing
       // while rejecting it GOAWAYs conforming clients that send it
       case SETTINGS_ENABLE_PUSH -> value == 0 || value == 1;
-      case SETTINGS_MAX_CONCURRENT_STREAMS -> value >= 0 && value <= 0x7FFFFFFF;
+      // RFC 9113 6.5.2 bounds no domain for MAX_CONCURRENT_STREAMS beyond the
+      // 32-bit field (that is how the peer says "as many as you can"); a
+      // stricter check here would GOAWAY a conforming client
+      case SETTINGS_MAX_CONCURRENT_STREAMS -> value >= 0 && value <= 0xFFFFFFFFL;
       default -> false;
     };
   }
