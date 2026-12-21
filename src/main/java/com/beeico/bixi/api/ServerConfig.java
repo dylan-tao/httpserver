@@ -357,7 +357,7 @@ public final class ServerConfig {
    * {@link #defaults()} snapshot alive rather than throwing - an uncaught throw in that static
    * initializer became {@code ExceptionInInitializerError} and took the whole JVM down with it - so
    * the check runs where a server is actually built.
-   * @throws IllegalStateException if any {@code com.beeico.bixi.*} property holds a value that
+   * @throws IllegalStateException if any {@code beeico.bixi.*} property holds a value that
    *           cannot be honoured, or names a key that does not exist
    */
   public void validate() {

@@ -27,7 +27,7 @@
 
 ## 版本路线图
 
-- **5.0.0**（当前 `5.0.0-SNAPSHOT`）：性能与自有 API 大版本。h2 流控重写（parse-site credit）、分配战役（writev、HPACK interning、scratch 复用）、移除 JDK 兼容层、包名与模块名 `com.beeico.bixi`（坐标 `com.beeico:beeico-bixi-server`，系统属性前缀即包名去掉 `com.`）。协议栈微优化已触到测量噪声地板——9 项实验全部否决（见 `PERFORMANCE_NOTES.md`），不再作为后续主线。
+- **5.0.0**（当前 `5.0.0-SNAPSHOT`）：性能与自有 API 大版本。h2 流控重写（parse-site credit）、分配战役（writev、HPACK interning、scratch 复用）、移除 JDK 兼容层、包名与模块名 `com.beeico.bixi`（坐标 `com.beeico:beeico-bixi-server`，系统属性前缀即包名去掉 `com.`）。协议栈微优化已触到测量噪声地板——下表实验逐条否决（见 `PERFORMANCE_NOTES.md`），不再作为后续主线。
 - **6.0.0**（规划）：定位为 **RPC 底座**，面向 h2 长连接、多路复用、小消息、低延迟的微服务调用。投入重点从协议栈 CPU 微优化转向功能层：流控/背压策略、stream 超时与取消（RST）语义、metadata 头预注册、多连接选路池，以及序列化与业务集成。部署与协议约束见下方「6.0.0 RPC 底座：协议注意事项」。
 
 ## Maven
@@ -245,10 +245,16 @@ HttpContext c = server.createContext("/ws", h);
 - **只有 `Count` 允许裸数字**：数量没有量纲可言。其余数值键必须带显式单位，缺失即启动报错。
 - **`-1` 是全项目唯一的“不限”**，且必须**裸写**（`request.timeout=-1`）；它只在语义上存在上限的地方合法，
   写给一个速率或一份工作预算（`connection.bufferSize=-1`）会被拒绝。
-- **`0` 是受保护值**：上限类键写 `0` 视为误配（零上限读起来像“不设限”，实际是拒绝一切），裸 `0` 与带单位的 `0b`/`0ms`
-  一律启动报错；错误按这个角色真正能关的方式给指引——上限指向裸 `-1`，有开关的子键指向 `xxxEnabled = false`，
-  两者都没有的只报自己的下限。
-  确实允许 0 的键（`connection.drainSize`、`http2.initialWindowSize`、`http2.headerTableSize`、`idleReclaim.minReturnSize`）是另一类角色，0 照原样生效。
+- **`0` 在受限的数值键上是受保护值**（零上限读起来像“不设限”，实际是拒绝一切），裸 `0` 与带单位的 `0b`/`0ms`
+  同样启动报错；错误按这个角色真正能关的方式给指引。按角色分三类：
+  - 有“不限”选项的键（`connection.maxCount`、`connection.maxIdleCount`、`request.maxBodySize`、`request.timeout`、
+    `form.maxSize`、`form.maxParamCount`、`form.maxMultipartFieldSize`、`webSocket.maxBufferedSize`、
+    `http2.maxConcurrentStreamCount`、`http2.pingInterval`、`http2.maxHeaderBlockSize`、`http2.maxHeaderListSize`）
+    指向裸 `-1`；
+  - 其余数值键只是一份预算，没有“不限”这一选项：有开关的指向 `xxxEnabled = false`，两者都没有的只报自己的下限；
+  - `0` 本身有意义的键（`connection.drainSize`、`http2.initialWindowSize`、`http2.headerTableSize`、
+    `idleReclaim.minReturnSize`、`http2.autoTuneMaxWindowSize`）不受保护，裸 `0` 与 `0b` 都按字面生效——
+    但若该键挂在一个已关闭的开关后面，写的值仍会因“不可能生效”被拒。
 - **开关一律 boolean**：`0`、`-1`、`yes`、`on` 都不是 `false` 的写法。
 - **取值必须能兑现，否则启动即报错**：`ServerBuilder.build()` 调用 `ServerConfig.validate()`，一次列出全部问题，
   每条都打印**含域名前缀的全名**并给出该键支持的单位、区间、默认值与用途。不存在“告警后回退默认值”：
@@ -293,7 +299,7 @@ HttpContext c = server.createContext("/ws", h);
 |---|---|---|---|
 | `beeico.bixi.request.maxLineSize` | Size | `64kb` | 请求行最大字节数。超过返回 414；单个头行超过返回 431 |
 | `beeico.bixi.request.maxHeaderCount` | Count | `200` | 请求头最大数量。超过返回 400 |
-| `beeico.bixi.request.maxHeaderBlockSize` | Size | `8kb` | 请求头总字节数上限（请求行 + 全部头 + 空行累计）。默认对齐 Tomcat/Jetty/Netty，覆盖 15–20 个浏览器头。`-1` 为不限（`0` 启动报错）；超过返回 431 |
+| `beeico.bixi.request.maxHeaderBlockSize` | Size | `8kb` | 请求头总字节数上限（请求行 + 全部头 + 空行累计）。默认对齐 Tomcat/Jetty/Netty，覆盖 15–20 个浏览器头。这是一份预算而非上限，`-1` 与 `0` 都会启动报错（最下界 `128b`）；超过返回 431 |
 | `beeico.bixi.request.maxBodySize` | Size | `-1`（不限） | 请求体最大字节数。超过时连接被关闭（防超大 body 占用内存）。`-1` 为不限（`0` 启动报错） |
 | `beeico.bixi.connection.headerPoolingEnabled` | boolean | `true` | 连接级复用请求头表，避免 keep-alive 每请求分配 `keys[]/values[]`。**默认开启**：应用不得在 exchange 关闭后保留 `getRequestHeaders()` 返回的对象；需要 JDK HttpExchange 的快照语义时设 `false` |
 
@@ -313,7 +319,7 @@ HttpContext c = server.createContext("/ws", h);
 | `beeico.bixi.http2.maxFrameSize` | Size | `16kb` | 本端通告的 SETTINGS_MAX_FRAME_SIZE。出站帧按对端通告值拆分。合法区间 `16384b`–`16777215b`（RFC 9113 的 24 位帧长度字段），区间外启动报错 |
 | `beeico.bixi.http2.initialWindowSize` | Size | `65535b` | 流级流控初始窗口大小。影响单流上传吞吐。`0b` 合法（不发窗口更新） |
 | `beeico.bixi.http2.connectionWindowSize` | Size | `65535b` | 连接级流控窗口大小。下限 `65535b`（RFC 9113 初始窗口），低于则启动报错 |
-| `beeico.bixi.http2.autoTuneMaxWindowSize` | Size | `512kb` | 接收窗口自动调优上限（字节）。持续发送的连接/流按活跃度倍增其通告窗口直至该上限（空闲对端维持配置窗口）；流级增长信用随 handler 消费释放，慢 handler 不放大窗口。`0b` 即关闭自动调优（窗口固定为配置值），`0` 不带单位会被拒绝 |
+| `beeico.bixi.http2.autoTuneMaxWindowSize` | Size | `512kb` | 接收窗口自动调优上限（字节）。持续发送的连接/流按活跃度倍增其通告窗口直至该上限（空闲对端维持配置窗口）；流级增长信用随 handler 消费释放，慢 handler 不放大窗口。`0b` 即关闭自动调优（窗口固定为配置值），该键允许 `0`，裸 `0` 与 `0b` 同义 |
 | `beeico.bixi.http2.maxConcurrentStreamCount` | Count | `100` | 每连接最大并发流数。超过时新流收 REFUSED_STREAM（客户端可重试）。`-1` 为无限。100 对齐浏览器行为 |
 | `beeico.bixi.http2.maxHeaderBlockSize` | Size | `128kb` | 单个头块（HEADERS+CONTINUATION 累计）最大字节数。超过返回 ENHANCE_YOUR_CALM（防 CONTINUATION 洪水） |
 | `beeico.bixi.http2.headerTableSize` | Size | `4kb` | 本端通告的 SETTINGS_HEADER_TABLE_SIZE（对端 HPACK 动态表大小）。增大可降低头压缩率开销但增加对端内存 |
@@ -381,7 +387,7 @@ HttpContext c = server.createContext("/ws", h);
 - **小消息默认合批，不要盲目开低延迟开关**：`http2.tcpNoDelayEnabled=false`、`http2.flushDelayEnabled=true` 是吞吐最优；仅 RPC P99 硬 SLA 或 SSE 场景才改用低延迟组合。两个 NODELAY 键不是独立的：`connection.tcpNoDelayEnabled` 是 accepted socket 的初值，`http2.tcpNoDelayEnabled` 在协议判定为 h2 后覆盖它。
 - **长连接才考虑 `http2.platformReaderEnabled=true`**：短连接 -28.6% rps，长连接 mux8 +9.3%，默认 off。RPC 若为每请求新建连接的形态，保持默认值。
 - **HeaderMap 复用语义（RPC metadata 尤其注意）**：`connection.headerPoolingEnabled=true`（默认）下请求/响应头表在 exchange 关闭后被清空复用，handler 不得在 exchange 关闭后持有 `getRequestHeaders()` / `getResponseHeaders()` 引用。把 metadata 映射成业务对象时须在 handler 内拷贝；需要 JDK 快照语义时设 `false`。另见“已知差异”中异步迟到读取请求头返回空表的约束。
-- **预算投向功能层，而非协议栈微优化**：已否决 9 项微优化（收益在测量噪声内或只是热点搬家，见 `PERFORMANCE_NOTES.md`）。6.0.0 真正该投入的是流控/背压策略、stream 超时与取消（RST）语义、metadata 头预注册、多连接选路池，以及序列化/业务逻辑层。
+- **预算投向功能层，而非协议栈微优化**：下表逐条否决的微优化（收益在测量噪声内或只是热点搬家，见 `PERFORMANCE_NOTES.md`）。6.0.0 真正该投入的是流控/背压策略、stream 超时与取消（RST）语义、metadata 头预注册、多连接选路池，以及序列化/业务逻辑层。
 - **A/B 判定纪律**：优化统一走 `-Dbeeico.bixi.<name>` 开关、默认 off；正反序配对，收益 <5% 或与机器漂移同量级即回退；短连接压测客户端需 `SO_LINGER(0)` 避免临时端口耗尽。
 
 ### 部署配方（实测数据）

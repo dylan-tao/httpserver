@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -526,6 +527,43 @@ public class ServerConfigNamingTest {
     }
     Assert.assertEquals(undocumented, List.of(), "these registered keys have no README row");
     Assert.assertEquals(documented.keySet(), Set.of(), "README rows name keys the registry does not have");
+  }
+
+  /**
+   * The two groups the docs enumerate by name - keys that read {@code -1} as "no ceiling", keys where
+   * {@code 0} is itself the setting - are membership lists of {@link ConfigKey.Role#LIMIT} and
+   * {@link ConfigKey.Role#ZERO_OK}, so they are a rendering of the registry rather than a second copy
+   * of it. Retyping a key's role means moving it in the same commit, in both documents.
+   */
+  @Test
+  public void theDocumentedRoleGroupsMatchTheirRole() throws Exception {
+    Map<ConfigKey.Role, String> groupAnchors = new LinkedHashMap<>();
+    groupAnchors.put(ConfigKey.Role.LIMIT, "有“不限”选项的键（([^）]*)）");
+    groupAnchors.put(ConfigKey.Role.ZERO_OK, "`0` 本身有意义的键（([^）]*)）");
+    Pattern keyToken = Pattern.compile("`([a-zA-Z][a-zA-Z0-9.]+)`");
+    for (String document : List.of("README.md", "MIGRATION.md")) {
+      Path file = Path.of(document);
+      if (!Files.isReadable(file)) {
+        continue;
+      }
+      String text = String.join("\n", Files.readAllLines(file));
+      for (Map.Entry<ConfigKey.Role, String> group : groupAnchors.entrySet()) {
+        Matcher bullets = Pattern.compile(group.getValue()).matcher(text);
+        Assert.assertTrue(bullets.find(), document + " no longer lists its " + group.getKey() + " keys");
+        Set<String> listed = new LinkedHashSet<>();
+        Matcher token = keyToken.matcher(bullets.group(1));
+        while (token.find()) {
+          Assert.assertTrue(listed.add(token.group(1)), document + " names " + token.group(1) + " twice");
+        }
+        Set<String> registered = new LinkedHashSet<>();
+        for (ConfigKey key : table()) {
+          if (key.role == group.getKey()) {
+            registered.add(key.path);
+          }
+        }
+        Assert.assertEquals(listed, registered, document + " drifted from the " + group.getKey() + " role");
+      }
+    }
   }
 
   private static String field(String jsonLine, String name) {

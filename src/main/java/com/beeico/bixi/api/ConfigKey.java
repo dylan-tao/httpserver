@@ -243,7 +243,7 @@ public final class ConfigKey {
 
   /** header field count ceiling, consumed as a direct comparison */
   public static final ConfigKey REQUEST_MAX_HEADER_COUNT = entry("request.maxHeaderCount", Role.AMOUNT, Kind.COUNT)
-      .range("1", MAX_INT).value("200").doc("most header fields in one request; beyond it the request gets 431").build();
+      .range("1", MAX_INT).value("200").doc("most header fields in one request; beyond it the request gets 400").build();
 
   /** header block byte budget, consumed as a direct comparison */
   public static final ConfigKey REQUEST_MAX_HEADER_BLOCK_SIZE =
@@ -622,7 +622,7 @@ public final class ConfigKey {
     return List.copyOf(TABLE);
   }
 
-  /** the key spelled exactly {@code com.beeico.bixi.<path>}, or null if nothing is called that */
+  /** the key spelled exactly {@code beeico.bixi.<path>}, or null if nothing is called that */
   static ConfigKey lookup(String qualified) {
     return BY_PATH.get(qualified);
   }

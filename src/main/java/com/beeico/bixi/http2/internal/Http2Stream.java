@@ -381,8 +381,8 @@ public class Http2Stream {
   }
 
   /**
-   * one-shot guard releasing this stream's requestsInProgress and
-   * activeStreams counts: the release must happen exactly once, whether it
+   * one-shot guard releasing this stream's requestsInProgress accounting: the release must happen
+   * exactly once, whether it
    * goes through the output-stream close path (handler thread) or the RST
    * early-return path (reader thread) - a RST path that skipped the
    * release would leave requestsInProgress above 0 forever, disabling the
@@ -1166,7 +1166,7 @@ public class Http2Stream {
         }
         dataIn.close();
       } finally {
-        // activeStreams is released by releaseCounters() (shared with
+        // requestsInProgress is released by releaseCounters() (shared with
         // the RST path); this finally only chains the stream close
         Http2Stream.this.close();
       }

@@ -113,7 +113,7 @@ class HttpConnection implements com.beeico.bixi.internal.Http2ConnectionHandle {
     return new HeaderMap(responseHeaderCapacityHint);
   }
 
-  /** opt-in: return the table after headers are written, gated like request-header pooling */
+  /** gated by connection.headerPoolingEnabled (on by default), like request-header pooling */
   void recycleResponseHeaders(HeaderMap map) {
     if (!config.getConnectionHeaderPoolingEnabled() || map == null || map.size() > RESPONSE_HEADER_RETAIN_LIMIT) {
       return;

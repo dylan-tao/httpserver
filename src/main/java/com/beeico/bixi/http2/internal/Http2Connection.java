@@ -257,7 +257,7 @@ public class Http2Connection {
    * (IndexOutOfBoundsException / lost bytes)
    */
   public void shrinkConnectionOutputBuffer() {
-    // tryLock, NOT lock: this runs on the single connection-cleaner
+    // tryLock, NOT lock: this runs on the single beeico-bixi-cleaner
     // Timer thread. a handler blocked in a socket write while holding
     // the connection lock (stalled peer, full TCP window) would freeze
     // the cleaner server-wide - exactly what the separate ping timer
@@ -1235,7 +1235,7 @@ public class Http2Connection {
 
   /**
    * the per-server keepalive ping. Unlike every other frame write this one
-   * runs on the SINGLE shared h2-keepalive-ping timer thread and must never
+   * runs on the SINGLE shared beeico-bixi-h2-ping timer thread and must never
    * queue behind a writer: a peer that grants a large window and then stops
    * reading leaves a handler thread parked inside {@code outputStream.write}
    * WITH the connection lock held, and blocking here would stop keepalive

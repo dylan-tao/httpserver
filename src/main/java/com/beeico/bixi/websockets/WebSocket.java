@@ -105,7 +105,7 @@ public abstract class WebSocket {
   volatile WebSocketLifecycle state = WebSocketLifecycle.UNCONNECTED;
 
   /** shared daemon timer for the close-handshake watchdog (RFC 6455 8.1) */
-  private static final java.util.Timer CLOSE_WATCHDOG = new java.util.Timer("websocket-close-watchdog", true);
+  private static final java.util.Timer CLOSE_WATCHDOG = new java.util.Timer("beeico-bixi-ws-close", true);
 
   /** watchdog retry period when the lock is contended by a stalled write */
   private static final long WATCHDOG_RETRY_MILLIS = 1_000;

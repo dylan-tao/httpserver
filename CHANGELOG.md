@@ -193,9 +193,10 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   to write a table that is missing a key or a policy's choices.
 - **Breaking:** the unlimited sentinel is `-1` everywhere and `0` is a protected
   value. A ceiling key (`connection.maxCount`, `connection.maxIdleCount`,
-  `request.maxHeaderBlockSize`, `request.maxBodySize`, `request.timeout`,
+  `request.maxBodySize`, `request.timeout`,
   `form.maxParamCount`, `form.maxSize`, `form.maxMultipartFieldSize`,
-  `webSocket.maxBufferedSize`, `http2.maxConcurrentStreamCount`) that used to read
+  `webSocket.maxBufferedSize`, `http2.maxConcurrentStreamCount`,
+  `http2.maxHeaderBlockSize`, `http2.maxHeaderListSize`) that used to read
   `0` - or any negative - as "no limit" now rejects it at startup; anything below
   `-1` is rejected too, and `-1` itself is only accepted where a ceiling means
   something - writing it to a rate or a working budget (`connection.bufferSize`,
@@ -260,7 +261,7 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   5s cuts that idle traffic 80% while dead-peer detection stays within
   ~10s. Restore the faster cadence with
   `-Dbeeico.bixi.http2.pingInterval=1s`; to stop probing entirely the same key takes
-  `-1`, which is what `http2.pingEnabled=false` used to say from a second key.
+  `-1`, which is the whole of it - there is no second switch key for it.
 - Quiet websocket/CONNECT tunnel connections now count toward
   `connection.maxIdleCount` (default 200) once quiet for connection.idleDuration/2:
   their permanent "busy" mark (inRequest stays true for the tunnel's
@@ -269,7 +270,8 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   the window) never count; the deliberate idle-close exemption for
   websockets (a quiet session is legal) is unchanged.
 
-- `beeico.bixi.request.timeout` is parsed as seconds and exposed in milliseconds;
+- `beeico.bixi.request.timeout` carries an explicit unit (`60s`), a bare number being
+  refused, and is exposed in milliseconds;
   structural cleanup shares response-body mechanics in `AbstractResponseBody`
   and merges the HTTPS facade into `HttpServerImpl`.
 
@@ -298,10 +300,11 @@ strict proxy in front of it read the same bytes as two different messages:
 - `AuthFilter` treats an `Authenticator` that returns `null` as a legal
   "no opinion" and continues the chain; the unhandled case previously sent
   zero bytes on a connection that stayed marked reusable.
-- `ServerConfig` no longer aborts JVM startup on a malformed numeric
-  `-Dbeeico.bixi.*` property: it warns and falls back to the default, and
-  a `request.timeout` the cleaner used to read as a live 0 second budget - which
-  closed every busy connection per sweep - is now a refused value at build time.
+- `ServerConfig` keeps static initialization from throwing - a refused value lands in
+  `violations()` instead of becoming an `ExceptionInInitializerError` that takes the JVM down -
+  and there is no warn-and-fall-back path: a malformed numeric `-Dbeeico.bixi.*` property, including
+  a `request.timeout` the cleaner used to read as a live 0 second budget (which closed every busy
+  connection per sweep), is refused once at `ServerBuilder.build()`.
 
 ### Fixed
 - the `Keep-Alive: timeout=` an HTTP/1.0 keep-alive response advertises is clamped to whole seconds

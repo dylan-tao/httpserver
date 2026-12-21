@@ -136,7 +136,7 @@ class ServerImpl {
   private final long h2PingIntervalMillis;
 
   /**
-   * the connection-cleaner timer. created lazily by
+   * the beeico-bixi-cleaner timer. created lazily by
    * connectionRegistered(): java.util.Timer starts its thread in the
    * constructor, so a server that never accepts a connection pays
    * nothing for it
@@ -144,7 +144,7 @@ class ServerImpl {
   private Timer cleanerTimer;
 
   /**
-   * the scheduled connection-cleaner task, or null while this server
+   * the scheduled beeico-bixi-cleaner task, or null while this server
    * has no open connections. guarded by cleanerTaskLock
    */
   private TimerTask cleanerTask;
@@ -279,7 +279,7 @@ class ServerImpl {
       logger.log(Level.INFO, "server bound to " + socket.getLocalSocketAddress() + " with backlog " + backlog);
     }
     dispatcher = new Dispatcher(this);
-    // the connection-cleaner task is NOT scheduled here: it is attached
+    // the beeico-bixi-cleaner task is NOT scheduled here: it is attached
     // lazily to its own timer on the first accepted connection and
     // detached when the last one closes (see connectionRegistered), so
     // an idle server has no cleaner timer thread at all
@@ -387,7 +387,7 @@ class ServerImpl {
       logger.log(Level.INFO, "h2 readers use dedicated platform threads");
     }
     logger.log(Level.INFO, "using " + executor + " as executor");
-    dispatcherThread = new Thread(null, dispatcher, "HTTP-Dispatcher", 0, false);
+    dispatcherThread = new Thread(null, dispatcher, "beeico-bixi-dispatch", 0, false);
     started = true;
     dispatcherThread.start();
   }
@@ -539,7 +539,7 @@ class ServerImpl {
       // force-closed) - the operator's stop() must never be hostage to a
       // remote client. a skipped GOAWAY only loses the graceful-drain hint
       var goawayExecutor = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
-        var t = new Thread(r, "h2-goaway");
+        var t = new Thread(r, "beeico-bixi-h2-goaway");
         t.setDaemon(true);
         return t;
       });
@@ -703,7 +703,7 @@ class ServerImpl {
    * a server with no h2 connections pays no per-second ping wakeups
    * (a task scheduled at server start would ping an empty registry
    * every second).
-   * the timer is SEPARATE from the connection-cleaner's because the ping
+   * the timer is SEPARATE from the beeico-bixi-cleaner's because the ping
    * write takes the connection lock, which a stalled h2 download can
    * hold in a blocking socket write for the TCP retransmission timeout;
    * sharing the cleaner's single thread would let that freeze
@@ -722,7 +722,7 @@ class ServerImpl {
       }
       if (pingTask == null) {
         if (pingTimer == null) {
-          pingTimer = new Timer("h2-keepalive-ping", true);
+          pingTimer = new Timer("beeico-bixi-h2-ping", true);
         }
         pingTask = createH2PingTask();
         pingTimer.schedule(pingTask, h2PingIntervalMillis, h2PingIntervalMillis);
@@ -903,7 +903,7 @@ class ServerImpl {
 
   /**
    * called when a connection is accepted: attaches the
-   * connection-cleaner task on the first registration, creating the
+   * beeico-bixi-cleaner task on the first registration, creating the
    * timer if needed. the task is detached by connectionClosed() when the
    * last connection closes, so a server with no open connections pays no
    * periodic wakeups at all (a task scheduled at server start would sweep
@@ -925,7 +925,7 @@ class ServerImpl {
       }
       if (cleanerTask == null) {
         if (cleanerTimer == null) {
-          cleanerTimer = new Timer("connection-cleaner", true);
+          cleanerTimer = new Timer("beeico-bixi-cleaner", true);
         }
         cleanerTask = new ConnectionCleanerTask(this);
         cleanerTimer.schedule(cleanerTask, cleanerIntervalMillis, cleanerIntervalMillis);
@@ -934,7 +934,7 @@ class ServerImpl {
   }
 
   /**
-   * called when a connection closes: detaches the connection-cleaner
+   * called when a connection closes: detaches the beeico-bixi-cleaner
    * task once the LAST connection is gone, so no timer fire happens
    * while the registry is empty. the timer itself survives (its thread
    * parks at zero CPU on the empty queue) and is reused by the next
@@ -960,7 +960,7 @@ class ServerImpl {
   }
 
   /**
-   * queue the single deep-idle reclaim pass. rides the connection-cleaner timer
+   * queue the single deep-idle reclaim pass. rides the beeico-bixi-cleaner timer
    * because that thread already exists on any server that has accepted a
    * connection, so a reclaim costs no new thread, and it is one-shot: an idle
    * server runs it once and never again until traffic returns. callers are the

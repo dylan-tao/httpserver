@@ -78,7 +78,7 @@ public abstract class BufferedWebSocket extends WebSocket {
   }
 
   private static ExecutorService newExecutor(boolean virtualThreads) {
-    return virtualThreads ? Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("buffered-ws-", 0).factory())
+    return virtualThreads ? Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("beeico-bixi-ws-buffered-", 0).factory())
         : Executors.newCachedThreadPool();
   }
 

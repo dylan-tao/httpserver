@@ -14,7 +14,7 @@ import java.util.Locale;
  * cached second has gone stale, so the format cost is at most once per
  * second under sustained load and exactly zero while idle.
  * Wall-clock timestamps for idle/timeout bookkeeping (connection
- * lastActivityTime, drainingAt, the connection-cleaner's now) must NOT
+ * lastActivityTime, drainingAt, the beeico-bixi-cleaner's now) must NOT
  * use this class: they need a clock that advances on its own, and a
  * demand-driven cache freezes while nothing is written. Those call sites
  * use System.currentTimeMillis() directly - reading it is nanoseconds,
