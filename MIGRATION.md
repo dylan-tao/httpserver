@@ -75,7 +75,7 @@ handler 会按它恰好读到的快照来淘汰。实现方加参数即可，语
     指向裸 `-1`；
   - 其余数值键只是一份预算，没有“不限”这一选项：有开关的指向 `xxxEnabled = false`，
     两者都没有的（`connection.bufferSize`）只报自己的下限 `512b`，不指向不存在的开关；
-  - `0` 本身有意义的键（`connection.drainSize`、`http2.initialWindowSize`、`http2.headerTableSize`、
+  - `0` 本身有意义的键（`connection.drainSize`、`http2.headerTableSize`、
     `idleReclaim.minReturnSize`、`http2.autoTuneMaxWindowSize`）不受保护，`0` 与 `0b` 都按字面生效；
     挂在已关闭开关后面的子键仍会因“不可能生效”被拒。
 - **关闭只有两种写法**：有独立开关的键翻开关；没有开关的键用该量纲自己的边界值（例如调优上限写
@@ -90,7 +90,7 @@ handler 会按它恰好读到的快照来淘汰。实现方加参数即可，语
   拒绝只落到 `violations()`。
 - **硬区间不被静默夹紧**，越界即启动失败：`connection.bufferSize ≥ 512b`、
   `http2.maxFrameSize ∈ [16384b, 16777215b]`（RFC 9113 的 24 位帧长度字段）、
-  `http2.connectionWindowSize ≥ 65535b`（RFC 9113 初始窗口）、`http2.initialWindowSize ≥ 0b`、
+  `http2.connectionWindowSize ≥ 65535b`（RFC 9113 初始窗口）、`http2.initialWindowSize ≥ 1b`（广播的窗口就是流唯一会拿到的额度，0 会停摆所有带 body 的请求）、
   `http2.headerTableSize ≥ 0b`、`connection.drainSize ≥ 0b`、`idleReclaim.minReturnSize ≥ 0b`。
 - **字节上限是 `long`**：`form.maxSize`、`form.maxMultipartFieldSize`、`webSocket.maxBufferedSize`、
   `webSocket.maxFrameSize`、`webSocket.maxMessageSize`。

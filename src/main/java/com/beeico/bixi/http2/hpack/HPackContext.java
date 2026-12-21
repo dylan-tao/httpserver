@@ -474,7 +474,7 @@ public class HPackContext {
    * and each frame is written as the 9-byte header through the caller's
    * scratch plus a direct slice of this block - no block-level copy, no
    * per-frame array allocations
-   * <p>TODO (post-3.0, bandwidth feature - NOT throughput): the encoder
+   * <p>Deferred (a bandwidth feature - NOT throughput): the encoder
    * emits every VALUE as a literal (static-table names indexed, huffman
    * chosen per RFC 7541 5.2 shorter-of); it never INDEXES into a dynamic
    * table, so repeated name-value pairs (server, content-type, cookies)

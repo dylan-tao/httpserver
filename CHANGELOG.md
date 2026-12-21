@@ -15,7 +15,8 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
 - Per-server configuration: `ServerConfig.from(Properties)` plus
   `ServerBuilder.config(...)`. A server's own snapshot is what every handler and connection reads,
   through `server.config()` or `exchange.config()`; `ServerConfig.defaults()` remains for a caller
-  with no server at all, such as a parser run outside any server.
+  with no server at all - a parser run outside any server, and the `ServerBuilder` field before a
+  config is bound.
 - Self-reclaiming idle pass: `beeico.bixi.idleReclaim.enabled` (default `true`)
   switches the pass on and `beeico.bixi.idleReclaim.quietDuration` (default 300s)
   is how long a server must stay quiet before it runs. It is armed by the last
@@ -143,6 +144,10 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
 - Tracked `.pyc` / `.iml` build artifacts; CI now triggers for `5.*` branches.
 
 ### Changed
+- `http2.initialWindowSize=0` is refused at startup instead of deadlocking every request body: the
+  advertised window is the only stream credit the replenisher ever grants (auto-tune doubles 0 to 0),
+  so the row lost its zero-is-a-setting role and the README dictionary carries the new `1b` floor
+  (`ServerConfigHardeningTest`).
 - `Reclaimable.reclaimIdle()` takes the config of the server running the pass:
   `reclaimIdle(ServerConfig config)`. The idle pass is a per-server event, so the retention it
   enforces is that server's setting; a handler registered on two servers with different
@@ -348,12 +353,59 @@ strict proxy in front of it read the same bytes as two different messages:
   (`WebSocketFragmentLimitTest`).
 
 ### Fixed
-- the `Keep-Alive: timeout=` an HTTP/1.0 keep-alive response advertises is rounded up to whole
+- an over-limit h1 accept no longer leaks the socket it answers 503 to: the plaintext rejection write
+  and the `s.close()` sat in one `try`, so a client that hung up first threw EPIPE past the close on a
+  socket no cleaner could ever see (`Dispatcher`).
+- an HTTP/2 stream the executor refuses at shutdown is now reset AND closed locally. The refusal sent
+  only the RST frame: the stream stayed registered and its `requestsInProgress` slot never returned,
+  so the drain's "0 in flight" gate could not fire, `oldestStreamAge` aged forever, and a server with
+  `request.timeout` set tore down the whole connection over one refused dispatch
+  (`StopDrainsHttp2Test`).
+- a HEADERS frame rejected as stale on a live half-closed stream closes the stream locally after the
+  RST, instead of leaving the handler writing DATA into a stream the peer has already forgotten; the
+  close is deferred until the block (and its HPACK effect) is fully assembled.
+- `SETTINGS_ENABLE_PUSH=1` from a client is accepted. RFC 9113 6.5.2 bounds the value domain to
+  {0, 1} and 1 only grants a push permission this server never uses; rejecting it GOAWAYed
+  conforming clients (`H2ProtocolHardeningTest`).
+- a padded HEADERS frame carrying a zero-length header-block fragment parses: the padding-fit
+  comparison rejected the legal empty block that continues in CONTINUATION, escalating a frame
+  question into a connection GOAWAY (RFC 7540 6.2).
+- the cleaner's GOAWAY can no longer advertise a stale last-processed stream id: the reader advanced
+  `lastSeenStreamId` while the cleaner read it plain.
+- an upstream that goes quiet after a BODYFUL forward is bounded: `proxy.upstreamResponseTimeout` is
+  set where the response wait begins - once the forwarded body has been written - so the upload spends
+  none of the bound, while the old bodyless-only placement (a leftover of the JDK-client era, whose
+  request timeout spanned the upload) let an origin consume a whole upload and then hold the handler
+  thread and the socket indefinitely (`ProxyForwardingTest`).
+- the private 16KB cap on one upstream header line is gone: the bound is the configured
+  `proxy.maxHeaderBlockSize` budget, so a legal 40KB `Set-Cookie` the block had room for is no longer
+  refused, and the check moved after the byte lands so the longest line that gets through is exactly
+  the configured number rather than it + 1.
+- a `connection.bufferSize` at the registry's own ceiling no longer refuses every accept: the output
+  buffer is deliberately 64 bytes wider than the configured one (h2 frame coalescing) and the plain
+  int sum overflowed to negative exactly at `MAX_INT`.
+- the multipart spool stream honors `connection.bufferSize` instead of a hardcoded 16KB: the two
+  fallback constructors on the NoSync buffered streams - which claimed to follow the key but could not
+  see it - are removed, and the last caller passes the server's own value.
+- refusals of client-controlled input in the form parsers surface on the declared channel: the
+  parameter-count, boundary-shape and boundary-length refusals were `IllegalStateException` inside
+  `throws IOException` methods, so a caller's `catch (IOException)` never saw them.
+- `BufferedWebSocket`'s poison pill always lands without ever parking the teardown thread: the
+  full-queue fallback ended in `queue.put()` behind exactly the stalled drain the forced close exists
+  to cut short, and the unchecked re-offers could lose the pill to a racing producer and leave the
+  drain in `take()` forever (`BufferedWebSocketTest`).
+- with `dispatch.virtualThreadEnabled=false` the dispatch threads are named
+  (`beeico-bixi-dispatch-`) and daemon like the virtual path's; the default factory's anonymous
+  non-daemon `pool-N-thread-M` meant flipping the switch silently changed whether a blocked handler
+  keeps the JVM alive (`DefaultExecutorTest`).
+- the `Keep-Alive: timeout=` an HTTP/1.0 keep-alive response advertises is rounded down to whole
   seconds, and omitted below one second. It was a bare `int` cast of `connection.idleDuration / 1000`,
   so the sub-second windows the key permitted advertised `timeout=0` - hang up now - on a connection
-  the server fully intends to keep, and a window past ~68 years wrapped to a negative timeout. A
-  window of 1.5s now reads `timeout=2` rather than inviting the client to reuse a socket this side has
-  already dropped, a window under 1000ms sends `Connection: keep-alive` with no number to misread, an
+  the server fully intends to keep, and a window past ~68 years wrapped to a negative timeout. RFC 9112
+  9.4 defines the number as the MINIMUM the sender will hold the socket, so a
+  window of 1.5s now reads `timeout=1` rather than promising a `timeout=2` the window cannot reach and
+  inviting the client to reuse a socket this side has already dropped; a window under 1000ms sends
+  `Connection: keep-alive` with no number to misread, an
   absurd one saturates at `Integer.MAX_VALUE`, and the ordinary `30s` still advertises `30`
   (`KeepAliveTimeoutHeaderTest`).
 - an HTTP/2 DATA frame that arrives beyond the receive window is refused at its header. The frame
@@ -396,7 +448,7 @@ strict proxy in front of it read the same bytes as two different messages:
 - a refused `0` now says how *this* key is switched off, or that it cannot be. The wording was
   shared by every key, so a ceiling was told to blame a switch it does not have and an ungated
   amount was offered `-1`. Bare `0` and unit-bearing `0b` / `0ms` are refused the same way, while
-  a key whose role really means zero (`connection.drainSize`, `http2.initialWindowSize`,
+  a key whose role really means zero (`connection.drainSize`,
   `http2.headerTableSize`, `http2.autoTuneMaxWindowSize`, `idleReclaim.minReturnSize`) keeps accepting both.
 - a `Switch` reads `true` or `false` and nothing else: `yes`, `on` and `1` are refused as not
   supported instead of quietly becoming `false`.

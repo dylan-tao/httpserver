@@ -258,7 +258,7 @@ public class MultipartFormParser {
         // one abort's deleteIfExists could remove the other's in-use file.
         // CREATE_NEW makes the create atomic, a collision rolls to the next
         // suffix, and created/tracking register only a file that exists
-        var opened = openUniqueTarget(storage, meta.filename);
+        var opened = openUniqueTarget(storage, meta.filename, config.getConnectionBufferSize());
         created.add(opened.path());
         trackForExitCleanup(opened.path().toFile(), config.getFormMaxTrackedFileCount());
         os = opened.out();
@@ -389,7 +389,7 @@ public class MultipartFormParser {
    * collision rolls to the next suffix (the same dedup naming);
    * the returned path is guaranteed to exist and be THIS parse's own
    */
-  private static OpenedTarget openUniqueTarget(Path storage, String filename) throws IOException {
+  private static OpenedTarget openUniqueTarget(Path storage, String filename, int bufferBytes) throws IOException {
     String safe = sanitizeFilename(filename);
     int dot = safe.lastIndexOf('.');
     String base = dot < 0 ? safe : safe.substring(0, dot);
@@ -398,7 +398,7 @@ public class MultipartFormParser {
       Path candidate = storage.resolve(i == 0 ? safe : base + "-" + i + ext);
       try {
         OutputStream out = new NoSyncBufferedOutputStream(java.nio.file.Files.newOutputStream(candidate,
-            java.nio.file.StandardOpenOption.CREATE_NEW, java.nio.file.StandardOpenOption.WRITE));
+            java.nio.file.StandardOpenOption.CREATE_NEW, java.nio.file.StandardOpenOption.WRITE), bufferBytes);
         return new OpenedTarget(candidate, out);
       } catch (java.nio.file.FileAlreadyExistsException e) {
         // a concurrent parse holds this name: the next suffix
@@ -416,17 +416,20 @@ public class MultipartFormParser {
    */
   private static final java.util.regex.Pattern BOUNDARY_PATTERN = java.util.regex.Pattern.compile("(?i)(?:^|[;\\s])boundary=");
 
-  private static String parseBoundary(String contentType) {
+  private static String parseBoundary(String contentType) throws IOException {
     // case-insensitive parameter name with a word boundary: a bare indexOf
     // matches "xboundary=" (grabbing the wrong value) and misses
     // "BOUNDARY=" (RFC 2045 parameter names are case-insensitive)
     java.util.regex.Matcher m = BOUNDARY_PATTERN.matcher(contentType);
     if (!m.find()) {
-      throw new IllegalStateException("content type does not contain boundary");
+      // a malformed Content-Type is CLIENT input: IOException, the channel
+      // the enclosing parse already declares, not a runtime surprise the
+      // caller's catch (IOException) never sees
+      throw new IOException("content type does not contain boundary");
     }
     int idx = m.end() - "boundary=".length();
     if (idx < 0) {
-      throw new IllegalStateException("content type does not contain boundary");
+      throw new IOException("content type does not contain boundary");
     }
     int start = idx + "boundary=".length();
     boolean quoted = start < contentType.length() && contentType.charAt(start) == '"';
@@ -447,7 +450,7 @@ public class MultipartFormParser {
     }
     String boundary = contentType.substring(start, end);
     if (boundary.isEmpty()) {
-      throw new IllegalStateException("empty boundary parameter in content type");
+      throw new IOException("empty boundary parameter in content type");
     }
     // RFC 2046 5.1.1 caps a boundary at 70 characters, and that cap is what the
     // copy loop relies on: it carries a boundary straddling two reads inside one
@@ -457,7 +460,7 @@ public class MultipartFormParser {
     // An over-long value is not a legal boundary, so refusing it here beats
     // refusing a byte sequence that filled the block
     if (boundary.length() > MAX_BOUNDARY_LENGTH) {
-      throw new IllegalStateException("multipart boundary longer than " + MAX_BOUNDARY_LENGTH + " characters");
+      throw new IOException("multipart boundary longer than " + MAX_BOUNDARY_LENGTH + " characters");
     }
     return boundary;
   }

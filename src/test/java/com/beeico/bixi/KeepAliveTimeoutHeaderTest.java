@@ -13,12 +13,13 @@ import com.beeico.bixi.api.HttpServer;
 
 /**
  * The Keep-Alive header is the one place where a duration leaves the server as seconds: the window is
- * milliseconds, the advertisement is whole seconds, and the client acts on what it reads. So the
- * conversion is rounded up and, below a second, not made at all. A window of 1500ms advertised as
- * {@code timeout=1} invites the client to reuse a socket this side has dropped; {@code timeout=2}
- * only ever means the client hangs up a moment early. And a sub-second window has no honest seconds
- * in it - {@code timeout=1} would describe a connection that dies in 400ms, and the floor-clamped
- * older spelling {@code timeout=0} told the client to hang up on a connection being kept.
+ * milliseconds, the advertisement is whole seconds, and the client acts on what it reads. RFC 9112 9.4
+ * defines the advertised number as the MINIMUM the sender will hold the socket, so the conversion is
+ * rounded down and, below a second, not made at all. A window of 1500ms advertised as {@code timeout=2}
+ * invites the client to reuse a socket this side dropped at 1.5s; {@code timeout=1} only ever means the
+ * client hangs up a moment early. And a sub-second window has no honest seconds in it - {@code timeout=1}
+ * would describe a connection that dies in 400ms, and the floor-clamped older spelling {@code timeout=0}
+ * told the client to hang up on a connection being kept.
  */
 public class KeepAliveTimeoutHeaderTest {
 
@@ -42,10 +43,10 @@ public class KeepAliveTimeoutHeaderTest {
     Assert.assertEquals(seconds("30s"), 30, "connection.idleDuration=30s must read back as timeout=30");
   }
 
-  /** the rounding direction: a partial second is rounded up, never down onto a socket already closed */
+  /** the rounding direction: a partial second is rounded down, never up onto a socket already closed */
   @Test
-  public void partialSecondIsRoundedUp() throws Exception {
-    Assert.assertEquals(seconds("1500ms"), 2, "a window of 1.5s may not advertise 1s");
+  public void partialSecondIsRoundedDown() throws Exception {
+    Assert.assertEquals(seconds("1500ms"), 1, "a window of 1.5s may not advertise the 2s it cannot honor");
     Assert.assertEquals(seconds("60s"), 60, "an exact window is advertised exactly");
   }
 

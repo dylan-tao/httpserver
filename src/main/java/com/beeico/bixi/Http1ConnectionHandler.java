@@ -125,7 +125,8 @@ class Http1ConnectionHandler implements Runnable {
    * request started more than this long ago is treated as a polling
    * client, and the output-side buffer set (16KB output buffer, head
    * scratch, chunk staging, name table) is released at the request
-   * boundary - the cleaner's shrink (quiet >= IDLE/4 = 7.5s) can never
+   * boundary - the cleaner's idle shrink (quiet >= connection.idleDuration/4,
+   * 7.5s at that row's default) can never
    * fire for a client polled faster than that (lastActivityTime keeps
    * refreshing), so the whole set stayed resident between polls. below
    * the threshold a steady fast poller keeps its buffers: shrinking
@@ -429,14 +430,15 @@ class Http1ConnectionHandler implements Runnable {
         tx.close = true;
       } else if (connectionKeepAlive) {
         rheaders.setNormalized("Connection", "keep-alive");
-        // the advertised number is in whole seconds while the window is a duration, so it is rounded
-        // up: a client that hangs up a second before this server does is merely early, while one
-        // handed a number the window cannot reach reuses a socket this side has already closed.
-        // A sub-second window has no honest seconds in it, so it says nothing instead of claiming
-        // timeout=1 on a connection that dies in 400ms
+        // the advertised number is in whole seconds while the window is a duration, and RFC 9112 9.4
+        // defines it as the MINIMUM the sender will hold the socket, so it rounds DOWN: a 1500ms
+        // window advertised as timeout=1 only ever means the client hangs up a moment early, while
+        // timeout=2 hands the client a number the window cannot reach and it reuses a socket this
+        // side already dropped at 1.5s. A sub-second window has no honest seconds in it, so it says
+        // nothing instead of claiming timeout=1 on a connection that dies in 400ms
         long idleMillis = server.config().getConnectionIdleDuration();
         if (idleMillis >= 1000) {
-          long idleSeconds = Math.min((idleMillis + 999) / 1000, Integer.MAX_VALUE);
+          long idleSeconds = Math.min(idleMillis / 1000, Integer.MAX_VALUE);
           rheaders.setNormalized("Keep-alive", "timeout=" + idleSeconds);
         }
       }

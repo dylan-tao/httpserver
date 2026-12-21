@@ -81,8 +81,12 @@ public class HeadersFrame extends BaseFrame {
     if (padded) {
       int padLength = BinaryCodec.readInt(frameBody, paramIndex, 1);
       // the padding must fit AFTER the pad-length octet and the
-      // priority fields, not merely inside the whole frame
-      if (padLength + min >= header.length()) {
+      // priority fields, not merely inside the whole frame. a zero-length
+      // header block between them is legal (RFC 7540 6.2: the block may
+      // continue in CONTINUATION), so only padding that does not FIT is an
+      // error - >= rejected the empty-block fragment and escalated it to a
+      // GOAWAY
+      if (padLength + min > header.length()) {
         throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR);
       }
       headersFrame.setPadLength(padLength);

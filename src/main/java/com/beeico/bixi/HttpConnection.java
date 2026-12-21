@@ -334,7 +334,7 @@ class HttpConnection implements com.beeico.bixi.internal.Http2ConnectionHandle {
     // flushed as a separate 9-byte syscall (and, with TCP_NODELAY on, a
     // separate packet) per frame
     this.os = new NoSyncBufferedOutputStream(new ActivityTrackingOutputStream(socket.getOutputStream()),
-        config.getConnectionBufferSize() + 64);
+        (int) Math.min(config.getConnectionBufferSize() + 64L, Integer.MAX_VALUE));
     // writev fast path: on a plain (non-TLS) channel-backed socket, a body
     // chunk that bypasses the buffer coalesces with the pending response
     // head in ONE gathering write instead of flush+write. TLS ciphertext

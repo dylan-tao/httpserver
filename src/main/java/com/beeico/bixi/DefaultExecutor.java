@@ -50,7 +50,12 @@ final class DefaultExecutor implements Executor {
       executor = null;
     } else {
       virtualFactory = null;
-      executor = Executors.newCachedThreadPool();
+      // named and daemon for the same reason the buffered-websocket pool is: the default factory
+      // hands out pool-N-thread-M threads that no thread dump identifies, and they are non-daemon
+      // while the virtual path's are always daemon, so flipping
+      // dispatch.virtualThreadEnabled would silently change whether a blocked handler can keep the
+      // JVM alive - a switch between two schedulers must not change the process lifecycle
+      executor = Executors.newCachedThreadPool(Thread.ofPlatform().daemon(true).name("beeico-bixi-dispatch-", 0).factory());
     }
   }
 

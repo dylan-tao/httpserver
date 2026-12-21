@@ -47,16 +47,11 @@ public class NoSyncBufferedOutputStream extends FilterOutputStream {
   protected int count;
 
   /**
-   * the fallback for a stream built away from a connection (a multipart spool
-   * file): the same size the connection paths take from
+   * the buffer size is the connection path's
    * {@code beeico.bixi.connection.bufferSize}, large enough that a
    * typical response is written with a single flush, small enough for many
    * connections
    */
-  public NoSyncBufferedOutputStream(OutputStream out) {
-    this(out, 16384);
-  }
-
   public NoSyncBufferedOutputStream(OutputStream out, int size) {
     if (size <= 0) {
       throw new IllegalArgumentException("buffer size " + size);

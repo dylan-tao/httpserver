@@ -126,15 +126,32 @@ public class H2ProtocolHardeningTest {
     }
   }
 
-  /** SETTINGS_ENABLE_PUSH=1 from a client: connection error PROTOCOL_ERROR (RFC 9113 6.5.2) */
+  /**
+   * SETTINGS_ENABLE_PUSH=1 from a client: an accepted permission the server simply never uses. RFC 9113
+   * 6.5.2 bounds the domain to {0, 1}, so GOAWAYing a conforming client that grants push would break
+   * interop for zero benefit
+   */
   @Test
-  public void testEnablePushOneIsProtocolError() throws Exception {
+  public void testEnablePushOneIsAccepted() throws Exception {
     try (H2Client client = new H2Client(server.getAddress().getPort())) {
       byte[] payload = {0x00, 0x02, 0x00, 0x00, 0x00, 0x01};
       client.writeRawFrame(H2Client.TYPE_SETTINGS, 0, 0, payload);
       int stream = client.sendRequest("GET", "/echo", true);
       var response = client.awaitResponse(stream);
-      Assert.assertTrue(response.goaway(), "ENABLE_PUSH=1 must be a connection error");
+      Assert.assertFalse(response.goaway(), "ENABLE_PUSH=1 is inside the RFC value domain, not a connection error");
+      Assert.assertEquals(response.status(), 200, "the push permission must not disturb ordinary requests");
+    }
+  }
+
+  /** SETTINGS_ENABLE_PUSH=2: outside the {0,1} domain, so a connection error PROTOCOL_ERROR (RFC 9113 6.5.2) */
+  @Test
+  public void testEnablePushTwoIsProtocolError() throws Exception {
+    try (H2Client client = new H2Client(server.getAddress().getPort())) {
+      byte[] payload = {0x00, 0x02, 0x00, 0x00, 0x00, 0x02};
+      client.writeRawFrame(H2Client.TYPE_SETTINGS, 0, 0, payload);
+      int stream = client.sendRequest("GET", "/echo", true);
+      var response = client.awaitResponse(stream);
+      Assert.assertTrue(response.goaway(), "ENABLE_PUSH=2 must be a connection error");
       Assert.assertEquals(client.goawayErrorCode, H2Client.PROTOCOL_ERROR);
     }
   }

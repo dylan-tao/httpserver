@@ -110,7 +110,7 @@ public abstract class BufferedWebSocket extends WebSocket {
 
   /**
    * GUARANTEE the exit pill lands in the queue WITHOUT dropping a live
-   * frame:
+   * frame and WITHOUT ever blocking the calling (teardown) thread:
    * 1. contains() fast path: an earlier close path's pill serves as-is
    * 2. offer() first: the pill is APPENDED behind every queued frame. a
    * queued CloseFrame is the peer's close handshake - a poll-then-put
@@ -121,52 +121,41 @@ public abstract class BufferedWebSocket extends WebSocket {
    * full-suite flake - the JDK client's EOF handling fires onClose(1006)
    * only sometimes; with the CloseFrame delivered it fires onClose(1000)
    * deterministically)
-   * 3. the full-queue fallback (offer failed = a full webSocket.maxPendingFrameCount): poll
-   * one doomed frame and put() - cannot lose the freed slot to a racing
-   * producer. the remaining producers are close-racing sends whose
-   * frames are doomed anyway; the read-loop's own CloseFrame enqueue
-   * blocks in put() while the queue is full, so it is never the dropped
-   * head
-   * 4. every branch returns - single iteration in practice; the loop
-   * shape only covers the contains()-excluded pill-poll case
+   * 3. the full-queue fallback (offer failed = a full webSocket.maxPendingFrameCount):
+   * poll one doomed head frame, refund its accounting, and RETRY the offer.
+   * never put(): prepareForcedClose runs precisely against a stalled drain,
+   * and a blocking put parked the teardown thread behind the write it was
+   * meant to cut short; an unchecked re-offer after a null poll could lose
+   * the freed slot to a racing producer and leave the drain in take()
+   * forever. Every loop iteration either lands the pill, drops one frame
+   * (bounded), or loses the race and retries the landing
+   * 4. the remaining producers are close-racing sends whose frames are
+   * doomed anyway; the read-loop's own CloseFrame enqueue sits near the
+   * TAIL of a full queue, so the head-first drop order cannot reach it
    */
   private void enqueuePoisonPill() {
-    // fast path: a pill is already queued by an earlier close-path call
-    if (queue.contains(POISON_PILL)) {
-      return;
-    }
-    // append the pill BEHIND every queued frame: offer() never touches
-    // the live frames, and the drain task (a plain take() loop) is
-    // guaranteed to write each of them before it reaches the pill
-    if (queue.offer(POISON_PILL)) {
-      return;
-    }
     while (true) {
-      WebSocketFrame dropped = queue.poll();
-      if (dropped == null) {
-        // momentarily empty: the pill slots straight in
-        queue.offer(POISON_PILL);
+      // fast path: a pill is already queued by an earlier close-path call
+      if (queue.contains(POISON_PILL)) {
         return;
       }
-      if (dropped == POISON_PILL) {
-        // unreachable given the contains() fast path; keep the pill
-        queue.offer(POISON_PILL);
+      // append the pill BEHIND every queued frame: offer() never touches
+      // the live frames, and the drain task (a plain take() loop) is
+      // guaranteed to write each of them before it reaches the pill
+      if (queue.offer(POISON_PILL)) {
         return;
+      }
+      WebSocketFrame dropped = queue.poll();
+      if (dropped == null || dropped == POISON_PILL) {
+        // null: a racing producer took the room an offer needs, retry the
+        // landing; pill: a racing close path dequeued it - the retry
+        // re-lands it through the same offer
+        continue;
       }
       pending.decrementAndGet();
       var payload = dropped.getBinaryPayload();
       if (payload != null) {
         queuedBytes.addAndGet(-payload.length);
-      }
-      // put (not offer): cannot lose to a racing producer. the only
-      // producers left are close-racing sends whose frames are doomed
-      try {
-        queue.put(POISON_PILL);
-        return;
-      } catch (InterruptedException e) {
-        Thread.currentThread().interrupt();
-        queue.offer(POISON_PILL);
-        return;
       }
     }
   }

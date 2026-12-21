@@ -94,15 +94,16 @@ public class ProxyForwardingTest {
   }
 
   /**
-   * a BODYFUL forward must not be cut by the response timeout: the JDK
-   * HttpRequest timeout spans the request body upload too, so a response
-   * timeout bound applied there cuts every slow legitimate upload. the
-   * timeout is shrunk to 300ms against an upstream that answers after 1s:
-   * the upload-carrying forward must still succeed - a misapplied bound
-   * fires at 300ms and kills the exchange.
+   * the W12-era rule - a BODYFUL forward carries no response timeout because the JDK request
+   * timeout spanned the upload - died with the JDK client: the raw-socket bound starts ticking
+   * where the forwarded request (body included) has been fully written, so the upload spends
+   * none of it. What the bound must cover is the upstream going quiet AFTER the upload: an
+   * origin that consumes a whole request body and then says nothing would otherwise hold the
+   * handler thread and the socket indefinitely, the one other bound (request.timeout) defaulting
+   * to unlimited
    */
   @Test
-  public void testBodyfulForwardIsNotCutByResponseTimeout() throws Exception {
+  public void testBodyfulForwardIsBoundedByResponseTimeout() throws Exception {
     backend.createContext("/slow-upload", exchange -> {
       exchange.getRequestBody().readAllBytes(); // consume the uploaded body
       try {
@@ -119,9 +120,56 @@ public class ProxyForwardingTest {
     // default-configured front keeps its 60s and is not affected by this test
     HttpServer strict = fastTimeoutFront();
     try {
+      long start = System.currentTimeMillis();
       String response = proxyPost("/slow-upload", "upload-payload", strict);
+      long elapsed = System.currentTimeMillis() - start;
+      Assert.assertFalse(response.startsWith("HTTP/1.1 200"),
+          "an upstream that goes quiet after the upload must be cut: " + headOf(response));
+      Assert.assertTrue(elapsed < 2000, "the cut must arrive at the timeout, not at the upstream's delay (" + elapsed + "ms)");
+    } finally {
+      strict.stop(0);
+    }
+  }
+
+  /**
+   * the slow-upload property W12 actually protected, now held by placement instead of by
+   * exemption: a 1s trickle upload against a 300ms bound succeeds because the bound only
+   * covers reads on the upstream socket, and none happens before the body is fully forwarded
+   */
+  @Test
+  public void testSlowUploadIsNotCutByResponseTimeout() throws Exception {
+    backend.createContext("/count-upload", exchange -> {
+      exchange.getRequestBody().readAllBytes();
+      exchange.sendResponseHeaders(200, 2);
+      try (var os = exchange.getResponseBody()) {
+        os.write("ok".getBytes(StandardCharsets.UTF_8));
+      }
+    });
+    HttpServer strict = fastTimeoutFront();
+    try {
+      String response;
+      try (Socket socket = new Socket("127.0.0.1", strict.getAddress().getPort())) {
+        socket.setSoTimeout(10_000);
+        OutputStream out = socket.getOutputStream();
+        out.write(("POST http://127.0.0.1:" + backend.getAddress().getPort() + "/count-upload HTTP/1.1\r\n"
+            + "Host: 127.0.0.1\r\nContent-length: 16\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.ISO_8859_1));
+        out.flush();
+        for (int i = 0; i < 4; i++) {
+          Thread.sleep(250);
+          out.write("abcd".getBytes(StandardCharsets.ISO_8859_1));
+          out.flush();
+        }
+        ByteArrayOutputStream buf = new ByteArrayOutputStream();
+        InputStream in = socket.getInputStream();
+        byte[] b = new byte[4096];
+        int n;
+        while ((n = in.read(b)) != -1) {
+          buf.write(b, 0, n);
+        }
+        response = buf.toString(StandardCharsets.ISO_8859_1);
+      }
       Assert.assertTrue(response.startsWith("HTTP/1.1 200"),
-          "a bodyful forward must not be cut by the response timeout (the JDK timeout spans the upload): " + headOf(response));
+          "a slow upload must not spend the response-arrival bound: " + headOf(response));
     } finally {
       strict.stop(0);
     }

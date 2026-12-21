@@ -201,11 +201,14 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
           }
         }
         out.flush();
-        // a bodyful forward is bounded by its own upload and the operator's
-        // limits; only a bodyless forward gets the response-arrival bound
-        if (!hasRequestBody) {
-          socket.setSoTimeout((int) config.getProxyUpstreamResponseTimeout());
-        }
+        // the upstream owes a response now, so bound how long it may stay silent
+        // on this socket - whether or not a body was forwarded. Only the bodyless
+        // forward was ever bounded, which left an upstream that read a whole
+        // upload and then went quiet holding this handler thread and the socket
+        // indefinitely: the one other bound, request.timeout, defaults to
+        // unlimited. It is a per-read idle bound, not a response deadline, so a
+        // slow live download is never cut off by it
+        socket.setSoTimeout((int) config.getProxyUpstreamResponseTimeout());
 
         BufferedInputStream in = upstream.input;
         int status;
@@ -214,7 +217,7 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
           // status line decides how the body is framed
           boolean interimOnly;
           do {
-            status = readStatus(in);
+            status = readStatus(in, config.getProxyMaxHeaderBlockSize());
             interimOnly = status < 200;
             if (interimOnly) {
               HeaderMap interim = readResponseHeaders(in, config);
@@ -253,7 +256,8 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
           reusable = !upstreamClose;
         } else if (chunked) {
           exchange.sendResponseHeaders(status, 0);
-          try (InputStream body = new ChunkedDecoder(in); OutputStream os = exchange.getResponseBody()) {
+          try (InputStream body = new ChunkedDecoder(in, config.getProxyMaxHeaderBlockSize()); OutputStream os =
+              exchange.getResponseBody()) {
             transfer(body, os, config.getConnectionBufferSize());
           }
           reusable = !upstreamClose;
@@ -340,8 +344,8 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
     writeAscii(out, "0\r\n\r\n");
   }
 
-  private static int readStatus(BufferedInputStream in) throws IOException {
-    String line = readAsciiLine(in);
+  private static int readStatus(BufferedInputStream in, int maxLine) throws IOException {
+    String line = readAsciiLine(in, maxLine);
     if (!line.regionMatches(true, 0, "HTTP/", 0, 5)) {
       throw new IOException("invalid upstream status line: " + line);
     }
@@ -363,11 +367,11 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
 
   /**
    * backstop on one upstream response's header block, deliberately wider than any configured
-   * inbound ceiling. readAsciiLine already caps a SINGLE line at 16KB, but an endless sequence of
-   * legal-sized lines was still unbounded memory per exchange: a hostile or broken origin could
-   * make the proxy allocate as much as it liked before the body even started. the field count is
-   * {@code request.maxHeaderCount} and the byte ceiling {@code proxy.maxHeaderBlockSize}, both read
-   * from the server that received the request
+   * inbound ceiling. A single line is bounded by that same block budget: the block total only
+   * advances once a line ends, so an endless line has to be stopped on its own, and a second, private
+   * 16KB figure both allocated memory nobody configured and refused a legal 40KB Set-Cookie the block
+   * budget had room for. The field count is {@code request.maxHeaderCount} and the byte ceiling
+   * {@code proxy.maxHeaderBlockSize}, both read from the server that received the request
    */
   private HeaderMap readResponseHeaders(BufferedInputStream in, ServerConfig config) throws IOException {
     HeaderMap headers = new HeaderMap();
@@ -378,7 +382,7 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
     int maxBlockBytes = config.getProxyMaxHeaderBlockSize();
     int blockBytes = 0;
     while (true) {
-      String line = readAsciiLine(in);
+      String line = readAsciiLine(in, maxBlockBytes);
       if (line.isEmpty()) {
         return headers;
       }
@@ -396,15 +400,18 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
     }
   }
 
-  private static String readAsciiLine(BufferedInputStream in) throws IOException {
+  private static String readAsciiLine(BufferedInputStream in, int maxLine) throws IOException {
     ByteArrayOutputStream line = new ByteArrayOutputStream(128);
     int c;
     while ((c = in.read()) >= 0 && c != '\n') {
       if (c != '\r') {
         line.write(c);
       }
-      if (line.size() > 16 * 1024) {
-        throw new IOException("upstream header line too long");
+      // bounded where the byte lands, not before the read: a check ahead of
+      // it let maxLine + 1 through and named a bound one byte narrower than
+      // the one enforced
+      if (line.size() > maxLine) {
+        throw new IOException("upstream header line exceeds " + maxLine + " bytes");
       }
     }
     if (c < 0) {
@@ -426,12 +433,16 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
 
     private final BufferedInputStream in;
 
+    /** a chunk size line or a trailer is still one upstream line, so it gets the same bound */
+    private final int maxLine;
+
     private int remaining;
 
     private boolean done;
 
-    ChunkedDecoder(BufferedInputStream in) {
+    ChunkedDecoder(BufferedInputStream in, int maxLine) {
       this.in = in;
+      this.maxLine = maxLine;
     }
 
     @Override
@@ -468,7 +479,7 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
     }
 
     private void nextChunk() throws IOException {
-      String line = readAsciiLine(in);
+      String line = readAsciiLine(in, maxLine);
       int semicolon = line.indexOf(';');
       String size = (semicolon < 0 ? line : line.substring(0, semicolon)).trim();
       try {
@@ -478,7 +489,7 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
       }
       if (remaining == 0) {
         done = true;
-        while (!readAsciiLine(in).isEmpty()) {
+        while (!readAsciiLine(in, maxLine).isEmpty()) {
           // trailers are intentionally dropped: this server has no
           // response-trailer emit API, and buffering the body only to
           // promote them would add latency and memory to every proxy call

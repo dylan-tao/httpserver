@@ -232,7 +232,8 @@ public final class ConfigKey {
   /** the 5.0 behaviour change: header tables are recycled unless this is off */
   public static final ConfigKey CONNECTION_HEADER_POOLING_ENABLED =
       entry("connection.headerPoolingEnabled", Role.NONE, Kind.SWITCH).value("true")
-          .doc("recycle request header tables when an exchange closes; handlers must not retain them past close").build();
+          .doc("recycle request AND response header tables when an exchange closes; handlers must not retain them past close")
+          .build();
 
   // request: what one request may look like
 
@@ -362,8 +363,11 @@ public final class ConfigKey {
 
   /** SETTINGS_INITIAL_WINDOW_SIZE */
   public static final ConfigKey HTTP2_INITIAL_WINDOW_SIZE =
-      entry("http2.initialWindowSize", Role.ZERO_OK, Kind.SIZE).range("0b", MAX_INT + "b").value(RFC_WINDOW_INITIAL)
-          .doc("SETTINGS_INITIAL_WINDOW_SIZE per stream; 2^16-1 is what a peer starts with").build();
+      entry("http2.initialWindowSize", Role.AMOUNT, Kind.SIZE).range("1b", MAX_INT + "b").value(RFC_WINDOW_INITIAL)
+          .doc("SETTINGS_INITIAL_WINDOW_SIZE per stream; 2^16-1 is what a peer starts with")
+          .note("0 is refused, not merely discouraged: the advertised window is the only credit the "
+              + "stream replenisher ever grants, so 0 leaves every request body stalled")
+          .build();
 
   /** the connection control window, which the per-stream setting deliberately does not move */
   public static final ConfigKey HTTP2_CONNECTION_WINDOW_SIZE = entry("http2.connectionWindowSize", Role.AMOUNT, Kind.SIZE)
@@ -479,8 +483,9 @@ public final class ConfigKey {
   /** waiting for the upstream to start answering a bodyless request */
   public static final ConfigKey PROXY_UPSTREAM_RESPONSE_TIMEOUT =
       entry("proxy.upstreamResponseTimeout", Role.AMOUNT, Kind.TIMEOUT).range("1ms", MAX_MILLIS).value("60s")
-          .doc("how long an upstream may take to return a status line; a forwarded request with a body is bounded by its "
-              + "upload instead")
+          .doc("how long the upstream may stay silent per read once the forwarded request - body included - is fully "
+              + "sent; a per-read idle bound, not a response deadline, so slow uploads and slow live downloads are "
+              + "never cut by it")
           .build();
 
   /** how long a tunneled CONNECT may go quiet before the proxy tears it down */

@@ -166,7 +166,7 @@ public class NoSyncBufferedInputStreamTest {
   public void constructorRejectsNonPositiveSizes() {
     Assert.assertThrows(IllegalArgumentException.class, () -> new NoSyncBufferedInputStream(new Scripted(), 0));
     Assert.assertThrows(IllegalArgumentException.class, () -> new NoSyncBufferedInputStream(new Scripted(), -1));
-    Assert.assertEquals(new NoSyncBufferedInputStream(new Scripted()).buf.length, 0,
+    Assert.assertEquals(new NoSyncBufferedInputStream(new Scripted(), 16384).buf.length, 0,
         "the buffer is allocated lazily, so a port probe never pays for one");
   }
 

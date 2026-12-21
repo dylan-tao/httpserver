@@ -116,15 +116,10 @@ public class NoSyncBufferedInputStream extends FilterInputStream {
   }
 
   /**
-   * the fallback for a stream built away from a connection, holding the same
-   * size the connection paths take from
-   * {@code beeico.bixi.connection.bufferSize}. the buffer is not
+   * the buffer size is the connection path's
+   * {@code beeico.bixi.connection.bufferSize}; the buffer is not
    * allocated here: fill() starts at STAGING_BUFFER_SIZE and grows on demand
    */
-  public NoSyncBufferedInputStream(InputStream in) {
-    this(in, 16384);
-  }
-
   public NoSyncBufferedInputStream(InputStream in, int size) {
     if (size <= 0) {
       throw new IllegalArgumentException("buffer size " + size);

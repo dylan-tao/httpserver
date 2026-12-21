@@ -102,7 +102,7 @@ public class FormParser {
       }
       paramCount++;
       if (maxParams != ServerConfig.UNLIMITED && paramCount > maxParams) {
-        throw new IllegalStateException(
+        throw new IOException(
             "number of request parameters %d is higher than maximum of %d, aborting. Can be configured using 'beeico.bixi.form.maxParamCount'"
                 .formatted(paramCount, maxParams));
       }

@@ -49,7 +49,10 @@ public class Http2Connection {
 
   final OutputStream outputStream;
 
-  private int lastSeenStreamId = 0;
+  // volatile: the reader advances it, but the cleaner's sendGoAway (a lower
+  // last-stream-id than already processed would make the client re-open
+  // streams whose work it must NOT discard) reads it cross-thread
+  private volatile int lastSeenStreamId = 0;
 
   /**
    * stream registry. a ConcurrentHashMap (not the custom open-addressing map):
@@ -561,6 +564,10 @@ public class Http2Connection {
     // unregistered mid-block, and a new stream is not registered until the
     // dispatch below creates it
     boolean inTrailerBlock = false;
+    // set only by the stale-HEADERS branch below: the RST was already sent at
+    // detection, so when the block completes the stream must be CLOSED
+    // locally without a second RST
+    boolean trailerBlockServerReset = false;
     int openStreamId = 0;
 
     // main HTTP2
@@ -819,10 +826,15 @@ public class Http2Connection {
               inTrailerBlock = true;
               openStreamId = streamId;
               sendResetStream(Http2ErrorCode.STREAM_CLOSED, streamId);
+              // the block must still be assembled before the stream can be
+              // closed (an undecoded HPACK block desyncs the connection
+              // table), so the close is deferred to the CONTINUATION
+              // completion below; a second RST there is forbidden
+              trailerBlockServerReset = true;
               continue;
             }
             completeTrailer(stream, staleFrame.getHeader().flags().contains(FrameFlag.END_STREAM));
-            sendResetStream(Http2ErrorCode.STREAM_CLOSED, streamId);
+            stream.resetAndClose(Http2ErrorCode.STREAM_CLOSED);
             continue;
           }
           // from here on this must be a NEW stream
@@ -885,7 +897,15 @@ public class Http2Connection {
             // with GOAWAY (the trailer itself is then ignored)
             inHeaders = false;
             inTrailerBlock = false;
-            completeTrailer(http2Streams.get(boxedStreamId), pendingTrailerEndStream);
+            Http2Stream trailerStream = http2Streams.get(boxedStreamId);
+            boolean staleResetSent = trailerBlockServerReset;
+            trailerBlockServerReset = false;
+            completeTrailer(trailerStream, pendingTrailerEndStream);
+            if (staleResetSent && trailerStream != null) {
+              // the RST went out at detection time; finish the local teardown
+              // now that the block (and its HPACK effect) is consumed
+              trailerStream.closedAfterReset();
+            }
             continue;
           }
           // header block of a NEW stream complete: fall through to the

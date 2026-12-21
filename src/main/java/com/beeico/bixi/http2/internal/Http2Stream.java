@@ -373,8 +373,20 @@ public class Http2Stream {
    * state); halfClosed must be set before close() so the data input does
    * not block waiting for more data on a reset stream
    */
-  private void resetAndClose(Http2ErrorCode code) throws IOException {
+  void resetAndClose(Http2ErrorCode code) throws IOException {
     connection.sendResetStream(code, streamId);
+    closedAfterReset();
+  }
+
+  /**
+   * finish a server-initiated reset locally: the RST frame itself belongs to
+   * the caller (the stale-HEADERS path sends it at DETECTION time, before the
+   * block has even been decoded). without this the stream stays registered,
+   * keeps its requestsInProgress slot while the handler writes DATA into a
+   * stream the peer already forgets, and - with request.timeout set - ages
+   * the whole connection into a cleaner teardown
+   */
+  void closedAfterReset() {
     rstReceived = true;
     halfClosed = true;
     close();
@@ -760,9 +772,14 @@ public class Http2Stream {
     } catch (RejectedExecutionException shuttingDown) {
       // a stopped server's executor must end THIS stream, not the connection:
       // letting the exception escape into the reader loop turns it
-      // into a connection teardown and drops every other in-flight stream
+      // into a connection teardown and drops every other in-flight stream.
+      // resetAndClose, not a bare sendResetStream: the RST frame alone leaves
+      // the stream registered with its requestsInProgress slot held, so the
+      // stop drain's "0 in flight" gate never fires, the slot ages
+      // oldestStreamAge forever, and (with request.timeout set) the cleaner
+      // tears down the whole connection over one refused dispatch
       logger.log(Level.DEBUG, "http2 stream " + streamId + " refused, executor is shutting down");
-      connection.sendResetStream(Http2ErrorCode.REFUSED_STREAM, streamId);
+      resetAndClose(Http2ErrorCode.REFUSED_STREAM);
     }
   }
 

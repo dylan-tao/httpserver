@@ -505,9 +505,8 @@ public class ServerConfigNamingTest {
   @Test
   public void theDocumentedTableMatchesTheRegistry() throws Exception {
     Path readme = Path.of("README.md");
-    if (!Files.isReadable(readme)) {
-      return;
-    }
+    Assert.assertTrue(Files.isReadable(readme), "the dictionary guard cannot run: " + readme.toAbsolutePath()
+        + " is not readable (surefire must run from the project root)");
     Pattern row =
         Pattern.compile("^\\| `" + Pattern.quote(ConfigKey.PREFIX + ".") + "([a-zA-Z0-9.]+)` \\| ([A-Za-z]+) \\| (.*) \\|");
     Map<String, String[]> documented = new LinkedHashMap<>();

@@ -155,7 +155,7 @@ for (var part : parts.get("upload")) {
 }
 ```
 
-上限取自**该服务器自己的** `ServerConfig` 快照，所以在 handler 里要传 `exchange.config()`。不带 config 的重载读进程级 `ServerConfig.defaults()`，只给“根本没有服务器”的调用（脚本、测试夹具）用；把它当 handler 的写法会让一台服务器按另一台的上限解析。
+上限取自**该服务器自己的** `ServerConfig` 快照，所以在 handler 里要传 `exchange.config()`。不带 config 的重载读进程级 `ServerConfig.defaults()`——与 `ServerBuilder` 未绑定配置时的回退同源——只给“根本没有服务器”的调用（脚本、测试夹具）用；把它当 handler 的写法会让一台服务器按另一台的上限解析。
 
 ```java
 // 查询串
@@ -257,7 +257,7 @@ HttpContext c = server.createContext("/ws", h);
     `http2.maxConcurrentStreamCount`、`http2.pingInterval`、`http2.maxHeaderListSize`）
     指向裸 `-1`；
   - 其余数值键只是一份预算，没有“不限”这一选项：有开关的指向 `xxxEnabled = false`，两者都没有的只报自己的下限；
-  - `0` 本身有意义的键（`connection.drainSize`、`http2.initialWindowSize`、`http2.headerTableSize`、
+  - `0` 本身有意义的键（`connection.drainSize`、`http2.headerTableSize`、
     `idleReclaim.minReturnSize`、`http2.autoTuneMaxWindowSize`）不受保护，裸 `0` 与 `0b` 都按字面生效——
     但若该键挂在一个已关闭的开关后面，写的值仍会因“不可能生效”被拒。
 - **开关一律 boolean**：`0`、`-1`、`yes`、`on` 都不是 `false` 的写法。
@@ -306,7 +306,7 @@ HttpContext c = server.createContext("/ws", h);
 | `beeico.bixi.request.maxHeaderCount` | Count | `200` | 请求头最大数量。超过返回 400 |
 | `beeico.bixi.request.maxHeaderBlockSize` | Size | `8kb` | 请求头总字节数上限（请求行 + 全部头 + 空行累计）。默认对齐 Tomcat/Jetty/Netty，覆盖 15–20 个浏览器头。这是一份预算而非上限，`-1` 与 `0` 都会启动报错（最下界 `128b`）；超过返回 431 |
 | `beeico.bixi.request.maxBodySize` | Size | `-1`（不限） | 请求体最大字节数。超过时连接被关闭（防超大 body 占用内存）。`-1` 为不限（`0` 启动报错） |
-| `beeico.bixi.connection.headerPoolingEnabled` | boolean | `true` | 连接级复用请求头表，避免 keep-alive 每请求分配 `keys[]/values[]`。**默认开启**：应用不得在 exchange 关闭后保留 `getRequestHeaders()` 返回的对象；需要 JDK HttpExchange 的快照语义时设 `false` |
+| `beeico.bixi.connection.headerPoolingEnabled` | boolean | `true` | 连接级复用请求/响应头表，避免 keep-alive 每请求分配 `keys[]/values[]`。**默认开启**：应用不得在 exchange 关闭后保留 `getRequestHeaders()` 返回的对象；需要 JDK HttpExchange 的快照语义时设 `false` |
 
 ### SSL
 
@@ -322,7 +322,7 @@ HttpContext c = server.createContext("/ws", h);
 | `beeico.bixi.http2.overPlaintextEnabled` | boolean | `false` | 在非 SSL 连接上启用 HTTP/2（需客户端 prior-knowledge，即直接发送 h2 preface）。RFC 9113 已弃用 upgrade 机制故不支持 |
 | `beeico.bixi.http2.platformReaderEnabled` | boolean | `false` | h2 连接 reader 使用独立平台线程执行器（handler 仍在常规执行器）。**仅适合长连接高多路复用**（mux8 A/B +9.3%）；短连接每连接新建 OS 线程，12 轮 A/B **-28.6% rps**，务必保持 off |
 | `beeico.bixi.http2.maxFrameSize` | Size | `16kb` | 本端通告的 SETTINGS_MAX_FRAME_SIZE。出站帧按对端通告值拆分。合法区间 `16384b`–`16777215b`（RFC 9113 的 24 位帧长度字段），区间外启动报错 |
-| `beeico.bixi.http2.initialWindowSize` | Size | `65535b` | 流级流控初始窗口大小。影响单流上传吞吐。`0b` 合法（不发窗口更新） |
+| `beeico.bixi.http2.initialWindowSize` | Size | `65535b` | 流级流控初始窗口大小。影响单流上传吞吐。最小 `1b`：本键广播的窗口就是流补充器唯一会授予的额度，`0` 会让所有带 body 的请求停摆，启动即拒 |
 | `beeico.bixi.http2.connectionWindowSize` | Size | `65535b` | 连接级流控窗口大小。下限 `65535b`（RFC 9113 初始窗口），低于则启动报错 |
 | `beeico.bixi.http2.autoTuneMaxWindowSize` | Size | `512kb` | 接收窗口自动调优上限（字节）。持续发送的连接/流按活跃度倍增其通告窗口直至该上限（空闲对端维持配置窗口）；流级增长信用随 handler 消费释放，慢 handler 不放大窗口。`0b` 即关闭自动调优（窗口固定为配置值），该键允许 `0`，裸 `0` 与 `0b` 同义 |
 | `beeico.bixi.http2.maxConcurrentStreamCount` | Count | `100` | 每连接最大并发流数。超过时新流收 REFUSED_STREAM（客户端可重试）。`-1` 为无限。100 对齐浏览器行为 |
@@ -341,7 +341,7 @@ HttpContext c = server.createContext("/ws", h);
 |---|---|---|---|
 | `beeico.bixi.proxy.connectTimeout` | Timeout | `30s` | 与上游目标建立 TCP/TLS 连接的上限，转发与 CONNECT 隧道都用它。上游卡住时不会永久占住 handler 线程 |
 | `beeico.bixi.proxy.tcpNoDelayEnabled` | boolean | `true` | 代理向上游拨出的每个 socket 开启 TCP_NODELAY——转发复用的连接和 CONNECT 隧道都算。关掉的代价是 Nagle 把转发出站的请求头或回站的响应头压住一个 ack 才发。与 `connection.tcpNoDelayEnabled` 管的是两个 socket（那条是面向客户端的接收侧），互不影响 |
-| `beeico.bixi.proxy.upstreamResponseTimeout` | Timeout | `60s` | **无请求体**的转发等待上游状态行的上限。带请求体的转发不加此超时：上传进度本身就是界限，任何上限都会切断合法的慢速大上传 |
+| `beeico.bixi.proxy.upstreamResponseTimeout` | Timeout | `60s` | 转发请求（含请求体）**完整写出后**上游每次读取的静默上限。逐次读取的空闲界限、非响应总时限：慢速上传与慢速但持续输出的下载都不会被它切断，只切断收完请求后装死的上游 |
 | `beeico.bixi.proxy.tunnelSilenceDuration` | Duration | `30s` | 客户端半关闭后，CONNECT 隧道允许连续静默多久再被拆掉（关闭是解开已卡在 read 里的 pump 的唯一可靠手段）。看门狗按同一周期唤醒，任何读写进展都会重置计时。界定的是静默而非总时长，慢速持续流不受影响 |
 | `beeico.bixi.proxy.maxIdlePerHostCount` | Count | `8` | 每个上游 host:port 保留的空闲 keep-alive 连接数，超出时关闭最旧的 |
 | `beeico.bixi.proxy.maxIdleHostCount` | Count | `64` | 同时保留的上游目标数上限。预算按目标计数，所以一个陈旧目标会挤掉活跃目标并提前触发整个空闲池的丢弃 |

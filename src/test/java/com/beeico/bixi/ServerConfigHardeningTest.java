@@ -498,10 +498,13 @@ public class ServerConfigHardeningTest {
     // a ceiling says -1, and a key where zero is a real setting keeps it
     Assert.assertTrue(live("request.maxBodySize", "0").violations().get(0).contains("-1 is the spelling"),
         "a ceiling offers its own sentinel");
-    for (String key : new String[] {"connection.drainSize", "http2.initialWindowSize", "http2.headerTableSize",
-        "http2.autoTuneMaxWindowSize"}) {
+    for (String key : new String[] {"connection.drainSize", "http2.headerTableSize", "http2.autoTuneMaxWindowSize"}) {
       Assert.assertEquals(live(key, "0").violations(), List.of(), key + "=0 is a setting, not a mistake");
     }
+    // the advertised h2 stream window is the only credit the replenisher ever grants, so 0 is not a
+    // setting but a stalled request body for every stream
+    Assert.assertTrue(live("http2.initialWindowSize", "0").violations().get(0).contains("the smallest it takes is 1b"),
+        "initialWindowSize=0 must be refused at its floor: " + live("http2.initialWindowSize", "0").violations());
     Assert.assertEquals(config2("idleReclaim.gcEnabled", "true", "idleReclaim.minReturnSize", "0mb").violations(), List.of(),
         "minReturnSize=0 means any reclaimed heap is worth reporting");
   }

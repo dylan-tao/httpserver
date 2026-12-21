@@ -36,9 +36,10 @@ public enum SettingIdentifier {
       // INITIAL_WINDOW_SIZE is hackish: it must be checked in the application, since a different error must be thrown
       case SETTINGS_MAX_FRAME_SIZE -> value >= 16384 && value <= 16777215;
       case SETTINGS_MAX_HEADER_LIST_SIZE -> value >= 0;
-      // RFC 9113 6.5.2: a server that does not use server push must treat
-      // any ENABLE_PUSH value other than 0 as a connection error
-      case SETTINGS_ENABLE_PUSH -> value == 0;
+      // RFC 9113 6.5.2 bounds the domain to {0, 1}; 1 merely GRANTS a push
+      // permission this server never uses, so accepting it costs nothing
+      // while rejecting it GOAWAYs conforming clients that send it
+      case SETTINGS_ENABLE_PUSH -> value == 0 || value == 1;
       case SETTINGS_MAX_CONCURRENT_STREAMS -> value >= 0 && value <= 0x7FFFFFFF;
       default -> false;
     };

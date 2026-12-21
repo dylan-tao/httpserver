@@ -155,6 +155,13 @@ class Dispatcher implements Runnable {
           s.getOutputStream().write(body);
           s.getOutputStream().flush();
         }
+      } catch (IOException ignore) {
+        // a vanished client fails the 503 write; the socket must still close below
+      }
+      // close is NOT inside the write's try: an EPIPE on the 503 used to skip
+      // s.close() entirely - the socket was never registered, so no cleaner
+      // could ever see it and the fd leaked until the phantom-cleaner ran
+      try {
         s.close();
       } catch (IOException ignore) {}
       return;

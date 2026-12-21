@@ -411,6 +411,63 @@ public class BufferedWebSocketTest {
     }
   }
 
+  /**
+   * forced close against a full queue and a stalled drain: the pill must LAND
+   * without parking the calling thread. the full-queue fallback used to end in
+   * {@code queue.put()} - the only drain that frees a slot is the one parked in
+   * the blocked write this close exists to cut short - and the re-offers after a
+   * null poll were unchecked, so a racing producer could silently swallow the
+   * pill and leave the drain in {@code take()} forever
+   */
+  @Test(timeOut = 20_000)
+  public void testForcedClosePillLandsOnAFullQueue() throws Exception {
+    BlockedOutputStream blocked = new BlockedOutputStream();
+    BufferedWebSocket ws = new BufferedWebSocket(stubExchange(blocked)) {
+
+      @Override
+      protected void onClose(CloseCode code, String reason, boolean initiatedByRemote) {}
+
+      @Override
+      protected void onMessage(WebSocketFrame message) {}
+
+      @Override
+      protected void onPong(WebSocketFrame pong) {}
+
+    };
+    var started = new CountDownLatch(1);
+    Thread producer = Thread.ofVirtual().start(() -> {
+      started.countDown();
+      try {
+        for (int i = 0; i < QUEUE_SLOTS + 64; i++) {
+          ws.sendFrame(new WebSocketFrame(OpCode.Binary, true, new byte[2048]));
+        }
+      } catch (IOException closed) {
+        // the expected exit once the close lands
+      }
+    });
+    Assert.assertTrue(started.await(5, TimeUnit.SECONDS));
+    Assert.assertTrue(blocked.firstWrite.await(5, TimeUnit.SECONDS), "the drain never claimed frame 1");
+    Assert.assertTrue(Await.until(5000, () -> ws.pending() >= QUEUE_SLOTS),
+        "the queue never filled, so the pill had room to land anyway");
+
+    CountDownLatch returned = new CountDownLatch(1);
+    Thread.ofVirtual().start(() -> {
+      ws.prepareForcedClose();
+      returned.countDown();
+    }).join();
+    Assert.assertTrue(returned.await(5, TimeUnit.SECONDS),
+        "prepareForcedClose parked behind the stalled drain instead of dropping doomed frames to land the pill");
+
+    // finishing the close: the future wait interrupts the parked write, the
+    // drain unwinds through its finally-sweep, and every dropped or stranded
+    // frame refunds - the ledger must come back to zero
+    ws.doClose(CloseCode.NormalClosure, "forced close settle", false);
+    Assert.assertTrue(Await.until(5000, () -> ws.pending() == 0 && ws.queuedBytesLeft() == 0),
+        "the forced close left stranded accounting (pending=" + ws.pending() + ", queuedBytes=" + ws.queuedBytesLeft() + ")");
+    producer.join(10_000);
+    Assert.assertFalse(producer.isAlive(), "the producer must exit once the close lands");
+  }
+
   private static Thread drained(BufferedWebSocket ws) {
     try {
       java.lang.reflect.Field field = BufferedWebSocket.class.getDeclaredField("drainThread");

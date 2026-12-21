@@ -225,7 +225,7 @@ public class MultipartFormParserTest {
     try {
       parse("UTF-8", "multipart/form-data; boundary=" + longest + "x", new ByteArrayInputStream(bytes), storage);
       Assert.fail("a boundary past 70 characters must be refused");
-    } catch (IllegalStateException expected) {
+    } catch (IOException expected) {
       Assert.assertTrue(expected.getMessage().contains("70"), "the refusal must name the limit: " + expected.getMessage());
     }
   }

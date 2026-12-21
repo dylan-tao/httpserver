@@ -113,6 +113,12 @@ public class DefaultExecutorTest {
     });
     Assert.assertTrue(ran.await(5, TimeUnit.SECONDS));
     Assert.assertFalse(seen.get().isVirtual(), "dispatch.virtualThreadEnabled=false must use platform threads");
+    // the two paths have to agree on everything except how a thread is scheduled: an unnamed
+    // pool-N-thread-M is unreadable in a dump, and a non-daemon handler thread would let the same
+    // switch decide whether a blocked handler keeps the JVM alive
+    Assert.assertTrue(seen.get().isDaemon(), "the platform dispatch thread must be a daemon like a virtual one");
+    Assert.assertTrue(seen.get().getName().startsWith("beeico-bixi-dispatch-"),
+        "the platform dispatch thread must be named, got " + seen.get().getName());
     executor.shutdown();
     Assert.assertThrows(RejectedExecutionException.class, () -> executor.execute(() -> {}));
   }
