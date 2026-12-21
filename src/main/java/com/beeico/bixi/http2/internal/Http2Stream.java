@@ -405,7 +405,7 @@ public class Http2Stream {
 
   /**
    * wall-clock time this stream began occupying the connection, read by the
-   * cleaner for the h2 request.timeout bound (see oldestStreamAgeMillis). the same
+   * cleaner for the h2 request.timeout bound (see Http2Connection.oldestStreamAge). the same
    * source as HttpConnection.lastActivityTime, never updated afterwards
    */
   final long createdAt = System.currentTimeMillis();

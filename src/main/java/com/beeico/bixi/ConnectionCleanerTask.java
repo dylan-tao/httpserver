@@ -48,7 +48,7 @@ class ConnectionCleanerTask extends TimerTask {
    * clock a multiplexed request can be judged against
    */
   private static long oldestStreamAge(HttpConnection c, long now) {
-    return c.http2Connection == null ? 0 : c.http2Connection.oldestStreamAgeMillis(now);
+    return c.http2Connection == null ? 0 : c.http2Connection.oldestStreamAge(now);
   }
 
   ConnectionCleanerTask(ServerImpl server) {

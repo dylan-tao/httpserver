@@ -405,7 +405,7 @@ public class Http2Connection {
    * PING / WINDOW_UPDATE / small DATA would otherwise keep one stalled stream -
    * and the connection holding it - alive past the limit indefinitely
    */
-  public long oldestStreamAgeMillis(long now) {
+  public long oldestStreamAge(long now) {
     long oldest = Long.MAX_VALUE;
     for (var stream : http2Streams.values()) {
       if (stream.holdsRequestSlot() && stream.createdAt < oldest) {
