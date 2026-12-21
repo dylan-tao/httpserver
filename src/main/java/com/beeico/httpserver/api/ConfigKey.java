@@ -411,6 +411,15 @@ public final class ConfigKey {
       entry("proxy.connectTimeout", Role.AMOUNT, Kind.TIMEOUT).range("1ms", MAX_MILLIS).value("30s")
           .doc("how long connecting to an upstream target may take before the forward fails").build();
 
+  /** the socket option on the upstream side of a forward */
+  public static final ConfigKey PROXY_TCP_NO_DELAY_ENABLED =
+      entry("proxy.tcpNoDelayEnabled", Role.NONE, Kind.SWITCH).value("true")
+          .doc("TCP_NODELAY on sockets the proxy dials to an upstream target; left off, Nagle holds the head of a "
+              + "forwarded request or response behind an acknowledgement instead of sending it")
+          .note("a different socket from the one connection.tcpNoDelayEnabled governs: that one is the client-facing "
+              + "accepted socket, this one the upstream side of the same request")
+          .build();
+
   /** waiting for the upstream to start answering a bodyless request */
   public static final ConfigKey PROXY_UPSTREAM_RESPONSE_TIMEOUT =
       entry("proxy.upstreamResponseTimeout", Role.AMOUNT, Kind.TIMEOUT).range("1ms", MAX_MILLIS).value("60s")

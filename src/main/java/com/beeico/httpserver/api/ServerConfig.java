@@ -134,6 +134,8 @@ public final class ServerConfig {
 
   private final long proxyConnectTimeout;
 
+  private final boolean proxyTcpNoDelayEnabled;
+
   private final long proxyUpstreamResponseTimeout;
 
   private final long proxyTunnelSilenceDuration;
@@ -231,6 +233,7 @@ public final class ServerConfig {
     idleReclaimMinReturnSize = ConfigKey.IDLE_RECLAIM_MIN_RETURN_SIZE.read(props, bad);
 
     proxyConnectTimeout = ConfigKey.PROXY_CONNECT_TIMEOUT.read(props, bad);
+    proxyTcpNoDelayEnabled = ConfigKey.PROXY_TCP_NO_DELAY_ENABLED.readBoolean(props, bad);
     proxyUpstreamResponseTimeout = ConfigKey.PROXY_UPSTREAM_RESPONSE_TIMEOUT.read(props, bad);
     proxyTunnelSilenceDuration = ConfigKey.PROXY_TUNNEL_SILENCE_DURATION.read(props, bad);
     proxyMaxIdlePerHostCount = (int) ConfigKey.PROXY_MAX_IDLE_PER_HOST_COUNT.read(props, bad);
@@ -539,6 +542,8 @@ public final class ServerConfig {
   public long getIdleReclaimMinReturnSize() { return idleReclaimMinReturnSize; }
 
   public long getProxyConnectTimeout() { return proxyConnectTimeout; }
+
+  public boolean getProxyTcpNoDelayEnabled() { return proxyTcpNoDelayEnabled; }
 
   public long getProxyUpstreamResponseTimeout() { return proxyUpstreamResponseTimeout; }
 

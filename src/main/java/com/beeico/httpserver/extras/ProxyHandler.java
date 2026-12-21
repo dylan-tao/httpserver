@@ -281,16 +281,27 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
     }
   }
 
-  /**
-   * override to check authorization headers. if returning false,
-   * the implementation must call exchange.sendResponseHeaders() with the appropriate code.
-   * @return true if the CONNECT should proceed, else false
-   */
   /** Socket factory used when the configured upstream is an HTTPS origin. */
   protected SocketFactory sslSocketFactory() {
     return SSLSocketFactory.getDefault();
   }
 
+  /**
+   * Socket factory used when the configured upstream is a plain origin. Kept
+   * beside {@link #sslSocketFactory()} so the socket a forward is dialed on is
+   * reachable from a subclass: it is where the server's
+   * {@code proxy.tcpNoDelayEnabled} lands, and nothing else on the upstream
+   * side can observe that option
+   */
+  protected SocketFactory upstreamSocketFactory() {
+    return SocketFactory.getDefault();
+  }
+
+  /**
+   * override to check authorization headers. if returning false,
+   * the implementation must call exchange.sendResponseHeaders() with the appropriate code.
+   * @return true if the CONNECT should proceed, else false
+   */
   protected boolean authorizeConnect(HttpExchange exchange) {
     // deny by default: an unauthenticated CONNECT is an open relay
     try {
@@ -614,9 +625,9 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
         closeQuietly(pooled.socket);
       }
     }
-    Socket socket = tls ? sslSocketFactory().createSocket() : SocketFactory.getDefault().createSocket();
+    Socket socket = tls ? sslSocketFactory().createSocket() : upstreamSocketFactory().createSocket();
     try {
-      socket.setTcpNoDelay(true);
+      socket.setTcpNoDelay(config.getProxyTcpNoDelayEnabled());
       socket.connect(new InetSocketAddress(key.host(), key.port()), (int) config.getProxyConnectTimeout());
       return new Pooled(socket, config.getConnectionBufferSize());
     } catch (IOException | RuntimeException e) {

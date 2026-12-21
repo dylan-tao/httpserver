@@ -4,9 +4,13 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import javax.net.SocketFactory;
 import org.testng.Assert;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeMethod;
@@ -348,6 +352,98 @@ public class ProxyForwardingTest {
     } finally {
       tight.stop(0);
     }
+  }
+
+  /**
+   * the socket a forward dials upstream carries this server's option instead of
+   * a hardcoded one: the default is the value the constant used, so an
+   * unconfigured proxy is unchanged, and a front that switches it off hands
+   * Nagle back to the stack on the connection it just made
+   */
+  @Test
+  public void testUpstreamTcpNoDelayComesFromTheServersConfig() throws Exception {
+    java.util.Properties defaults = new java.util.Properties();
+    List<Socket> kept = new ArrayList<>();
+    Assert.assertTrue(headOf(forwardThrough(kept, defaults)).startsWith("HTTP/1.1 200"));
+    Assert.assertEquals(kept.size(), 1, "one forward dials one upstream socket");
+    Assert.assertTrue(kept.get(0).getTcpNoDelay(), "the default keeps TCP_NODELAY on the upstream socket");
+
+    java.util.Properties off = new java.util.Properties();
+    off.setProperty("proxy.tcpNoDelayEnabled", "false");
+    List<Socket> coalescing = new ArrayList<>();
+    Assert.assertTrue(headOf(forwardThrough(coalescing, off)).startsWith("HTTP/1.1 200"));
+    Assert.assertFalse(coalescing.get(0).getTcpNoDelay(), "a front that switches the option off dials without it");
+
+    for (Socket socket : kept) {
+      socket.close();
+    }
+    for (Socket socket : coalescing) {
+      socket.close();
+    }
+  }
+
+  /** a front whose proxy records the socket it dials, so the option can be read back */
+  private String forwardThrough(List<Socket> sink, java.util.Properties props) throws IOException {
+    HttpServer watched = com.beeico.httpserver.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0, props);
+    watched.createContext("/",
+        new ProxyHandler(new ProxyHandler.HostPort("127.0.0.1", backend.getAddress().getPort(), "http")) {
+
+          @Override
+          protected SocketFactory upstreamSocketFactory() {
+            return new RecordingFactory(SocketFactory.getDefault(), sink);
+          }
+
+        });
+    watched.start();
+    try {
+      return proxyGet("", "/", watched);
+    } finally {
+      watched.stop(0);
+    }
+  }
+
+  /** hands out real sockets and remembers them */
+  private static final class RecordingFactory extends SocketFactory {
+
+    private final SocketFactory delegate;
+
+    private final List<Socket> sink;
+
+    RecordingFactory(SocketFactory delegate, List<Socket> sink) {
+      this.delegate = delegate;
+      this.sink = sink;
+    }
+
+    private Socket recorded(Socket socket) {
+      sink.add(socket);
+      return socket;
+    }
+
+    @Override
+    public Socket createSocket() throws IOException {
+      return recorded(delegate.createSocket());
+    }
+
+    @Override
+    public Socket createSocket(String host, int port) throws IOException {
+      return recorded(delegate.createSocket(host, port));
+    }
+
+    @Override
+    public Socket createSocket(String host, int port, InetAddress localHost, int localPort) throws IOException {
+      return recorded(delegate.createSocket(host, port, localHost, localPort));
+    }
+
+    @Override
+    public Socket createSocket(InetAddress host, int port) throws IOException {
+      return recorded(delegate.createSocket(host, port));
+    }
+
+    @Override
+    public Socket createSocket(InetAddress address, int port, InetAddress localAddress, int localPort) throws IOException {
+      return recorded(delegate.createSocket(address, port, localAddress, localPort));
+    }
+
   }
 
   /** send an absolute-form GET through the proxy and return the raw response */
