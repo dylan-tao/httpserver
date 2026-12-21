@@ -313,6 +313,30 @@ public class ServerConfigHardeningTest {
   }
 
   /**
+   * an application-wide property bag carrying the application's own keys beside this library's is the
+   * normal way to build a server. Prefixing every bare name in it made checkNames report
+   * {@code beeico.bixi.server.port} as an unread setting, so validate() refused a server whose own
+   * settings were perfectly configured - over a key it never reads and was never meant to own
+   */
+  @Test
+  public void foreignKeysInTheSameBagAreLeftAlone() {
+    Properties props = new Properties();
+    props.setProperty("server.port", "8080");
+    props.setProperty("spring.application.name", "demo");
+    props.setProperty("connection.bufferSize", "32kb");
+    ServerConfig parsed = ServerConfig.from(props);
+    Assert.assertEquals(parsed.violations(), List.of(), parsed.violations().toString());
+    Assert.assertEquals(parsed.getConnectionBufferSize(), 32 * 1024, "the name that is ours still applies");
+
+    // inside a namespace this library owns, a bare name IS one of ours: silently
+    // ignoring the misspelling is the failure checkNames exists to catch
+    Properties mistyped = new Properties();
+    mistyped.setProperty("connection.maxConnectonCount", "100");
+    Assert.assertEquals(ServerConfig.from(mistyped).violations().size(), 1,
+        "a typo in our own namespace must still be reported");
+  }
+
+  /**
    * writing a key with nothing after the equals sign is configuring it, not leaving it alone: every
    * kind refuses it, so the operator learns the value never landed instead of running on a default
    * nobody asked for

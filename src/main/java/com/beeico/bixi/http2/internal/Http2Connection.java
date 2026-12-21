@@ -391,8 +391,14 @@ public class Http2Connection {
     localSettings.set(new SettingParameter(SettingIdentifier.SETTINGS_MAX_FRAME_SIZE, config.getHttp2MaxFrameSize()));
     localSettings.set(new SettingParameter(SettingIdentifier.SETTINGS_INITIAL_WINDOW_SIZE, config.getHttp2InitialWindowSize()));
     localSettings.set(new SettingParameter(SettingIdentifier.SETTINGS_HEADER_TABLE_SIZE, config.getHttp2HeaderTableSize()));
-    localSettings
-        .set(new SettingParameter(SettingIdentifier.SETTINGS_MAX_HEADER_LIST_SIZE, config.getHttp2MaxHeaderListSize()));
+    // -1 means this endpoint imposes no decoded-size limit, which is advertised by
+    // sending NO setting (RFC 9113 6.5.2 leaves the value to the peer's default), not
+    // by writing the sentinel through the 4-byte field, where it lands on the peer as
+    // 4294967295. Outgoing values skip validateValue, so nothing else caught it
+    long maxHeaderListSize = config.getHttp2MaxHeaderListSize();
+    if (maxHeaderListSize != ServerConfig.UNLIMITED) {
+      localSettings.set(new SettingParameter(SettingIdentifier.SETTINGS_MAX_HEADER_LIST_SIZE, maxHeaderListSize));
+    }
     // this implementation never pushes. RFC 9113 6.9.2: ENABLE_PUSH is the
     // sender's permission for its PEER to push, so advertising 0 is what makes
     // a client-originated PUSH_PROMISE an unambiguous violation

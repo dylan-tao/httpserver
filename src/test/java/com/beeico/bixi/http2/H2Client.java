@@ -86,6 +86,9 @@ class H2Client implements AutoCloseable {
 
   int goawayErrorCode = -1;
 
+  /** the server's advertised SETTINGS by identifier, captured from its handshake frame */
+  final java.util.Map<Integer, Long> serverSettings = new java.util.HashMap<>();
+
   /**
    * the client's view of its connection-level send window, maintained
    * across requests: connection credit persists for the connection's
@@ -118,6 +121,10 @@ class H2Client implements AutoCloseable {
     while (true) {
       Frame f = readFrame();
       if (f.type == TYPE_SETTINGS && (f.flags & FLAG_ACK) == 0) {
+        for (int i = 0; i + 6 <= f.payload.length; i += 6) {
+          int id = ((f.payload[i] & 0xFF) << 8) | (f.payload[i + 1] & 0xFF);
+          serverSettings.put(id, readInt32(f.payload, i + 2) & 0xFFFFFFFFL);
+        }
         writeFrame(TYPE_SETTINGS, FLAG_ACK, 0, new byte[0]);
         break;
       }

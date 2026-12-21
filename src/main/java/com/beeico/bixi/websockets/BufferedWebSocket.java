@@ -305,7 +305,14 @@ public abstract class BufferedWebSocket extends WebSocket {
     var payload = frame.getBinaryPayload();
     int frameBytes = payload == null ? 0 : payload.length;
     long cap = config.getWebSocketMaxBufferedSize();
-    if (cap != ServerConfig.UNLIMITED) {
+    // the ledger runs whether or not a cap is configured. Every refund path (the
+    // poison pill's victim, the stranded sweep, a failed offer) decrements
+    // unconditionally, so accumulating only under a cap left
+    // webSocket.maxBufferedSize=-1 counting below zero: what a test then read as
+    // "bytes still queued" was a function of how many frames had been refunded
+    if (cap == ServerConfig.UNLIMITED) {
+      queuedBytes.addAndGet(frameBytes);
+    } else {
       // bound the retained bytes, not just the frame count: a stalled
       // consumer with a full queue could otherwise pin one frame-size
       // per slot. CAS loop, not add-then-rollback:

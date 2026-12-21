@@ -678,6 +678,32 @@ public class H2ComplianceTest {
     }
   }
 
+  /**
+   * http2.maxHeaderListSize=-1 means this endpoint imposes no decoded-size limit, and RFC 9113 6.5.2
+   * represents that by sending NO setting. Writing the sentinel into the 4-byte field instead
+   * advertised 4294967295, which every conforming peer reads as a real (and absurd) ceiling
+   */
+  @Test
+  public void unlimitedHeaderListSizeIsOmittedFromSettings() throws Exception {
+    try (H2Client client = new H2Client(server.getAddress().getPort())) {
+      Assert.assertEquals(client.serverSettings.get(0x6), Long.valueOf(64 * 1024),
+          "the advertised default must stay put while the sentinel is tested");
+    }
+
+    java.util.Properties props = com.beeico.bixi.TestServers.h2cProperties();
+    props.setProperty("http2.maxHeaderListSize", "-1");
+    var runtime = com.beeico.bixi.api.ServerBuilder.http().config(com.beeico.bixi.api.ServerConfig.from(props)).port(0)
+        .context("/echo", H2ComplianceTest::echo).build();
+    runtime.start();
+    try (H2Client client = new H2Client(runtime.address().getPort())) {
+      Assert.assertFalse(client.serverSettings.containsKey(0x6),
+          "an unlimited header list must omit SETTINGS_MAX_HEADER_LIST_SIZE, advertised: " + client.serverSettings);
+      Assert.assertTrue(client.serverSettings.containsKey(0x3), "the other settings must still be sent");
+    } finally {
+      runtime.stop();
+    }
+  }
+
   private static String readHead(Socket socket) throws IOException {
     var in = socket.getInputStream();
     StringBuilder sb = new StringBuilder();

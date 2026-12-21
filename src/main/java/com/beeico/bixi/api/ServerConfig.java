@@ -32,6 +32,15 @@ public final class ServerConfig {
 
   private static final ServerConfig DEFAULT = new ServerConfig();
 
+  /**
+   * the first path segment of every registered key. A bare {@code connection.bufferSize} is the
+   * shorthand {@link #from} documents, so a name wearing one of these segments belongs to this library
+   * even when its leaf is misspelled - which is what lets {@link #checkNames} report the typo. Every
+   * other name is somebody else's setting arriving in the same bag
+   */
+  private static final java.util.Set<String> NAMESPACES = ConfigKey.values().stream()
+      .map(key -> key.path.substring(0, key.path.indexOf('.') + 1)).collect(java.util.stream.Collectors.toUnmodifiableSet());
+
   // connection
 
   private final int connectionBufferSize;
@@ -352,16 +361,32 @@ public final class ServerConfig {
   /**
    * Builds an independent snapshot from the current system properties with the supplied overrides.
    * Keys may be simple names ({@code connection.bufferSize}) or fully qualified
-   * ({@code beeico.bixi.connection.bufferSize}).
+   * ({@code beeico.bixi.connection.bufferSize}). A name in neither form is not this library's to
+   * interpret: a caller that hands over an application-wide property bag - the Spring kind, where
+   * {@code server.port} sits beside the settings it does mean - gets the unrelated names left alone
+   * rather than reported as unread.
    */
   public static ServerConfig from(Properties overrides) {
     Properties merged = systemProperties();
     if (overrides != null) {
       for (String name : overrides.stringPropertyNames()) {
-        merged.setProperty(name.startsWith(PREFIX + ".") ? name : PREFIX + "." + name, overrides.getProperty(name));
+        String qualified = name.startsWith(PREFIX + ".") ? name : (isOurs(name) ? PREFIX + "." + name : null);
+        if (qualified != null) {
+          merged.setProperty(qualified, overrides.getProperty(name));
+        }
       }
     }
     return new ServerConfig(merged);
+  }
+
+  /** whether a name written without the prefix is one this library's keyspace, by its leading segment */
+  private static boolean isOurs(String name) {
+    for (String namespace : NAMESPACES) {
+      if (name.startsWith(namespace)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**

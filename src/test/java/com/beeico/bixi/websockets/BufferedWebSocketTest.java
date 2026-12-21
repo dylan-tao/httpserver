@@ -4,6 +4,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.Properties;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -305,6 +306,42 @@ public class BufferedWebSocketTest {
         "the ledger never settled (pending=" + ws.pending() + ", queuedBytes=" + ws.queuedBytesLeft() + ")");
     Assert.assertEquals(ws.pending(), 0, "a closed websocket must not carry stranded-frame pending accounting");
     Assert.assertEquals(ws.queuedBytesLeft(), 0, "a closed websocket must not carry stranded queuedBytes accounting");
+  }
+
+  /**
+   * webSocket.maxBufferedSize=-1 turns the byte CAP off, not the byte LEDGER:
+   * every refund path runs whatever the cap says, so an accumulate-only-when-capped
+   * counter drifted one payload below zero per refunded frame on the unlimited
+   * setting, and queuedBytesLeft() then reported a number unrelated to what the
+   * queue holds. the same settlement assertion, without a cap to lean on
+   */
+  @Test(timeOut = 20_000)
+  public void testUnlimitedByteCapStillSettlesAtZero() throws Exception {
+    Properties props = new Properties();
+    props.setProperty("webSocket.maxBufferedSize", "-1");
+    CountDownLatch closed = new CountDownLatch(1);
+    BufferedWebSocket ws =
+        new BufferedWebSocket(stubExchange(new BlockedOutputStream(), com.beeico.bixi.api.ServerConfig.from(props))) {
+
+          @Override
+          protected void onClose(CloseCode code, String reason, boolean initiatedByRemote) {
+            closed.countDown();
+          }
+
+          @Override
+          protected void onMessage(WebSocketFrame message) {}
+
+        };
+
+    byte[] payload = new byte[2048];
+    for (int i = 0; i < 8; i++) {
+      ws.sendFrame(new WebSocketFrame(OpCode.Binary, true, payload));
+    }
+    ws.doClose(CloseCode.NormalClosure, "uncapped ledger", false);
+    Assert.assertTrue(closed.await(10, TimeUnit.SECONDS), "the close must complete");
+    Assert.assertTrue(Await.until(5000, () -> ws.pending() == 0 && ws.queuedBytesLeft() == 0),
+        "an uncapped ledger must still settle at zero (pending=" + ws.pending() + ", queuedBytes=" + ws.queuedBytesLeft()
+            + ")");
   }
 
   /**
