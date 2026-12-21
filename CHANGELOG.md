@@ -190,7 +190,7 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   name, are `com.beeico:beeico-bixi-server`. The system property prefix is the package without its
   reverse-DNS head, `beeico.bixi.`: the key an operator types and the package a developer imports
   are one name read from two sides, and the product word lives in the artifact name instead of in
-  all 57 keys. `ConfigKey.PREFIX` is the single place the prefix is spelled.
+  all 58 keys. `ConfigKey.PREFIX` is the single place the prefix is spelled.
 - **Breaking:** every `beeico.bixi.*` property key, its `ServerConfig`
   field and its instance getter were renamed onto one grammar:
   a key is `<domain>.<leaf>` in lowerCamelCase (`connection.idleDuration`,

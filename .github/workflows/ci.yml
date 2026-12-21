@@ -30,8 +30,8 @@ jobs:
       - name: Build, test and quality gates
         # verify (not just package): the PMD/SpotBugs check executions
         # bind to the verify phase - a package-only CI never ran the
-        # quality gates at all
-        run: mvn -B -ntp verify
+        # quality gates at all. clean keeps the gate deterministic.
+        run: mvn -B -ntp clean verify
       - name: JRE25 decoupling gate
         # explicit jdeps / module-info / manifest / SPI checks plus a
         # java.base-only jlink image and smoke request

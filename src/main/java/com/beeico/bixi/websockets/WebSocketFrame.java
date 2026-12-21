@@ -415,7 +415,9 @@ public class WebSocketFrame {
   /** replace the payload with the UTF-8 encoding of the given text */
   public void setTextPayload(String payload) throws CharacterCodingException {
     this.payload = text2Binary(payload);
-    this._payloadLength = payload.length();
+    // the wire length is the UTF-8 byte count, not the String's UTF-16 length:
+    // "é" is one char but two bytes, and a stale short length misreports the frame
+    this._payloadLength = this.payload.length;
     this._payloadString = payload;
   }
 

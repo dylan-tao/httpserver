@@ -26,25 +26,31 @@ public class WebSocketFrameValidationTest {
 
   private HttpServer server;
 
-  private final AtomicReference<WebSocket> serverWebSocket = new AtomicReference<>();
+  // TestNG reuses one instance for every method. The fields are only the
+  // current test's view; the handler captures its OWN locals so a late onClose
+  // from a previous test's websocket cannot write into this test's state.
+  private AtomicReference<WebSocket> serverWebSocket;
 
-  private final AtomicReference<String> receivedText = new AtomicReference<>();
+  private AtomicReference<String> receivedText;
 
-  private final AtomicReference<String> closeInfo = new AtomicReference<>();
+  private AtomicReference<String> closeInfo;
 
-  // TestNG reuses one instance for all methods in a class: the latches must
-  // be reset per test or a previous test's close leaks into the assertions
   private CountDownLatch messageLatch;
 
   private CountDownLatch closeLatch;
 
   @BeforeMethod
   void setUp() throws IOException {
-    messageLatch = new CountDownLatch(1);
-    closeLatch = new CountDownLatch(1);
-    serverWebSocket.set(null);
-    receivedText.set(null);
-    closeInfo.set(null);
+    AtomicReference<WebSocket> wsRef = new AtomicReference<>();
+    AtomicReference<String> textRef = new AtomicReference<>();
+    AtomicReference<String> closeRef = new AtomicReference<>();
+    CountDownLatch msgLatch = new CountDownLatch(1);
+    CountDownLatch closeCountDown = new CountDownLatch(1);
+    serverWebSocket = wsRef;
+    receivedText = textRef;
+    closeInfo = closeRef;
+    messageLatch = msgLatch;
+    closeLatch = closeCountDown;
     server = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext("/ws", new WebSocketHandler() {
 
@@ -54,21 +60,21 @@ public class WebSocketFrameValidationTest {
 
           @Override
           protected void onClose(CloseCode code, String reason, boolean initiatedByRemote) {
-            closeInfo.set("code=" + code + ", reason=" + reason + ", remote=" + initiatedByRemote);
-            closeLatch.countDown();
+            closeRef.set("code=" + code + ", reason=" + reason + ", remote=" + initiatedByRemote);
+            closeCountDown.countDown();
           }
 
           @Override
           protected void onMessage(WebSocketFrame message) {
-            receivedText.set(message.getTextPayload());
-            messageLatch.countDown();
+            textRef.set(message.getTextPayload());
+            msgLatch.countDown();
           }
 
           @Override
           protected void onPong(WebSocketFrame pong) {}
 
         };
-        serverWebSocket.set(ws);
+        wsRef.set(ws);
         return ws;
       }
 
