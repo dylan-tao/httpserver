@@ -1,54 +1,32 @@
-# Migrating from 1.x to 2.0
+# 5.0 迁移（配置与 API，无兼容层）
 
-> 历史文档：本文记录 1.x → 2.0 的迁移。5.0 起 API 已完全自有化，
-> `com.sun.net.httpserver.*` 改为 `com.beeico.httpserver.api.*`，
-> `OptimizedHeaders` / `LazyRequestHeaders` 已删除并由单一 `HeaderMap` 取代；
-> 当前启动方式见 [README.md](README.md) 的 `ServerBuilder` / `ServerRuntime`。
-> 5.0 进一步将 `robaho.net.httpserver.*` 重命名为 `com.beeico.httpserver.*`，
-> 模块名与系统属性前缀同步改为 `com.beeico.httpserver`。
->
-> 5.0 移除了最后一批废弃的 exchange API：`HttpExchange.getRequestURI()` 与
-> String 键的 `getAttribute(String)` / `setAttribute(String, Object)`。
-> 后者读写的是 **context** 属性表，同一 context 下所有 exchange 共享同一份值；
-> 请求路径/查询串用 `getRequestPath()` / `getRequestRawPath()` / `getRequestQuery()`
-> 或 `target()`，属性用类型化的 `AttributeKey`：
-> `setAttribute(AttributeKey<T>, T)` / `getAttribute(AttributeKey<T>)` / `attributes()`。
->
-> **5.0 行为变更（升级必读）**：`com.beeico.httpserver.connection.headerPoolingEnabled` 现**默认 `true`**，
-> 请求头表在 exchange 关闭时回收复用，免除 keep-alive 每请求的表分配。若 handler 在
-> `close()` 之后仍持有 `getRequestHeaders()` 返回的对象，将看到被清空/复用的内容。
-> 需要旧的快照语义时用 `-Dcom.beeico.httpserver.connection.headerPoolingEnabled=false` 关闭。
-> 请求头字节预算默认 `8kb`，超限请求行返回 414、头块超限返回 431（原为 400）。
->
-> 同版本还统一了取值语义：**`-1` 为不限、`0` 为受保护值、启用开关一律 boolean**，
-> 非法值在 `ServerBuilder.build()` 一次性报错，详见下方「5.0 取值约定」。
+5.0 是一次完全自有化的破坏性发布：包名、模块名与系统属性前缀统一为
+`com.beeico.httpserver`（原 `com.sun.net.httpserver.*` / `robaho.net.httpserver.*`），
+`OptimizedHeaders` / `LazyRequestHeaders` 由单一 `HeaderMap` 取代，公共入口只有
+`ServerBuilder` / `ServerRuntime`。启动方式与完整键表见 [README.md](README.md)。
 
-> 以下 1.x → 2.0 正文是历史存档，只描述 2.0 当时相对 1.x 的变化；
-> 其中“JDK-compatible API unchanged”等表述对 5.0 已不适用：5.0 已移除该兼容层。
-
-> **5.0 行为变更（升级必读）**：`com.beeico.httpserver.connection.headerPoolingEnabled` 现**默认 `true`**，
-> 请求头表在 exchange 关闭时回收复用，免除 keep-alive 每请求的表分配。若 handler 在
-> `close()` 之后仍持有 `getRequestHeaders()` 返回的对象，将看到被清空/复用的内容。
-> 需要旧的快照语义时用 `-Dcom.beeico.httpserver.connection.headerPoolingEnabled=false` 关闭。
-> 请求头字节预算默认 `8kb`，超限请求行返回 414、头块超限返回 431（原为 400）。
->
-> 同版本还统一了取值语义：**`-1` 为不限、`0` 为受保护值、启用开关一律 boolean**，
-> 非法值在 `ServerBuilder.build()` 一次性报错，详见下方「5.0 取值约定」。
-
-> 以下 1.x → 2.0 正文是历史存档，只描述 2.0 当时相对 1.x 的变化；
-> 其中“JDK-compatible API unchanged”等表述对 5.0 已不适用：5.0 已移除该兼容层。
+- 最后一批 exchange API 已移除：`HttpExchange.getRequestURI()` 与 String 键的
+  `getAttribute(String)` / `setAttribute(String, Object)`。后者读写的是 **context** 属性表，
+  同一 context 下所有 exchange 共享同一份值；请求路径/查询串用 `getRequestPath()` /
+  `getRequestRawPath()` / `getRequestQuery()` 或 `target()`，属性用类型化的
+  `AttributeKey`：`setAttribute(AttributeKey<T>, T)` / `getAttribute(AttributeKey<T>)` / `attributes()`。
+- `com.beeico.httpserver.connection.headerPoolingEnabled` 默认 **`true`**：请求头表在 exchange
+  关闭时回收复用，免除 keep-alive 每请求的表分配。若 handler 在 `close()` 之后仍持有
+  `getRequestHeaders()` 返回的对象，将看到被清空/复用的内容；需要快照语义时把它设为 `false`。
+  请求头字节预算默认 `8kb`，超限请求行返回 414、头块超限返回 431。
+- 取值语义统一为：**`-1` 为不限、`0` 为受保护值、启用开关一律 boolean**，
+  非法值在 `ServerBuilder.build()` 一次性报错，详见下方「5.0 取值约定」。
 
 ## 5.0 移除的全局配置入口（改为按服务器读取）
 
-`ServerConfig` 不再提供任何按键名的 `static` 访问器（原有 30 个，如
-`ServerConfig.requestMaxHeaderCount()`）。它们读的是进程级快照，答案取决于哪台服务器
+`ServerConfig` 不再提供任何按键名的 `static` 访问器。它们读的是进程级快照，答案取决于哪台服务器
 先启动，而不是当前这条连接属于谁：本分支上三处真实缺陷都出自这个形状（代理的上游头数上限、
 `BufferedWebSocket` 的 drain 线程池、h2 帧体池的桶尺寸）。
 
 - handler 侧：`exchange.config()`；连接层：`server.config()`。
 - 确实没有服务器的调用方（脱离服务器单独跑解析器）用 `ServerConfig.defaults()` 取快照，
   再传给带 `ServerConfig` 参数的重载。
-- 54 个键现在都只有实例 getter（`getRequestMaxHeaderCount()`），`ServerConfig` 的
+- 每个键只有实例 getter（如 `getRequestMaxHeaderCount()`），`ServerConfig` 的
   `public static` 只剩 `defaults()` / `from()` / `describe()` / `schema()`。
 - 约束由 `ServerConfigNamingTest.theConfigIsOnlyEverReadFromAServer` 与
   `noMainCodeReadsTheProcessWideAccessors` 在构建期守住。
@@ -110,7 +88,7 @@ handler 会按它恰好读到的快照来淘汰。实现方加参数即可，语
 | `maxWebSocketFrameSize` / `maxWebSocketFrameBytes` | `webSocket.maxFrameSize` | `4194304` → `4mb` |
 | `maxWebSocketMessageSize` / `maxWebSocketMessageBytes` | `webSocket.maxMessageSize` | `4194304` → `4mb` |
 | `maxBufferedWebSocketBytes` | `webSocket.maxBufferedSize` | `16777216` → `16mb` |
-| `websocketAllowedOrigins` / `webSocketAllowedOrigins` | `webSocket.allowedOrigins` | 逗号分隔，同 4.x；`none` 只能独占一项 |
+| `websocketAllowedOrigins` / `webSocketAllowedOrigins` | `webSocket.allowedOrigins` | 逗号分隔；`none` 只能独占一项 |
 | `websocketAllowMissingOrigin` / `webSocketAllowMissingOrigin` | `webSocket.originPolicy` | `true` → `requireMatchOrMissing`，`false` → `requireMatch`；默认 `ignore` |
 | `sslHandshakeTimeout` / `sslHandshakeTimeoutSeconds` | `ssl.handshakeTimeout` | `30` → `30s` |
 | `http2OverSSL` | `http2.overSslEnabled` | `true` / `false` |
@@ -183,193 +161,7 @@ handler 会按它恰好读到的快照来淘汰。实现方加参数即可，语
   `webSocket.maxBufferedSize`、`webSocket.maxFrameSize`、`webSocket.maxMessageSize`。
   `connection.bufferSize` 仍是 `int`——它直接用于 `new byte[]` 分配，不是上限而是尺寸。
 
-在 2.0 发布时，这是一次破坏性发布：JDK-compatible `com.sun.net.httpserver`
-API surface 当时保持不变，project-specific classes 被重命名，死 API 被删除，
-若干默认行为发生变化。这些说明仅适用于当时的 2.0。
+## 构建
 
-## Class renames
-
-| 1.x | 2.0 |
-|---|---|
-| `robaho.net.httpserver.Code` | `com.beeico.httpserver.HttpStatus` |
-| `robaho.net.httpserver.ActivityTimer` | `com.beeico.httpserver.CachedClock` |
-| `robaho.net.httpserver.Attributes` | `com.beeico.httpserver.AttributeKeys` |
-| `robaho.net.httpserver.UndefLengthOutputStream` | `com.beeico.httpserver.UndefinedLengthOutputStream` |
-| `robaho.net.httpserver.extras.ContentEncoding` | `com.beeico.httpserver.extras.ContentTypeCharset` |
-| `robaho.net.httpserver.http2.HTTP2Connection` | moved to `com.beeico.httpserver.http2.internal` (see the internal-package table below; NOT `http2.Http2Connection`) |
-| `robaho.net.httpserver.http2.HTTP2Stream` | moved to `com.beeico.httpserver.http2.internal` (see below) |
-| `robaho.net.httpserver.http2.HTTP2ErrorCode` | `com.beeico.httpserver.http2.Http2ErrorCode` |
-| `robaho.net.httpserver.http2.HTTP2Exception` | `com.beeico.httpserver.http2.Http2Exception` |
-| `robaho.net.httpserver.http2.HTTP2Stats` | `com.beeico.httpserver.http2.Http2Stats`（5.0 已删除） |
-| `robaho.net.httpserver.http2.Utils` | moved to `com.beeico.httpserver.http2.internal.BinaryCodec` (methods renamed: `convertToBinary` → `writeInt`, etc.) |
-| `robaho.net.httpserver.http2.frame.FrameSerializer` | `com.beeico.httpserver.http2.frame.FrameParser` |
-| `robaho.net.httpserver.http2.frame.GoawayFrame` | `com.beeico.httpserver.http2.frame.GoAwayFrame` |
-| `robaho.net.httpserver.http2.frame.NotImplementedFrame` | `com.beeico.httpserver.http2.frame.UnknownFrame` |
-| `robaho.net.httpserver.http2.hpack.HTTP2HeaderField` | `com.beeico.httpserver.http2.hpack.Http2HeaderField` |
-| `robaho.net.httpserver.http2.hpack.HeaderFields` | `com.beeico.httpserver.http2.hpack.HeaderFieldList` |
-| `robaho.net.httpserver.websockets.Util` | `com.beeico.httpserver.websockets.WebSocketHandshake` |
-| `robaho.net.httpserver.websockets.State` | `com.beeico.httpserver.websockets.WebSocketLifecycle` |
-
-## Removed API
-
-| Removed | Replacement |
-|---|---|
-| `robaho.net.httpserver.Utils` | inline the two helpers; nothing in the public API depended on it |
-| `robaho.net.httpserver.DelegatingHttpExchange` | wrap `HttpExchange` directly |
-| `robaho.net.httpserver.OpenAddressIntMap` | `com.beeico.httpserver.internal.OpenAddressMap` (non-exported) |
-| `robaho.net.httpserver.UndefLengthInputStream` | `UndefinedLengthOutputStream` / chunked responses |
-
-## Moved to the internal package
-
-The buffer/data-structure implementation classes moved to
-`com.beeico.httpserver.internal`, which is **not exported** by the module
-(they were never documented API, but 1.x exposed them in an exported
-package):
-
-| 1.x | 2.0 |
-|---|---|
-| `robaho.net.httpserver.NoSyncBufferedInputStream` | `com.beeico.httpserver.internal.NoSyncBufferedInputStream` |
-| `robaho.net.httpserver.NoSyncBufferedOutputStream` | `com.beeico.httpserver.internal.NoSyncBufferedOutputStream` |
-| `robaho.net.httpserver.OptimizedHeaders` | 5.0 已删除，由单一 `HeaderMap` 取代 |
-| `robaho.net.httpserver.OpenAddressMap` | `com.beeico.httpserver.internal.OpenAddressMap` |
-| `robaho.net.httpserver.BloomSet` | `com.beeico.httpserver.internal.BloomSet` |
-| `robaho.net.httpserver.http2.Http2Connection` | `com.beeico.httpserver.http2.internal.Http2Connection` |
-| `robaho.net.httpserver.http2.Http2Stream` | `com.beeico.httpserver.http2.internal.Http2Stream` |
-| `robaho.net.httpserver.http2.Utils` (1.x) / `BinaryCodec` | `com.beeico.httpserver.http2.internal.BinaryCodec` |
-
-The HTTP/2 engine (connection, stream, codec) is not API: the exported
-`com.beeico.httpserver.http2` package contains `Http2ErrorCode` and
-`Http2Exception` (`Http2Stats` was removed in 5.0).
-
-## Removed API members
-
-The exported `websockets` package also lost member-level API (RFC 6455
-5.1: server frames are never masked): `WebSocketFrame(OpCode, boolean,
-byte[], byte[])`, `WebSocketFrame(OpCode, boolean, String, byte[])` and
-`setUnmasked()`.
-
-## Visibility narrowed to package-private
-
-These 1.x classes were public in an exported package but are
-implementation detail; they are now package-private and invisible to
-module users:
-
-- `robaho.net.httpserver.Http2ExchangeImpl` (the h1 exchange impls were
-  already package-private)
-- `robaho.net.httpserver.HttpConnection`
-- `robaho.net.httpserver.HttpServerImpl` / `HttpsServerImpl`（2.0 时仍由
-  provider 返回 JDK 类型；5.0 已无 provider/JDK 类型）
-
-## Behavior changes
-
-- **`ProxyHandler.authorizeConnect` denies CONNECT by default** (403) -
-  1.x returned true for any target. Override `authorizeConnect` to allow
-  specific upstreams.
-- **JDK 25 required.** The build targets `--release 25`; the Maven
-  enforcer fails the build early on older JDKs.
-- **h2 responses now include a `Date` header** (parity with h1). Tests
-  that assert an exact header set must account for it.
-- **Stricter request validation.** Invalid header names (non-TCHAR),
-  oversized request lines, header counts, and total header blocks are
-  rejected with 400/431. Pathological obs-fold lines that 1.x accepted
-  are now rejected.
-- **Host is mandatory on h1.** An HTTP/1.1 request without exactly one
-  `Host` gets 400, and an absolute-form target whose authority disagrees
-  with `Host` gets 400 (h2 already rejected the mismatch). Clients that
-  sent a bare `GET http://host/path HTTP/1.1` with no `Host` used to be
-  served and now are not.
-- **`Transfer-Encoding` requires HTTP/1.1.** A 1.0 request carrying it is
-  rejected (RFC 9112 6.3) instead of being framed by interpretation, and
-  unknown codings get 501 as before.
-- **h2 malformed requests are stream-scoped.** A prohibited connection
-  field, a bad pseudo-header order or duplicate (including a second
-  `:authority`), a non-origin-form `:path`, `TE` other than `trailers`, or
-  a conflicting `Content-Length` now resets ONE stream; one hostile stream
-  no longer GOAWAYs the connection and drops its multiplexed siblings.
-  The connection still ends for a connection-level violation.
-- **h2 push is fully disabled.** The server advertises
-  `SETTINGS_ENABLE_PUSH=0`; a client `SETTINGS ENABLE_PUSH=1` or a
-  `PUSH_PROMISE` frame is a connection error (`PUSH_PROMISE` used to be
-  skipped with its header block undecoded, which corrupted every later
-  request on that connection).
-- **Websocket handshakes are checked.** The upgrade must be an HTTP/1.1
-  GET, an `upgrade` token split over several `Connection` lines is accepted,
-  and a close frame with a code outside 1000-4999 is answered with 1002
-  instead of being echoed onto the wire (RFC 6455 4.2.1, 7.4.1).
-- **An `Authenticator` may return `null`.** `AuthFilter` now continues the
-  chain (and eventually 401/403 per its policy); 1.x left such an exchange
-  with zero bytes on a connection still marked reusable.
-- **`maxReqTimeSeconds` also bounds an h2 stream.** The limit used to be measured
-  against the CONNECTION activity clock, which every frame refreshes: a peer
-  that kept the connection busy while one stream stayed parked in a handler
-  held that stream and its worker alive past the limit. Stream age is now
-  checked too, so an overdue stream is reclaimed (and its connection closed)
-  regardless of frame traffic.
-- **`ProxyHandler` bounds the upstream header block.** 256KB total and at most
-  `maxReqHeaderCount` fields: previously only a single header LINE was capped, so a
-  hostile or broken origin could stream an endless sequence of legal-sized
-  lines and the proxy would allocate all of them before the body started.
-- **A stalled sendfile transfer ends.** `transferTo` returning 0 to a client
-  that stopped reading used to park the loop indefinitely; it is now bounded by
-  the idle interval, and transferred progress refreshes the connection activity
-  clock that the bypass used to leave stale.
-- **Request body cap is opt-in.** `com.beeico.httpserver.maxRequestBodyBytes`
-  (default unlimited). When set: a declared over-cap Content-Length gets
-  413 (h1 and h2); an over-cap chunked/h2-DATA body kills the exchange
-  (h1) or RSTs the stream with ENHANCE_YOUR_CALM (h2).
-- **`Expect: 100-continue` is supported on h1 only.** h2 can emit interim
-  informational HEADERS frames (`sendResponseHeaders` with a 1xx status),
-  but it does not translate the h1 `Expect` header into a 100; an h2 client
-  waiting specifically for a 100 must use its own timeout.
-- **Pipelined responses are coalesced** (flush deferred until the input
-  drains). Handlers that relied on an immediate per-response flush still
-  work - a pre-read flush hook guarantees delivery before the next
-  blocking read.
-- **h2 keepalive ping default 5s** (was 1s). Dead idle h2 connections are
-  now detected within ~10s instead of ~2s; restore the old cadence with
-  `-Dcom.beeico.httpserver.http2PingIntervalMillis=1000`.
-- **Quiet websocket/CONNECT tunnels count toward `maxIdleConnectionCount`**
-  (default 200, quiet for idleIntervalSeconds/2 = 15s). Deployments holding
-  more than 200 silent tunnels will see the oldest closed; active
-  tunnels (any traffic within the window) are never capped, and quiet
-  websockets are still never idle-closed (only the count cap applies).
-
-## Configuration notes
-
-- The 2.0 connection-limit property was **`jdk.httpserver.maxConnectionCount`**;
-  5.0 uses `com.beeico.httpserver.maxConnectionCount`.
-- `com.beeico.httpserver.cleanerIntervalMillis` default is **10000ms** (10s), not
-  100ms.
-- New in 2.0: `maxReqHeaderBlockBytes`, `maxRequestBodyBytes`,
-  `http2PingIntervalMillis`, `http2NoDelay`, `http2MaxHeaderBlockBytes`,
-  `maxWebSocketFrameBytes`, `maxWebSocketMessageBytes`,
-  `maxBufferedWebSocketBytes`, `sslHandshakeTimeoutSeconds`. See README.md for
-  the complete table.
-- New in 5.0: `webSocketAllowedOrigins` and `webSocketAllowMissingOrigin`, the
-  opt-in websocket Origin policy. With no list configured - the default -
-  behaviour is unchanged and every origin still upgrades.
-
-## Build
-
-Gradle → Maven. `mvn package` builds, tests, sources and javadoc jars.
-`mvn -Prelease deploy` publishes to Maven Central.
-
-
-## Migrating from 2.x to 3.0
-
-No renames, no removals: the 2.x API surface is unchanged. Read the
-3.0.0 CHANGELOG section for behavior deltas:
-
-- Header parsing is stricter (no-colon header lines are now 400,
-  obs-fold joins with a single space, HTTP versions other than 1.0/1.1
-  are 505, `//`-prefixed URIs are 400, leading blank lines capped at 4).
-- `maxReqHeaderBlockBytes` (8KB default, aligned with Tomcat/Jetty/Netty)
-  returns 431; an over-long request line returns 414; opt-in
-  `maxRequestBodyBytes` returns 413 / kills the connection per protocol.
-- h2 stream credit is released at the parse site (container upload
-  throughput 3x; host behavior unchanged).
-- `HttpServer.stop(delay)` takes SECONDS (JDK-compatible) — code that
-  passed milliseconds must be corrected.
-- Late reads of request headers (after the response completed and the
-  connection served the next request) return an empty `HeaderMap` view, not
-  a stale snapshot (see README's known-differences section).
+Maven：`mvn package` 产出主 jar、sources 与 javadoc jar；`mvn -Prelease deploy` 发布到 Maven Central。
+构建要求 JDK 25（`--release 25`，Maven enforcer 在低版本上提前失败）。

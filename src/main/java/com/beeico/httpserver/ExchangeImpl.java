@@ -446,9 +446,9 @@ class ExchangeImpl implements HttpsExchange {
       // keep the reference: writeHeaders compares against it to use the
       // cached pre-encoded Date bytes (identity comparison is safe
       // because BOTH sides go through this single assignment)
-      // ONE snapshot: the old code read the string here and the
-      // bytes again in writeHeaders - two volatile reads that could
-      // straddle the 750ms tick and pair different generations
+      // ONE snapshot: reading the string here and the bytes again in
+      // writeHeaders is two volatile reads that could
+      // straddle a second rollover and pair different generations
       frameworkClock = CachedClock.snapshot();
       frameworkDate = frameworkClock.dateAndTime();
       rspHdrs.setNormalized("Date", frameworkDate);
@@ -557,7 +557,7 @@ class ExchangeImpl implements HttpsExchange {
 
   void writeHeaders(byte[] statusLine, HeaderMap map, OutputStream os) throws IOException {
     // assemble the status line and the whole head into ONE buffer and
-    // write it once: the old per-header 4-write pattern cost ~18 virtual
+    // write it once: a per-header 4-write pattern costs ~18 virtual
     // calls and ~9 byte[] allocations per response. ISO-8859-1 encodes
     // one byte per char, so the char counts size the buffer exactly.
     // including the status line here gives all-or-nothing semantics: a

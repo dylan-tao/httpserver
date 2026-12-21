@@ -15,7 +15,7 @@ import org.testng.annotations.Test;
 import com.beeico.httpserver.api.HttpServer;
 
 /**
- * HTTP/1.1 regressions from the 2026-10-09 audit: the exception path must not
+ * HTTP/1.1 regressions: the exception path must not
  * skip the request-body EOF guard (request smuggling), and a fixed-length
  * response to an upgrade request must not NPE.
  */

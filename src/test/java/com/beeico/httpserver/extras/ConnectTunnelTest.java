@@ -16,12 +16,11 @@ import com.beeico.httpserver.api.HttpServer;
 import com.beeico.httpserver.extras.ProxyHandler.HostPort;
 
 /**
- * end-to-end coverage for the CONNECT tunnel (audit E3, 2026-11-20, and the
- * modernization of the main()-only TunnelProxyTest): a client half-close
+ * end-to-end coverage for the CONNECT tunnel: a client half-close
  * (TLS-over-CONNECT close_notify flows, HTTP/1.0-style clients) must not
- * truncate the upstream response still in flight. the old pump closed the
- * whole remote socket on either direction's EOF, so the trailing upstream
- * bytes never reached the client.
+ * truncate the upstream response still in flight. a pump that closes the
+ * whole remote socket on either direction's EOF drops the trailing upstream
+ * bytes before they reach the client.
  */
 public class ConnectTunnelTest {
 
@@ -39,9 +38,8 @@ public class ConnectTunnelTest {
           up.getOutputStream().flush();
           up.close();
         } catch (IOException ignored) {
-          // the proxy side tore down first (the pre-fix behavior): nothing
-          // more to assert on this side - the client-side assertions carry
-          // the test
+          // the proxy side tore down first: nothing more to assert on
+          // this side - the client-side assertions carry the test
         }
       });
 
@@ -99,11 +97,10 @@ public class ConnectTunnelTest {
 
   /**
    * a SILENT upstream after the client half-closed must not park the tunnel
-   * forever (re-audit N2, 2026-11-23): the unbounded await held the handler
-   * VT + executor VT + upstream fd permanently (the idle cleaner exempts
-   * handed-off tunnels). the drain read timeout (shrunk to 500ms) must fail
-   * the response pump and let handle() return. red pre-fix: the connection
-   * never ended
+   * forever: an unbounded drain await holds the handler VT + executor VT +
+   * upstream fd permanently (the idle cleaner exempts handed-off tunnels).
+   * the drain read timeout (shrunk to 500ms) must fail the response pump and
+   * let handle() return; a tunnel without that bound never ends
    */
   @Test
   public void testSilentUpstreamAfterHalfCloseIsBounded() throws Exception {

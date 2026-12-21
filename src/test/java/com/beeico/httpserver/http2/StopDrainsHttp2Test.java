@@ -11,11 +11,11 @@ import com.beeico.httpserver.api.ServerConfig;
 import com.beeico.httpserver.api.ServerRuntime;
 
 /**
- * The graceful-stop drain window must still dispatch work. The private
- * DefaultExecutor used to be shut down BEFORE the wait loop, and every h2
- * stream is dispatched through it: a stream opened during the drain threw
- * RejectedExecutionException into its connection's reader loop, which tore
- * down the connection and every other in-flight stream on it.
+ * The graceful-stop drain window must still dispatch work. Shutting the private
+ * DefaultExecutor down BEFORE the wait loop would throw RejectedExecutionException
+ * for every h2 stream - they are all dispatched through it - into the
+ * connection's reader loop, which tears down the connection and every other
+ * in-flight stream on it.
  */
 public class StopDrainsHttp2Test {
 

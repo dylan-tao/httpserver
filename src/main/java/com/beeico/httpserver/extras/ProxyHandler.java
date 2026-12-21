@@ -107,9 +107,8 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
         logger.log(System.Logger.Level.DEBUG, "proxy connection to " + s.getRemoteSocketAddress() + " ended");
       }
       // the CONNECT exchange is complete: return instead of falling
-      // through into the forwarding path below (an earlier cleanup
-      // removed the old finally-return without replacing it, so every
-      // finished tunnel errored into the proxy-forwarding code)
+      // through into the forwarding path below, which would hand a
+      // finished tunnel to the proxy-forwarding code and error it there
       return;
     }
     var proxy =
@@ -184,7 +183,7 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
           writeAscii(head, "Content-length: " + contentLength + "\r\n");
         }
         writeAscii(head, "\r\n");
-        // one write for the whole request head: the old per-line writes cost
+        // one write for the whole request head: per-line writes cost
         // one syscall and one String->byte[] per header
         head.writeTo(out);
 
@@ -483,12 +482,12 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
   }
 
   /**
-   * drive both tunnel directions to completion (audit E3, 2026-11-20): the
-   * old shape closed the whole remote socket on EITHER direction's EOF, so
+   * drive both tunnel directions to completion: closing the whole remote socket
+   * on EITHER direction's EOF truncates the upstream response still in flight, so
    * a client half-close (TLS-over-CONNECT close_notify flows, HTTP/1.0-style
-   * clients) truncated the upstream response still in flight, and handle()
-   * returned as soon as the client-to-upstream direction ended - the
-   * connection loop's post-exchange close then killed the still-streaming
+   * clients) loses data, and returning from handle() as soon as the
+   * client-to-upstream direction ends lets the
+   * connection loop's post-exchange close kill the still-streaming
    * upstream-to-client pump.
    * <p>
    * the client-to-upstream direction runs inline and mirrors the client's
@@ -499,11 +498,11 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
    * delivers EOF to the client - closing the response body from the pump
    * would bypass that drain and could purge undelivered bytes with an RST.
    * <p>
-   * bounded drain: the unbounded await let a
-   * silent upstream park the tunnel forever - the client half-closed, the
-   * upstream neither answered nor closed, and the handler VT + executor VT
-   * + fd sat there permanently (the idle cleaner exempts handed-off
-   * tunnels, so nothing else reclaimed them). once the CLIENT direction
+   * bounded drain: an unbounded await lets a
+   * silent upstream park the tunnel forever - the client half-closes, the
+   * upstream neither answers nor closes, and the handler VT + executor VT
+   * + fd sit there permanently (the idle cleaner exempts handed-off
+   * tunnels, so nothing else reclaims them). once the CLIENT direction
    * ends, a watchdog bounds the remaining drain: after a full silent
    * interval with no tunnel progress the upstream socket is closed (the
    * close unblocks a pump already parked in a read - a mid-read

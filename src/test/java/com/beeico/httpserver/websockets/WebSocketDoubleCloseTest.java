@@ -13,11 +13,11 @@ import com.beeico.httpserver.api.HttpExchange;
 import com.beeico.httpserver.api.HttpServer;
 
 /**
- * regression for the double-close lock deadlock: close() on an already-CLOSING
- * socket used to call doClose while holding the lock, and
- * BufferedWebSocket.doClose waits for the drain task - whose sendFrames
- * flushes under the same lock. the wait burned the full future.get timeout
- * and then cancelled the drain, losing every queued frame.
+ * regression for the double-close lock deadlock: calling
+ * doClose on an already-CLOSING socket while holding the lock deadlocks -
+ * BufferedWebSocket.doClose waits for the drain task, whose sendFrames
+ * flushes under the same lock. the wait burns the full future.get timeout
+ * and then cancels the drain, losing every queued frame.
  */
 public class WebSocketDoubleCloseTest {
 

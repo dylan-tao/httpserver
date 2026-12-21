@@ -18,9 +18,9 @@ import com.beeico.httpserver.api.HttpServer;
 /**
  * regression: "Connection: keep-alive, Upgrade" (the token-list form Firefox
  * sends, RFC 7230 7) must complete the websocket handshake AND keep the
- * session alive. the old whole-value equalsIgnoreCase let the 101 succeed
- * but handed the websocket a 0-length fixed stream - instant EOF after the
- * handshake for every token-list client.
+ * session alive. matching the whole value with equalsIgnoreCase lets the 101
+ * succeed but hands the websocket a 0-length fixed stream - instant EOF after
+ * the handshake for every token-list client.
  */
 public class TokenListConnectionUpgradeTest {
 
@@ -77,8 +77,8 @@ public class TokenListConnectionUpgradeTest {
       String head = readHead(s.getInputStream());
       Assert.assertTrue(head.startsWith("HTTP/1.1 101"), "handshake must succeed: " + head);
 
-      // a masked text frame AFTER the 101 must be delivered (the old
-      // bug: instant EOF right after the handshake)
+      // a masked text frame AFTER the 101 must be delivered (failure
+      // shape: instant EOF right after the handshake)
       byte[] mask = {1, 2, 3, 4};
       byte[] payload = "hello".getBytes(StandardCharsets.UTF_8);
       out.write(0x81); // FIN + text

@@ -16,8 +16,8 @@ import org.testng.annotations.Test;
 import com.beeico.httpserver.api.HttpServer;
 
 /**
- * regression for the in-flight exchange counter behind stop(delay)
- * (audit P1-10): the counter is the ONLY thing that keeps a graceful stop
+ * regression for the in-flight exchange counter behind stop(delay): the
+ * counter is the ONLY thing that keeps a graceful stop
  * from sweeping a connection whose handler is still running, and the only
  * thing that lets an idle stop return early instead of sleeping the whole
  * delay. both halves are pinned because a missing increment silently truncates

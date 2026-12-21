@@ -75,17 +75,13 @@ class Request {
     this(rawInputStream, rawout, new ParseBuffers(), ServerConfig.defaults());
   }
 
-  Request(InputStream rawInputStream, OutputStream rawout, ParseBuffers buffers) throws IOException {
-    this(rawInputStream, rawout, buffers, ServerConfig.defaults());
-  }
-
   Request(InputStream rawInputStream, OutputStream rawout, ParseBuffers buffers, ServerConfig config) throws IOException {
     this.config = config;
     // the bulk line reader needs the internal buffer access; production
     // always passes the connection's NoSyncBufferedInputStream, other
-    // callers (unit tests) get wrapped
-    this.is =
-        rawInputStream instanceof NoSyncBufferedInputStream buffered ? buffered : new NoSyncBufferedInputStream(rawInputStream);
+    // callers (unit tests) get wrapped at the configured size
+    this.is = rawInputStream instanceof NoSyncBufferedInputStream buffered ? buffered
+        : new NoSyncBufferedInputStream(rawInputStream, config.getConnectionBufferSize());
     this.os = rawout;
     this.buffers = buffers;
 
@@ -114,9 +110,9 @@ class Request {
   }
 
   /**
-   * per-connection parse state (moved from the static ThreadLocals, audit
-   * 3.3): the h1 model is one VT per connection, so the ThreadLocal gave
-   * each connection its own set anyway - but pinned on the parked VT, the
+   * per-connection parse state. the h1 model is one VT per connection, so a
+   * ThreadLocal would give each connection its own set anyway - but pinned on
+   * the parked VT, the
    * idle cleaner could never reclaim it (~430B per idle connection, 100k
    * connections = 43MB). as a connection field the cleaner's shrink
    * nullability applies, and the next request re-creates it on demand
@@ -252,10 +248,10 @@ class Request {
 
   /**
    * read the request line, skipping leading empty lines (RFC 9112 3 allows
-   * at least one). the request-line CR rule (preserving the old per-byte
-   * reader's quirk): a trailing CR run of EXACTLY one is the CRLF
-   * terminator and is stripped; a run of two or more is all content (the LF
-   * then terminated the line bare); interior CRs are content.
+   * at least one). the request-line CR rule: a trailing CR run of EXACTLY
+   * one is the CRLF terminator and is stripped; a run of two or more is all
+   * content (the LF then terminated the line bare); interior CRs are
+   * content.
    */
   private String readRequestLine() throws IOException {
     final BufferedBuilder bb = buffers.builders[0];
@@ -281,7 +277,8 @@ class Request {
         throw e;
       }
       if (len < 0) {
-        // EOF: the old reader cleared its builder and returned ""
+        // EOF: a partial line is discarded rather than returned, so the
+        // caller sees an empty line
         return "";
       }
       byte[] raw = is.lineBuffer();
@@ -585,9 +582,9 @@ class Request {
     int headerCount = 0;
     int limit = config.getRequestMaxLineSize();
     // the raw line cap: key(limit) + ':' + value(limit) is the largest
-    // line the per-builder checks accept. the old per-byte parser let
-    // whitespace runs (obs-fold leading, post-colon) grow unbounded; the
-    // line cap now rejects such pathological lines with the same
+    // line the per-builder checks accept. without the cap, whitespace runs
+    // (obs-fold leading, post-colon) grow a line unbounded; the
+    // line cap rejects such pathological lines with the
     // "header line too long" error
     int lineLimit = 2 * limit + 2;
     // total header block budget (RFC 9113 SETTINGS_MAX_HEADER_LIST_SIZE
@@ -599,13 +596,13 @@ class Request {
     while (true) {
       int len = is.readLine(lineLimit);
       if (len < 0) {
-        // EOF with a parsed-but-unflushed header line pending: the old
-        // loop dropped it silently and dispatched the request with the
+        // EOF with a parsed-but-unflushed header line pending: dropping it
+        // silently dispatches the request with the
         // trailing header MISSING (e.g. a Content-Length read as 0) -
         // an incomplete header block must be rejected (RFC 9112 3:
         // 400), not dispatched (a request-smuggling differential
         // against strict front proxies). a clean EOF (no pending line)
-        // still just ends the header block
+        // just ends the header block
         if (!key.isEmpty() || !value.isEmpty()) {
           throw new IOException("incomplete header block: EOF mid-header-line");
         }
@@ -626,8 +623,8 @@ class Request {
       // the line may be a zero-copy view into the stream buffer: all
       // indexes below are offset-relative
       int off = is.lineBufferOffset();
-      // header CR rule: ALL trailing CRs are swallowed (the old parser
-      // set prevCR on each); any CR left inside the line was followed
+      // header CR rule: ALL trailing CRs are swallowed (one per step, so
+      // none survives as content); any CR left inside the line was followed
       // by a non-CR/non-LF byte - a bare CR
       int end = off + len;
       while (end > off && raw[end - 1] == CR) {
@@ -650,8 +647,8 @@ class Request {
       if (raw[off] == ' ' || raw[off] == '\t') {
         if (key.isEmpty() && value.isEmpty()) {
           // a continuation line before any header field: RFC 9112
-          // 5.2 makes the whole message malformed. the old code
-          // flushed it as a header with an EMPTY NAME
+          // 5.2 makes the whole message malformed: flushing it here would
+          // add a header with an EMPTY NAME
           throw new IOException("obs-fold line before any header field");
         }
         int start = off;
@@ -669,9 +666,9 @@ class Request {
         addHeader(table, key, value, ++headerCount);
       }
       consumed += 32; // per-pair overhead, RFC 9113 accounting
-      // name up to the FIRST colon (first char upper, rest lower, as
-      // the old parser normalized); then the value after leading
-      // whitespace
+      // name up to the FIRST colon (first char upper, rest lower, the
+      // normalization a header name is keyed by); then the value after
+      // leading whitespace
       int colon = off;
       while (colon < end && raw[colon] != ':') {
         colon++;
@@ -687,10 +684,9 @@ class Request {
       // RFC 9112 5.1: "No whitespace is allowed between the field
       // name and colon... A server MUST reject, with a response status
       // code of 400, any received request message that contains
-      // whitespace between a header field name and colon." the old
-      // lenient trim (historical "KEY : VAL" behavior) is a request-
-      // smuggling differential against RFC-compliant front proxies
-      // (the JDK 400s it; the differential harness caught the gap)
+      // whitespace between a header field name and colon." a lenient
+      // trim of "KEY : VAL" is a request-smuggling differential against
+      // RFC-compliant front proxies, which 400 it
       int nameEnd = colon;
       if (nameEnd > off && (raw[nameEnd - 1] == ' ' || raw[nameEnd - 1] == '\t')) {
         throw new IOException("whitespace between header field name and colon");

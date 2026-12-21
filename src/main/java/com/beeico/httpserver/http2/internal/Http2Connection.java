@@ -55,7 +55,8 @@ public class Http2Connection {
    * stream registry. a ConcurrentHashMap (not the custom open-addressing map):
    * the reader thread looks up a stream on EVERY inbound frame, and a lock-free
    * volatile read beats even an uncontended lock acquisition. close() removes
-   * the entry (the old map used null tombstones for the same guard)
+   * the entry - the removal itself is the guard against a stale-id lookup, no
+   * tombstone needed
    */
   final java.util.concurrent.ConcurrentHashMap<Integer, Http2Stream> http2Streams =
       new java.util.concurrent.ConcurrentHashMap<>(16);
@@ -233,9 +234,9 @@ public class Http2Connection {
   }
 
   /**
-   * shrink the response-head encode scratch if oversized (the audit W11/M5
-   * blind spot: nothing ever shrank it, so one huge response head pinned
-   * its peak capacity for the connection's remaining lifetime). the
+   * shrink the response-head encode scratch if oversized: nothing else shrinks
+   * it, so one huge response head would pin
+   * its peak capacity for the connection's remaining lifetime. the
    * CAS-borrow guard makes it safe from the idle cleaner: a concurrent
    * encoder is mid-flight with its own block, this one only shrinks when
    * idle
@@ -383,9 +384,9 @@ public class Http2Connection {
     // a client-originated PUSH_PROMISE an unambiguous violation
     localSettings.set(new SettingParameter(SettingIdentifier.SETTINGS_ENABLE_PUSH, 0));
 
-    // enforce the stream limit from the start: previously it was only
-    // assigned when the client's SETTINGS ack arrived, so a client that
-    // never acked could open unlimited streams
+    // enforce the stream limit from the start: assigning it only once the
+    // client's SETTINGS ack arrives lets a client that
+    // never acks open unlimited streams
     maxConcurrentStreams = config.getHttp2MaxConcurrentStreamCount();
     if (maxConcurrentStreams != ServerConfig.UNLIMITED) {
       localSettings.set(new SettingParameter(SettingIdentifier.SETTINGS_MAX_CONCURRENT_STREAMS, maxConcurrentStreams));
@@ -571,16 +572,16 @@ public class Http2Connection {
             || frameType == FrameType.RST_STREAM) {
           // frames that address a single stream must never carry stream 0
           // (RFC 7540 6.1/6.2/6.4/6.10; stream 0 is the connection itself).
-          // the old code silently swallowed stream-0 DATA through the
+          // falling through would swallow stream-0 DATA in the
           // closed-stream ignore branch - after debiting the connection
-          // flow-control window for it - and decoded+discarded stream-0
-          // HEADERS as a stale block (audit W19)
+          // flow-control window for it - and decode+discard stream-0
+          // HEADERS as a stale block
           throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, frameType + " frame on stream 0");
         }
       } else {
         // the guard must cover both directions: the
         // connection-scoped frames must never carry a NON-zero stream id
-        // (RFC 7540 6.5/6.7/6.8) - a stream-N SETTINGS used to walk the
+        // (RFC 7540 6.5/6.7/6.8) - a stream-N SETTINGS would walk the
         // whole stream registry and mutate every window
         FrameType frameType = frame.getHeader().type();
         if (frameType == FrameType.SETTINGS || frameType == FrameType.PING || frameType == FrameType.GOAWAY) {
@@ -652,7 +653,7 @@ public class Http2Connection {
             // through to the common path would dispatch a request from
             // the PARTIAL header block and wedge the state machine; a
             // connection-level one (stream 0) during the block is equally
-            // illegal (audit W19: it used to slip through)
+            // illegal (a stream-N WINDOW_UPDATE would act on the connection)
             throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, "WINDOW_UPDATE frame received during headers receive");
           }
           if (streamId == 0) {
@@ -723,7 +724,7 @@ public class Http2Connection {
           // full-size DATA frame needs: a client that only sends whole
           // frames (frame size = our advertised SETTINGS_MAX_FRAME_SIZE,
           // a legal implementation choice) otherwise stalls forever when
-          // the remainder falls between the old 10% threshold and its
+          // the remainder falls between a bare 10% threshold and its
           // frame size - the client waits for credit, the server waits
           // for data. the half-window floor matches the stream-level
           // policy (DataIn flushes at initialWindowSize/2).
@@ -930,9 +931,9 @@ public class Http2Connection {
           // a DATA or stream-level WINDOW_UPDATE frame on a never-opened
           // (idle) stream id is a connection error (RFC 7540 5.1: only
           // HEADERS and PRIORITY may be sent on an idle stream - PRIORITY
-          // is consumed by its own case and never reaches here). the old
-          // path fell through to the stream creation below, whose
-          // HPACK-decode of the EMPTY header-block assembly failed the
+          // is consumed by its own case and never reaches here). Falling
+          // through to the stream creation below instead would let the
+          // HPACK-decode of the EMPTY header-block assembly fail the
           // ":path" validation - the same GOAWAY outcome, but via a
           // misleading error message and the phantom-stream machinery
           // (an empty decode, a registry peak bump, and a path a REFUSED
@@ -1110,8 +1111,8 @@ public class Http2Connection {
     logger.log(Level.TRACE, () -> "updating remote settings");
 
     // RFC 7540 6.5: duplicate identifiers in one SETTINGS frame MUST be
-    // treated as a connection error (the old code applied them blindly -
-    // last-wins, no error)
+    // treated as a connection error; applying them blindly (last-wins, no
+    // error) can leave the two endpoints with different settings
     java.util.Set<SettingIdentifier> seen = java.util.EnumSet.noneOf(SettingIdentifier.class);
     for (SettingParameter parameter : remoteSettingFrame.getSettingParameters()) {
       if (!seen.add(parameter.identifier)) {

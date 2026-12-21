@@ -173,9 +173,8 @@ public class NoSyncBufferedInputStream extends FilterInputStream {
    * buffer into {@link #lineBuf} but no LF has arrived yet. volatile:
    * written only by the reader thread inside readLine, read by the stop()
    * thread through the connection's busy check - a stop() that ignores it
-   * abandons the half-received request at the sweep (the E2 audit
-   * finding: stop(5) returned in 9ms while a connection sat on
-   * "GET / HTT"). NOT consulted by the idle cleaner: a slowloris
+   * abandons the half-received request at the sweep: stop(5) returns at once
+   * while the connection sits parked on "GET / HTT". NOT consulted by the idle cleaner: a slowloris
    * connection must still be reclaimed by the 30s idle interval
    */
   private volatile boolean partialLine;
@@ -203,8 +202,8 @@ public class NoSyncBufferedInputStream extends FilterInputStream {
       // start small: a typical request (headers + small body) is
       // served from one 2KB fill, and the small buffer persists
       // across requests - small-request traffic pays ZERO per-request
-      // buffer allocation. big requests grow on demand (growBuffer).
-      // the old eager 16KB grow cost 18KB of churn per request
+      // buffer allocation. big requests grow on demand (growBuffer);
+      // growing eagerly to 16KB here would churn 18KB per request
       buffer = new byte[IDLE_READ_BUFFER_SIZE];
       buf = buffer;
     } else if (shrinkRequested) {
@@ -264,12 +263,13 @@ public class NoSyncBufferedInputStream extends FilterInputStream {
   public static final int GROW_BODY_THRESHOLD = 8192;
 
   /**
-   * request-boundary retention ceiling for the read buffer. browser-sized
-   * header blocks (3-6KB) grow the 2KB buffer and used to be dropped at
-   * every request boundary, forcing a grow + copy on the next request.
-   * retain buffers up to 8KB (mirrors the output side's SHRINK_RETAIN_LIMIT),
-   * only release genuinely large bodies. a full idle release still drops
-   * to the 2KB buffer via shrinkRequested in fill().
+   * request-boundary retention ceiling for a buffer on either side of the
+   * connection. browser-sized header blocks (3-6KB) grow the 2KB buffer;
+   * dropping them at every request boundary forces a grow + copy on the next
+   * request, and the drop itself was the largest allocation site in the JFR
+   * profile (one array per request). retain up to 8KB, only release genuinely
+   * large bodies. a full idle release still drops to the 2KB buffer via
+   * shrinkRequested in fill().
    */
   public static final int RETAIN_BUFFER_LIMIT = 8192;
 
@@ -358,8 +358,8 @@ public class NoSyncBufferedInputStream extends FilterInputStream {
    * only a line spanning a buffer boundary is accumulated into the
    * reusable internal buffer. one scan per line, zero or one arraycopy.
    * Returns the line length (excluding the LF), or -1 at EOF (partial line
-   * content at EOF is discarded, matching the old per-byte readers which
-   * cleared their builder). CR bytes are copied verbatim: the request-line
+   * content at EOF is discarded, as a per-byte reader that clears its
+   * builder on EOF would). CR bytes are copied verbatim: the request-line
    * and header parsers apply different CR rules. Throws IOException when
    * the line exceeds {@code maxLen}.
    */
@@ -419,10 +419,10 @@ public class NoSyncBufferedInputStream extends FilterInputStream {
       // no LF yet and line bytes are already consumed from the stream
       // buffer: mark the connection as mid-line BEFORE the blocking
       // fill below - stop(delay)'s busy check must see this state the
-      // moment the reader parks (the E2 audit finding: the request-line
-      // read window between endRequest() and beginRequest() was invisible
-      // to stop(), which returned immediately and abandoned the
-      // half-received request). cleared on line completion, EOF, and the
+      // moment the reader parks: otherwise the request-line read window
+      // between endRequest() and beginRequest() is invisible
+      // to stop(), which returns immediately and abandons the
+      // half-received request. cleared on line completion, EOF, and the
       // too-long exception. zero-cost when lines complete on the first
       // fill (the common case: the flag store never executes)
       if (lineLen > 0) {

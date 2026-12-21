@@ -54,9 +54,9 @@ public class FormParserTest {
 
   /**
    * a key without '=' is kept with an empty value (servlet semantics,
-   * matching QueryParameters: the old parser dropped it in the decode
-   * phase); the trailing '&' must NOT create an empty-key entry (split()
-   * drops trailing empty segments)
+   * matching QueryParameters: dropping it in the decode phase would lose
+   * the flag); the trailing '&' must NOT create an empty-key entry
+   * (split() drops trailing empty segments)
    */
   @Test
   public void testValuelessKeyAndTrailingAmpersand() throws IOException {

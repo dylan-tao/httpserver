@@ -12,17 +12,17 @@ import org.testng.annotations.Test;
 import com.beeico.httpserver.api.HttpServer;
 
 /**
- * white-box regression for the DataIn pool drain (audit W7, 2026-11-20): a
+ * white-box regression for the DataIn pool drain: a
  * stream abandoned with queued DATA buffers (a handler that responds without
- * reading the body, an RST, an early close) dropped every still-queued
- * pooled 16KB array for the GC - 100 cancelled uploads stranded up to
- * ~100MB and returned nothing to the global pool. the close path now hands
- * the still-queued buffers back (guarded: only when no other thread can be
- * mid-copy - see DataIn.close).
+ * reading the body, an RST, an early close) must hand every still-queued
+ * pooled 16KB array back instead of dropping it for the GC - 100 cancelled
+ * uploads could otherwise strand up to ~100MB and return nothing to the
+ * global pool. the close path hands the still-queued buffers back (guarded:
+ * only when no other thread can be mid-copy - see DataIn.close).
  * <p>
  * white-box on purpose: the observable is the global DataFrameBodyPool's
- * occupancy, which has no public surface. verified red via stash pre-fix
- * (the pool never grows), green after.
+ * occupancy, which has no public surface. without the drain the pool never
+ * grows.
  */
 public class H2DataInPoolDrainTest {
 

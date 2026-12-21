@@ -77,8 +77,8 @@ class Dispatcher implements Runnable {
         } catch (RuntimeException e) {
           // REE is the standard overload signal; any other
           // RuntimeException from a user-supplied executor
-          // (custom bounded pools throw ISE) used to escape and
-          // kill the accept loop permanently - the server kept
+          // (custom bounded pools throw ISE) would otherwise escape and
+          // kill the accept loop permanently - the server stays
           // "started" while accepting nothing
           server.logger().log(Level.DEBUG, "executor rejected connection", e);
           try {
@@ -125,17 +125,16 @@ class Dispatcher implements Runnable {
     if (server.logger().isLoggable(Level.TRACE)) {
       server.logger().log(Level.TRACE, "accepted connection: " + s.toString());
     }
-    // ATOMIC reservation against the connection limit (audit W4): the old
-    // check-then-increment window straddled the TLS handshake - a burst of
-    // concurrent handshakes all passed the limit check before any of them
-    // incremented, so the limit was only enforced one handshake-duration
-    // late. the reservation counts the slot from accept; the registration
-    // below no longer increments, and every path that fails before
-    // registration releases its reservation.
-    // the increment runs UNCONDITIONALLY - on the
-    // right side of the && it was short-circuited away whenever the limit
+    // ATOMIC reservation against the connection limit: a check-then-increment
+    // straddles the TLS handshake, so a burst of concurrent handshakes all pass
+    // the check before any of them increments and the limit is only enforced one
+    // handshake-duration late. the reservation counts the slot from accept; the
+    // registration below does not increment again, and every path that fails
+    // before registration releases its reservation.
+    // the increment runs UNCONDITIONALLY - on the right side of an && it is
+    // short-circuited away whenever the limit
     // is disabled (default -1), while closeConnection always decrements:
-    // the count drifted one lower per closed connection on every default
+    // the count then drifts one lower per closed connection on every default
     // deployment
     int reserved = server.connectionCount().incrementAndGet();
     int maxConnectionCount = server.config().getConnectionMaxCount();

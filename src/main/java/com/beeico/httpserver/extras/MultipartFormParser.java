@@ -126,9 +126,9 @@ public class MultipartFormParser {
     // sizing knob as the connection buffers
     is = new NoSyncBufferedInputStream(is, config.getConnectionBufferSize());
     // every byte of the body - the preamble scan, part headers, and part
-    // data - counts against the total cap (audit E4): the old accounting
-    // covered only part DATA, so a boundary-less or header-heavy body
-    // streamed unbounded preamble/header bytes while never tripping the cap
+    // data - counts against the total cap: a cap over part DATA alone lets a
+    // boundary-less or header-heavy body stream unbounded bytes without ever
+    // tripping it
     is = new BoundedInputStream(is, config.getFormMaxSize());
 
     Map<String, List<Part>> results = new HashMap<>();
@@ -149,8 +149,8 @@ public class MultipartFormParser {
     } catch (IOException | RuntimeException | Error t) {
       // an aborted parse (truncation, the part-count cap, the total-bytes
       // cap, an IO error) must not leave its already-created files on disk
-      // for the shutdown hook - repeated abuse piled them up until disk
-      // exhaustion (the E4 audit finding). the multicatch rethrows the
+      // for the shutdown hook - repeated abuse piles them up until disk
+      // exhaustion. the multicatch rethrows the
       // original (precise rethrow keeps the declared IOException-only
       // signature while preserving the exception and its stack trace)
       for (Path p : created) {
@@ -211,8 +211,8 @@ public class MultipartFormParser {
 
     while (true) {
       if (maxParts != ServerConfig.UNLIMITED && partCount >= maxParts) {
-        // checked BEFORE the file creation below: the old placement threw
-        // after opening one, leaking an fd and an orphan file per abusive
+        // checked BEFORE the file creation below: throwing after opening one
+        // leaks an fd and an orphan file per abusive
         // request
         throw new IOException("multipart part count exceeds the maximum of " + maxParts);
       }
@@ -287,7 +287,7 @@ public class MultipartFormParser {
 
   /**
    * Stream part data up to (but not including) the next boundary marker.
-   * Reads and writes in blocks: the previous byte-at-a-time loop cost
+   * Reads and writes in blocks: a byte-at-a-time loop costs
    * two virtual calls and an output write per body byte. A boundary that
    * straddles two reads is carried into the next block instead of being
    * emitted as data.
@@ -381,13 +381,13 @@ public class MultipartFormParser {
   private record OpenedTarget(Path path, OutputStream out) {}
 
   /**
-   * atomically create the storage target: the old
-   * uniqueTarget probed exists() then opened a plain FileOutputStream -
-   * check-then-act across parses, so two concurrent uploads of the same
-   * filename could open the SAME path (the second truncating the first's
+   * atomically create the storage target: probing exists() and then opening
+   * a plain FileOutputStream is check-then-act across parses, so two
+   * concurrent uploads of the same filename could open the SAME path (the
+   * second truncating the first's
    * upload) and one abort's deleteIfExists could remove the other's
    * in-use file. CREATE_NEW fails the concurrent create instead; a
-   * collision rolls to the next suffix (the same dedup naming as before);
+   * collision rolls to the next suffix (the same dedup naming);
    * the returned path is guaranteed to exist and be THIS parse's own
    */
   private static OpenedTarget openUniqueTarget(Path storage, String filename) throws IOException {
@@ -415,8 +415,8 @@ public class MultipartFormParser {
   private static final java.util.regex.Pattern BOUNDARY_PATTERN = java.util.regex.Pattern.compile("(?i)(?:^|[;\\s])boundary=");
 
   private static String parseBoundary(String contentType) {
-    // case-insensitive parameter name with a word boundary: the old
-    // indexOf matched "xboundary=" (grabbing the wrong value) and missed
+    // case-insensitive parameter name with a word boundary: a bare indexOf
+    // matches "xboundary=" (grabbing the wrong value) and misses
     // "BOUNDARY=" (RFC 2045 parameter names are case-insensitive)
     java.util.regex.Matcher m = BOUNDARY_PATTERN.matcher(contentType);
     if (!m.find()) {
@@ -513,10 +513,9 @@ public class MultipartFormParser {
   /**
    * an InputStream that fails once more than {@code maxTotal} bytes have been
    * read: the total cap covers EVERY byte of the body (the preamble scan,
-   * part headers, and part data), not just the part-data bytes (audit E4 -
-   * a boundary-less body streamed unbounded preamble bytes under the old
-   * data-only accounting). {@code maxTotal} of -1 (ServerConfig.UNLIMITED)
-   * disables the cap
+   * part headers, and part data) - a data-only cap lets a boundary-less body
+   * stream unbounded preamble bytes underneath it. {@code maxTotal} of -1
+   * (ServerConfig.UNLIMITED) disables the cap
    */
   private static final class BoundedInputStream extends InputStream {
 

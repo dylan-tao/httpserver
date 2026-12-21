@@ -70,7 +70,7 @@ public class ProxyIdleSweepTest {
     get("/a");
     Assert.assertTrue(awaitPooled(1), "the upstream socket was never returned to the pool");
     // TTL 0: every entry is expired, so this is the dormancy case - no further
-    // traffic will ever reach acquire(), the only place the TTL used to be checked
+    // traffic will ever reach acquire(), the only other place the TTL is checked
     Assert.assertEquals(proxy.sweepIdle(0), 1, "an expired pooled socket was not closed");
     Assert.assertEquals(proxy.idlePoolSize(), 0, "the expired socket stayed in its queue");
     Assert.assertEquals(proxy.idleTargetKeys(), 0,

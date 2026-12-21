@@ -10,22 +10,22 @@ import org.testng.annotations.Test;
 import com.beeico.httpserver.api.HttpServer;
 
 /**
- * regression guards for the phantom-stream dispatch (audit E1, 2026-11-20):
- * a stream-level WINDOW_UPDATE or DATA frame carrying a stream id the
- * connection never opened falls into the common new-stream path, which
- * unconditionally HPACK-decodes the (empty) header-block assembly and fails
- * the ":path" validation with a connection-killing GOAWAY.
+ * regression guards for the phantom-stream dispatch: a
+ * stream-level WINDOW_UPDATE or DATA frame carrying a stream id the
+ * connection never opened must not fall into the common new-stream path,
+ * which unconditionally HPACK-decodes the (empty) header-block assembly
+ * and fails the ":path" validation with a connection-killing GOAWAY.
  * <p>
- * lock-in cases (green before AND after the fix): a WU/DATA on an IDLE
- * stream id is a connection error of type PROTOCOL_ERROR (RFC 7540 5.1) -
- * the outcome is right today, only the code path is accidental; and frames
- * for a GOAWAY-refused stream are re-refused, keeping the connection alive.
+ * lock-in cases: a WU/DATA on an IDLE stream id is a connection error of
+ * type PROTOCOL_ERROR (RFC 7540 5.1) - the outcome is right, only the
+ * code path is accidental; and frames for a GOAWAY-refused stream are
+ * re-refused, keeping the connection alive.
  * <p>
- * EXPECT-RED until the E1 fix: the max-concurrent refusal branch does not
- * advance lastSeenStreamId, so once the registry dips back below the limit
- * the refused stream's IN-FLIGHT DATA/WU falls through both refusal checks
- * into the phantom path and GOAWAYs every concurrent stream.
- * the class is wired into testng.xml together with that fix.
+ * a refused stream's IN-FLIGHT DATA/WU must stay refused: the
+ * max-concurrent refusal branch advances lastSeenStreamId, because
+ * otherwise - once the registry dips back below the limit - those frames
+ * fall through both refusal checks into the phantom path and GOAWAY every
+ * concurrent stream.
  */
 public class H2PhantomStreamTest {
 
@@ -136,12 +136,11 @@ public class H2PhantomStreamTest {
   }
 
   /**
-   * EXPECT-RED: the max-concurrent refusal does not advance
-   * lastSeenStreamId, so once the registry dips back below the limit the
-   * refused stream's in-flight DATA falls through both refusal checks into
-   * the phantom path and kills every concurrent stream. the fix advances
-   * lastSeenStreamId on refusal, routing the frame into the existing
-   * closed-stream ignore branch instead
+   * the max-concurrent refusal advances lastSeenStreamId, so once the
+   * registry dips back below the limit the refused stream's in-flight DATA
+   * routes into the existing closed-stream ignore branch: falling through
+   * both refusal checks into the phantom path would kill every concurrent
+   * stream
    */
   @Test
   public void testDataOnConcurrentRefusedStreamKeepsConnection() throws Exception {
@@ -178,7 +177,7 @@ public class H2PhantomStreamTest {
     }
   }
 
-  /** EXPECT-RED: the same phantom path via an in-flight WINDOW_UPDATE */
+  /** the same phantom-path guard for an in-flight WINDOW_UPDATE */
   @Test
   public void testWindowUpdateOnConcurrentRefusedStreamKeepsConnection() throws Exception {
     try (H2Client client = new H2Client(server.getAddress().getPort())) {

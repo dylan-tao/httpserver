@@ -35,8 +35,8 @@ public class FrameParser {
 
     // DATA is the only frame type whose body is consumed and released via
     // the pool: other bodies may be retained by the header block assembly,
-    // so they get a plain allocation. a PADDED DATA frame is excluded too
-    // (audit W7): its body is copyOfRange'd to a shorter array and the
+    // so they get a plain allocation. a PADDED DATA frame is excluded too:
+    // its body is copyOfRange'd to a shorter array and the
     // borrowed full-size original is dropped - borrowing for it only drains
     // the pool (256 padded full frames exhaust the 4MB pool; every later
     // full frame allocates fresh). the PADDED flag is known before the body

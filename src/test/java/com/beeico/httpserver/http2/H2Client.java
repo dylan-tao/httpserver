@@ -511,8 +511,8 @@ class H2Client implements AutoCloseable {
     if (literalStatus && block.length > 1) {
       // mask the huffman bit before reading the length: the server
       // huffman-codes any value whose coding is shorter (e.g. "103"),
-      // and the old blind length read turned a 0x85 huffman length into
-      // a bogus raw length - statuses like 100/103/202/301 decoded as -1
+      // and a blind length read turns a 0x85 huffman length into
+      // a bogus raw length - statuses like 100/103/202/301 would decode as -1
       int first = block[1] & 0xFF;
       boolean huffman = (first & 0x80) != 0;
       int valueLen = first & 0x7F;

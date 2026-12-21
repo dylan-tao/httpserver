@@ -245,9 +245,9 @@ public class WebSocketResponseHandlerTest {
   }
 
   /**
-   * control frame payloads are capped at 125 bytes (RFC 6455 5.5): these
-   * tests previously codified writing oversized Ping frames, which makes
-   * every compliant peer fail the connection
+   * control frame payloads are capped at 125 bytes (RFC 6455 5.5): an
+   * oversized Ping frame makes every compliant peer fail the connection,
+   * so writing one must be rejected outright
    */
   @Test(expectedExceptions = IllegalArgumentException.class)
   public void testWriteWhenNotMaskedPayloadLengthGreaterThan125() throws IOException {

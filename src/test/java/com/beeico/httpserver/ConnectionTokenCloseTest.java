@@ -14,18 +14,17 @@ import org.testng.annotations.Test;
 import com.beeico.httpserver.api.HttpServer;
 
 /**
- * regression guard for h1 Connection-header token-list parsing (audit W1,
- * 2026-11-20): Connection is a comma-separated token list and may arrive
- * as several header lines - a "close" token anywhere (e.g.
+ * regression guard for h1 Connection-header token-list parsing:
+ * Connection is a comma-separated token list and may arrive as several
+ * header lines - a "close" token anywhere (e.g.
  * "Connection: keep-alive, close") must close the connection after the
- * response. the old parser compared only the FIRST header line's value as
- * a whole string, so such a request kept the connection alive and the
- * response carried no "Connection: close" - a differential against
+ * response. comparing only the FIRST header line's value as a whole
+ * string lets such a request keep the connection alive with no
+ * "Connection: close" on the response - a differential against
  * RFC 9112 9.3-compliant front proxies (request smuggling surface).
  * <p>
- * EXPECT-RED until the W1 fix lands (token-list parsing of all values);
- * wire into testng.xml together with that fix. the single-value control
- * case is green before and after.
+ * the single-value control case pins the plain "close"/"keep-alive"
+ * behaviour the token-list parsing must not disturb.
  */
 public class ConnectionTokenCloseTest {
 
@@ -69,7 +68,7 @@ public class ConnectionTokenCloseTest {
     Assert.assertTrue(result.serverClosed(), "the connection must be closed after the response");
   }
 
-  /** control: the single-value form keeps working (green before and after the fix) */
+  /** control: the single-value form keeps working */
   @Test
   public void testSingleCloseValueClosesConnection() throws Exception {
     Result result = request("GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");

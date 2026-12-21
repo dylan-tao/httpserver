@@ -7,20 +7,19 @@ import java.util.Locale;
 
 /**
  * The RFC 9110 Date header clock, refreshed on demand from the response
- * path. There is no background timer: the old design ran a daemon timer
- * every 750ms whether or not any response was being written (80 wakeups
- * plus 80 formats per minute on a fully idle server, and an always-live
- * timer thread even for a JVM that never served a request). A response
- * now takes a {@link #snapshot()} and only reformats when the cached
- * second has gone stale, so the format cost is at most once per second
- * under sustained load and exactly zero while idle.
+ * path. There is no background timer: a daemon timer would wake about
+ * 80 times a minute on a fully idle server (80 wakeups plus 80 formats),
+ * and keep a timer thread alive in a JVM that never serves a request. A
+ * response takes a {@link #snapshot()} and only reformats when the
+ * cached second has gone stale, so the format cost is at most once per
+ * second under sustained load and exactly zero while idle.
  * Wall-clock timestamps for idle/timeout bookkeeping (connection
  * lastActivityTime, drainingAt, the connection-cleaner's now) must NOT
  * use this class: they need a clock that advances on its own, and a
  * demand-driven cache freezes while nothing is written. Those call sites
- * use System.currentTimeMillis() directly - reading it is nanoseconds
- * and was never the cost the Date caching exists to avoid (the
- * DateTimeFormatter format is).
+ * use System.currentTimeMillis() directly - reading it is nanoseconds,
+ * and the cost the Date caching exists to avoid is the
+ * DateTimeFormatter format, not the read.
  */
 class CachedClock {
 

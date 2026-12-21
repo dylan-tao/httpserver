@@ -168,9 +168,9 @@ class Http1ConnectionHandler implements Runnable {
         // returned, so no write is in flight. release the OUTPUT staging
         // buffer on EVERY request: a parked idle connection then retains
         // nothing, and staged growth re-allocates only 2KB on the next
-        // request (not 16KB), which is why this no longer needs a QUIET
-        // throttle. the cleaner does not send an h1 output-shrink request
-        // any more - a parked connection is blocked in read() and cannot
+        // request (not 16KB), which is why this needs no QUIET
+        // throttle. the cleaner sends no h1 output-shrink request -
+        // a parked connection is blocked in read() and cannot
         // consume one until after the next request anyway
         connection.shrinkOutputBuffer();
         // the FULL shrink still keeps its QUIET throttle: dropping the
@@ -243,8 +243,8 @@ class Http1ConnectionHandler implements Runnable {
     Request req;
     final String requestLine;
     try {
-      // the connection's parse buffers: reused across its requests (the
-      // per-connection state the static ThreadLocals used to hold)
+      // the connection's parse buffers: reused across its requests, with the
+      // per-connection state on the connection rather than a ThreadLocal
       req = new Request(rawin, rawout, connection.parseBuffers(), server.config());
       requestLine = req.requestLine();
     } catch (IOException e) {
@@ -252,9 +252,9 @@ class Http1ConnectionHandler implements Runnable {
       // the idle cleaner may concurrently shrink the output buffer
       // the reply is written into
       connection.beginRequest();
-      // surface the ACTUAL parse error: the old fixed message
-      // reported every header-line failure as "Request line too
-      // long" (the differential harness hit it on the blank-line
+      // surface the ACTUAL parse error: one fixed message
+      // reports every header-line failure as "Request line too
+      // long" (the differential harness hit that on the blank-line
       // cap)
       int code = e instanceof Request.RequestLineTooLongException ? HttpStatus.HTTP_REQ_TOO_LONG : HttpStatus.HTTP_BAD_REQUEST;
       throw new RequestRejectedException(code, "-", e.getMessage() == null ? "malformed request" : e.getMessage(), e);
@@ -297,8 +297,8 @@ class Http1ConnectionHandler implements Runnable {
     }
     connection.requestCount.incrementAndGet();
 
-    // isLoggable gate: the supplier lambda allocates even with DEBUG off
-    // (same JFR finding that gated the h2 TRACE loggers)
+    // isLoggable gate: the supplier lambda allocates even with DEBUG off, so
+    // every logger call here is gated the same way the h2 TRACE path is
     if (server.logger().isLoggable(Level.DEBUG)) {
       server.logger().log(Level.DEBUG, () -> "Http1 request line: " + requestLine);
     }
@@ -413,10 +413,10 @@ class Http1ConnectionHandler implements Runnable {
     // the Connection header is a comma-separated token list and may span
     // several header lines (RFC 9112 7.6.1): a 'close' (or, for 1.0, a
     // 'keep-alive') token ANYWHERE in the list decides the connection's
-    // fate. the old whole-value comparison only saw the FIRST line's
-    // exact string, so "keep-alive, close" kept the connection alive and
-    // the response carried no 'Connection: close' - the client waited out
-    // the idle timeout on a connection it had closed (audit W1)
+    // fate. matching whole values instead only sees the FIRST line's exact
+    // string, so "keep-alive, close" would keep the connection alive with no
+    // 'Connection: close' on the response, and the client waits out the idle
+    // timeout on a connection it had closed
     boolean connectionClose = headers.containsTokenNormalized("Connection", "close");
     boolean connectionKeepAlive = headers.containsTokenNormalized("Connection", "keep-alive");
 
@@ -546,8 +546,8 @@ class Http1ConnectionHandler implements Runnable {
 
   /**
    * a request was rejected during parsing: run()'s catch replies and
-   * closes - replaces the 14 reject+return pairs that used to be
-   * scattered through runPerRequest
+   * closes, so a rejection anywhere in runPerRequest exits through that
+   * one path instead of a local reject+return pair
    */
   private static boolean isDigits(String s) {
     if (s.isEmpty()) {

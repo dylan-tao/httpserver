@@ -13,8 +13,7 @@ import com.beeico.httpserver.api.ServerListener;
 /**
  * h2 stream rejects must fire the listener pair with the dispatched-event
  * shape: the real :method/:path pseudo-header values and protocol HTTP/2 -
- * the old path hardcoded the method to "-" and fired before the stream's
- * headers were even looked at
+ * not a hardcoded "-" method fired before the stream's headers are looked at
  */
 public class H2ListenerRejectionTest {
 

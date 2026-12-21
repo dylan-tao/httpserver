@@ -105,10 +105,10 @@ class ConnectionCleanerTask extends TimerTask {
               // idle but not yet closeable. h2 releases every buffer directly
               // under its own lock. h1 output staging shrinks at the
               // request boundary instead: a parked h1 connection is blocked
-              // in read() and has no safe point here - the old
-              // requestOutputShrink flag was only consumed by the NEXT fill,
-              // so it never released memory during the current idle window
-              // (an unlocked swap raced the VT's writes, audit W9). the h1
+              // in read() and has no safe point here. a shrink flagged at idle
+              // time only lands on the next fill, which never arrives during
+              // the idle window, and swapping the buffer out from under a live
+              // virtual thread races its writes. the h1
               // reader still shrinks its own input/line buffers at that same
               // request boundary
               if (c.http2Connection != null) {

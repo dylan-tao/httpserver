@@ -17,7 +17,7 @@ import com.beeico.httpserver.api.HttpExchange;
 import com.beeico.httpserver.api.HttpServer;
 
 /**
- * Frame-level websocket regressions from the 2026-10-09 audit: whole-message
+ * Frame-level websocket regressions: whole-message
  * UTF-8 validation (a legal code point split across fragments must pass,
  * invalid UTF-8 in continuation frames must fail with 1007), the control
  * frame payload cap, and application-defined close codes surfacing in onClose.
@@ -99,9 +99,9 @@ public class WebSocketFrameValidationTest {
   }
 
   /**
-   * invalid UTF-8 delivered in continuation frames must be detected and
-   * close the websocket with 1007 (previously continuation frames were
-   * never validated). the server closes the socket without a wire-level
+   * invalid UTF-8 delivered in continuation frames must be detected -
+   * validating only the first frame would let it through - and close the
+   * websocket with 1007. the server closes the socket without a wire-level
    * close frame on error paths, so the code is asserted via onClose
    */
   @Test

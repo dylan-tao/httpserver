@@ -374,7 +374,7 @@ public class HPackContext {
       // byte-exact cached decode: skips new String / Huffman.decode on hits
       String value = decodeString(buffer, index, length, huffmanCode);
       index += length;
-      // one connection-local lookup replaces the old global intern +
+      // one connection-local lookup, no global intern +
       // normalize CHM pair; validation lives in decodeName (miss only)
       DecodedName decoded = decodeName(value);
       headerField.setName(decoded.name, decoded.normalizedName);
@@ -409,7 +409,7 @@ public class HPackContext {
 
   /**
    * decode an HPACK varint, returning (value << 32) | nextIndex packed in a
-   * long: the previous record-per-varint allocated 1-3 objects per header
+   * long: a record per varint would allocate 1-3 objects per header
    * field (field index, name length, value length)
    */
   private static long decodeUnsignedInteger(byte[] buffer, int index, int prefixBits) throws Http2Exception {
@@ -422,7 +422,7 @@ public class HPackContext {
     // accumulate in a long with an explicit bound: an unbounded int
     // accumulator wraps on >=6 continuation bytes (at m=28 the shift
     // sets the sign bit, at m>=35 the shift count silently wraps mod
-    // 32). a wrapped NEGATIVE value used to pass the dynamic-table
+    // 32). a wrapped NEGATIVE value would otherwise pass the dynamic-table
     // size-update check (> 4096) and silently wipe the table, permanently
     // desyncing the connection's HPACK state from the peer's. RFC 7541
     // 5.1: overlong or out-of-range integer encodings MUST be treated
@@ -467,9 +467,10 @@ public class HPackContext {
    * only for the writes - the encoding (string building, HPACK) is
    * stream-local, and keeping it out of the critical section lets
    * concurrent streams on a connection scale with cores.
-   * the old path built a ByteArrayOutputStream, copied it out with
-   * toByteArray(), then copied each fragment into a fresh byte[9+len]
-   * frame array: this block is encoded positionally at its final size,
+   * building the block in a ByteArrayOutputStream, copying it out with
+   * toByteArray() and then copying each fragment into a fresh
+   * byte[9+len] frame array would add a block copy plus a per-frame
+   * allocation: this block is encoded positionally at its final size,
    * and each frame is written as the 9-byte header through the caller's
    * scratch plus a direct slice of this block - no block-level copy, no
    * per-frame array allocations
@@ -526,15 +527,15 @@ public class HPackContext {
    */
   public static EncodedHeaderBlock encodeHeaderBlock(HeaderMap headers, EncodedHeaderBlock scratch) throws IOException {
     // ':status' is required and the only allowed outbound pseudo header.
-    // checked BEFORE borrowing the scratch (audit W11/M5): a throw after a
-    // successful tryBorrow() never released it, permanently locking the
+    // checked BEFORE borrowing the scratch: a throw after a
+    // successful tryBorrow() never releases it, permanently locking the
     // connection's scratch - every later response on that connection
-    // allocated a fresh block for its remaining lifetime
+    // would allocate a fresh block for its remaining lifetime
     String status = headers.getFirstNormalized(":status");
     if (status == null) {
       throw new IOException("response is missing the required :status pseudo header");
     }
-    // sized from the header count: the old fixed 256 started ~2 growth
+    // sized from the header count: a fixed 256 would start ~2 growth
     // copies behind for a typical response (average block ~800 bytes)
     EncodedHeaderBlock fields =
         scratch != null && scratch.tryBorrow() ? scratch : new EncodedHeaderBlock(Math.max(256, headers.size() * 64 + 64));
@@ -596,8 +597,8 @@ public class HPackContext {
    * geometrically while encoding (a typical response fits the initial
    * size); {@link #writeFrames} emits HEADERS/CONTINUATION frames as the
    * 9-byte frame header through the caller's scratch plus direct block
-   * slices, replacing the old toByteArray() copy and the per-frame
-   * byte[9+len] allocations + arraycopies
+   * slices, so there is no block-level toByteArray() copy and no
+   * per-frame byte[9+len] allocation + arraycopy
    */
   public static final class EncodedHeaderBlock {
 
@@ -628,8 +629,8 @@ public class HPackContext {
       reset();
       if (buf.length > RETAIN_CAPACITY_LIMIT) {
         // a 1MB response head must not pin 1MB per idle connection for the
-        // connection's remaining lifetime (audit W11/M5: 200 such
-        // connections = 200MB). one oversized response pays one re-grow;
+        // connection's remaining lifetime - 200 such connections are 200MB.
+        // one oversized response pays one re-grow;
         // steady-state shapes (a few KB) stay under the limit untouched
         buf = new byte[512];
       }
@@ -767,8 +768,8 @@ public class HPackContext {
           return;
         }
       }
-      // one block-local lookup replaces the global lowercase CHM and the
-      // static-table getIndex map; both were hit on every response header
+      // one block-local lookup, not a global lowercase CHM plus the
+      // static-table getIndex map; both are hit on every response header
       EncodedName enc = resolveEncodeName(name);
       Integer index = enc.index;
       String lower = enc.lower;

@@ -42,8 +42,9 @@ public class H2StreamMaxReqTimeTest {
       int stream = client.sendRequest("GET", "/hang", true);
       Assert.assertTrue(entered.await(5, TimeUnit.SECONDS), "the held stream never started");
 
-      // a PING every 300ms keeps the CONNECTION clock permanently fresh: the old
-      // check never saw this request as overdue, so nothing was ever reclaimed
+      // a PING every 300ms keeps the CONNECTION clock permanently fresh: a check
+      // that only reads that clock never sees this request as overdue, so
+      // nothing is ever reclaimed
       boolean reclaimed = false;
       long until = System.currentTimeMillis() + 8000;
       while (!reclaimed && System.currentTimeMillis() < until) {

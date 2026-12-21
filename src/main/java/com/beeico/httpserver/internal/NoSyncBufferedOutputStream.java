@@ -21,14 +21,6 @@ public class NoSyncBufferedOutputStream extends FilterOutputStream {
    */
   private static final int INITIAL_BUFFER_SIZE = 2048;
 
-  /**
-   * request-boundary shrink keeps buffers at or below this size: dropping
-   * a 2KB buffer after every response made it the largest allocation site
-   * in the JFR profile (one 2KB array per request). buffers above it are
-   * released and restart at INITIAL_BUFFER_SIZE on the next write.
-   */
-  private static final int SHRINK_RETAIN_LIMIT = 8192;
-
   private final int bufferSize;
 
   /**
@@ -281,14 +273,14 @@ public class NoSyncBufferedOutputStream extends FilterOutputStream {
   }
 
   /**
-   * request-boundary shrink: keep a small/medium staging buffer so the
-   * next response does not re-allocate (JFR: a 2KB array per request was
-   * the largest allocation site). buffers above SHRINK_RETAIN_LIMIT are
-   * released and restart at INITIAL_BUFFER_SIZE on the next write.
-   * only call at a safe point with no write in flight (count == 0).
+   * request-boundary shrink: keep a small/medium staging buffer so the next
+   * response does not re-allocate, up to the same retention ceiling the read
+   * side uses ({@link NoSyncBufferedInputStream#RETAIN_BUFFER_LIMIT}).
+   * buffers above it are released and restart at INITIAL_BUFFER_SIZE on the
+   * next write. only call at a safe point with no write in flight (count == 0).
    */
   public void shrinkBuffers() {
-    if (count == 0 && buf.length > SHRINK_RETAIN_LIMIT) {
+    if (count == 0 && buf.length > NoSyncBufferedInputStream.RETAIN_BUFFER_LIMIT) {
       buf = EMPTY;
       gatherHead = null;
       gatherBody = null; // a large writev body must not outlive the response

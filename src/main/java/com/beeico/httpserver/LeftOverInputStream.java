@@ -181,9 +181,9 @@ abstract class LeftOverInputStream extends FilterInputStream {
         if (len == -1) {
           break;
         }
-        // the same incremental body cap the read paths enforce:
-        // skip() used to bypass it, so a handler discarding the body
-        // via skip() consumed an unbounded chunked stream
+        // the same incremental body cap the read paths enforce: a skip()
+        // that bypasses it lets a handler discarding the body
+        // consume an unbounded chunked stream
         long cap = server.config().getRequestMaxBodySize();
         if (cap != ServerConfig.UNLIMITED && (totalRead += len) > cap) {
           throw new IOException("request body exceeds the configured maximum of " + cap + " bytes");
@@ -244,9 +244,9 @@ abstract class LeftOverInputStream extends FilterInputStream {
         if (available <= 0) {
           // nothing has arrived yet: block for the remaining window
           // instead of 10ms polling. one bounded read reacts
-          // instantly to straggler bytes (the old loop cost up to
+          // instantly to straggler bytes; polling at 10ms costs up to
           // 100 sleep/wake cycles plus ~100 available() calls per
-          // teardown). the socket read timeout is set to the
+          // teardown. the socket read timeout is set to the
           // remaining window and restored afterwards
           long remaining = deadline - System.currentTimeMillis();
           if (remaining <= 0) {
@@ -275,8 +275,8 @@ abstract class LeftOverInputStream extends FilterInputStream {
         // connection VT is pinned until the cleaner's 15s sweep
         int len;
         // the REMAINING budget (deadline already includes the
-        // wait): the old formula (remaining + MAX) went NEGATIVE
-        // once elapsed exceeded 2s (a drip-fed chunked body
+        // wait): counting the wait twice (remaining + MAX) goes NEGATIVE
+        // once elapsed exceeds 2s (a drip-fed chunked body
         // reaches that), and setSoTimeout(<0) throws
         // IllegalArgumentException; clamp to >=1ms
         socket.setSoTimeout((int) Math.max(deadline - System.currentTimeMillis(), 1));

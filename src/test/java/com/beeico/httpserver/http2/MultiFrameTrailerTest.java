@@ -94,8 +94,8 @@ public class MultiFrameTrailerTest {
       Assert.assertFalse(response.goaway(), "trailer completing after stream close must not GOAWAY");
       Assert.assertEquals(response.status(), 200, "request must complete normally");
 
-      // the connection survives: a new stream is served (the wedged
-      // inHeaders flag used to make this request kill the connection)
+      // the connection survives: a new stream is served (an inHeaders
+      // flag wedged true would make this request kill the connection)
       int stream2 = client.sendRequest("GET", "/echo", true);
       var response2 = client.awaitResponse(stream2);
       Assert.assertFalse(response2.goaway());

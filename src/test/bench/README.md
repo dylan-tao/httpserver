@@ -1,7 +1,8 @@
 # bench/ — load-test & boundary regression harness
 
-The tooling used throughout the 2.0.0→3.0.0 performance campaign: every
-number in the commit messages was produced (and re-producible) with these.
+Reproducible load-test and boundary-regression harness: every benchmark number
+in README.md, every A/B result, and the measurements quoted in commit messages
+come from these scripts.
 
 ## components
 
@@ -24,7 +25,9 @@ number in the commit messages was produced (and re-producible) with these.
 
 `H2Bench` supports `muxBig <total-streams> <lanes>` (env-independent multi-stream large-body download) in addition to `seq`/`mux8`/`upload256k`/`download64k`/`download1m`.
 
-> metric note: JDK 25 `jstat -gc` has 19 columns — YGC=12, FGC=14, **GCT=18**. both `perf_probe.py` and the soak monitor were corrected from an older 16-column mapping that summed YGCT+FGCT and missed concurrent GC time.
+> metric note: JDK 25 `jstat -gc` has 19 columns — YGC=12, FGC=14, **GCT=18**.
+> `perf_probe.py` and the soak monitor read those indices directly: summing
+> YGCT+FGCT misses concurrent GC time, so it does not report total pause time.
 
 ## usage
 

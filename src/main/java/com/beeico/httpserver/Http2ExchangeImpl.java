@@ -157,9 +157,9 @@ class Http2ExchangeImpl implements HttpsExchange {
 
   void commitResponse(int rCode, long responseLength) throws IOException {
     if (rCode == 101) {
-      // RFC 7540 8.1.1: HTTP/2 does not support 101. the old code sent
-      // an interim :status 101 HEADERS frame and the websocket read
-      // loop then consumed h2 framing as websocket frames - protocol
+      // RFC 7540 8.1.1: HTTP/2 does not support 101. Sending
+      // an interim :status 101 HEADERS frame lets the websocket read
+      // loop consume h2 framing as websocket frames - protocol
       // garbage on a wedged connection. reset the stream instead
       throw new java.io.IOException("HTTP/2 does not support 101 Switching Protocols (use RFC 8441 extended CONNECT)");
     }
@@ -171,8 +171,8 @@ class Http2ExchangeImpl implements HttpsExchange {
     stripHopByHopHeaders(response);
     // interim response (100/102/103...): h1 supports the documented
     // 1xx-then-final pattern (sentHeaders stays false), h2 must too.
-    // the old path consumed the one-shot headersSent latch here, so
-    // the FINAL response was silently swallowed - the client got a
+    // consuming the one-shot headersSent latch here would leave
+    // the FINAL response silently swallowed - the client gets a
     // 1xx with the body attached. interim frames never END_STREAM
     // (RFC 7540 8.1) and carry no body. 1xx is repeatable until the
     // FINAL response is sent, never afterwards.

@@ -87,9 +87,9 @@ public class PipeliningStallTest {
       System.out.println("Server started at port " + server.getAddress().getPort());
 
       RawClient.runRawSocketHttpClient(loopback, server.getAddress().getPort(), someContext, "I will send all of the data", -1);
-      // the old test had ZERO assertions: a regression of the
-      // pipelining hang could only manifest as an unbounded suite
-      // hang (the raw client used to discard the response)
+      // the assertions below are what make a stall observable: without
+      // them a regression of the pipelining hang could only manifest as an
+      // unbounded suite hang (a client that discards the response sees none)
       String status = RawClient.lastStatusLine.get();
       org.testng.Assert.assertNotNull(status, "no response head received (stall regression?)");
       org.testng.Assert.assertTrue(status.startsWith("HTTP/1.1 200") || status.startsWith("HTTP/1.1 413"),
@@ -103,10 +103,10 @@ public class PipeliningStallTest {
   }
 
   /**
-   * issue #19 regression, strengthened: three POSTs pipelined on one
+   * issue #19 regression: three POSTs pipelined on one
    * connection must each produce their own complete response body in order.
-   * the old test only asserted the LAST status line, so a dropped/duplicated
-   * earlier response could not be detected.
+   * asserting only the LAST status line would let a dropped/duplicated
+   * earlier response go undetected.
    */
   @Test
   public void testPipelinedResponsesAllDeliveredInOrder() throws Exception {

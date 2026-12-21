@@ -112,7 +112,7 @@ public class FormParser {
     // Second phase - look for _charset_ param and do the encoding
     List<String> charsetParam = params.get("_charset_");
     // the empty-string guard: a valueless "_charset_" token (the
-    // valueless-key fix keeps it as "") used to poison encoding with ""
+    // valueless-key rule keeps it as "") would poison encoding with ""
     // and fail the whole parse with UnsupportedEncodingException
     if (charsetParam != null && !charsetParam.isEmpty()) {
       String declared = charsetParam.get(0);

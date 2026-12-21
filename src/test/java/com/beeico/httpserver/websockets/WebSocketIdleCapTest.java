@@ -15,14 +15,14 @@ import org.testng.annotations.Test;
 import com.beeico.httpserver.api.HttpServer;
 
 /**
- * Batch-4 M6 regression: a handed-off connection (websocket 101 / CONNECT
- * tunnel) keeps inRequest true for its whole lifetime, which made it
- * permanently "busy" to the cleaner - so it never counted toward
- * connection.maxIdleCount. N quiet websocket sessions therefore pinned N
- * connections (buffers + virtual-thread stacks) with no bound, in the
- * DEFAULT deployment.
+ * regression for the handed-off idle count: a handed-off connection
+ * (websocket 101 / CONNECT tunnel) keeps inRequest true for its whole
+ * lifetime, so it is permanently "busy" to the cleaner and would never
+ * count toward connection.maxIdleCount. N quiet websocket sessions could
+ * then pin N connections (buffers + virtual-thread stacks) with no bound,
+ * in the DEFAULT deployment.
  * <p>
- * the fix counts a handed-off connection toward the idle cap once its
+ * a handed-off connection counts toward the idle cap once its
  * activity clock (refreshed by WS reads AND writes through the
  * activity-tracking stream chain) has been quiet for IDLE_INTERVAL/2. an
  * actively chattering websocket never counts; the deliberate idle-close

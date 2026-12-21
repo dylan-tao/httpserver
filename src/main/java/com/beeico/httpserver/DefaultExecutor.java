@@ -12,9 +12,10 @@ import com.beeico.httpserver.api.ServerConfig;
  * virtual threads by default (JDK 21, JEP 444) — connection handling is
  * blocking-IO-heavy (request reads, drains, SSL handshakes) and
  * thread-per-connection scales far better virtually than on the
- * platform-thread pool. the old "no monitors anywhere" rule existed
- * only for JEP 444 pinning; JDK 24 (JEP 491) removed it, and locks
- * that need tryLock (h2 connection, websocket watchdog) keep
+ * platform-thread pool. Virtual threads may block on monitors: JDK 24
+ * (JEP 491) removed the JEP 444 pinning that made a "no monitors
+ * anywhere" rule necessary, and locks that need tryLock (h2 connection,
+ * websocket watchdog) keep
  * ReentrantLock for that semantic, not for pinning.
  * opt out with {@code com.beeico.httpserver.dispatch.virtualThreadEnabled=false}
  * <p>

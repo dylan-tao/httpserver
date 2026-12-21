@@ -55,8 +55,8 @@ class Http2ConnectionHandler implements Runnable, Http2Connection.StreamHandler 
   /**
    * The memo keys on the raw :path (before query split) and raw :query
    * header. Splitting is done only on a miss, so a memo hit allocates
-   * nothing - previously a query-bearing :path allocated two substrings
-   * on EVERY stream even when the target was reused.
+   * nothing - splitting on every stream would allocate two substrings
+   * per query-bearing :path even when the target is reused.
    */
   private RequestTarget internTarget(String scheme, String authority, String rawPath, String queryHeader) {
     TargetMemo m = targetMemo;
@@ -154,9 +154,9 @@ class Http2ConnectionHandler implements Runnable, Http2Connection.StreamHandler 
     }
 
     // RFC 9113 8.3.1: a request lacking a required pseudo-header is
-    // malformed - reject the stream cleanly with 400 (the old IOException
-    // surfaced as an INTERNAL_ERROR stream reset, hiding the client's
-    // actual mistake)
+    // malformed - reject the stream cleanly with 400. Letting it raise an
+    // IOException instead surfaces as an INTERNAL_ERROR stream reset,
+    // hiding the client's actual mistake.
     if (authority == null || path == null) {
       logger.log(Level.DEBUG, "http2 stream missing :authority or :path, rejecting as bad request");
       server.rejectStream(stream, out, "400");
@@ -242,8 +242,8 @@ class Http2ConnectionHandler implements Runnable, Http2Connection.StreamHandler 
 
     try {
       // doFilterTracked is the SINGLE counting site for the
-      // in-flight exchange counter (h1 counts there too) - the old
-      // outer increment/finally here double-counted every h2 request
+      // in-flight exchange counter (h1 counts there too) - an outer
+      // increment/finally here would double-count every h2 request
       server.doFilterTracked(server.buildChain(ctx),
           new Http2ExchangeImpl(stream, target, method, ctx, request, response, in, out));
     } catch (IOException e) {

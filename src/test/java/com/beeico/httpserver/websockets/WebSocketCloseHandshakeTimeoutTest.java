@@ -16,10 +16,10 @@ import com.beeico.httpserver.api.HttpExchange;
 import com.beeico.httpserver.api.HttpServer;
 
 /**
- * RFC 6455 8.1 leaves the close-handshake timeout to the endpoint, which made it a setting rather
- * than a fact. It used to be a private 10s constant, so a peer that never echoed the close frame
- * held its socket - and the watchdog slot behind it - for ten seconds no matter what the server was
- * meant to do. With the bound set to 500ms the same silent peer is gone in well under a second and
+ * RFC 6455 8.1 leaves the close-handshake timeout to the endpoint, which makes it a setting rather
+ * than a fact. A private fixed constant would let a peer that never echoes the close
+ * frame hold its socket - and the watchdog slot behind it - for ten seconds no matter
+ * what the server is meant to do. With the bound set to 500ms the same silent peer is gone in well under a second and
  * a half, while a server left on its own default is still waiting.
  */
 public class WebSocketCloseHandshakeTimeoutTest {
@@ -78,7 +78,7 @@ public class WebSocketCloseHandshakeTimeoutTest {
         throw new AssertionError("a silent peer was still held after the configured 500ms bound", e);
       }
       // the watchdog allows itself one 1s retry when a stalled write holds the session lock, so
-      // the window is 3s; the old 10s constant is still far outside it
+      // the window is 3s; a hardcoded 10s bound would sit far outside it
       Assert.assertTrue(System.currentTimeMillis() - started < 3000,
           "the socket must be dropped on the server's own close-handshake bound, not the old 10s constant");
     } finally {

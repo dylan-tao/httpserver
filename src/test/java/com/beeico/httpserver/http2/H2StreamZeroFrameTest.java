@@ -10,13 +10,13 @@ import com.beeico.httpserver.api.HttpServer;
 
 /**
  * RFC 7540 compliance guards for stream-0 frames and connection-specific
- * request headers (audit W19, 2026-11-20): frames that address a single
- * stream must never carry stream 0, a WINDOW_UPDATE must not interleave
- * with an incomplete header block even at the connection level, and the
- * connection-specific headers (keep-alive, proxy-connection, upgrade) are
- * as prohibited as "connection" itself. all three were silently accepted
- * before the fix (stream-0 DATA even debited the connection window on its
- * way to the closed-stream ignore branch).
+ * request headers: frames that address a single stream must never carry
+ * stream 0, a WINDOW_UPDATE must not interleave with an incomplete header
+ * block even at the connection level, and the connection-specific headers
+ * (keep-alive, proxy-connection, upgrade) are as prohibited as
+ * "connection" itself. silently accepting any of them is the divergence -
+ * a stream-0 DATA even debits the connection window on its way to the
+ * closed-stream ignore branch.
  */
 public class H2StreamZeroFrameTest {
 
@@ -59,8 +59,8 @@ public class H2StreamZeroFrameTest {
   @Test
   public void testConnectionSpecificHeaderIsStreamError() throws Exception {
     try (H2Client client = new H2Client(server.getAddress().getPort())) {
-      // "connection" itself was already prohibited; the sibling
-      // connection-specific headers were not
+      // "connection" itself is prohibited; the sibling
+      // connection-specific headers must be too
       int stream = client.sendRequest("GET", "/echo", true, "upgrade", "websocket");
       var response = client.awaitResponse(stream);
       Assert.assertFalse(response.goaway(), "an h2 request carrying 'Upgrade' must stay stream-scoped");
@@ -75,9 +75,10 @@ public class H2StreamZeroFrameTest {
       byte[] block = H2Client.encodeHeaders(":method", "GET", ":scheme", "http", ":path", "/echo", ":authority", "127.0.0.1");
       client.writeRawFrame(H2Client.TYPE_HEADERS, 0, 1, block);
       // a connection-level WINDOW_UPDATE during the open block: RFC 7540
-      // 6.2 allows only CONTINUATION - it used to be accepted and credited
+      // 6.2 allows only CONTINUATION - accepting and crediting the update
+      // here is the framing violation
       client.writeWindowUpdate(0, 1000);
-      // complete the block: pre-fix the request was served normally
+      // complete the block: the request must not be served normally
       client.writeRawFrame(H2Client.TYPE_CONTINUATION, H2Client.FLAG_END_HEADERS, 1, new byte[0]);
 
       var response = client.awaitResponse(1);

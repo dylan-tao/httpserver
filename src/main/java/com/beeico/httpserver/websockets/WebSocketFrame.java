@@ -318,8 +318,8 @@ public class WebSocketFrame {
 
   /**
    * SWAR unmasking: the 4-byte key is broadcast into a 64-bit register once,
-   * then the payload is XORed 8 bytes per iteration. the per-frame cost of
-   * the old byte-at-a-time loop dominated masked-frame parsing on large
+   * then the payload is XORed 8 bytes per iteration. a byte-at-a-time
+   * loop would dominate masked-frame parsing per frame on large
    * payloads (bulk uploads are always client-masked, RFC 6455 5.1); the
    * tail runs under it with the classic indexed loop
    */

@@ -6,8 +6,10 @@ import java.lang.reflect.Modifier;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -256,7 +258,7 @@ public class ServerConfigNamingTest {
 
   /**
    * this branch keeps no rename map: a stale spelling is refused and sent to the dictionary rather
-   * than translated. an alias list is a second source of truth about what a key used to be called,
+   * than translated. an alias list is a second source of truth about a key's former spelling,
    * and it rots the first time a key moves
    */
   @Test
@@ -301,8 +303,8 @@ public class ServerConfigNamingTest {
 
   /**
    * an error may only point at a switch the row actually declares, and only at the sentinel the row
-   * actually allows. the wording used to be shared by every key, so half the table told an operator to
-   * go turn something off that does not exist
+   * actually allows. wording shared by every key would tell an operator to go turn
+   * something off that does not exist for half the table
    */
   @Test
   public void aRefusalOnlyPointsAtSomethingTheRowHas() {
@@ -465,6 +467,49 @@ public class ServerConfigNamingTest {
             key.fullName() + " is a magnitude but its hover text never says which units");
       }
     }
+  }
+
+  /**
+   * README's parameter table is the dictionary an operator reads before they reach
+   * {@code ServerConfig.describe()}, so it is checked against the registry: one row per key, no row for a
+   * key that does not exist, the type column naming the row's Kind, and the default column carrying the
+   * registry's own default. A renamed or added key fails the build here instead of shipping a stale table.
+   */
+  @Test
+  public void theDocumentedTableMatchesTheRegistry() throws Exception {
+    Path readme = Path.of("README.md");
+    if (!Files.isReadable(readme)) {
+      return;
+    }
+    Pattern row = Pattern.compile("^\\| `com\\.beeico\\.httpserver\\.([a-zA-Z0-9.]+)` \\| ([A-Za-z]+) \\| (.*) \\|");
+    Map<String, String[]> documented = new LinkedHashMap<>();
+    for (String line : Files.readAllLines(readme)) {
+      Matcher matcher = row.matcher(line);
+      if (!matcher.find()) {
+        continue;
+      }
+      Assert.assertNull(documented.put(matcher.group(1), new String[] {matcher.group(2), matcher.group(3)}),
+          matcher.group(1) + " has two table rows");
+    }
+    List<String> undocumented = new ArrayList<>();
+    for (ConfigKey key : table()) {
+      String[] cells = documented.remove(key.path);
+      if (cells == null) {
+        undocumented.add(key.fullName());
+        continue;
+      }
+      String label = switch (key.kind) {
+        case SWITCH -> "boolean";
+        case POLICY -> "policy";
+        case LIST -> "list";
+        default -> key.kind.suffix();
+      };
+      Assert.assertEquals(cells[0], label, key.path + " column type must be its kind, not " + cells[0]);
+      Assert.assertTrue(cells[1].contains("`" + key.defaultValue + "`"),
+          key.path + " documents default " + cells[1] + " but the registry says " + key.defaultValue);
+    }
+    Assert.assertEquals(undocumented, List.of(), "these registered keys have no README row");
+    Assert.assertEquals(documented.keySet(), Set.of(), "README rows name keys the registry does not have");
   }
 
   private static String field(String jsonLine, String name) {

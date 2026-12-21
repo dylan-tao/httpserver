@@ -234,7 +234,7 @@ public class NoSyncBufferedInputStreamTest {
   }
 
   /**
-   * the E2 audit guard: stop(delay)'s busy check must see a half-received
+   * stop(delay)'s busy check must see a half-received
    * request the moment the reader parks, or shutdown silently abandons it
    */
   @Test

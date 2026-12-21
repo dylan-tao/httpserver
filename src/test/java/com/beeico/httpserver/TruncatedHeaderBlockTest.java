@@ -13,13 +13,13 @@ import org.testng.annotations.Test;
 import com.beeico.httpserver.api.HttpServer;
 
 /**
- * regression guard for an EOF-truncated header block (audit W2, 2026-11-20):
+ * regression guard for an EOF-truncated header block:
  * a peer that closes the connection mid-header-line (e.g. after
- * "GET / HTTP/1.1\r\nHost: x\r\nContent-Length: 10" with no CRLF) left the
- * pending header dropped and the request dispatched as if complete - a
- * Content-Length read as 0 (body desync / request-smuggling differential
- * against strict front proxies). RFC 9112 3 requires the message to be
- * rejected. red before the fix: the request was served with 200.
+ * "GET / HTTP/1.1\r\nHost: x\r\nContent-Length: 10" with no CRLF) must not
+ * leave the pending header dropped and the request dispatched as if
+ * complete - a Content-Length read as 0 is a body desync /
+ * request-smuggling differential against strict front proxies. RFC 9112 3
+ * requires the message to be rejected, not served with a 200.
  */
 public class TruncatedHeaderBlockTest {
 

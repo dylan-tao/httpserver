@@ -218,8 +218,8 @@ public class Http2Stream {
   public SSLSession getSSLSession() { return connection.httpConnection.getSSLSession(); }
 
   /**
-   * the request's declared Content-Length, snapshotted ONCE at construction
-   * (audit W5, 2026-11-20): the old per-call read raced the handler
+   * the request's declared Content-Length, snapshotted ONCE at construction: a
+   * per-call read races the handler
    * thread's {@code request.set("Host", authority)} (ServerImpl.handleStream)
    * - the two touch the same HeaderMap/OpenAddressMap from two
    * threads with no synchronization, so the END_STREAM check could see a
@@ -227,7 +227,7 @@ public class Http2Stream {
    * and silently skip the RFC 7540 8.1.2.6 content-length consistency check
    * (a request-smuggling gap). the constructor runs on the reader thread
    * before the stream is published, so the snapshot is race-free; the
-   * framework no longer reads the table from the reader after dispatch
+   * framework does not read the table from the reader after dispatch
    */
   private final long expectedSize;
 
@@ -264,8 +264,8 @@ public class Http2Stream {
     streamOpen = false;
 
     // remove() returns the removed stream (null when already removed):
-    // the first closer wins, later closes return - same guard the old
-    // null-tombstone put provided
+    // the first closer wins, later closes return - the null from remove()
+    // is what provides that guard
     if (connection.http2Streams.remove(registryKey) == null) {
       return;
     }
@@ -384,9 +384,9 @@ public class Http2Stream {
    * one-shot guard releasing this stream's requestsInProgress and
    * activeStreams counts: the release must happen exactly once, whether it
    * goes through the output-stream close path (handler thread) or the RST
-   * early-return path (reader thread) - the RST path previously never
-   * released, so requestsInProgress never reached 0 again and the
-   * connection-level final flush was disabled for the connection's
+   * early-return path (reader thread) - a RST path that skipped the
+   * release would leave requestsInProgress above 0 forever, disabling the
+   * connection-level final flush for the connection's
    * remaining lifetime
    */
   private final java.util.concurrent.atomic.AtomicBoolean counted = new java.util.concurrent.atomic.AtomicBoolean();
@@ -496,17 +496,17 @@ public class Http2Stream {
           return;
         }
         // arrival-side stream credit: mirrors the connection window's
-        // reader-thread policy (Http2Connection DATA case). the old
-        // consumption-side credit made every window boundary a park/wake
+        // reader-thread policy (Http2Connection DATA case). credit granted
+        // on consumption makes every window boundary a park/wake
         // round-trip chain: the client exhausts its stream window and
         // stops, the handler consumes and only then sends WINDOW_UPDATE,
         // and the resumed client pays another reader park/wake - inside
-        // containers a JDK-poller wake costs ~1.4ms, which throttled a
+        // containers a JDK-poller wake costs ~1.4ms, which throttles a
         // 256KB single-stream upload to ~22ms. replenishing from the parse
         // site keeps the client's window open while the reader is hot, so
         // uploads pipeline like h1 bulk bodies.
-        // memory bound: the original claim that the queue was "bounded by
-        // exactly that window" was wrong - returning credit at ARRIVAL
+        // memory bound: the queue is NOT bounded by "exactly that window" -
+        // returning credit at ARRIVAL
         // means the client's window never runs out, so a handler slower
         // than the wire accumulates arrived-minus-consumed without limit.
         // the gate below withholds replenishment while the backlog is
@@ -538,8 +538,9 @@ public class Http2Stream {
         int windowSizeIncrement = ((WindowUpdateFrame) frame).getWindowSizeIncrement();
         if (windowSizeIncrement == 0) {
           // RFC 7540 6.9: a zero increment on a stream is a STREAM error -
-          // resetting this stream only (the old parse-phase throw escalated
-          // it to a connection GOAWAY, killing every concurrent stream)
+          // resetting this stream only (throwing in the parse phase instead
+          // escalates it to a connection GOAWAY, killing every concurrent
+          // stream)
           resetAndClose(Http2ErrorCode.PROTOCOL_ERROR);
           break;
         }
@@ -575,7 +576,7 @@ public class Http2Stream {
    * increment). the flush after the frame write is load-bearing: the peer
    * may be parked with an exhausted window waiting for exactly this update.
    * padding credit folds in for free: the increment is target-relative, so
-   * discarded padding octets no longer need their own accounting.
+   * discarded padding octets need no accounting of their own.
    * <p>
    * the watermark gate is the memory bound for slow handlers: when DataIn
    * holds more than 2x the target the replenishment is WITHHELD and
@@ -758,8 +759,8 @@ public class Http2Stream {
       handler.getExecutor().execute(() -> runRequest(in, false));
     } catch (RejectedExecutionException shuttingDown) {
       // a stopped server's executor must end THIS stream, not the connection:
-      // the exception used to escape into the reader loop, which turned it
-      // into a connection teardown and dropped every other in-flight stream
+      // letting the exception escape into the reader loop turns it
+      // into a connection teardown and drops every other in-flight stream
       logger.log(Level.DEBUG, "http2 stream " + streamId + " refused, executor is shutting down");
       connection.sendResetStream(Http2ErrorCode.REFUSED_STREAM, streamId);
     }
@@ -1072,8 +1073,8 @@ public class Http2Stream {
             connection.outputStream.flush();
           }
         } catch (IOException e) {
-          // refund the connection-window credit reserved for this frame
-          // (audit W6): the write failed mid-frame, the credit was spent
+          // refund the connection-window credit reserved for this frame:
+          // the write failed mid-frame, the credit was spent
           // on bytes that never went out. the reservation itself stays
           // BEFORE the write - it is what keeps two concurrent writers
           // from over-sending the window; only the failure path refunds
@@ -1138,12 +1139,12 @@ public class Http2Stream {
           // the handler never sent response headers (it died, or
           // forgot): HEADERS cannot be synthesized without :status,
           // so reset the stream instead of attempting the encode.
-          // the old path let the encode IOException propagate into
-          // Http2Stream.close's catch, which escalated it to a
+          // letting the encode IOException propagate into
+          // Http2Stream.close's catch escalates it to a
           // whole-connection teardown - killing every concurrent
           // stream for one broken handler
           // release BEFORE the send: a failed RST socket write
-          // (peer already gone) used to skip the release, leaking
+          // (peer already gone) would otherwise skip the release, leaking
           // the count
           releaseCounters();
           connection.sendResetStream(Http2ErrorCode.INTERNAL_ERROR, streamId);
@@ -1247,9 +1248,9 @@ public class Http2Stream {
       // whole connection). just mark closed, wake any blocked reader, and
       // hand the still-queued buffers back to the pool: on an abandoned
       // stream (RST, handler early close, peer cancellation) those pooled
-      // arrays were pure garbage before (audit W7 - 100 cancelled uploads
-      // stranded up to ~100MB of pooled 16KB arrays until the GC got to
-      // them, and none returned to the pool).
+      // arrays are pure garbage unless handed back - 100 cancelled uploads
+      // strand up to ~100MB of pooled 16KB arrays until the GC gets to
+      // them, with none returning to the pool.
       // the drain is GUARDED - only when no other thread can be mid-copy:
       // the stream's own reader thread calling close (the handler finished,
       // the output close path) or a stream nobody ever read. a close from

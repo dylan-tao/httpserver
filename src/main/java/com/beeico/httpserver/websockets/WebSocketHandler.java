@@ -57,8 +57,8 @@ public abstract class WebSocketHandler implements HttpHandler {
       return;
     }
     // RFC 6455 4.2.1: the key MUST be base64 of 16 random bytes (24
-    // chars). the old code accepted any non-empty value, so a
-    // non-conformant client got a 101 computed over garbage
+    // chars). accepting any non-empty value lets a
+    // non-conformant client get a 101 computed over garbage
     String wsKey = headers.getFirstNormalized(WebSocketHandshake.NORM_KEY);
     if (wsKey == null || wsKey.length() != 24 || !wsKey.matches("[A-Za-z0-9+/]{22}==")) {
       WebSocketHandshake.sendResponseHeaders(exchange, HttpStatus.HTTP_BAD_REQUEST, "Invalid Websocket-Key");
@@ -99,9 +99,9 @@ public abstract class WebSocketHandler implements HttpHandler {
     WebSocket webSocket = openWebSocket(exchange);
     if (webSocket == null) {
       // a user handler rejecting the handshake with null: the 101 is
-      // already on the wire, so no second status line can be sent (the
-      // old late-500 attempt died on the "headers already sent"
-      // IOException - audit W15). close the exchange: the raw-stream
+      // already on the wire, so no second status line can be sent (a late
+      // 500 dies on the "headers already sent" IOException). close the
+      // exchange: the raw-stream
       // teardown ends the connection right after the 101, through the
       // normal no-leak close path
       exchange.close();

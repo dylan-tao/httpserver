@@ -12,8 +12,8 @@ import org.testng.annotations.Test;
 import com.beeico.httpserver.api.HttpServer;
 
 /**
- * regressions for the 2026-10-23 audit websocket lifecycle findings: the
- * close(code, null) NPE and the reserved close code handling
+ * websocket lifecycle regressions: a legal
+ * close(code, null) must not NPE, and reserved close codes must be handled
  */
 public class WebSocketLifecycleHardeningTest {
 
@@ -81,7 +81,7 @@ public class WebSocketLifecycleHardeningTest {
     {
       WebSocket ws = awaitServerWebSocket();
       Assert.assertNotNull(ws);
-      ws.close(CloseCode.NormalClosure, null); // used to NPE in CloseFrame
+      ws.close(CloseCode.NormalClosure, null); // CloseFrame must tolerate a null reason
       client.sendClose(1000, "done").join();
       Assert.assertTrue(closeLatch.await(5, TimeUnit.SECONDS), "onClose must fire");
     }

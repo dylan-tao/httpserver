@@ -47,8 +47,8 @@ public class ConnectionCleanerSnapshotTest {
         connA.setLastActivityTime(100);
         ConnectionCleanerTask.offerIdle(idleKeep, idleOverflow, connA, 1);
         // connA becomes active AFTER it was offered: its live field no
-        // longer reflects the heap key. the old live-field comparator read
-        // 500 here and kept connA, overflowing connB (200) instead
+        // longer reflects the heap key. a live-field comparator would read
+        // 500 here and keep connA, overflowing connB (200) instead
         connA.setLastActivityTime(500);
         connB.setLastActivityTime(200);
         ConnectionCleanerTask.offerIdle(idleKeep, idleOverflow, connB, 1);

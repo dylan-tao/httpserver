@@ -12,17 +12,16 @@ import org.testng.annotations.Test;
 import com.beeico.httpserver.api.HttpServer;
 
 /**
- * regression guard for the stop(delay) mid-parse window (audit E2,
- * 2026-11-20): the h1 connection marks itself busy (inRequest) only AFTER
- * the request line is read, so a connection parked mid-request-line (a
- * client that sent "GET / HTT" and stalled) looks idle to stop(delay)'s
- * early-exit - stop(5) returned in ~9ms and the sweep abandoned the
- * in-flight request.
+ * regression guard for the stop(delay) mid-parse window: the h1 connection
+ * marks itself busy (inRequest) only AFTER the request line is read, so a
+ * connection parked mid-request-line (a client that sent "GET / HTT" and
+ * stalled) would look idle to stop(delay)'s early-exit - stop(5) returns in
+ * ~9ms and the sweep abandons the in-flight request. noConnectionBusy must
+ * therefore also consult the partial-line signal (hasPartialLine).
  * <p>
- * EXPECT-RED until the E2 fix lands (a partial-line signal included in
- * ServerImpl.noConnectionBusy); wire into testng.xml together with that
- * fix. the idle control case is green before and after and guards the
- * fix against making parked connections look permanently busy.
+ * the idle control case pins the other direction: a connection with no
+ * partial data is still idle, so parked-but-empty connections must never
+ * look permanently busy.
  */
 public class StopPartialRequestLineTest {
 
@@ -77,7 +76,8 @@ public class StopPartialRequestLineTest {
 
   /**
    * a parked keep-alive connection that has received NOTHING must keep the
-   * early-exit working: the fix must not make idle connections look busy
+   * early-exit working: the partial-line signal must not make idle
+   * connections look busy
    */
   @Test
   public void testStopReturnsPromptlyWhenIdle() throws Exception {

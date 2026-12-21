@@ -87,9 +87,10 @@ public class AuthFilter extends Filter {
       } else if (r instanceof AuthResult.Rejected(int status)) {
         t.sendResponseHeaders(status, -1);
       } else if (r == null) {
-        // a null result used to fall through with no chain and no response: the
-        // exchange produced zero bytes, and the connection was then reused
-        // because the request side was already at EOF
+        // a null result must not fall through with no chain and no
+        // response: the exchange would produce zero bytes, and the
+        // connection would then be reused because the request side is
+        // already at EOF
         t.sendResponseHeaders(401, -1);
       }
     } else {

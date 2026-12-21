@@ -13,9 +13,9 @@ import com.beeico.httpserver.api.HttpServer;
 
 /**
  * The Keep-Alive header is the one place where a duration leaves the server as seconds: the window
- * is milliseconds, the advertisement is whole seconds, and the client acts on what it reads. The
- * conversion used to be a bare int cast of the division, so a sub-second window - an aggressive
- * sweeper, which the key permits down to 1ms - advertised "timeout=0": hang up now, on a connection
+ * is milliseconds, the advertisement is whole seconds, and the client acts on what it reads. A
+ * bare int cast of the division makes a sub-second window - an aggressive
+ * sweeper, which the key permits down to 1ms - advertise "timeout=0": hang up now, on a connection
  * the server intends to keep. The same cast wraps past roughly 68 years, which is what an
  * unbounded duration key allows a typo to reach.
  */

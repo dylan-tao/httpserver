@@ -84,7 +84,7 @@ public interface HttpExchange extends AutoCloseable {
 
   /** Structured response body view. */
   default ResponseBody responseBody() {
-    return new ResponseBody.DefaultResponseBody(this);
+    return new ResponseBody.ExchangeBackedResponseBody(this);
   }
 
   int getResponseCode();

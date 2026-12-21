@@ -156,7 +156,7 @@ public class Jdk25ParityTest {
     server.createContext("/", ex -> respond(ex, "ok"));
     server.start();
     // 9KB request line: over the 8KB header budget but below the 64KB
-    // readLine hard cap, so it used to be classified as 431
+    // readLine hard cap - the case that must classify as 414, not 431
     StringBuilder sb = new StringBuilder("GET /");
     for (int i = 0; i < 9000; i++) {
       sb.append('x');

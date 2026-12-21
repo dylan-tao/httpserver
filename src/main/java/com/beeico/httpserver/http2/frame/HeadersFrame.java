@@ -65,9 +65,9 @@ public class HeadersFrame extends BaseFrame {
     HeadersFrame headersFrame = new HeadersFrame(header);
 
     // validate the declared flag fields fit the frame BEFORE reading
-    // them: PADDED needs >=1 byte, PRIORITY >=5, both >=6. the old code
-    // indexed straight into frameBody, so a truncated frame escaped as
-    // an uncaught ArrayIndexOutOfBoundsException that tore the
+    // them: PADDED needs >=1 byte, PRIORITY >=5, both >=6. indexing
+    // straight into frameBody lets a truncated frame escape as
+    // an uncaught ArrayIndexOutOfBoundsException that tears the
     // connection down without a GOAWAY (RFC 7540 6.2 requires
     // FRAME_SIZE_ERROR)
     boolean padded = header.flags().contains(FrameFlag.PADDED);

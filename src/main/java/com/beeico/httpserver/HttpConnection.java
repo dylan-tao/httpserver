@@ -148,7 +148,7 @@ class HttpConnection implements com.beeico.httpserver.internal.Http2ConnectionHa
   private com.beeico.httpserver.internal.OpenAddressMap<String, byte[]> headerNameBytes;
 
   /**
-   * the pre-encoded bytes for a name previously written on this
+   * the pre-encoded bytes for a name already written on this
    * connection, or null (first emission - cache it after writing)
    */
   byte[] cachedHeaderNameBytes(String name) {
@@ -373,11 +373,11 @@ class HttpConnection implements com.beeico.httpserver.internal.Http2ConnectionHa
   }
 
   // ---- lifecycle semantics (the encapsulation seam) -------------------------
-  // these wrap the volatile state that OTHER classes used to write
-  // directly (ServerImpl: inRequest x6 + http2Connection; ExchangeImpl:
+  // these wrap volatile state that no OTHER class writes directly
+  // (ServerImpl: inRequest x6 + http2Connection; ExchangeImpl:
   // streamsHandedOff/peerDoneSending/headerScratch; LeftOverInputStream:
   // drainingAt). the fields stay package-visible for the cleaner's reads
-  // (busy checks) but every WRITE now goes through a method with a name.
+  // (busy checks) but every WRITE goes through a method with a name.
 
   /** mark this connection as mid-request (request-parse/handle window). */
   void beginRequest() {
@@ -444,10 +444,10 @@ class HttpConnection implements com.beeico.httpserver.internal.Http2ConnectionHa
 
   /**
    * the h1 parse state (header table + line builders), handed to each
-   * Request. moved from Request's static ThreadLocals (audit 3.3): the
-   * ThreadLocals died only with the parked VT, so the idle cleaner could
-   * never reclaim them (~430B per idle connection). null while shrunk -
-   * re-created on demand at the next request
+   * Request. it lives on the connection rather than in a ThreadLocal because a
+   * ThreadLocal dies only with the parked VT, so the
+   * idle cleaner could never reclaim it (~430B per idle connection). null while
+   * shrunk - re-created on demand at the next request
    */
   private Request.ParseBuffers parseBuffers;
 
@@ -471,9 +471,9 @@ class HttpConnection implements com.beeico.httpserver.internal.Http2ConnectionHa
    * stream's shrink-request flag - fill() consumes it at its pre-read safe
    * point (the M2 requestInputShrink mechanism) together with the input
    * shrink. the connection's own VT executes the output-side shrink there
-   * (its unlocked buf/count swap from the cleaner raced the VT's writes,
-   * and consuming the old boundary flag never reached a parked idle
-   * connection while churning every low-frequency poller past the QUIET
+   * (an unlocked buf/count swap from the cleaner would race the VT's
+   * writes, and a request-boundary flag never reaches a parked idle
+   * connection without churning every low-frequency poller past the QUIET
    * threshold)
    */
   void requestOutputShrink() {
@@ -635,8 +635,8 @@ class HttpConnection implements com.beeico.httpserver.internal.Http2ConnectionHa
 
       var h2 = http2Connection;
 
-      // 1. FLUSH BEFORE is.close(): is.close() closes the socket, and
-      // the old order let the flush throw SocketException with the
+      // 1. FLUSH BEFORE is.close(): is.close() closes the socket, so
+      // flushing after it can throw SocketException with the
       // response still buffered - silently discarded. the fuzzer
       // and the JDK differential both caught this: a pipelined
       // request after Connection: close received 0 bytes

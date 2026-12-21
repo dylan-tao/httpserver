@@ -298,9 +298,9 @@ public final class ServerConfig {
   }
 
   /**
-   * a value set behind a switch that turns it off. this used to be the quietest mistake in the
-   * table: the key parsed, validated and was then never consulted, so the operator believed a
-   * deadline or a list was in force when nothing of the sort was.
+   * a value set behind a switch that turns it off. this is the quietest mistake in the
+   * table: a gated key parses, validates, and is then never consulted, so the operator believes a
+   * deadline or a list is in force when nothing of the sort is.
    */
   private void checkGates(Properties props, List<String> bad) {
     for (ConfigKey key : ConfigKey.values()) {
@@ -322,8 +322,8 @@ public final class ServerConfig {
   }
 
   /**
-   * names under the prefix that no key reads. an unread key used to fall through to its default in
-   * silence, which is how a deployment that renamed something kept serving on settings nobody
+   * names under the prefix that no key reads. an unread key that falls through to its default in
+   * silence is how a deployment that renamed something keeps serving on settings nobody
    * configured - the same failure a typo produces, and it gets the same answer.
    */
   private void checkNames(Properties props, List<String> bad) {
@@ -568,8 +568,8 @@ public final class ServerConfig {
 
   /**
    * Whether a websocket handshake carrying {@code Origin: origin} may upgrade (RFC 6455 10.2).
-   * <p>{@code ignore} - the default - accepts every handshake, which is the historical behaviour: a
-   * browser opens this socket from any page, so an endpoint that trusts cookies or session state is
+   * <p>{@code ignore} - the default - accepts every handshake, which is what an unconfigured policy
+   * means: a browser opens this socket from any page, so an endpoint that trusts cookies or session state is
    * reachable cross-site unless a policy is configured. {@code requireMatch} needs the Origin to be
    * present and named by the allow-list; {@code requireMatchOrMissing} treats an absent Origin as
    * the non-browser client it is. {@code *} in the list accepts any origin that is PRESENT, so

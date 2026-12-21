@@ -45,8 +45,8 @@ public class CloseFrame extends WebSocketFrame {
 
   private static byte[] generatePayload(CloseCode code, String closeReason) throws CharacterCodingException {
     if (code != null) {
-      // a null reason is a legal close(code, null) call: the old code
-      // NPE'd in text2Binary
+      // a null reason is a legal close(code, null) call: handing it to
+      // text2Binary would NPE, so it becomes the empty string
       byte[] reasonBytes = text2Binary(closeReason == null ? "" : closeReason);
       // a control frame payload is limited to 125 bytes (2 code + 123 reason)
       reasonBytes = truncateToValidUtf8(reasonBytes, 123);
@@ -86,7 +86,7 @@ public class CloseFrame extends WebSocketFrame {
    * mapping is null for every unmapped value, which cannot distinguish an
    * ILLEGAL code (1005/1006/1015, the unassigned 1016-2999) from a legal
    * private-use one (3000-4999) - the receiver-side validation needs the
-   * raw value (audit W16)
+   * raw value
    */
   private int rawCode = -1;
 

@@ -442,9 +442,9 @@ public class H2ComplianceTest {
   /**
    * a client that only sends whole DATA frames must not deadlock when the
    * connection window remainder falls below its frame size: the server must
-   * replenish the window before then. the old 10% threshold left a dead
-   * zone [threshold, frame size) where the client waited for credit and the
-   * server waited for data, forever
+   * replenish the window before then. a threshold below the frame size
+   * leaves a dead zone [threshold, frame size) where the client waits for
+   * credit and the server waits for data, forever
    */
   @Test
   public void testFlowControlUploadBeyondInitialWindow() throws Exception {
@@ -616,8 +616,8 @@ public class H2ComplianceTest {
 
   /**
    * regression: an unknown/unsupported frame type carrying a stream id
-   * must be ignored (RFC 7540 4.1) - it used to fall into the stream
-   * dispatch, fail header validation on an empty block, and kill the
+   * must be ignored (RFC 7540 4.1) - falling into the stream
+   * dispatch would fail header validation on an empty block and kill the
    * whole connection
    */
   @Test

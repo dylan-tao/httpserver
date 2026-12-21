@@ -15,8 +15,8 @@ import com.beeico.httpserver.api.HttpServer;
 /**
  * Regression guard for connection-count conservation: the reservation
  * increment must run unconditionally so every accept/close cycle balances.
- * The count is read directly from the server instead of through a diagnostic
- * endpoint, which is no longer part of the library.
+ * The count is read directly from the server - no diagnostic endpoint is
+ * involved, and none is part of the library.
  */
 public class ConnectionCountConservationTest {
 

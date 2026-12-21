@@ -9,9 +9,9 @@ import com.beeico.httpserver.http2.Http2Exception;
 
 /**
  * the decoder's dynamic-table ceiling must come from the configured
- * SETTINGS_HEADER_TABLE_SIZE, not a hard-coded 4096. before the fix a peer
- * honouring an advertised 8192 limit sent a legal 8192 Dynamic Table Size
- * Update and got COMPRESSION_ERROR + GOAWAY.
+ * SETTINGS_HEADER_TABLE_SIZE, not a hard-coded 4096. with a hard-coded
+ * ceiling a peer honouring an advertised 8192 limit sends a legal 8192
+ * Dynamic Table Size Update and gets COMPRESSION_ERROR + GOAWAY.
  */
 public class HPackTableSizeTest {
 

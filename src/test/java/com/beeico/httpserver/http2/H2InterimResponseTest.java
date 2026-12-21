@@ -17,15 +17,13 @@ import com.beeico.httpserver.api.HttpsConfigurator;
 import com.beeico.httpserver.api.HttpsServer;
 
 /**
- * regression for the 0de50bb h2 interim-response fix: a handler sending a
+ * regression for h2 interim responses: a handler sending a
  * 1xx (e.g. 103 Early Hints) then the final response must deliver BOTH -
- * the one-shot headersSent latch used to swallow the final response. also
+ * a one-shot headersSent latch would swallow the final response. also
  * covers the RFC 9110 8.6 Content-Length suppression for 204. uses the JDK
  * HttpClient over ALPN: it processes 1xx transparently, so a swallowed
- * final response surfaces as a hang/failure here. this was the
- * highest-value test gap - the harness bug that masked the server bug
- * (decodeStatus huffman) was fixed, but no automated test ever exercised
- * the fixed behavior.
+ * final response surfaces as a hang/failure here - a client helper that
+ * mis-decodes 1xx statuses masks exactly this class of server bug.
  */
 public class H2InterimResponseTest {
 

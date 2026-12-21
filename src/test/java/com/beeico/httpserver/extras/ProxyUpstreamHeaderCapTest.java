@@ -16,11 +16,11 @@ import org.testng.annotations.Test;
 import com.beeico.httpserver.api.HttpServer;
 
 /**
- * The proxy used to bound a single upstream header LINE (16KB) and nothing else:
- * a hostile or broken origin could stream an endless sequence of legal-sized
- * lines and the proxy would allocate all of them into one HeaderMap before the
- * body even started. The field count now follows this server's own inbound header
- * policy and the block gets a byte bound (proxy.maxHeaderBlockSize).
+ * A per-line bound alone (16KB per upstream header line) is not enough: a
+ * hostile or broken origin can stream an endless sequence of legal-sized
+ * lines and the proxy will allocate all of them into one HeaderMap before
+ * the body even starts. The field count follows this server's own inbound
+ * header policy and the block gets a byte bound (proxy.maxHeaderBlockSize).
  */
 public class ProxyUpstreamHeaderCapTest {
 
@@ -160,8 +160,8 @@ public class ProxyUpstreamHeaderCapTest {
 
   /**
    * the pair that proves the ceiling is per-server: one process, two servers, and the one
-   * configured for 10 fields refuses a 20-field reply the default server forwards. the proxy
-   * used to read the process-wide snapshot here, so both behaved like whichever started first
+   * configured for 10 fields refuses a 20-field reply the default server forwards. reading
+   * the process-wide snapshot here would make both behave like whichever started first
    */
   @Test
   public void upstreamHeaderCapFollowsTheServersOwnConfig() throws Exception {

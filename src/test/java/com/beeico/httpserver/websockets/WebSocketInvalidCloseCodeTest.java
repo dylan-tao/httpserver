@@ -14,15 +14,15 @@ import com.beeico.httpserver.api.HttpExchange;
 import com.beeico.httpserver.api.HttpServer;
 
 /**
- * regression guard for invalid raw close codes (audit W16, 2026-11-20): a
+ * regression guard for invalid raw close codes: a
  * received close code that can never legally appear on the wire (RFC 6455
  * 7.4.1: 1005/1006/1015, the unassigned 1016-2999) must be answered with
  * 1002, not a codeless close. the enum mapping is null for every unmapped
- * value, so the receiver could not distinguish an ILLEGAL code from a legal
- * private-use one (3000-4999, which surface codeless by design) - the raw
- * wire value now decides. red before the fix: raw 2000 was answered with a
- * codeless close. raw-socket client: the JDK WebSocket client refuses to
- * send close codes in the reserved ranges.
+ * value, so mapping alone cannot distinguish an ILLEGAL code from a legal
+ * private-use one (3000-4999, which surface codeless by design) - a raw
+ * 2000 would be answered codeless. the raw wire value decides. raw-socket
+ * client: the JDK WebSocket client refuses to send close codes in the
+ * reserved ranges.
  */
 public class WebSocketInvalidCloseCodeTest {
 

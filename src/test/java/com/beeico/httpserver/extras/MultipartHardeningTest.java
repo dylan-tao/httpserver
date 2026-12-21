@@ -12,7 +12,7 @@ import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
 
 /**
- * regressions for the 2026-10-23 audit multipart findings: the OOM caps,
+ * regressions for multipart hardening: the OOM caps,
  * same-filename clobbering, and silent truncation
  */
 public class MultipartHardeningTest {
@@ -116,11 +116,11 @@ public class MultipartHardeningTest {
   }
 
   /**
-   * an aborted parse must not leave its already-created files on disk (audit
-   * E4): a body that creates a file part, then hits the truncation, throws -
+   * an aborted parse must not leave its already-created files on disk: a
+   * body that creates a file part, then hits the truncation, throws -
    * and the file must be deleted on the way out, not pile up until the JVM
-   * exits (repeated abuse piled files until disk exhaustion). red before the
-   * fix: the file survived with only the shutdown hook as a backstop
+   * exits (repeated abuse piles files until disk exhaustion). without the
+   * delete-on-abort only the shutdown hook keeps the disk clean
    */
   @Test
   public void testAbortedParseDeletesCreatedFiles() throws IOException {
@@ -140,11 +140,11 @@ public class MultipartHardeningTest {
   }
 
   /**
-   * the total cap covers EVERY byte of the body, not just part data (audit
-   * E4): a boundary-less preamble larger than form.maxSize must trip the
-   * total cap. red before the fix: the preamble streamed uncounted, and only
-   * the EOF at the end rejected the body (a different error) - leaving the
-   * door open to unbounded streaming under the old data-only accounting
+   * the total cap covers EVERY byte of the body, not just part data: a
+   * boundary-less preamble larger than form.maxSize must trip the
+   * total cap. if the preamble streamed uncounted, only the EOF at the end
+   * would reject the body (a different error) - leaving the door open to
+   * unbounded streaming under data-only accounting
    */
   @Test
   public void testPreambleCountsTowardTotalCap() {

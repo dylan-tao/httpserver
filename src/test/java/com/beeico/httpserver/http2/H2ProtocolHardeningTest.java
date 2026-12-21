@@ -197,8 +197,8 @@ public class H2ProtocolHardeningTest {
 
   /**
    * a client-originated PUSH_PROMISE carries a header block no other branch
-   * decodes. skipping it (the old path) desynced the connection-wide HPACK
-   * dynamic table, so every LATER request on the connection was indexed
+   * decodes. skipping that block desyncs the connection-wide HPACK dynamic
+   * table, so every LATER request on the connection would be indexed
    * against entries the client never inserted. RFC 9113 6.7 makes it a
    * connection error, which also makes the desync moot
    */

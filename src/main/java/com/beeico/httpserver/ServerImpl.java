@@ -516,8 +516,8 @@ class ServerImpl {
           // (finished is already set): return early instead of
           // sleeping out the full delay. the busy check is required:
           // activeExchanges only increments at doFilter entry, so a
-          // request mid-parse (or an h2 stream mid-flight) was
-          // invisible to the old check and was abandoned by the sweep
+          // request mid-parse (or an h2 stream mid-flight) is invisible
+          // to the counter alone and the sweep would abandon it
           break;
         }
         // sleep the remaining interval (in coarse steps) instead of a
@@ -704,12 +704,12 @@ class ServerImpl {
    * task on the first registration, creating the timer if needed. the
    * task is detached by h2ConnectionClosed() on the last disconnect, so
    * a server with no h2 connections pays no per-second ping wakeups
-   * (previously the task fired forever from server start, pinging an
-   * empty registry every second).
+   * (a task scheduled at server start would ping an empty registry
+   * every second).
    * the timer is SEPARATE from the connection-cleaner's because the ping
    * write takes the connection lock, which a stalled h2 download can
    * hold in a blocking socket write for the TCP retransmission timeout;
-   * sharing the single-threaded cleaner timer let that freeze
+   * sharing the cleaner's single thread would let that freeze
    * idle-close, request.timeout and connection.maxIdleCount enforcement
    * server-wide.
    * both this and the removal path synchronize fully on pingTaskLock and
@@ -909,11 +909,11 @@ class ServerImpl {
    * connection-cleaner task on the first registration, creating the
    * timer if needed. the task is detached by connectionClosed() when the
    * last connection closes, so a server with no open connections pays no
-   * periodic wakeups at all (previously the task fired forever from
-   * server start, sweeping an empty registry every 10s).
+   * periodic wakeups at all (a task scheduled at server start would sweep
+   * an empty registry every 10s).
    * the timer is SEPARATE from the h2 keepalive ping's because the
    * cleaner's closeConnection write path must stay independent of a
-   * stalled peer (and vice versa: the original single shared timer let a
+   * stalled peer (and vice versa: one shared timer would let a
    * stalled h2 download freeze idle-close server-wide).
    * both this and the removal path synchronize fully on cleanerTaskLock
    * and mutate the registry BEFORE taking the lock: whichever side wins

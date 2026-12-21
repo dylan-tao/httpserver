@@ -106,10 +106,10 @@ class ChunkedInputStream extends LeftOverInputStream {
           return numeric(lenArr, lenSize);
         }
         // a bare CR inside the chunk-size field: RFC 9112 4.1 allows
-        // only hex digits, extensions and CRLF. the old lenient
-        // parse (inherited from the JDK) glued the bytes around the
-        // CR into one size ("1\r2" parsed as 0x12), desyncing from
-        // strict intermediaries
+        // only hex digits, extensions and CRLF. A lenient parse (the
+        // JDK one this mirrors) would glue the bytes around the CR into
+        // one size ("1\r2" parsed as 0x12), desyncing from strict
+        // intermediaries
         throw new IOException("bare CR in chunk header");
       } else {
         if (ch == CR) {

@@ -65,19 +65,19 @@ public abstract class WebSocket {
 
   /**
    * running total of the current fragmented message's payload bytes:
-   * maintained incrementally as fragments arrive (the old checkMessageSize
-   * re-summed the whole fragment list per fragment - O(n^2) per message)
+   * maintained incrementally as fragments arrive - re-summing the whole
+   * fragment list per fragment would make a message O(n^2)
    */
   private long continuousBytes;
 
   /**
-   * cap on the number of fragments aggregated into one message (audit W13,
-   * 2026-11-20, residual2026-11-23): the byte cap alone bounded the payload
-   * but not the object count - a 1-byte x 4M-fragment flood stayed under the
+   * cap on the number of fragments aggregated into one message: the byte cap
+   * alone bounds the payload
+   * but not the object count - a 1-byte x 4M-fragment flood stays under the
    * 4MB byte cap while retaining ~330MB of WebSocketFrame objects on one
-   * connection. the count cap is DERIVED, not fixed: a fixed 1024 rejected
+   * connection. the count cap is DERIVED, not fixed: a fixed 1024 would reject
    * legitimate fine-grained fragmenting (a 4MB message in 2KB fragments is
-   * 2048 frames and tripped at ~2MB). the flood bound only needs the
+   * 2048 frames and trips at ~2MB). the flood bound only needs the
    * product of count x minimum-fragment-size to exceed the byte cap, so
    * the count cap is {@code maxMessageSize / MIN_FRAGMENT_BYTES} (a
    * fragment smaller than this is 99% overhead - the flood shape itself),
@@ -225,10 +225,10 @@ public abstract class WebSocket {
       WebSocketLifecycle oldState = this.state;
       if (oldState == WebSocketLifecycle.CONNECTING) {
         // a close requested between the 101 and the read loop (session cap,
-        // revoked auth) used to be dropped on the floor: readWebsocket only
-        // bails out on state != CONNECTING, and nothing here ever left
-        // CONNECTING, so the refused session came up OPEN with no onClose.
-        // record it and mark CLOSING - readWebsocket's finally then completes
+        // revoked auth) must not be dropped on the floor: readWebsocket only
+        // bails out on state != CONNECTING, so leaving the state in
+        // CONNECTING here would let the refused session come up OPEN without
+        // onClose. record it and mark CLOSING - readWebsocket's finally then completes
         // the close (onClose plus BufferedWebSocket's drain teardown). no Close
         // frame is queued: the handshake failed from the app's point of view,
         // and RFC 6455 7.1.1 permits dropping the connection without one
@@ -260,9 +260,9 @@ public abstract class WebSocket {
         throw sendFailure;
       }
       completeClose = false;
-      // the read loop now blocks waiting for the peer's close echo
-      // with NO timeout: a peer that withholds it pinned the read
-      // loop, the virtual thread and the socket forever. RFC 6455
+      // the read loop blocks waiting for the peer's close echo
+      // with no timeout of its own: a peer that withholds it would pin the
+      // read loop, the virtual thread and the socket forever. RFC 6455
       // 8.1: the endpoint SHOULD close the connection after a
       // timeout - schedule that here
       scheduleCloseWatchdog(config.getWebSocketCloseHandshakeTimeout());
@@ -411,8 +411,8 @@ public abstract class WebSocket {
       code = CloseCode.ProtocolError;
       reason = "invalid close code in close frame";
     }
-    // read the state under the lock: the old unlocked check could act on
-    // a stale OPEN while a user thread was already CLOSING, mislabeling
+    // read the state under the lock: an unlocked check can act on
+    // a stale OPEN while a user thread is already CLOSING, mislabeling
     // the close initiator and letting the remote's code win
     boolean peerAnswering;
     lock.lock();
@@ -508,8 +508,8 @@ public abstract class WebSocket {
     } else if (frame.getOpCode() == OpCode.Text || frame.getOpCode() == OpCode.Binary) {
       // a single unfragmented frame skips handleFrameFragment entirely, so
       // its message-size check must be repeated here: with a configured
-      // message cap below the frame cap, one big frame bypassed the
-      // message-size enforcement (audit W13)
+      // message cap below the frame cap, one big frame would bypass the
+      // message-size enforcement
       checkMessageSize(frame);
       onMessage(frame);
     } else {
@@ -529,10 +529,10 @@ public abstract class WebSocket {
 
   void readWebsocket() {
     try {
-      // the ONLY unlocked state write used to be right here: a user
-      // thread calling close() before the read loop started completed
-      // the whole close (CLOSED + onClose), and this plain write then
-      // resurrected the connection to OPEN - isOpen() true on a dead
+      // this is the state write that races a user-thread close(): close()
+      // running before the read loop started completes the whole close
+      // (CLOSED + onClose), and writing OPEN here unconditionally would
+      // resurrect the connection - isOpen() true on a dead
       // socket, onOpen firing after onClose. guard the transition and
       // bail out when the websocket was closed in the meantime
       lock.lock();

@@ -21,7 +21,7 @@
   - h1 吞吐持平（回环已达平台 syscall 地板：裸 socket 无解析基线的 94–97%）
   - h1 bulk64k **+15%**（writev 合并路径）
   - **GC 暂停次数 -64%**（同负载 189 vs 530 次，256MB 堆）
-  - 头块解析 2–3×、管道化 4.5×（历史战役数据，见 CHANGELOG）
+  - 头块解析 2–3×、管道化 4.5×（同一 JDK 25 对照口径，非本轮复测）
 - 对上游 main 分支：h1 bulk64k +15%、h2 顺序（容器）+15%、h2 单流上传在容器环境 **3×**（流控修复）
 - 老基准（TechEmpower 10×、h2load vs Jetty 3×/5×）见上游项目页；本仓库的可复现数据以上表为准
 
@@ -42,7 +42,7 @@
 </dependency>
 ```
 
-坐标沿用历史 `groupId` `io.github.robaho` 与上游仓库地址；包名/模块名/系统属性前缀已改为 `com.beeico.httpserver`，两者有意分离，现有下游依赖无需只因包名重命名而改坐标。
+坐标是 `groupId io.github.robaho`（仓库地址同源），而包名、模块名与系统属性前缀都是 `com.beeico.httpserver`。两者有意分离：包名前缀不写进依赖坐标。
 
 **要求 JDK 25+**。
 
@@ -78,7 +78,7 @@ JAVA_HOME="$(/usr/libexec/java_home -v 25)" \
 bash src/test/jre25/verify-jre25.sh
 ```
 
-脚本会先 `clean package`（清掉旧 target 中的历史 SPI 资源），检查 jar 中无 `META-INF/services`、无 `Main-Class`、无已删除类型，并显式断言 `module-info.java` 无 `requires`、`jdeps -s` 只输出 `java.base`；随后用最小 JRE25 镜像编译并运行 `Jre25Smoke`，验证真实请求与生命周期。该脚本已接入 CI（`JRE25 decoupling gate`）。
+脚本会先 `clean package`（清掉 `target` 中残留的 SPI 资源），检查 jar 中无 `META-INF/services`、无 `Main-Class`、无已删除类型，并显式断言 `module-info.java` 无 `requires`、`jdeps -s` 只输出 `java.base`；随后用最小 JRE25 镜像编译并运行 `Jre25Smoke`，验证真实请求与生命周期。该脚本已接入 CI（`JRE25 decoupling gate`）。
 
 ### 示例
 
@@ -245,15 +245,15 @@ HttpContext c = server.createContext("/ws", h);
 - **只有 `Count` 允许裸数字**：数量没有量纲可言。其余数值键必须带显式单位，缺失即启动报错。
 - **`-1` 是全项目唯一的“不限”**，且必须**裸写**（`request.timeout=-1`）；它只在语义上存在上限的地方合法，
   写给一个速率或一份工作预算（`connection.bufferSize=-1`）会被拒绝。
-- **`0` 是受保护值**：上限类键写 `0` 视为误配（历史上它意味着“没有上限”），裸 `0` 与带单位的 `0b`/`0ms`
+- **`0` 是受保护值**：上限类键写 `0` 视为误配（零上限读起来像“不设限”，实际是拒绝一切），裸 `0` 与带单位的 `0b`/`0ms`
   一律启动报错；错误按这个角色真正能关的方式给指引——上限指向裸 `-1`，有开关的子键指向 `xxxEnabled = false`，
   两者都没有的只报自己的下限。
   确实允许 0 的键（`connection.drainSize`、`http2.initialWindowSize`、`http2.headerTableSize`、`idleReclaim.minReturnSize`）是另一类角色，0 照原样生效。
 - **开关一律 boolean**：`0`、`-1`、`yes`、`on` 都不是 `false` 的写法。
 - **取值必须能兑现，否则启动即报错**：`ServerBuilder.build()` 调用 `ServerConfig.validate()`，一次列出全部问题，
   每条都打印**含域名前缀的全名**并给出该键支持的单位、区间、默认值与用途。不存在“告警后回退默认值”：
-  越界、单位串族、`yes` 之类的布尔拼写、写在已关闭开关后面的子键、互相矛盾的两个键、以及没人读的第 4/5 层校验
-  都会失败。静态初始化本身仍不会抛异常（避免整库 `ExceptionInInitializerError`），拒绝只记录到 `violations()`。
+  越界、单位串族、`yes` 之类的布尔拼写、写在已关闭开关后面的子键、互相矛盾的两个键都会失败。
+  静态初始化本身仍不会抛异常（避免整库 `ExceptionInInitializerError`），拒绝只记录到 `violations()`。
 
 `ServerConfig.describe()` 打印的就是这张表：每个键的 accepts / range / default / meaning / needs。
 `ServerConfig.schema()` 输出同源的 JSON（Spring Boot 配置元数据形状）。这份 JSON 是**构建期生成、不入库**的：
@@ -321,7 +321,7 @@ HttpContext c = server.createContext("/ws", h);
 | `com.beeico.httpserver.http2.flushDelayEnabled` | boolean | `true` | 默认 `true`：推迟 flush 让流水线响应合并成帧写出，吞吐更高。设 `false` 则每帧写后立即 flush（低延迟模式），SSE 场景建议 `false` |
 | `com.beeico.httpserver.http2.preRenderedInlineEnabled` | boolean | `true` | 默认 `true`：把预渲染响应体与头部内联在同一帧写出。压测 A/B 时设 `false` 走分离 DATA 帧路径 |
 | `com.beeico.httpserver.http2.pingEnabled` | boolean | `true` | 空闲 h2 连接 keepalive PING 总开关。`false` 时不排 PING 任务（死连接由空闲清理器兜底，行为同 h1） |
-| `com.beeico.httpserver.http2.pingInterval` | Interval | `5s` | 空闲 h2 连接的 keepalive PING 间隔（同时是死连接探测：PING 失败即关闭连接）。必须带单位，关闭用 `http2.pingEnabled=false`。原默认 `1s`，因空闲唤醒成本改为 `5s`（旧节奏写 `1s` 恢复） |
+| `com.beeico.httpserver.http2.pingInterval` | Interval | `5s` | 空闲 h2 连接的 keepalive PING 间隔（同时是死连接探测：PING 失败即关闭连接）。必须带单位，关闭用 `http2.pingEnabled=false`。间隔直接决定空闲唤醒成本与死连接检出时间（约 2× 该值） |
 
 ### 反向代理（extras ProxyHandler）
 
@@ -345,8 +345,8 @@ HttpContext c = server.createContext("/ws", h);
 | `com.beeico.httpserver.webSocket.maxMessageSize` | Size | `4mb` | 分片聚合后的消息最大字节数。超过时以 1009 关闭。必须 `> 0` |
 | `com.beeico.httpserver.webSocket.maxBufferedSize` | Size | `16mb` | BufferedWebSocket 待发送队列的字节上限。消费端停滞时超过此值抛异常。`-1` 为不限（`0` 启动报错） |
 | `com.beeico.httpserver.webSocket.closeHandshakeTimeout` | Timeout | `10s` | 发出 Close 帧后等待对端回 Close 的时长，超时即拆掉 socket。RFC 6455 8.1 把这个时限交给端点自己定，因此它属于服务器配置：原先是私有的 10s 常量，一个不回 Close 的静默对端能占住 socket 与其后的看门狗槽位 10 秒。下限 `1ms`，写 `0` 报错 |
-| `com.beeico.httpserver.webSocket.allowedOrigins` | list | 空（仅在策略要求匹配时生效） | WebSocket 握手的 Origin 白名单（RFC 6455 10.2）。命中或配 `*` 才继续 101，否则 403。比较做大小写折叠（RFC 6454 权威源）；可经 `ServerBuilder.config(...)` 按服务器设置。写 `none` 表示空表且**只能单独写**，`none,https://a` 与尾逗号都报错——空项与 `none` 各自都表示“无源”，混在一列里会让读者分不清是没配还是配了零个源 |
-| `com.beeico.httpserver.webSocket.originPolicy` | policy | `ignore` | 握手的 Origin 校验策略（RFC 6455 10.2）：`ignore` 放行任意来源（默认，行为同 4.x）；`requireMatch` 要求命中白名单，缺 `Origin` 也拒；`requireMatchOrMissing` 同样要求命中，但放行不带 `Origin` 的非浏览器客户端。策略为 `ignore` 时白名单根本不被读取，先写列表再留默认策略会启动报错 |
+| `com.beeico.httpserver.webSocket.allowedOrigins` | list | `none`（空表，仅在策略要求匹配时读取） | WebSocket 握手的 Origin 白名单（RFC 6455 10.2）。命中或配 `*` 才继续 101，否则 403。比较做大小写折叠（RFC 6454 权威源）；可经 `ServerBuilder.config(...)` 按服务器设置。写 `none` 表示空表且**只能单独写**，`none,https://a` 与尾逗号都报错——空项与 `none` 各自都表示“无源”，混在一列里会让读者分不清是没配还是配了零个源 |
+| `com.beeico.httpserver.webSocket.originPolicy` | policy | `ignore` | 握手的 Origin 校验策略（RFC 6455 10.2）：`ignore` 放行任意来源（默认）；`requireMatch` 要求命中白名单，缺 `Origin` 也拒；`requireMatchOrMissing` 同样要求命中，但放行不带 `Origin` 的非浏览器客户端。策略为 `ignore` 时白名单根本不被读取，先写列表再留默认策略会启动报错 |
 
 ### 表单解析（extras）
 
@@ -460,6 +460,8 @@ HTTP/2 连接级发送窗口（服务端→客户端方向）初始为 65535 字
 ### h1/h2 行为一致性
 
 - **重复的 final `sendResponseHeaders` 抛异常**：h1 与 h2 在第二次发送 final 响应头时都抛 `IOException("headers already sent")`，且被拒绝的发送不会覆盖已提交的 `:status`/Content-Length/Date。1xx interim 响应（如 103 Early Hints）仍可在 final 前后重复发送，不受此约束。
+- **h2 响应同样带 `Date` 头**：与 h1 对齐，两个协议写出的 final 响应头集合在此一致。断言精确头集合的客户端要把它算进去。
+- **h1 流水线响应合并写出**：一个连接上多个流水线请求的响应会推迟 flush、攒成一批写出（`FixedLengthOutputStream.close` 只在没有后续请求待读时立即 flush）。逐响应立即 flush 的写法仍然成立——`NoSyncBufferedInputStream` 在每次可能阻塞的读之前跑 `preReadFlush`，保证下一批请求被读进来之前上一批字节已经上线。sendfile 旁路是例外：文件字节直接进 socket，不参与合并。
 
 ### 协议严格性（5.0 收紧）
 
@@ -468,14 +470,19 @@ HTTP/2 连接级发送窗口（服务端→客户端方向）初始为 65535 字
 - **h1 `Host` 必需且唯一**：HTTP/1.1 缺少或多于一个 `Host` 返回 400；absolute-form 目标的 authority 与 `Host` 不一致同样 400（h2 原本已拒绝）。
 - **`Transfer-Encoding` 属于 HTTP/1.1**：1.0 请求携带它返回 400（RFC 9112 6.3），未知编码仍为 501。
 - **h2 畸形请求只影响单条流**：连接级首部字段、伪头部顺序错误、重复的必需伪头部或第二个 `:authority`、非 origin-form 的 `:path`、`TE` 非 `trailers`、冲突的 `Content-Length`，都只 RST 该流；一条恶意流不再 GOAWAY 整条连接、连带杀死其它复用流。
-- **h2 完全禁用推送**：服务端通告 `SETTINGS_ENABLE_PUSH=0`；客户端 `ENABLE_PUSH=1` 或 `PUSH_PROMISE` 帧按连接错误处理（此前 `PUSH_PROMISE` 会被跳过且其头部块不解码，导致全连接 HPACK 动态表错位）。
+- **h2 完全禁用推送**：服务端通告 `SETTINGS_ENABLE_PUSH=0`；客户端 `ENABLE_PUSH=1` 或 `PUSH_PROMISE` 帧按连接错误处理。跳过 `PUSH_PROMISE` 而不解码其头部块会让后续每个请求的 HPACK 动态表错位，所以只能终止连接。
 - **WebSocket 握手法更严**：升级必须是 HTTP/1.1 GET；跨多行 `Connection` 的 `upgrade` token 现在被接受；越界关闭码以 1002 回应而非写回线上（RFC 6455 4.2.1、7.4.1）。
 - **`Authenticator` 返回 `null` 合法**：`AuthFilter` 继续走链，不再出现零字节响应且连接仍被标记可复用。
-- **h2 的 `request.timeout` 按流计**：连接活动时钟每帧都会刷新，过去只要对端持续 PING，一条卡在 handler 的流就能无限占住工作线程；现在同时检查流自身年龄。
+- **h2 的 `request.timeout` 同时按流计**：连接活动时钟每帧都会刷新，只凭它，一个持续发帧却把某条流停在 handler 里的对端就能无限占住工作线程；因此超时限同时检查该流自身年龄，到点的流被回收并关闭连接。
+- **请求行与头块按字面解析**：HTTP 版本只接受 `1.0` / `1.1`，其余返回 505；无冒号的头行、冒号前有空白的头名、非法 TCHAR 头名都是 400；obs-fold 折行按 RFC 9112 5.2 折叠成单个空格，且首行之前出现的 obs-fold 直接拒绝；目标以 `//` 开头返回 400（`//host/path` 与 `/​/host` 在代理两侧会被读成不同的 authority）；请求行之前的前导空行最多 4 个，再多是占用连接的把戏。
+- **`Expect: 100-continue` 只在 h1 翻译**：h1 在读取请求体前发出 `100 Continue`；h2 能用 `sendResponseHeaders` 发任意 1xx interim 响应，但不会把 h2 的 `Expect` 头翻译成 100，等 100 的客户端要用自己的超时。
+- **`ProxyHandler` 默认拒绝 CONNECT**：未鉴权的 CONNECT 是开放中继，因此 `authorizeConnect(exchange)` 默认回 403；子类覆盖它、按上游白名单放行。
 
 ### 资源上限（5.0 补齐）
 
 - **h2 头部块**：超限的 ENHANCE_YOUR_CALM 延迟到整块解完之后报告，因为 HPACK 动态表是连接级状态，跳过不解码会让后续所有请求错位。
-- **`ProxyHandler` 上游响应头**：整块上限 256KB，字段数沿用本服务器入站策略（`request.maxHeaderCount`）；此前只限单行 16KB，一串合法长度的行仍能无界吃内存。
-- **sendfile 停滞**：客户端停止读取时 `transferTo` 持续返回 0，过去无限 park；现在受 idle 间隔约束，且已传输进度会刷新连接活动时钟。
+- **`ProxyHandler` 上游响应头**：整块上限 `proxy.maxHeaderBlockSize`（默认 256kb），字段数沿用本服务器入站策略（`request.maxHeaderCount`）。只限单行长度时，一串合法长度的行仍能无界吃内存，所以按整块计量。
+- **sendfile 停滞**：客户端停止读取时 `transferTo` 持续返回 0，无界 park 会把 handler 线程和连接一起占死；因此停滞受 idle 间隔约束，且已传输进度会刷新连接活动时钟。
+- **请求体上限是 opt-in**：`request.maxBodySize` 默认 `-1`（不限）。设了上限之后，声明超限的 `Content-Length` 在 h1/h2 都返回 413；chunked 或 h2-DATA 这种边读边超限时无法给出有意义的 413，h1 直接终止交换、h2 以 ENHANCE_YOUR_CALM 复位该流。
+- **静默的 WebSocket / CONNECT 隧道也受 `connection.maxIdleCount` 约束**：静默超过 `connection.idleDuration` 的一半即计入空闲池，超池关闭最旧的。活动中的隧道（窗口内有任意读写）不受该上限影响；静默的 WebSocket 会话本身不因空闲被关闭，只是计入数量上限。
 - **h1 关闭语义**：`Connection: close` 与被拒绝的请求不再在未读完的请求体上直接关连接——那会发 RST 并清掉客户端尚未读取的响应（RFC 9112 9.6）。

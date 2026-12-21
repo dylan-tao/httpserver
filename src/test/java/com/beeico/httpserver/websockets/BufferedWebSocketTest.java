@@ -180,15 +180,14 @@ public class BufferedWebSocketTest {
   }
 
   /**
-   * regression guard for the full-queue/close race (audit E5, 2026-11-20):
-   * the CLOSED check and the enqueue were not atomic - a close completing
-   * between them left the producer in an unbounded put() on a queue whose
-   * drain task is exiting (the poison pill never frees a FULL queue and
-   * nobody holds the future to interrupt it), parking the producer
-   * virtual thread forever and leaking its frame. with the offer-loop fix
-   * the producer notices the close within one offer window and exits with
-   * an IOException. pre-fix this test fails by the producer join timing
-   * out (verified against the stashed fix: the send thread never returns).
+   * regression guard for the full-queue/close race: if the CLOSED check
+   * and the enqueue are not atomic, a close completing between them leaves
+   * the producer in an unbounded put() on a queue whose drain task is
+   * exiting (the poison pill never frees a FULL queue and nobody holds the
+   * future to interrupt it), parking the producer virtual thread forever
+   * and leaking its frame. sendFrame must notice the close within one
+   * offer window and exit with an IOException; a producer that parks past
+   * the close fails this test on the join timeout.
    */
   @Test(timeOut = 15_000)
   public void testFullQueueSendExitsOnConcurrentClose() throws Exception {
@@ -210,15 +209,16 @@ public class BufferedWebSocketTest {
     byte[] payload = new byte[16];
 
     // the racing producer: fills the queue then keeps sending against the
-    // FULL queue (the state is still OPEN). pre-fix this thread parks in
-    // put() forever once the queue is full and close() runs
+    // FULL queue (the state is still OPEN). an unbounded enqueue would park
+    // this thread in put() forever once the queue is full and close() runs
     var sendResult = new java.util.concurrent.atomic.AtomicReference<IOException>();
     var sending = new CountDownLatch(1);
     Thread producer = Thread.ofVirtual().start(() -> {
       try {
         sending.countDown();
         // 1024 slots: fill them, plus extra frames that must park on the
-        // full queue until the close frees them (or park forever pre-fix)
+        // full queue until the close frees them (a close that cannot free
+        // them parks this loop forever)
         for (int i = 0; i < 1024 + 64; i++) {
           ws.sendFrame(new WebSocketFrame(OpCode.Binary, true, payload));
         }
@@ -253,16 +253,15 @@ public class BufferedWebSocketTest {
   }
 
   /**
-   * regression guard for the stranded-frame accounting leak (re-audit E5
-   * residual, 2026-11-23): a close racing a sendFrame's CLOSED check could
-   * land frames in a queue whose drain task is exiting - never written,
-   * never refunded, pinning pending()/queuedBytes (and up to the 16MB byte
-   * cap worth of dead ledger) on the closed websocket. with a STALLED
-   * drain (blocked output, canceled by the close timeout) the worst case
-   * is deterministic: every queued frame strands. after the close the
-   * ledger must be zero. pre-fix this test fails with pending() == the
-   * full stranded backlog and a re-open against the byte cap impossible
-   * to distinguish from a live queue.
+   * regression guard for the stranded-frame accounting leak: a close
+   * racing a sendFrame's CLOSED check can land frames in a queue whose
+   * drain task is exiting - never written, never refunded, pinning
+   * pending()/queuedBytes (and up to the 16MB byte cap worth of dead
+   * ledger) on the closed websocket. with a STALLED drain (blocked output,
+   * canceled by the close timeout) the worst case is deterministic: every
+   * queued frame strands. after the close the ledger must be zero -
+   * otherwise pending() sits at the full stranded backlog and a re-open
+   * against the byte cap is indistinguishable from a live queue.
    */
   @Test(timeOut = 20_000)
   public void testCloseReclaimsStrandedFrameAccounting() throws Exception {
@@ -309,10 +308,10 @@ public class BufferedWebSocketTest {
   }
 
   /**
-   * the drain executor used to be one static pool, built from the process-wide snapshot by
-   * whichever socket arrived first: a server that switched {@code virtualThread.enabled} off kept
-   * draining frames on the pool another server in the same process had chosen. the pool is now
-   * picked from this socket's own server config.
+   * the drain pool is picked per socket, from this socket's own server config: one
+   * static pool built from the process-wide snapshot by whichever socket arrived
+   * first would make a server that switched {@code virtualThread.enabled} off keep
+   * draining frames on the pool another server in the same process had chosen.
    */
   @Test(timeOut = 15_000)
   public void testDrainPoolFollowsTheServersVirtualThreadSetting() throws Exception {

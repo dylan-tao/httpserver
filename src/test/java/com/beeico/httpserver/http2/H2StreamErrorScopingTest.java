@@ -15,7 +15,7 @@ import com.beeico.httpserver.api.ServerConfig;
 
 /**
  * RFC 9113 8.3.1 keeps a malformed REQUEST stream-scoped: one hostile stream
- * carrying a connection-specific field used to GOAWAY the connection and drop
+ * carrying a connection-specific field must not GOAWAY the connection and drop
  * every multiplexed stream. A refused stream's recorded END_STREAM must also
  * stay with the stream it belongs to.
  */
@@ -76,8 +76,8 @@ public class H2StreamErrorScopingTest {
 
   /**
    * a split HEADERS block that is refused must not hand its END_STREAM to the
-   * next stream: pre-fix that stream's handler saw EOF before any body byte
-   * arrived, silently truncating the request
+   * next stream: a leaked END_STREAM makes that stream's handler see EOF
+   * before any body byte arrives, silently truncating the request
    */
   @Test
   public void refusedStreamEndStreamDoesNotLeakToNextStream() throws Exception {

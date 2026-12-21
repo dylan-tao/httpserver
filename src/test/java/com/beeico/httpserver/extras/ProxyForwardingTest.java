@@ -18,7 +18,7 @@ import com.beeico.httpserver.api.HttpServer;
  * End-to-end checks for the ProxyHandler forwarding path
  * the proxied response must not carry both Content-length and
  * Transfer-encoding, and a request whose headers are all restricted must
- * still be forwarded (previously an IllegalArgumentException).
+ * still be forwarded - an empty forwarded-header array is not a refusal.
  */
 public class ProxyForwardingTest {
 
@@ -71,9 +71,9 @@ public class ProxyForwardingTest {
 
   /**
    * header names listed in the UPSTREAM's Connection header are hop-by-hop
-   * too (RFC 7230 6.1) and must not be forwarded to the client - the
-   * request side always stripped them, the response side dropped them
-   * before (audit W12). red pre-fix: X-Upstream-Hop arrived forwarded.
+   * too (RFC 7230 6.1) and must not be forwarded to the client, exactly as
+   * the request side strips them. if the response side lets them through,
+   * X-Upstream-Hop arrives forwarded to the client.
    */
   @Test
   public void testUpstreamConnectionListedHeadersStripped() throws Exception {
@@ -90,12 +90,12 @@ public class ProxyForwardingTest {
   }
 
   /**
-   * a BODYFUL forward must not be cut by the response timeout (re-audit W12
-   * residual, 2026-11-23): the JDK HttpRequest timeout spans the request
-   * body upload too, so the old 60s bound cut every slow legitimate upload.
-   * the timeout is shrunk to 300ms against an upstream that answers after
-   * 1s: the upload-carrying forward must still succeed. red pre-fix (the
-   * timeout fired at 300ms and the exchange died).
+   * a BODYFUL forward must not be cut by the response timeout: the JDK
+   * HttpRequest timeout spans the request body upload too, so a response
+   * timeout bound applied there cuts every slow legitimate upload. the
+   * timeout is shrunk to 300ms against an upstream that answers after 1s:
+   * the upload-carrying forward must still succeed - a misapplied bound
+   * fires at 300ms and kills the exchange.
    */
   @Test
   public void testBodyfulForwardIsNotCutByResponseTimeout() throws Exception {
@@ -154,8 +154,8 @@ public class ProxyForwardingTest {
 
   /**
    * a completed CONNECT tunnel must not fall through into the forwarding
-   * path (an earlier cleanup removed the old finally-return): the tunnel
-   * itself must round-trip bytes in both directions
+   * path (a finally-return around the tunnel branch would let it): the
+   * tunnel itself must round-trip bytes in both directions
    */
   @Test
   public void testConnectTunnelRoundTrip() throws Exception {
@@ -311,8 +311,8 @@ public class ProxyForwardingTest {
   }
 
   /**
-   * the proxy used to size its own copy buffers at a private 16KB constant no server could
-   * change; they now come from {@code connection.bufferSize}, so a front allowed 512 bytes per
+   * the proxy sizes its own copy buffers from {@code connection.bufferSize}, not a private
+   * constant no server could change: a front allowed 512 bytes per
    * buffer still moves a 4KB upload and an 8KB reply byte for byte
    */
   @Test

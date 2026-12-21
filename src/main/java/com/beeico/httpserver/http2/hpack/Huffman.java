@@ -151,8 +151,8 @@ public class Huffman {
    * lookup. the state space is the internal nodes of the canonical code
    * tree (a full binary tree has internal = leaves - 1 = 256), so the
    * whole table is two flat arrays of 256x256 entries (~190KB, built
-   * once). this replaces the per-bit shift/range-check loop that measured
-   * ~8ns/byte with a single array access per byte
+   * once). a per-bit shift/range-check loop measures ~8ns/byte; this
+   * resolves each byte with a single array access
    */
   private static final short[] DECODE_SYM;
 
@@ -307,7 +307,7 @@ public class Huffman {
 
   /**
    * decode a region of the header block in place: the caller has already
-   * validated the bounds, so the previous copyOfRange per name/value was a
+   * validated the bounds, so a copyOfRange per name/value would be a
    * duplicate allocation
    */
   public static String decode(byte[] value, int offset, int length) throws Http2Exception {

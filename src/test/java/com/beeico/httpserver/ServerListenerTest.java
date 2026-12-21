@@ -98,7 +98,7 @@ public class ServerListenerTest {
   }
 
   /**
-   * the builder no longer installs an empty Multicast: every event site must
+   * a server built without any listener must still serve: every event site must
    * tolerate a null listener, including the rejection path a 404 takes
    */
   @Test

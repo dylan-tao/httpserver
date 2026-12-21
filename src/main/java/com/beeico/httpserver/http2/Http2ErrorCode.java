@@ -33,9 +33,9 @@ public enum Http2ErrorCode {
 
   private static Http2ErrorCode[] buildLookup() {
     // codes0x0..0xd: a 14-slot array indexed by value; slot 0 doubles
-    // as the unknown-value fallback (NO_ERROR), matching the old scan's
-    // default. values() clones an array per call - the old loop paid
-    // that clone on every GOAWAY parse
+    // as the unknown-value fallback (NO_ERROR), the same default a
+    // linear scan returns. values() clones an array per call, so a scan
+    // would pay that clone on every GOAWAY parse
     Http2ErrorCode[] table = new Http2ErrorCode[14];
     for (Http2ErrorCode e : values()) {
       table[e.value] = e;

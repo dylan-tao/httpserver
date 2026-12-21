@@ -11,10 +11,11 @@ import com.beeico.httpserver.api.ServerConfig;
 
 /**
  * What a key accepts is decided by its suffix, and a value that does not fit is a startup failure
- * rather than a repair: {@code connection.bufferSize=16} used to mean 16 bytes, {@code 0} used to
- * mean "no ceiling", and a key nobody recognized used to mean "use the default". Parsing still
- * never throws - an uncaught exception inside the static DEFAULT initializer became
- * {@code ExceptionInInitializerError} and bricked the library for the whole JVM - but every refusal
+ * rather than a repair: {@code connection.bufferSize=16} is 16 bytes only because bytes are that
+ * kind's base unit, {@code 0} is a plain zero and never the "no ceiling" sentinel (that is
+ * {@code -1}), and a key nobody recognized is a recorded violation, not "use the default". Parsing
+ * never throws - an uncaught exception inside the static {@code DEFAULT} initializer would surface as
+ * {@code ExceptionInInitializerError} and brick the library for the whole JVM - so every refusal
  * is recorded, and one call to {@link ServerConfig#validate()} names all of them with the full
  * dotted key, the units it accepts, its range, its default and what it is for.
  */
@@ -134,17 +135,46 @@ public class ServerConfigHardeningTest {
     Assert.assertEquals(config("request.timeout", "5s").getRequestTimeout(), 5000);
   }
 
-  /** every ceiling key treats 0 the same way, whether it spells off with -1 or with a switch */
+  /**
+   * the protected-zero rule read off the registry instead of a copied list: every ceiling refuses 0
+   * in each spelling its kind accepts, and every key whose role says 0 is a real value takes it as
+   * written. a new key cannot join the table without its role being exercised here
+   */
   @Test
   public void zeroIsProtectedAcrossCeilingKeys() {
-    for (String key : new String[] {"connection.maxCount", "connection.maxIdleCount", "request.maxHeaderBlockSize",
-        "request.maxBodySize", "request.maxLineSize", "request.maxHeaderCount", "form.maxParamCount", "form.maxSize",
-        "form.maxMultipartFieldSize", "webSocket.maxBufferedSize", "webSocket.maxFrameSize", "http2.maxConcurrentStreamCount",
-        "ssl.handshakeTimeout"}) {
-      ServerConfig parsed = config(key, "0");
-      Assert.assertEquals(parsed.violations().size(), 1, key + "=0 must be refused: " + parsed.violations());
-      Assert.expectThrows(IllegalStateException.class, parsed::validate);
+    int ceilings = 0;
+    int zeroes = 0;
+    for (ConfigKey key : ConfigKey.values()) {
+      if (key.role == ConfigKey.Role.LIMIT) {
+        for (String zero : zeroSpellings(key.kind, false)) {
+          ceilings++;
+          ServerConfig parsed = live(key.path, zero);
+          Assert.assertEquals(parsed.violations().size(), 1, key.path + "=" + zero + ": " + parsed.violations());
+          Assert.assertTrue(parsed.violations().get(0).contains("is refused"), parsed.violations().get(0));
+          Assert.expectThrows(IllegalStateException.class, parsed::validate);
+        }
+      } else if (key.role == ConfigKey.Role.ZERO_OK) {
+        zeroes++;
+        Assert.assertTrue(live(key.path, zeroSpellings(key.kind, true).get(0)).violations().isEmpty(),
+            key.path + " must honour a written zero");
+      }
     }
+    Assert.assertTrue(ceilings > 10, "the table has ceilings to protect, saw " + ceilings);
+    Assert.assertTrue(zeroes >= 4, "the table has keys whose zero means something, saw " + zeroes);
+  }
+
+  /** how zero is written for a kind: the bare digit, and the unit spellings a quantity accepts */
+  private static List<String> zeroSpellings(ConfigKey.Kind kind, boolean canonicalOnly) {
+    List<String> spelled = switch (kind) {
+      case SIZE -> List.of("0b", "0kb");
+      case TIMEOUT, INTERVAL, DURATION -> List.of("0ms", "0s");
+      default -> List.of("0");
+    };
+    if (canonicalOnly) {
+      return List.of(spelled.get(0));
+    }
+    return spelled.isEmpty() || spelled.get(0).equals("0") ? spelled
+        : java.util.stream.Stream.concat(List.of("0").stream(), spelled.stream()).toList();
   }
 
   /** the keys whose value legitimately reaches zero, which is why they are a different role */
@@ -163,35 +193,44 @@ public class ServerConfigHardeningTest {
     Assert.expectThrows(IllegalStateException.class, config("request.maxBodySize", "-2")::validate);
     Assert.assertEquals(config("request.maxBodySize", "-1").getRequestMaxBodySize(), ServerConfig.UNLIMITED);
     Assert.assertEquals(config("webSocket.maxBufferedSize", "-1").getWebSocketMaxBufferedSize(), ServerConfig.UNLIMITED);
-    // a rate or a size that is consumed as a working budget has no "unlimited" to mean
-    for (String key : new String[] {"connection.bufferSize", "connection.idleDuration", "http2.pingInterval",
-        "request.maxLineSize", "idleReclaim.quietDuration"}) {
-      ServerConfig parsed = live(key, "-1");
-      Assert.assertEquals(parsed.violations().size(), 1, key + "=-1 must be refused");
-      Assert.assertTrue(parsed.violations().get(0).contains("-1 is a ceiling, and this key is not one"),
-          parsed.violations().get(0));
+    // a rate or a working budget has no "unlimited" to mean, whatever its row says otherwise
+    int budgets = 0;
+    for (ConfigKey key : ConfigKey.values()) {
+      if (key.role == ConfigKey.Role.AMOUNT || key.role == ConfigKey.Role.ZERO_OK) {
+        budgets++;
+        ServerConfig parsed = live(key.path, "-1");
+        Assert.assertEquals(parsed.violations().size(), 1, key.path + "=-1 must be refused");
+        Assert.assertTrue(parsed.violations().get(0).contains("-1 is a ceiling, and this key is not one"),
+            parsed.violations().get(0));
+      }
     }
+    Assert.assertTrue(budgets > 10, "the table has amounts to guard, saw " + budgets);
   }
 
   /** an enable switch is a boolean: 0, -1 and "yes" are all refusals, not spellings of false */
   @Test
   public void enableSwitchesMustBeBoolean() {
-    for (String key : new String[] {"idleReclaim.enabled", "idleReclaim.gcEnabled", "http2.autoTuneEnabled",
-        "http2.pingEnabled", "connection.headerPoolingEnabled", "dispatch.virtualThreadEnabled",
-        "http2.preRenderedInlineEnabled"}) {
+    int switches = 0;
+    for (ConfigKey key : ConfigKey.values()) {
+      if (key.kind != ConfigKey.Kind.SWITCH) {
+        continue;
+      }
+      switches++;
       for (String value : new String[] {"yes", "1", "0", "-1", "on"}) {
-        ServerConfig parsed = config(key, value);
-        Assert.assertEquals(parsed.violations().size(), 1, key + "=" + value + " must be refused");
+        ServerConfig parsed = config(key.path, value);
+        Assert.assertEquals(parsed.violations().size(), 1, key.path + "=" + value + " must be refused");
         Assert.assertTrue(parsed.violations().get(0).contains("true or false"), parsed.violations().toString());
       }
-      Assert.assertTrue(config(key, "TRUE").violations().isEmpty(), key + " must accept true in any case");
-      Assert.assertTrue(config(key, "false").violations().isEmpty(), key + " must accept false");
+      Assert.assertTrue(config(key.path, "TRUE").violations().isEmpty(), key.path + " must accept true in any case");
+      Assert.assertTrue(config(key.path, "false").violations().isEmpty(), key.path + " must accept false");
     }
+    Assert.assertTrue(switches >= 8, "the table has switches to guard, saw " + switches);
   }
 
   /**
-   * the promise every converted constant made on its way into the table: the row's default, read in
-   * the base unit the kind promises, is the number that used to sit in the code. an operator who
+   * the promise every config-backed constant makes: the row's default, read in
+   * the base unit the kind promises, is the exact number the code hardcoded before it moved into
+   * the table. an operator who
    * configures nothing must not be able to tell the difference.
    */
   @Test
@@ -231,20 +270,22 @@ public class ServerConfigHardeningTest {
     Assert.assertTrue(typo.violations().get(0).contains("connection.maxCount"),
         "a typo gets a suggestion: " + typo.violations().get(0));
 
-    // this branch keeps no rename map, so every spelling that shipped in an older build is refused
-    // the way a typo is - and the refusal has to send the operator to the dictionary, because it can
-    // no longer name the key they meant
-    for (String stale : new String[] {"bufferSize", "bufferBytes", "drainAmount", "http2Nodelay", "maxWebSocketFrameBytes",
-        "idleIntervalSeconds", "websocketAllowedOrigins", "maxFormBytes", "http2OverSSL",
-        // retired by this round: the bare leaf gained its domain, and the idle bound is a duration
-        "virtualThreadEnabled", "connection.idleInterval"}) {
-      ServerConfig unmapped = config(stale, "65536");
-      Assert.assertEquals(unmapped.violations().size(), 1, stale + ": " + unmapped.violations());
-      Assert.assertTrue(unmapped.violations().get(0).contains("matches no setting"), unmapped.violations().get(0));
-      Assert.assertTrue(unmapped.violations().get(0).contains("ServerConfig.describe()"),
-          stale + " is refused with a pointer to the key list: " + unmapped.violations().get(0));
-      Assert.assertTrue(Assert.expectThrows(IllegalStateException.class, unmapped::validate).getMessage().contains(stale),
-          stale + " must be named in the startup failure");
+    // with no rename table, a key is reachable only under the spelling the registry declares. each
+    // registered key is therefore also probed under the three shapes an operator might guess - the
+    // bare leaf, an underscore-joined form, and a leaf carrying the unit that belongs in the value.
+    // every one of them is an unread key, refused with a pointer to the dictionary the parser cannot
+    // consult
+    for (ConfigKey key : ConfigKey.values()) {
+      String leaf = key.path.substring(key.path.indexOf('.') + 1);
+      for (String guessed : new String[] {leaf, key.path.replace('.', '_'), leaf + "Millis"}) {
+        ServerConfig unmapped = config(guessed, "65536");
+        Assert.assertEquals(unmapped.violations().size(), 1, guessed + ": " + unmapped.violations());
+        Assert.assertTrue(unmapped.violations().get(0).contains("matches no setting"), unmapped.violations().get(0));
+        Assert.assertTrue(unmapped.violations().get(0).contains("ServerConfig.describe()"),
+            guessed + " is refused with a pointer to the key list: " + unmapped.violations().get(0));
+        Assert.assertTrue(Assert.expectThrows(IllegalStateException.class, unmapped::validate).getMessage().contains(guessed),
+            guessed + " must be named in the startup failure");
+      }
     }
   }
 
@@ -423,24 +464,38 @@ public class ServerConfigHardeningTest {
   }
 
   /**
-   * a rename that changed meaning has to still explain itself: an inverted flag, an old number that
-   * was really a switch, and a boolean that became one of three policies. the superseded spellings
-   * are gone from the registry, so the explanation lives on the row and shows in the row's own
-   * refusal - which is the only place a migrator can still be told that the new key does not mean
-   * what the old one meant
+   * a row that carries a trap warning shows it where the operator is already looking. The refusal
+   * repeats the row's note next to its grammar and range, so the value that was refused also explains
+   * the mistake the key is easy to make - which is the only guidance a table with no rename aliases has
+   * to offer
    */
   @Test
-  public void aKeyThatChangedMeaningExplainsItsTrap() {
-    for (String[] row : new String[][] {{"http2.flushDelayEnabled", "yes", "inverted"},
-        {"http2.preRenderedInlineEnabled", "yes", "inverted"}, {"http2.autoTuneMaxWindowSize", "5s", "0 meant off"},
-        {"webSocket.originPolicy", "true", "requireMatchOrMissing"}}) {
-      ServerConfig written = config(row[0], row[1]);
-      Assert.assertEquals(written.violations().size(), 1, row[0] + "=" + row[1] + ": " + written.violations());
+  public void aRowWithATrapWarningShowsItInItsRefusal() {
+    int warned = 0;
+    for (ConfigKey key : ConfigKey.values()) {
+      if (key.note == null) {
+        continue;
+      }
+      warned++;
+      ServerConfig written = live(key.path, aValueThisKindCannotTake(key.kind));
+      Assert.assertEquals(written.violations().size(), 1, key.path + " must refuse " + aValueThisKindCannotTake(key.kind));
       String message = written.violations().get(0);
-      Assert.assertTrue(message.contains(row[2]), row[0] + " does not explain the trap: " + message);
+      Assert.assertTrue(message.contains(key.note), key.path + " does not show its own warning: " + message);
       Assert.assertTrue(message.contains("accepts") && message.contains("range"),
-          row[0] + " refuses without showing its grammar: " + message);
+          key.path + " refuses without showing its grammar: " + message);
     }
+    Assert.assertTrue(warned >= 4, "the table carries trap warnings to show, saw " + warned);
+  }
+
+  /** a value the kind cannot accept for any role, so the refusal is about the grammar */
+  private static String aValueThisKindCannotTake(ConfigKey.Kind kind) {
+    return switch (kind) {
+      case SIZE -> "5s";
+      case TIMEOUT, INTERVAL, DURATION -> "5x";
+      case COUNT -> "5kb";
+      case LIST -> "";
+      default -> "yes";
+    };
   }
 
   private static ServerConfig config2(String keyA, String valueA, String keyB, String valueB) {

@@ -10,7 +10,7 @@ import org.testng.annotations.Test;
 import com.beeico.httpserver.api.HttpServer;
 
 /**
- * Regressions for the 2026-10-23 deep-audit connection-level findings:
+ * Regressions for h2 connection-level behaviour:
  * malformed frames and broken handlers must stay stream-scoped - they may
  * never tear the connection down without a GOAWAY, wedge the reader thread,
  * or leak the in-progress accounting that gates the final flush.
@@ -29,9 +29,9 @@ public class H2ConnectionLevelRegressionTest {
       ex.sendResponseHeaders(200, -1);
     });
     server.createContext("/boom", ex -> {
-      // handler dies BEFORE any response headers: the old path let the
-      // missing-:status encode IOException escalate to a whole-
-      // connection close
+      // handler dies BEFORE any response headers: if the missing-:status
+      // encode IOException is allowed to escalate, it takes the whole
+      // connection down
       throw new RuntimeException("handler died before responding");
     });
     server.start();
@@ -46,9 +46,9 @@ public class H2ConnectionLevelRegressionTest {
 
   /**
    * a handler that dies before sendResponseHeaders must only reset ITS
-   * stream: the connection stays usable for other streams (the old path
-   * killed the connection and left it zombie - later responses without
-   * END_STREAM hung the client)
+   * stream: the connection stays usable for other streams. a connection-
+   * scoped failure would leave it zombie - later responses without
+   * END_STREAM would hang the client
    */
   @Test
   public void testHandlerDeathStaysStreamScoped() throws Exception {
@@ -100,9 +100,9 @@ public class H2ConnectionLevelRegressionTest {
   /**
    * an overflowing HPACK varint (dynamic table size update with 5
    * continuation bytes wrapping the int accumulator) must be a
-   * COMPRESSION_ERROR connection error - the old path accepted the
-   * wrapped NEGATIVE size, silently wiped the table and permanently
-   * desynced the connection's HPACK state
+   * COMPRESSION_ERROR connection error. accepting the wrapped NEGATIVE
+   * size silently wipes the table and permanently desyncs the
+   * connection's HPACK state
    */
   @Test
   public void testVarintOverflowRejected() throws Exception {
@@ -146,8 +146,8 @@ public class H2ConnectionLevelRegressionTest {
       wu[3] = (byte) 0xFF;
       client.writeRawFrame(0x8, 0, s, wu); // TYPE_WINDOW_UPDATE
       client.writeRawFrame(0x8, 0, s, wu);
-      // the connection must still serve new streams (the old path
-      // could wedge the reader thread in a flow-control park)
+      // the connection must still serve new streams: a reader thread
+      // wedged in a flow-control park would stop serving them
       int ok = client.sendRequest("GET", "/ok", true);
       var okResp = client.awaitResponse(ok);
       Assert.assertEquals(okResp.status(), 200, "connection must survive a window overflow");
@@ -170,7 +170,7 @@ public class H2ConnectionLevelRegressionTest {
       client.writeRawFrame(0x3, 0, s, rst); // TYPE_RST_STREAM
       // the follow-up response must arrive WITHOUT waiting for a ping
       // flush: the 1s keepalive ping would rescue a leaked count inside
-      // the old 15s timeout, making the leak invisible - bound it well
+      // the default 15s await, making the leak invisible - bound it well
       // under the ping interval
       long t0 = System.nanoTime();
       int ok = client.sendRequest("GET", "/ok", true);

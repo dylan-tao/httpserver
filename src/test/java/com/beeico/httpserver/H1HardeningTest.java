@@ -143,7 +143,8 @@ public class H1HardeningTest {
 
   /**
    * RFC 9110 10.1.1: the 100-continue expectation may appear in any value
-   * of a multi-valued Expect header - only the FIRST value used to be checked
+   * of a multi-valued Expect header - scanning only the FIRST value misses
+   * the expectation
    */
   @Test
   public void testExpectSecondValueTriggersInterim100() throws Exception {
@@ -201,9 +202,9 @@ public class H1HardeningTest {
    * "Connection: close" is the peer's promise about the NEXT request, not about
    * the body of THIS one. a handler that answers without reading a declared
    * body leaves those bytes queued (here: more than the request stream's
-   * bounded drain consumes), and the old unconditional skip-drain made the
-   * close send RST instead of FIN - which purges the response the client is
-   * still entitled to read (RFC 9112 9.6)
+   * bounded drain consumes), and unconditionally skipping the drain makes
+   * the close send RST instead of FIN - which purges the response the
+   * client is still entitled to read (RFC 9112 9.6)
    */
   @Test
   public void testResponseSurvivesUnreadBodyOnCloseMode() throws Exception {

@@ -36,8 +36,8 @@ public interface ResponseBody {
   static void writeBuffers(OutputStream out, ByteBuffer[] buffers) throws IOException {
     Objects.requireNonNull(out, "null output stream");
     Objects.requireNonNull(buffers, "null buffer array");
-    // reused scratch: a non-array buffer (mmap, off-heap, native slice) used
-    // to allocate a fresh heap array on every writeBuffers call
+    // reused scratch: a non-array buffer (mmap, off-heap, native slice) would
+    // otherwise allocate a fresh heap array on every writeBuffers call
     byte[] scratch = null;
     for (ByteBuffer buffer : buffers) {
       if (buffer == null || !buffer.hasRemaining()) {
@@ -62,11 +62,17 @@ public interface ResponseBody {
     }
   }
 
-  final class DefaultResponseBody extends AbstractResponseBody {
+  /**
+   * The response body for an exchange that does not supply its own view: every
+   * call goes back through {@link HttpExchange#sendResponseHeaders} and
+   * {@link HttpExchange#getResponseBody()}, so this adapter can only express what
+   * that raw path can - a fixed length, no body, or HTTP/1 chunked framing.
+   */
+  final class ExchangeBackedResponseBody extends AbstractResponseBody {
 
     private final HttpExchange exchange;
 
-    DefaultResponseBody(HttpExchange exchange) {
+    ExchangeBackedResponseBody(HttpExchange exchange) {
       this.exchange = exchange;
     }
 
@@ -93,7 +99,11 @@ public interface ResponseBody {
     @Override
     public ResponseBody streamed() throws IOException {
       if ("HTTP/2".equals(exchange.getProtocol())) {
-        throw new UnsupportedOperationException("legacy stream adapter cannot express h2 streamed bodies");
+        // h2 has no chunked framing: a streamed body is an open DATA-frame
+        // sequence, which the raw sendResponseHeaders path cannot express. an h2
+        // exchange supplies its own ResponseBody view instead
+        throw new UnsupportedOperationException(
+            "the exchange-backed response body streams only on HTTP/1; an HTTP/2 exchange must provide its own ResponseBody");
       }
       // length 0 commits as chunked framing (or close-delimited on
       // HTTP/1.0), not a silent Content-length: 0

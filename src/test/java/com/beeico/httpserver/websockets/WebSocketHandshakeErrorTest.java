@@ -13,9 +13,9 @@ import com.beeico.httpserver.api.HttpServer;
 
 /**
  * A rejected websocket handshake must deliver an actual HTTP error response
- * (RFC 6455 4.2.1): the 2026-10-09 audit found the error response stuck in
- * the socket buffer while the raw request stream was closed, so the client
- * saw a bare connection close.
+ * (RFC 6455 4.2.1): an error response still sitting in the socket buffer
+ * when the raw request stream is closed never reaches the client - the
+ * client sees a bare connection close.
  */
 public class WebSocketHandshakeErrorTest {
 

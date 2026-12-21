@@ -106,7 +106,7 @@ public final class ConfigKey {
   /** whether the sentinels are legal, which is the one thing the leaf prefix cannot express */
   public enum Role {
 
-    /** a ceiling: {@code -1} means no ceiling, and {@code 0} is the typo that used to mean it */
+    /** a ceiling: {@code -1} means no ceiling, and {@code 0} is a typo rather than a way to say off */
     LIMIT(true, false),
     /** a quantity: at least 1, and neither sentinel is meaningful */
     AMOUNT(false, false),
@@ -170,9 +170,12 @@ public final class ConfigKey {
 
   // connection: sockets, the cleaner, and what one connection may cost
 
-  /** the per connection read buffer; allocated as new byte[], so its floor is an allocation floor */
-  public static final ConfigKey CONNECTION_BUFFER_SIZE = entry("connection.bufferSize", Role.AMOUNT, Kind.SIZE)
-      .range("512b", MAX_INT + "b").value("16kb").doc("read and write buffer size allocated per connection").build();
+  /** the buffer one connection moves bytes through; allocated as new byte[], so its floor is an allocation floor */
+  public static final ConfigKey CONNECTION_BUFFER_SIZE =
+      entry("connection.bufferSize", Role.AMOUNT, Kind.SIZE).range("512b", MAX_INT + "b").value("16kb")
+          .doc("buffer allocated per connection for reading and writing: the h1 I/O buffers, the pooled h2 "
+              + "arrays, leftover-body draining, multipart pre-read, and every proxy transfer copy")
+          .build();
 
   /** leftover request body bytes a connection may discard and still be reused */
   public static final ConfigKey CONNECTION_DRAIN_SIZE = entry("connection.drainSize", Role.ZERO_OK, Kind.SIZE).range("0b", null)
@@ -266,13 +269,16 @@ public final class ConfigKey {
   /** RFC 6455 8.1 leaves the close-handshake timeout to the endpoint, so it belongs to the server */
   public static final ConfigKey WEBSOCKET_CLOSE_HANDSHAKE_TIMEOUT =
       entry("webSocket.closeHandshakeTimeout", Role.AMOUNT, Kind.TIMEOUT).range("1ms", MAX_MILLIS).value("10s")
+          .note("a close waiting on a BufferedWebSocket drain task is bounded separately at 6s, so a value below that "
+              + "lets this watchdog end the socket while the drain is still running")
           .doc("how long the peer is given to echo a close frame before the socket is torn down").build();
 
-  /** the Origin handshake policy, which replaced a boolean that only worked next to a non-empty list */
+  /** the Origin handshake policy: a boolean cannot say whether an absent Origin is acceptable */
   public static final ConfigKey WEBSOCKET_ORIGIN_POLICY = entry("webSocket.originPolicy", Role.NONE, Kind.POLICY)
       .value("ignore").choices(ORIGIN_IGNORE, ORIGIN_REQUIRE_MATCH, ORIGIN_REQUIRE_MATCH_OR_MISSING)
 
-      .note("the old websocketAllowMissingOrigin = true is requireMatchOrMissing, and false is requireMatch")
+      .note("requireMatch rejects an absent Origin as well as an unmatched one; a client that sends no Origin - any "
+          + "non-browser one - needs requireMatchOrMissing")
       .doc(
           "ignore upgrades every origin, requireMatch needs the allow-list, requireMatchOrMissing also admits an absent Origin")
       .build();
@@ -327,16 +333,15 @@ public final class ConfigKey {
       entry("http2.headerTableSize", Role.ZERO_OK, Kind.SIZE).range("0b", MAX_INT + "b").value("4kb")
           .doc("SETTINGS_HEADER_TABLE_SIZE advertised to peers; RFC 7541 4.1 charges 32 octets per entry").build();
 
-  /** window auto-tuning, split out of the old byte valued key whose 0 meant off */
+  /** whether window auto-tuning runs at all; its ceiling is a separate size valued key */
   public static final ConfigKey HTTP2_AUTO_TUNE_ENABLED = entry("http2.autoTuneEnabled", Role.NONE, Kind.SWITCH).value("true")
       .doc("grow receive windows with sustained traffic").build();
 
-  /** auto-tuning ceiling, which is what the old key carried as a number of bytes */
-  public static final ConfigKey HTTP2_AUTO_TUNE_MAX_WINDOW_SIZE =
-      entry("http2.autoTuneMaxWindowSize", Role.AMOUNT, Kind.SIZE).range("1b", MAX_INT + "b").value("512kb")
-          .gate("http2.autoTuneEnabled", "false").note("the old key held bytes and 0 meant off: write the ceiling here, "
-              + "or http2.autoTuneEnabled = false to stop tuning")
-          .doc("largest receive window auto-tuning may reach").build();
+  /** auto-tuning ceiling, in bytes; {@link #HTTP2_AUTO_TUNE_ENABLED} switches tuning on */
+  public static final ConfigKey HTTP2_AUTO_TUNE_MAX_WINDOW_SIZE = entry("http2.autoTuneMaxWindowSize", Role.AMOUNT, Kind.SIZE)
+      .range("1b", MAX_INT + "b").value("512kb").gate("http2.autoTuneEnabled", "false")
+      .note("this is the ceiling, not the switch: it has no value that stops " + "tuning, http2.autoTuneEnabled = false does")
+      .doc("largest receive window auto-tuning may reach").build();
 
   /** keepalive probing */
   public static final ConfigKey HTTP2_PING_ENABLED = entry("http2.pingEnabled", Role.NONE, Kind.SWITCH).value("true")
@@ -355,15 +360,16 @@ public final class ConfigKey {
   public static final ConfigKey HTTP2_PLATFORM_READER_ENABLED = entry("http2.platformReaderEnabled", Role.NONE, Kind.SWITCH)
       .value("false").doc("run the h2 connection reader on a platform thread instead of a virtual one").build();
 
-  /** response flush timing, positive spelling of what used to be a disable flag */
+  /** response flush timing */
   public static final ConfigKey HTTP2_FLUSH_DELAY_ENABLED = entry("http2.flushDelayEnabled", Role.NONE, Kind.SWITCH)
-      .value("true").note("inverted: the old http2DisableFlushDelay = true is this key = false")
+      .value("true").note("false flushes each frame as it is written: first byte lands sooner, small writes multiply "
+          + "(an SSE stream wants false)")
       .doc("defer the flush so pipelined responses coalesce").build();
 
-  /** inline pre-rendered bodies, positive spelling of what used to be a disable flag */
+  /** inline pre-rendered bodies */
   public static final ConfigKey HTTP2_PRE_RENDERED_INLINE_ENABLED =
       entry("http2.preRenderedInlineEnabled", Role.NONE, Kind.SWITCH).value("true")
-          .note("inverted: the old http2DisablePreRenderedInline = true is this key = false")
+          .note("false puts the pre-rendered body in its own DATA frame, which is the shape a two-path comparison needs")
           .doc("send a pre-rendered body inline with its headers instead of in a separate DATA frame").build();
 
   // idleReclaim: giving heap back when a server goes quiet
@@ -510,8 +516,9 @@ public final class ConfigKey {
   }
 
   /**
-   * the row is checked against itself before it registers. every one of these used to be a mistake
-   * that only surfaced as a wrong message or a silently inert key at some reader's first startup; a
+   * the row is checked against itself before it registers. every check below
+   * catches a mistake that would otherwise surface only as a wrong message or
+   * a silently inert key at some reader's first startup, since a
    * broken row is a programming error, not a value somebody wrote, so - unlike a refused property
    * value, which {@link #read} records and moves on from - it fails here
    */
@@ -601,8 +608,8 @@ public final class ConfigKey {
   }
 
   /**
-   * a name under the prefix that no key answers to, described well enough to be fixed. an
-   * unregistered key used to fall through to the default in silence, which is how a renamed
+   * a name under the prefix that no key answers to, described well enough to be fixed. letting
+   * an unregistered key fall through in silence is how a renamed
    * deployment keeps serving on settings nobody configured
    */
   static String unknown(String qualified, List<ConfigKey> all) {
@@ -872,12 +879,12 @@ public final class ConfigKey {
         return null;
       }
       if (role.allowsUnlimited()) {
-        return "=0 is refused: -1 is the spelling of no ceiling here";
+        return "0 is refused: -1 is the spelling of no ceiling here";
       }
       if (gatePath != null) {
-        return "=0 is refused: " + fullName(gatePath) + " = " + gateOffValue + " is how this is switched off";
+        return "0 is refused: " + fullName(gatePath) + " = " + gateOffValue + " is how this is switched off";
       }
-      return "=0 is refused: this key holds an amount and has no off state, the smallest it takes is "
+      return "0 is refused: this key holds an amount and has no off state, the smallest it takes is "
           + render(min == null ? 1 : min, kind);
     }
     if (value < 0) {

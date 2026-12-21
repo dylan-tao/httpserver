@@ -48,14 +48,12 @@ public abstract class BufferedWebSocket extends WebSocket {
    * a full queue under normal load, short enough that close() stays
    * responsive when the peer stops reading
    */
-  // 6s: flushing a healthy consumer's backlog is milliseconds in
-  // isolation, but under load (GC pressure, CPU contention) even 200KB
-  // through a backpressured socket exceeded 2s - measured as a ~44%
-  // flake rate in full-suite runs. 2s failed under load; 5s was
-  // verified green 5x but leaves thin headroom on slower hosts; 6s adds
-  // margin while staying a bound: a STALLED consumer (the budget's
-  // purpose) blocks indefinitely on the socket write and is detected in
-  // 6s exactly as well as in 2s
+  // the budget has to cover a backpressured socket under load, not the
+  // isolated flush: 200KB through a contended connection exceeds 2s once GC
+  // pressure and CPU contention join in (measured as a ~44% flake rate in
+  // full-suite runs at 2s). the case the bound exists for is a STALLED
+  // consumer, which blocks indefinitely on the socket write and is caught at
+  // 6s just as sharply as at 2s, so the margin costs only the slow-close tail
   private static final long DRAIN_TIMEOUT_SECONDS = 6;
 
   private final LinkedBlockingQueue<WebSocketFrame> queue = new LinkedBlockingQueue<>(MAX_PENDING_FRAMES);
@@ -125,11 +123,11 @@ public abstract class BufferedWebSocket extends WebSocket {
    * frame:
    * 1. contains() fast path: an earlier close path's pill serves as-is
    * 2. offer() first: the pill is APPENDED behind every queued frame. a
-   * queued CloseFrame is the peer's close handshake - the old
-   * poll-then-put unconditionally dropped the head frame to make room,
-   * and when the drain was between the backlog and the CloseFrame that
-   * dropped frame WAS the CloseFrame: the peer got EOF with no close
-   * completion and hung (observed as the WebSocketDoubleCloseTest
+   * queued CloseFrame is the peer's close handshake - a poll-then-put
+   * that unconditionally drops the head frame to make room would, when the
+   * drain sits between the backlog and the CloseFrame, drop exactly that
+   * CloseFrame: the peer gets EOF with no close completion and
+   * hangs (observed as the WebSocketDoubleCloseTest
    * full-suite flake - the JDK client's EOF handling fires onClose(1006)
    * only sometimes; with the CloseFrame delivered it fires onClose(1000)
    * deterministically)
@@ -247,8 +245,8 @@ public abstract class BufferedWebSocket extends WebSocket {
   }
 
   /**
-   * runs under the websocket lock right after the once-only CLOSED store
-   * (audit E5 residual): a producer that passed sendFrame's CLOSED check
+   * runs under the websocket lock right after the once-only CLOSED
+   * store: a producer that passed sendFrame's CLOSED check
    * just before the close completed could still land its frame in the
    * queue - with the drain task exiting, that frame is never written and
    * its pending/queuedBytes accounting never refunds, pinning up to the

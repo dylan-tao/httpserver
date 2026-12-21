@@ -30,8 +30,8 @@ public class RequestHeadersTest {
   public void TestNormalizeUnicodeFallback() {
     // the tchar validation (RFC 9110 5.1) rejects any name containing a
     // non-ASCII char: a field name is a pure-ASCII token on the wire, so
-    // the old unicode-fold fallback (including the 'ÿ' -> "Ÿx" fix) is
-    // superseded by a hard rejection
+    // there is no unicode-fold fallback (no 'ÿ' -> "Ÿx" mapping) - a hard
+    // rejection instead
     var h = new com.beeico.httpserver.api.HeaderMap();
     assertThrows(IllegalArgumentException.class, () -> h.add("x-ž", "v"));
     assertThrows(IllegalArgumentException.class, () -> h.add("ünicode-key", "u"));
@@ -96,8 +96,8 @@ public class RequestHeadersTest {
   public void TestWhitespace() throws IOException {
     // RFC 9112 5.1: whitespace between the field name and colon MUST be
     // rejected with 400 (a request-smuggling differential against
-    // RFC-compliant proxies; the JDK 400s it). the old lenient trim
-    // ("KEY : VAL" accepted) was removed
+    // RFC-compliant proxies; the JDK 400s it). a lenient trim that accepts
+    // "KEY : VAL" is exactly that differential
     String request = "GET blah\r\nKEY : VAL\r\nKEY2:VAL2 \r\n\r\nSome Body Data";
     var is = new ByteArrayInputStream(request.getBytes());
     var os = new ByteArrayOutputStream();
@@ -215,8 +215,8 @@ public class RequestHeadersTest {
   @Test
   public void TestEofDropsPendingHeader() throws IOException {
     // a header line parsed but unflushed at EOF is an incomplete header
-    // block: rejected (RFC 9112 3, audit W2) - the old behavior dropped
-    // the trailing header silently and dispatched the truncated request
+    // block: rejected (RFC 9112 3) - dropping the trailing header silently
+    // and dispatching the truncated request is the failure shape here
     String request = "GET blah\r\nKEY:VAL\r\n";
     var r = new Request(new ByteArrayInputStream(request.getBytes()), new ByteArrayOutputStream());
     assertEquals("GET blah", r.requestLine());

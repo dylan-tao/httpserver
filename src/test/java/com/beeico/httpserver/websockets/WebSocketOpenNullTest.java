@@ -16,13 +16,12 @@ import com.beeico.httpserver.api.HttpExchange;
 import com.beeico.httpserver.api.HttpServer;
 
 /**
- * regression guard for a null openWebSocket (audit W15, 2026-11-20): the
- * 101 was already on the wire, and the late-500 attempt died on the
- * "headers already sent" IOException - a user handler legitimately
- * rejecting the handshake produced an exception through the filter chain
- * instead of a clean teardown. the exchange now closes cleanly right
- * after the 101; a recording filter must see no exception. red before
- * the fix: the IOException("headers already sent") escaped to the filter.
+ * regression guard for a null openWebSocket: the 101 is already on the
+ * wire by then, so a late 500 attempt dies on the "headers already sent"
+ * IOException - a user handler legitimately rejecting the handshake would
+ * produce an exception through the filter chain instead of a clean
+ * teardown. the exchange must close cleanly right after the 101 and a
+ * recording filter must see no exception.
  */
 public class WebSocketOpenNullTest {
 
