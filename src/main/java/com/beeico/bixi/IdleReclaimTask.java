@@ -35,15 +35,33 @@ class IdleReclaimTask extends TimerTask {
   }
 
   /**
+   * isolation for the shared java.util.Timer thread: its loop absorbs only
+   * InterruptedException, so any throwable escaping the pass would silently
+   * cancel every timer task this server still depends on - idle closing,
+   * request timeouts, the idle cap - for the rest of the process
+   */
+  @Override
+  public void run() {
+    try {
+      pass();
+    } catch (Throwable t) {
+      server.logger().log(java.lang.System.Logger.Level.WARNING, () -> "idle reclaim pass failed: " + t);
+    }
+  }
+
+  /**
    * every condition is re-read at fire time. the request path cancels this task
    * when traffic resumes, but a request can also land between the cancel check
    * and the timer delivering the task, so the quiet clock and the busy registry
    * are both verified here rather than trusted from the arming side
    */
-  @Override
-  public void run() {
+  private void pass() {
     long quiet = server.quietMillis();
     if (quiet < server.idleReclaimQuietMillis() || !server.fullyIdle()) {
+      // a pass skipped at its own gate ran nothing: hand the one-shot flag back
+      // so the quiescence observers can re-arm, rather than sitting on the
+      // armed latch until some future request disarms it
+      server.idlePassAbandoned(this);
       return;
     }
     int cachesCleared = Http2HeaderField.clearCaseCaches();

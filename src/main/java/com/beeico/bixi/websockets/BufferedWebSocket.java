@@ -269,6 +269,18 @@ public abstract class BufferedWebSocket extends WebSocket {
       if (inFlight != null) {
         refund(inFlight);
       }
+    } catch (RuntimeException ex) {
+      // a wrapper stream installed via wrapResponseBody (or any future
+      // unchecked failure inside the frame codec) must not leave the
+      // session OPEN with a dead consumer: every later sendFrame would
+      // queue silently until the byte cap. close like the IOException
+      // path so producers see a closed websocket immediately
+      if (inFlight != null) {
+        refund(inFlight);
+      }
+      IOException wrapped = new IOException("websocket send failed: " + ex, ex);
+      onException(wrapped);
+      doClose(CloseCode.AbnormalClosure, wrapped.toString(), false);
     } finally {
       // every exit path (pill, write failure, cancellation) ends the
       // consumer: what is still queued is stranded, and the close may

@@ -353,6 +353,23 @@ strict proxy in front of it read the same bytes as two different messages:
   (`WebSocketFragmentLimitTest`).
 
 ### Fixed
+- chained `HttpExchange.with(...)` overrides now stack through delegating views. `DelegatingExchange`
+  forwarded `with()` to the wrapped exchange, so every new override attached to the innermost delegate
+  and silently dropped the overrides the chain already added - two `Filter.adaptRequest` passes, or the
+  second `with()` on a `HeaderOverrideExchange`, lost the first (`ApiSecondBatchTest`)
+- the three per-server `java.util.Timer` tasks (connection cleaner, deep-idle reclaim, h2 keepalive
+  ping) isolate their pass from the shared timer thread: `Timer` only absorbs `InterruptedException`, so
+  one escaping throwable cancelled every task on that timer and silently stopped the server's idle
+  closing, request timeouts and keepalive for the rest of the process. The `MemoryPoolMXBean.getUsage()`
+  read inside the reclaim's heap probe is null-guarded for the same reason
+- `ServerImpl.start()` is synchronized: the bound/started check-then-act let two racing starts each
+  build an executor and a dispatcher thread, of which only the last recorded could ever be joined
+- a deep-idle pass that fires and returns at its own quiet gate releases the one-shot armed latch: the
+  latch had previously stayed set by work that never ran, blocking both re-arm observers so a server
+  that goes quiet again never got another reclaim pass (`IdleReclaimTest`)
+- a runtime exception inside the buffered websocket's frame drain - e.g. thrown by a stream installed
+  through `wrapResponseBody` - now closes the session like an IO failure does. It used to escape the
+  drain task with the session still OPEN: every later send queued silently until the byte cap
 - a server-initiated RST_STREAM now goes out at most once per stream (RFC 7540 6.4). The reset paths
   nested: `receiveTrailer` resets on a content-length mismatch, and the stale-HEADERS handling around it
   reset again, so a stream could be answered with a second RST - itself a protocol violation - after the

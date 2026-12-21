@@ -272,7 +272,7 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
           try {
             len = Long.parseLong(responseLength.trim());
           } catch (NumberFormatException bad) {
-            throw new IOException("upstream sent an unparseable Content-Length");
+            throw new IOException("upstream sent an unparseable Content-Length", bad);
           }
           if (len < 0) {
             throw new IOException("upstream sent a negative Content-Length");

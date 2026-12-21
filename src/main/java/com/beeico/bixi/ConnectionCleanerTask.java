@@ -57,6 +57,17 @@ class ConnectionCleanerTask extends TimerTask {
 
   @Override
   public void run() {
+    // isolation for the shared java.util.Timer thread: its loop absorbs only
+    // InterruptedException, so a throwable escaping one pass would permanently
+    // stop this server's idle closing, request timeouts and idle-cap trimming
+    try {
+      pass();
+    } catch (Throwable t) {
+      server.logger().log(java.lang.System.Logger.Level.WARNING, () -> "connection cleaner pass failed: " + t);
+    }
+  }
+
+  private void pass() {
     // System.currentTimeMillis, not the CachedClock snapshot: the
     // cleaner compares this against lastActivityTime/drainingAt,
     // which are plain wall-clock writes (see HttpConnection) - both

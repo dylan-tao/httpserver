@@ -151,6 +151,22 @@ public class ApiSecondBatchTest {
     assertEquals(adapted.getRequestMethod(), "GET");
   }
 
+  /**
+   * chained with() calls through delegating views must stack: an override that
+   * forwards with() to the delegate re-attaches every new override to the
+   * innermost exchange, silently dropping the overrides the chain already added
+   */
+  @Test
+  public void testChainedHeaderOverridesStack() {
+    TestExchange base = new TestExchange(new byte[0]);
+    base.requestHeaders().set("X-Base", "1");
+
+    HttpExchange view = base.with("x-base", List.of("2")).with("x-extra", List.of("3"));
+    assertEquals(view.requestHeaders().getFirst("X-Base"), "2");
+    assertEquals(view.requestHeaders().getFirst("X-Extra"), "3");
+    assertNull(base.requestHeaders().getFirst("X-Extra"));
+  }
+
   @Test
   public void testRequestTargetRawForms() {
     RequestTarget absolute = RequestTarget.ofRaw("http://example.com/a%2Fb?q=1");

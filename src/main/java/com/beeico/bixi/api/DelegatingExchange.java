@@ -4,7 +4,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
-import java.util.List;
 import java.util.Objects;
 import java.util.function.UnaryOperator;
 
@@ -140,11 +139,6 @@ public abstract class DelegatingExchange implements HttpExchange {
   @Override
   public void setPrincipal(HttpPrincipal principal) {
     delegate.setPrincipal(principal);
-  }
-
-  @Override
-  public HttpExchange with(String headerName, List<String> headerValues) {
-    return delegate.with(headerName, headerValues);
   }
 
   @Override

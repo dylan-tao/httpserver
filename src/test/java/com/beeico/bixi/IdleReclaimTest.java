@@ -465,6 +465,41 @@ public class IdleReclaimTest {
     }
   }
 
+  /**
+   * a pass that fires and returns at its own quiet gate ran nothing, so it must
+   * release the one-shot latch: with the latch still set, both re-arm observers -
+   * the last connection closing and a cleaner pass finding nothing in flight -
+   * skip, and no deep pass ever runs again on a server that stays quiet
+   */
+  @Test
+  public void aGateSkippedPassReleasesTheArmedLatch() throws Exception {
+    Pool pool = new Pool();
+    HttpServerImpl server = new HttpServerImpl(new InetSocketAddress("127.0.0.1", 0), 0, ServerOptions.defaults(),
+        config("30s"), (ServerListener) null);
+    server.createContext("/", pool);
+    server.start();
+    int port = server.getAddress().getPort();
+    try {
+      try (Socket client = new Socket("127.0.0.1", port)) {
+        client.setSoTimeout(10_000);
+        client.getOutputStream()
+            .write("GET / HTTP/1.1\r\nHost: a.b\r\nConnection: close\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
+        client.getOutputStream().flush();
+        readAll(client.getInputStream());
+      }
+      Assert.assertTrue(awaitTrue(() -> server.server.idlePassQueued(), 5000), "the last connection closing queued no pass");
+      var queued = server.server.idleQueuedTask();
+      Assert.assertNotNull(queued, "the armed pass itself is missing");
+      queued.run();
+      Assert.assertEquals(pool.sweeps.get(), 0, "a pass inside the quiet window must not sweep");
+      Assert.assertFalse(server.server.idlePassQueued(), "the gate-skipped pass kept the latch armed");
+      server.server.armIdleReclaim();
+      Assert.assertTrue(server.server.idlePassQueued(), "the server refused to re-arm after a skipped pass");
+    } finally {
+      server.stop(0);
+    }
+  }
+
   /** the arm happens on the server's own close path, after the client already saw EOF */
   private static boolean awaitTrue(java.util.function.BooleanSupplier probe, long millis) throws InterruptedException {
     long deadline = System.currentTimeMillis() + millis;

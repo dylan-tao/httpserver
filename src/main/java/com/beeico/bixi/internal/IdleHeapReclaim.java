@@ -4,6 +4,7 @@ import java.lang.management.GarbageCollectorMXBean;
 import java.lang.management.ManagementFactory;
 import java.lang.management.MemoryPoolMXBean;
 import java.lang.management.MemoryType;
+import java.lang.management.MemoryUsage;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import com.beeico.bixi.api.IdleReclaimReport;
@@ -130,7 +131,12 @@ public final class IdleHeapReclaim {
     long sum = 0;
     for (MemoryPoolMXBean pool : ManagementFactory.getMemoryPoolMXBeans()) {
       if (pool.getType() == MemoryType.HEAP) {
-        sum += pool.getUsage().getCommitted();
+        // getUsage() is documented nullable for pools without a committed
+        // usage MXBean: skipping one pool must not abort the whole measurement
+        MemoryUsage usage = pool.getUsage();
+        if (usage != null) {
+          sum += usage.getCommitted();
+        }
       }
     }
     return sum;

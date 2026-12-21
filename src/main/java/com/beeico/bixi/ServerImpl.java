@@ -67,7 +67,8 @@ class ServerImpl {
 
   private final boolean https;
 
-  private Executor executor;
+  /** written under start()'s lock, polled by dispatcher and connection threads: volatile for the readers */
+  private volatile Executor executor;
 
   /**
    * Dedicated platform-thread executor for HTTP/2 connection readers, created
@@ -382,7 +383,12 @@ class ServerImpl {
     bound = true;
   }
 
-  public void start() {
+  /**
+   * synchronized because the bound/started check-then-act is not otherwise
+   * atomic: two racing starts would each build a DefaultExecutor and a
+   * dispatcher thread, and only the last one recorded can ever be joined
+   */
+  public synchronized void start() {
     if (!bound || started || finished) {
       throw new IllegalStateException("server in wrong state");
     }
@@ -786,35 +792,43 @@ class ServerImpl {
 
       @Override
       public void run() {
-        long now = System.currentTimeMillis();
-        for (var exchange : allHttp2Connections) {
-          if (exchange.connection.lastActivityTime + h2PingIntervalMillis < now) {
-            try {
-              // the ping write refreshes lastActivityTime via
-              // the activity timer stream; restore it afterwards
-              // so a dead connection still appears idle to the
-              // cleaner. NOTE: a real activity landing inside the
-              // microsecond window of the ping write is clobbered
-              // by the restore; any live request generates
-              // further socket activity that re-updates the
-              // timestamp, so this micro-race is accepted
-              var before = exchange.connection.lastActivityTime;
-              // non-blocking on purpose: this loop is ONE Timer thread for
-              // every h2 connection the server owns, so a connection whose
-              // write lock is held by a stalled frame write must be skipped
-              // rather than queue the whole keepalive round behind it
-              if (exchange.http2.sendKeepalivePing()) {
-                exchange.connection.lastActivityTime = before;
+        // isolation for the shared ping timer thread: its loop absorbs only
+        // InterruptedException, so a throwable escaping here would cancel this
+        // server's keepalive schedule permanently, silently letting every h2
+        // connection rely on the peer alone to notice a dead line
+        try {
+          long now = System.currentTimeMillis();
+          for (var exchange : allHttp2Connections) {
+            if (exchange.connection.lastActivityTime + h2PingIntervalMillis < now) {
+              try {
+                // the ping write refreshes lastActivityTime via
+                // the activity timer stream; restore it afterwards
+                // so a dead connection still appears idle to the
+                // cleaner. NOTE: a real activity landing inside the
+                // microsecond window of the ping write is clobbered
+                // by the restore; any live request generates
+                // further socket activity that re-updates the
+                // timestamp, so this micro-race is accepted
+                var before = exchange.connection.lastActivityTime;
+                // non-blocking on purpose: this loop is ONE Timer thread for
+                // every h2 connection the server owns, so a connection whose
+                // write lock is held by a stalled frame write must be skipped
+                // rather than queue the whole keepalive round behind it
+                if (exchange.http2.sendKeepalivePing()) {
+                  exchange.connection.lastActivityTime = before;
+                }
+              } catch (IOException ex) {
+                // ping failed - the connection is dead. closing
+                // the socket unblocks the reader thread, whose
+                // finally block performs the full cleanup
+                // management thread: no flush (a stalled peer
+                // must not stall keepalive detection)
+                exchange.connection.close(false);
               }
-            } catch (IOException ex) {
-              // ping failed - the connection is dead. closing
-              // the socket unblocks the reader thread, whose
-              // finally block performs the full cleanup
-              // management thread: no flush (a stalled peer
-              // must not stall keepalive detection)
-              exchange.connection.close(false);
             }
           }
+        } catch (Throwable t) {
+          logger.log(Level.WARNING, () -> "h2 keepalive ping pass failed: " + t);
         }
       }
 
@@ -1051,9 +1065,29 @@ class ServerImpl {
     }
   }
 
+  /**
+   * a reclaim pass that skipped its own fire-time gate ran nothing, so it must
+   * not keep the latch that blocks both quiescence observers from re-arming.
+   * compared under the lock: only this exact task's arming is being released,
+   * never a newer one that replaced it
+   */
+  void idlePassAbandoned(TimerTask task) {
+    synchronized (cleanerTaskLock) {
+      if (idleTask == task) {
+        idleTask = null;
+        idleArmed = false;
+      }
+    }
+  }
+
   /** whether a deep-idle pass is currently queued (test seam) */
   boolean idlePassQueued() {
     return idleArmed;
+  }
+
+  /** the armed pass itself, so a test can fire it without waiting out the window (test seam) */
+  TimerTask idleQueuedTask() {
+    return idleTask;
   }
 
   /** millis this server has been free of dispatched requests */
