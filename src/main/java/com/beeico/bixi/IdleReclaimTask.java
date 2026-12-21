@@ -42,10 +42,19 @@ class IdleReclaimTask extends TimerTask {
    */
   @Override
   public void run() {
+    boolean ran = false;
     try {
-      pass();
+      ran = pass();
     } catch (Throwable t) {
       server.logger().log(java.lang.System.Logger.Level.WARNING, () -> "idle reclaim pass failed: " + t);
+    } finally {
+      // a pass that did not run to completion - skipped at its own gate, or
+      // aborted by a throwable - did no work, so hand the one-shot latch back
+      // for the quiescence observers to re-arm. a pass that completed keeps it
+      // set: one pass per idle entry is the contract
+      if (!ran) {
+        server.idlePassAbandoned(this);
+      }
     }
   }
 
@@ -55,14 +64,11 @@ class IdleReclaimTask extends TimerTask {
    * and the timer delivering the task, so the quiet clock and the busy registry
    * are both verified here rather than trusted from the arming side
    */
-  private void pass() {
+  /** {@return true if the pass ran to completion, false if it was skipped at its gate} */
+  private boolean pass() {
     long quiet = server.quietMillis();
     if (quiet < server.idleReclaimQuietMillis() || !server.fullyIdle()) {
-      // a pass skipped at its own gate ran nothing: hand the one-shot flag back
-      // so the quiescence observers can re-arm, rather than sitting on the
-      // armed latch until some future request disarms it
-      server.idlePassAbandoned(this);
-      return;
+      return false;
     }
     int cachesCleared = Http2HeaderField.clearCaseCaches();
     int handlersSwept = 0;
@@ -101,6 +107,7 @@ class IdleReclaimTask extends TimerTask {
         server.logger().log(java.lang.System.Logger.Level.WARNING, () -> "idleReclaimed listener failed: " + t);
       }
     }
+    return true;
   }
 
 }

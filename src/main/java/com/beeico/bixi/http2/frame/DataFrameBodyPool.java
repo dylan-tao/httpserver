@@ -30,7 +30,11 @@ public final class DataFrameBodyPool {
 
   /**
    * hard cap on one bucket's bytes: with the default 16KB frame size this is
-   * 256 retained arrays
+   * 256 retained arrays. Deliberately not a registry key: this is the global
+   * pool's own retention policy, not a per-server budget - the bucket's byte
+   * size already follows the server's http2.maxFrameSize, and a pool shared
+   * across servers has no single config to read this from. Like the 250ms
+   * close drain (a note on connection.drainTimeout), it stays a fixed value.
    */
   private static final int MAX_RETAINED_BYTES = 4 * 1024 * 1024;
 

@@ -44,7 +44,8 @@ public final class ConfigKey {
    * a unit is something a value says about itself; a key that repeats it can disagree with the value
    * it never reads, so a name carrying one is refused at declaration
    */
-  private static final Pattern UNIT_IN_A_NAME = Pattern.compile("(?i).*(millis|second|minute|hour|day|byte|kb|mb|gb).*");
+  private static final Pattern UNIT_IN_A_NAME =
+      Pattern.compile("(?i).*(millis|second|minute|hour|day|byte|kb|mb|gb).*|.*ms$|.*secs?$|.*mins?$");
 
   /**
    * what a key measures. {@link #suffix()} is the leaf spelling that promises it, {@link #units()}

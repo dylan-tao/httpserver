@@ -105,6 +105,9 @@ public class HPackContext {
    * 7540 8.1.2) and return its canonical + normalized forms from the
    * connection cache. validation is skipped on a hit because String.equals
    * on the key guarantees identical chars were validated on first sight.
+   * the token-charset rule (RFC 9113 8.3.1) lives in HeaderFieldList.add,
+   * where an illegal name becomes a stream-scoped violation instead of
+   * aborting the block mid-decode and desyncing the dynamic table
    */
   private DecodedName decodeName(String raw) throws Http2Exception {
     DecodedName cached = decodedNames.get(raw);
@@ -368,7 +371,7 @@ public class HPackContext {
       long packed = decodeUnsignedInteger(buffer, index, 7);
       index = packedIndex(packed);
       int length = packedValue(packed);
-      if (index + length > buffer.length) {
+      if ((long) index + length > buffer.length) {
         throw new Http2Exception(Http2ErrorCode.COMPRESSION_ERROR, "header field name length exceeds header block");
       }
       // byte-exact cached decode: skips new String / Huffman.decode on hits
@@ -395,7 +398,7 @@ public class HPackContext {
     index = packedIndex(packed);
     int length = packedValue(packed);
     // a length beyond the end of the block is rejected before any decode
-    if (index + length > buffer.length) {
+    if ((long) index + length > buffer.length) {
       throw new Http2Exception(Http2ErrorCode.COMPRESSION_ERROR, "header field value length exceeds header block");
     }
 

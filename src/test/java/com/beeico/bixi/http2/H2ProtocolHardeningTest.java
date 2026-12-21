@@ -94,6 +94,28 @@ public class H2ProtocolHardeningTest {
   }
 
   /**
+   * RFC 9113 8.3.1: a field name is a token. a name carrying a non-token
+   * byte (a space here, controls and 0x7F+ the same) must end the stream
+   * with PROTOCOL_ERROR at decode, not ride into the request HeaderMap and
+   * surface later as a write-side normalize RuntimeException - a 500 for
+   * what is purely client input
+   */
+  @Test
+  public void testNonTokenFieldNameIsStreamError() throws Exception {
+    try (H2Client client = new H2Client(server.getAddress().getPort())) {
+      int stream = client.sendRequest("GET", "/echo", true, "bad name", "v");
+      var response = client.awaitResponse(stream);
+      Assert.assertFalse(response.goaway(),
+          "an illegal field name is stream-scoped (goaway code " + client.goawayErrorCode + ")");
+      Assert.assertNotNull(response.rstErrorCode(), "stream must be reset");
+      Assert.assertEquals(response.rstErrorCode().intValue(), H2Client.PROTOCOL_ERROR);
+
+      int stream2 = client.sendRequest("GET", "/echo", true);
+      Assert.assertEquals(client.awaitResponse(stream2).status(), 200, "connection must stay usable");
+    }
+  }
+
+  /**
    * zero-increment WINDOW_UPDATE on a stream: RFC 9113 6.9 - a STREAM
    * error (RST on that stream only), never a connection GOAWAY
    */

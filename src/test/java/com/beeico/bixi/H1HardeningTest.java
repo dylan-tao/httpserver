@@ -178,6 +178,46 @@ public class H1HardeningTest {
   }
 
   /**
+   * RFC 9112 4.1: chunk-size is 1*HEXDIG. A bare CRLF where the first
+   * chunk header belongs parses as a zero size in a lenient reader, which
+   * ends the body there and reinterprets the real payload as the next
+   * pipelined message - the boundary differential must die at the line
+   */
+  @Test
+  public void testEmptyChunkSizeLineIsNotTheTerminator() throws Exception {
+    try (Socket socket = new Socket("127.0.0.1", server.getAddress().getPort())) {
+      socket.setSoTimeout(8000);
+      String response = sendAndReadAll(socket,
+          "POST /echo HTTP/1.1\r\nHost: x\r\nTransfer-encoding: chunked\r\n\r\n\r\n5\r\nhello\r\n0\r\n\r\n");
+      Assert.assertFalse(response.startsWith("HTTP/1.1 200"),
+          "an empty chunk-size line must fail the request, got: " + response);
+    }
+  }
+
+  /**
+   * RFC 9112 3.3.3: duplicated Content-Length is tolerated when every value
+   * is the same and MUST be rejected when they differ. The same-value case
+   * is unambiguous framing - refusing it punishes honest senders for no
+   * smuggling gain; the differing pair stays a 400
+   */
+  @Test
+  public void testDuplicatedContentLengthAgreementRule() throws Exception {
+    try (Socket socket = new Socket("127.0.0.1", server.getAddress().getPort())) {
+      socket.setSoTimeout(8000);
+      String response =
+          sendAndReadAll(socket, "POST /echo HTTP/1.1\r\nHost: x\r\nContent-length: 2\r\nContent-length: 2\r\n\r\nhi");
+      Assert.assertTrue(response.startsWith("HTTP/1.1 200"), "identical duplicates must be served, got: " + response);
+      Assert.assertTrue(response.endsWith("hi"), response);
+    }
+    try (Socket socket = new Socket("127.0.0.1", server.getAddress().getPort())) {
+      socket.setSoTimeout(8000);
+      String response =
+          sendAndReadAll(socket, "POST /echo HTTP/1.1\r\nHost: x\r\nContent-length: 2\r\nContent-length: 3\r\n\r\nhi");
+      Assert.assertTrue(response.startsWith("HTTP/1.1 400"), "conflicting duplicates must answer 400, got: " + response);
+    }
+  }
+
+  /**
    * RFC 9112 6.3: chunked is an HTTP/1.1 transfer coding, so a 1.0 message
    * carrying it has no defined framing. serving it would let this server and a
    * front entity read two different messages out of the same bytes
@@ -247,7 +287,7 @@ public class H1HardeningTest {
       socket.setSoTimeout(8000);
       byte[] body = new byte[96 * 1024];
       java.util.Arrays.fill(body, (byte) 'y');
-      String headers = "POST /echo HTTP/1.1\r\nHost: x\r\nContent-length: 2\r\nContent-length: 2\r\n\r\n";
+      String headers = "POST /echo HTTP/1.1\r\nHost: x\r\nContent-length: 2\r\nContent-length: 3\r\n\r\n";
       socket.getOutputStream().write(headers.getBytes(StandardCharsets.ISO_8859_1));
       socket.getOutputStream().write(body);
       socket.getOutputStream().flush();

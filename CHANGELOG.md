@@ -353,6 +353,19 @@ strict proxy in front of it read the same bytes as two different messages:
   (`WebSocketFragmentLimitTest`).
 
 ### Fixed
+- a chunked body that opens with an empty chunk-size line (a bare CRLF) is refused instead of being
+  read as the terminating zero chunk: a lenient 0 would end the body there and reinterpret the real
+  payload bytes as the next pipelined request (RFC 9112 4.1, `ChunkedInputStream.numeric`)
+- duplicated `Content-Length` headers whose values agree are now served; they conflict only when the
+  values differ (RFC 9112 3.3.3). The blanket `clCount > 1` rejection punished honest senders for no
+  smuggling gain (`H1HardeningTest`)
+- an HTTP/2 field name that is not a token (a space, a control, an OCTET past 0x7F) ends its stream
+  with PROTOCOL_ERROR at HPACK decode. It previously rode into the request HeaderMap unvalidated and
+  surfaced later - when a handler echoed the name back - as a write-side normalize RuntimeException,
+  a client-shaped input answering 500 (`H2ProtocolHardeningTest`)
+- the header-block and decoded-list budget counters are long accumulators, and the HPACK
+  length-vs-buffer bound checks add in long: with budget keys near the int ceiling an accumulating
+  int could wrap negative and permanently pass its own limit check
 - chained `HttpExchange.with(...)` overrides now stack through delegating views. `DelegatingExchange`
   forwarded `with()` to the wrapped exchange, so every new override attached to the innermost delegate
   and silently dropped the overrides the chain already added - two `Filter.adaptRequest` passes, or the

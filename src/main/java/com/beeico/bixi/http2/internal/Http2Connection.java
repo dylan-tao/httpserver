@@ -105,7 +105,9 @@ public class Http2Connection {
    * HEADERS block may span HEADERS + CONTINUATION frames; while it is
    * incomplete no other frame type is legal on the connection (RFC 7540 6.2)
    */
-  private int headerBlockBytes = 0;
+  // long accumulator: with maxHeaderBlockSize near the int ceiling the
+  // CONTINUATION flood counter must not wrap negative past the limit check
+  private long headerBlockBytes = 0;
 
   private final List<byte[]> headerBlockFragments = new ArrayList<>();
 

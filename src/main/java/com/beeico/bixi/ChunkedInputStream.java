@@ -52,6 +52,14 @@ class ChunkedInputStream extends LeftOverInputStream {
 
   private int numeric(char[] arr, int nchars) throws IOException {
     assert arr.length >= nchars;
+    // RFC 9112 4.1: chunk-size is 1*HEXDIG - an empty size field (a bare
+    // CRLF line where a chunk header belongs) is malformed framing.
+    // accepting it as 0 would end the body there and reinterpret the real
+    // body bytes as the next pipelined request, a message-boundary
+    // differential against any strict intermediary
+    if (nchars == 0) {
+      throw new IOException("missing chunk size");
+    }
     // accumulate in a long and reject overflow: without this, a 15 digit
     // hex chunk length silently overflows int and produces a negative
     // remaining count (IndexOutOfBoundsException instead of a clean error)

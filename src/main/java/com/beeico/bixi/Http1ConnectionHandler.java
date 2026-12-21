@@ -518,8 +518,22 @@ class Http1ConnectionHandler implements Runnable {
     int clCount = headers.countNormalized("Content-length");
     int teCount = headers.countNormalized("Transfer-encoding");
     bodyDeclared = clCount > 0 || teCount > 0;
-    if (clCount > 0 && (teCount > 0 || clCount > 1)) {
+    if (clCount > 0 && teCount > 0) {
       throw new RequestRejectedException(HttpStatus.HTTP_BAD_REQUEST, requestLine, "Conflicting or malformed headers detected");
+    }
+    if (clCount > 1) {
+      // RFC 9112 3.3.3: duplicated Content-Length is accepted only when every
+      // value is the same; differing values MUST be rejected. an identical
+      // duplicate is unambiguous framing, refusing it would break senders
+      // that legitimately repeat the header
+      java.util.List<String> lengths = headers.get("Content-length");
+      String first = lengths.get(0).trim();
+      for (String other : lengths) {
+        if (!other.trim().equals(first)) {
+          throw new RequestRejectedException(HttpStatus.HTTP_BAD_REQUEST, requestLine,
+              "Conflicting or malformed headers detected");
+        }
+      }
     }
     if (teCount > 0) {
       // RFC 9112 6.3: chunked is an HTTP/1.1 transfer coding. a 1.0 message

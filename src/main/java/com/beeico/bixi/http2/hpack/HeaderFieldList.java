@@ -42,7 +42,7 @@ public class HeaderFieldList implements Iterable<Http2HeaderField> {
   private final int maxListBytes;
 
   /** running decoded size of the fields accepted so far */
-  private int decodedBytes;
+  private long decodedBytes;
 
   /**
    * the first field-validation violation, recorded instead of thrown
@@ -70,6 +70,13 @@ public class HeaderFieldList implements Iterable<Http2HeaderField> {
    * add a Http2HeaderField to the collection performing any per field validation
    */
   public void addHeaderField(Http2HeaderField source) throws Http2Exception {
+    // RFC 9113 8.3.1: a field name is a token. checked here, not mid-decode,
+    // so an illegal name becomes a stream-scoped violation while the header
+    // block finishes decoding and the dynamic table stays in sync
+    if (!isFieldNameToken(source.getName())) {
+      recordViolation(Http2ErrorCode.PROTOCOL_ERROR, "illegal field name " + source.getName());
+      return;
+    }
     if (source.isPseudoHeader() && !pseudoHeadersIn.contains(source.getName())) {
       recordViolation(Http2ErrorCode.PROTOCOL_ERROR, "invalid pseudo header " + source.getName());
       return;
@@ -103,7 +110,9 @@ public class HeaderFieldList implements Iterable<Http2HeaderField> {
     }
     Http2HeaderField field = borrowField(source);
     if (maxListBytes > 0) {
-      decodedBytes += HPackContext.utf8Length(field.getName())
+      // long accumulation: an int sum of attacker-chosen field sizes can
+      // wrap negative and permanently bypass the decoded-list budget
+      decodedBytes += (long) HPackContext.utf8Length(field.getName())
           + (field.getValue() == null ? 0 : HPackContext.utf8Length(field.getValue())) + 32;
       if (decodedBytes > maxListBytes) {
         recordViolation(Http2ErrorCode.ENHANCE_YOUR_CALM, "decoded header list exceeds " + maxListBytes + " bytes");
@@ -162,6 +171,30 @@ public class HeaderFieldList implements Iterable<Http2HeaderField> {
       }
     }
     return true;
+  }
+
+  /** RFC 9112 3.2.6 token. a leading ':' is the pseudo-header sigil, not a name byte */
+  private static boolean isFieldNameToken(String name) {
+    if (name == null || name.isEmpty()) {
+      return false;
+    }
+    int start = name.charAt(0) == ':' ? 1 : 0;
+    if (name.length() == start) {
+      return false;
+    }
+    for (int i = start; i < name.length(); i++) {
+      if (!isTokenChar(name.charAt(i))) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private static boolean isTokenChar(char c) {
+    if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
+      return true;
+    }
+    return "!#$%&'*+-.^_`|~".indexOf(c) >= 0;
   }
 
   /**
