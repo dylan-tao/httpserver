@@ -279,8 +279,8 @@ class Http1ConnectionHandler implements Runnable {
       // requestsInProgress (the cleaner's h2 branch). leaving
       // inRequest=true forever would make idle h2c connections
       // immortal - never idle-closed, never shrunk, never counted
-      // toward connection.maxIdleCount (the round-2 bug, re-introduced
-      // by the upgrade-window fix and caught in review)
+      // toward connection.maxIdleCount, because the cleaner's h2 branch
+      // only consults requestsInProgress
       connection.endRequest();
       exchange.run();
       return;

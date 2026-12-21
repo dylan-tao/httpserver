@@ -758,8 +758,9 @@ class HttpConnection implements com.beeico.httpserver.internal.Http2ConnectionHa
       // holding that lock, or the buf swap races a concurrent write
       http2Connection.shrinkConnectionOutputBuffer();
       http2Connection.shrinkBuffers();
-      // the response-head encode scratch (peak-capacity retention was the
-      // W11/M5 idle-memory blind spot: nothing else ever shrank it)
+      // the response-head encode scratch: this is the only pass that
+      // shrinks it, so an idle connection would otherwise keep its peak
+      // capacity
       http2Connection.shrinkHeaderBlockScratch();
       // an h2c connection may have served h1 responses before the
       // upgrade: the head-assembly scratch is only touched by this

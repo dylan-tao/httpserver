@@ -204,7 +204,9 @@ public final class ConfigKey {
 
   /** socket option, spelled positively */
   public static final ConfigKey CONNECTION_TCP_NO_DELAY_ENABLED = entry("connection.tcpNoDelayEnabled", Role.NONE, Kind.SWITCH)
-      .value("true").doc("TCP_NODELAY on accepted sockets").build();
+      .value("true").doc("TCP_NODELAY on accepted sockets: what an h1 connection keeps, and the starting value an h2 "
+          + "connection is re-set from once the protocol is known")
+      .build();
 
   /** the 5.0 behaviour change: header tables are recycled unless this is off */
   public static final ConfigKey CONNECTION_HEADER_POOLING_ENABLED =
@@ -353,8 +355,13 @@ public final class ConfigKey {
           .doc("how often an idle h2 connection is probed; a dead peer surfaces within twice this").build();
 
   /** h2 socket option */
-  public static final ConfigKey HTTP2_TCP_NO_DELAY_ENABLED = entry("http2.tcpNoDelayEnabled", Role.NONE, Kind.SWITCH)
-      .value("false").doc("TCP_NODELAY on h2 connections; left off, Nagle coalesces small frames").build();
+  public static final ConfigKey HTTP2_TCP_NO_DELAY_ENABLED =
+      entry("http2.tcpNoDelayEnabled", Role.NONE, Kind.SWITCH).value("false")
+          .doc("TCP_NODELAY on h2 connections, overriding connection.tcpNoDelayEnabled once h2 is negotiated "
+              + "over ALPN or a prior-knowledge preface; left off, Nagle coalesces small frames")
+          .note("this is not independent of connection.tcpNoDelayEnabled: a connection accepted with that switch on is "
+              + "switched back off here when it turns out to be h2")
+          .build();
 
   /** reader threading model */
   public static final ConfigKey HTTP2_PLATFORM_READER_ENABLED = entry("http2.platformReaderEnabled", Role.NONE, Kind.SWITCH)

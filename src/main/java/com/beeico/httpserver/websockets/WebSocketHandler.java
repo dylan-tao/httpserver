@@ -44,8 +44,9 @@ public abstract class WebSocketHandler implements HttpHandler {
 
     // RFC 6455 10.2: without an Origin policy any page the user visits can open
     // a socket to this endpoint and ride its cookies. the check runs before the
-    // key validation so a refused handshake pays no SHA-1, and it is off until
-    // webSocket.allowedOrigins is configured - see ServerConfig
+    // key validation so a refused handshake pays no SHA-1. the switch is
+    // webSocket.originPolicy: while it reads ignore - the default - the
+    // allow-list is not consulted at all
     String origin = headers.getFirstNormalized(WebSocketHandshake.NORM_ORIGIN);
     if (!exchange.config().isWebSocketOriginAllowed(origin)) {
       WebSocketHandshake.sendResponseHeaders(exchange, HttpStatus.HTTP_FORBIDDEN, "websocket origin not allowed");

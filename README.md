@@ -270,8 +270,8 @@ HttpContext c = server.createContext("/ws", h);
 | 属性 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
 | `com.beeico.httpserver.dispatch.virtualThreadEnabled` | boolean | `true` | 连接处理是否使用虚拟线程。`false` 回退到平台线程池（cachedThreadPool）。同时控制 BufferedWebSocket 的 drain 线程 |
-| `com.beeico.httpserver.connection.tcpNoDelayEnabled` | boolean | `true` | **h1 连接**的 TCP_NODELAY。开启可防止 SSE/小响应的 Nagle+延迟确认 ~40ms 停顿；h1 无实测吞吐损失 |
-| `com.beeico.httpserver.http2.tcpNoDelayEnabled` | boolean | `false` | **h2 连接**的 TCP_NODELAY。默认关闭（Nagle 合并多路复用小帧写入，实测 NODELAY 开启会使 h2 多路复用吞吐 -8%）。h2 SSE 场景可设 `true` |
+| `com.beeico.httpserver.connection.tcpNoDelayEnabled` | boolean | `true` | 所有 accepted socket 的 TCP_NODELAY 初值：h1 连接最终就按它走，判定为 h2 后被 `http2.tcpNoDelayEnabled` 覆盖。开启可防止 SSE/小响应的 Nagle+延迟确认 ~40ms 停顿；h1 无实测吞吐损失 |
+| `com.beeico.httpserver.http2.tcpNoDelayEnabled` | boolean | `false` | **h2 连接**的 TCP_NODELAY，在 ALPN 或明文 prior-knowledge 判定为 h2 后覆盖 `connection.tcpNoDelayEnabled`（两者不是独立开关）。默认关闭（Nagle 合并多路复用小帧写入，实测 NODELAY 开启会使 h2 多路复用吞吐 -8%）。h2 SSE 场景可设 `true` |
 | `com.beeico.httpserver.connection.bufferSize` | Size | `16kb` | 连接级输入/输出缓冲大小，同时用于 h2 流缓冲池和 multipart 预读。下限 `512b`。影响每连接内存 ~2×connection.bufferSize |
 | `com.beeico.httpserver.connection.maxCount` | Count | `-1`（不限） | 最大并发连接数。超过时新连接直接关闭。写 `0` 视为误配，启动报错 |
 | `com.beeico.httpserver.connection.maxIdleCount` | Count | `200` | 最大空闲连接数。超过时清理器关闭最旧的空闲连接。`-1` 为不限，`0` 启动报错 |
@@ -378,7 +378,7 @@ HttpContext c = server.createContext("/ws", h);
 - **优先 h2c，不要在服务端 TLS 上抠性能**：本机配对 A/B（4 连接 × 8 流，20 万请求/轮 × 4 轮）h2c prior-knowledge **107,423 rps** vs h2 over TLS **29,573 rps**，TLS 慢 **3.63x**。该差距含客户端加解密开销，但远大于任何协议栈微优化。内网可信部署直接 h2c；服务网格 mTLS / 跨可用区场景 TLS 成本会重新出现，这是部署选择而非代码优化。详见 `PERFORMANCE_NOTES.md`。
 - **h2c 仅支持 prior-knowledge**：h2c 是**按服务器**开关——`ServerBuilder.http().config(ServerConfig.from(props))` 里设 `http2.overPlaintextEnabled=true`（不设 JVM 属性也能只让这一个服务器启用），或用默认配置时设 `-Dcom.beeico.httpserver.http2.overPlaintextEnabled=true`；客户端首帧直接发 h2 preface，RFC 9113 已弃用 upgrade，不支持 101 切换。
 - **客户端必须主动发 connection-level WINDOW_UPDATE**：否则服务端 64KB 发送窗口耗尽后写线程阻塞（压测曾因此挂起）。配合 `http2.initialWindowSize` / `http2.connectionWindowSize` / `http2.autoTuneMaxWindowSize` 调大，细节见下方“客户端流控窗口指引”。
-- **小消息默认合批，不要盲目开低延迟开关**：`http2.tcpNoDelayEnabled=false`、`http2.flushDelayEnabled=false` 是吞吐最优；仅 RPC P99 硬 SLA 或 SSE 场景再打开。h1 与 h2 的 NODELAY 是两个独立开关。
+- **小消息默认合批，不要盲目开低延迟开关**：`http2.tcpNoDelayEnabled=false`、`http2.flushDelayEnabled=true` 是吞吐最优；仅 RPC P99 硬 SLA 或 SSE 场景才改用低延迟组合。两个 NODELAY 键不是独立的：`connection.tcpNoDelayEnabled` 是 accepted socket 的初值，`http2.tcpNoDelayEnabled` 在协议判定为 h2 后覆盖它。
 - **长连接才考虑 `http2.platformReaderEnabled=true`**：短连接 -28.6% rps，长连接 mux8 +9.3%，默认 off。RPC 若为每请求新建连接的形态，保持默认值。
 - **HeaderMap 复用语义（RPC metadata 尤其注意）**：`connection.headerPoolingEnabled=true`（默认）下请求/响应头表在 exchange 关闭后被清空复用，handler 不得在 exchange 关闭后持有 `getRequestHeaders()` / `getResponseHeaders()` 引用。把 metadata 映射成业务对象时须在 handler 内拷贝；需要 JDK 快照语义时设 `false`。另见“已知差异”中异步迟到读取请求头返回空表的约束。
 - **预算投向功能层，而非协议栈微优化**：已否决 9 项微优化（收益在测量噪声内或只是热点搬家，见 `PERFORMANCE_NOTES.md`）。6.0.0 真正该投入的是流控/背压策略、stream 超时与取消（RST）语义、metadata 头预注册、多连接选路池，以及序列化/业务逻辑层。
