@@ -57,6 +57,9 @@ class H2Client implements AutoCloseable {
   /** error codes used by the tests (RFC 7540 7) */
   static final int PROTOCOL_ERROR = 1;
 
+  /** a stream or connection went past the window it was granted */
+  static final int FLOW_CONTROL_ERROR = 3;
+
   static final int REFUSED_STREAM = 7;
 
   static final int CANCEL = 8;

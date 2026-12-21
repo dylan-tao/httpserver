@@ -26,10 +26,16 @@ public class H2StreamErrorScopingTest {
   private CountDownLatch hold;
 
   private void start(int maxConcurrentStreams) throws IOException {
+    start("http2.maxConcurrentStreamCount", String.valueOf(maxConcurrentStreams));
+  }
+
+  private void start(String... configKeysAndValues) throws IOException {
     hold = new CountDownLatch(1);
     Properties props = new Properties();
     props.putAll(TestServers.h2cProperties());
-    props.setProperty("http2.maxConcurrentStreamCount", String.valueOf(maxConcurrentStreams));
+    for (int i = 0; i < configKeysAndValues.length; i += 2) {
+      props.setProperty(configKeysAndValues[i], configKeysAndValues[i + 1]);
+    }
     server = ServerBuilder.http().config(ServerConfig.from(props)).port(0).context("/echo", exchange -> {
       byte[] body = exchange.getRequestBody().readAllBytes();
       exchange.sendResponseHeaders(200, body.length);
@@ -131,6 +137,34 @@ public class H2StreamErrorScopingTest {
       Assert.assertFalse(response.goaway(),
           "a conflicting Content-Length must stay stream-scoped (goaway code " + client.goawayErrorCode + ")");
       Assert.assertEquals(response.rstErrorCode(), Integer.valueOf(H2Client.PROTOCOL_ERROR));
+
+      int next = client.sendRequest("GET", "/echo", true);
+      Assert.assertEquals(client.awaitResponse(next).status(), 200, "the connection must stay usable");
+    }
+  }
+
+  /**
+   * a stream that sends past ITS OWN window is a stream error (RFC 9113 5.1,
+   * 6.9.1): one RST_STREAM carrying FLOW_CONTROL_ERROR. The frame still fits the
+   * connection window, so nothing about the connection is broken and the other
+   * multiplexed streams must survive. A parse-side credit probe that consulted the
+   * stream window answered this with a connection error, which took down every
+   * stream on the connection and raced the WINDOW_UPDATE that would have reopened
+   * the window before the debit
+   */
+  @Test
+  public void dataBeyondStreamWindowResetsOnlyThatStream() throws Exception {
+    start("http2.initialWindowSize", "2kb");
+    int body = 8 * 1024;
+    try (H2Client client = new H2Client(server.address().getPort())) {
+      int stream = client.sendRequest("POST", "/echo", false, "content-length", String.valueOf(body));
+      // raw write: sendData would keep the client's own bookkeeping honest, and
+      // the point is a peer that ignores the credit it was given
+      client.writeRawFrame(H2Client.TYPE_DATA, H2Client.FLAG_END_STREAM, stream, new byte[body]);
+      var response = client.awaitResponse(stream);
+      Assert.assertFalse(response.goaway(),
+          "a stream over its own window must not tear down the connection (goaway code " + client.goawayErrorCode + ")");
+      Assert.assertEquals(response.rstErrorCode(), Integer.valueOf(H2Client.FLOW_CONTROL_ERROR));
 
       int next = client.sendRequest("GET", "/echo", true);
       Assert.assertEquals(client.awaitResponse(next).status(), 200, "the connection must stay usable");

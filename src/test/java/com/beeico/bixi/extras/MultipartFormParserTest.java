@@ -113,7 +113,7 @@ public class MultipartFormParserTest {
   @Test
   public void testFormSample() throws IOException {
     var header =
-        "Content-Type: multipart/form-data; boundary=46096193475433413916154539608327683027925589011069618792210780606661436297073";
+        "Content-Type: multipart/form-data; boundary=4609619347543341391615453960832768302792558901106961879221078060666143";
     InputStream is = new FileInputStream("src/test/resources/formcapture.bin");
 
     Path storage = Path.of("/tmp", "parser_test");
@@ -130,7 +130,7 @@ public class MultipartFormParserTest {
   @Test
   public void testMultiFileFormSample() throws IOException {
     var header =
-        "Content-Type: multipart/form-data; boundary=32727956756671617181299787496850966478586709733883895208245398568225409799378";
+        "Content-Type: multipart/form-data; boundary=3272795675667161718129978749685096647858670973388389520824539856822540";
     InputStream is = new FileInputStream("src/test/resources/multifile_formcapture.bin");
 
     Path storage = Path.of("/tmp", "parser_test");
@@ -198,6 +198,34 @@ public class MultipartFormParserTest {
     Assert.assertTrue(Arrays.equals(Files.readAllBytes(files.get(0).file().toPath()), data),
         "part data must survive the block boundary byte-for-byte");
     Assert.assertEquals(results.get("tail").get(0).data(), "second", "headers after the boundary must still be parsed");
+  }
+
+  /**
+   * RFC 2046 5.1.1 caps a boundary at 70 characters, and the cap is load bearing:
+   * the copy loop carries a straddling marker inside one read block, so a boundary
+   * longer than the block leaves the loop with nothing to read. connection.bufferSize
+   * reaches the 512b floor, so the length has to be bounded by the protocol limit
+   * rather than by whatever block size an operator picked
+   */
+  @Test
+  public void testBoundaryLengthCap() throws IOException {
+    String longest = "b".repeat(70);
+    ByteArrayOutputStream body = new ByteArrayOutputStream();
+    body.write(("--" + longest + "\r\n").getBytes(StandardCharsets.UTF_8));
+    body.write("Content-Disposition: form-data; name=\"f\"\r\n\r\nvalue".getBytes(StandardCharsets.UTF_8));
+    body.write(("\r\n--" + longest + "--\r\n").getBytes(StandardCharsets.UTF_8));
+    byte[] bytes = body.toByteArray();
+    Path storage = Files.createTempDirectory("mp-boundary-test");
+
+    var results = parse("UTF-8", "multipart/form-data; boundary=" + longest, new ByteArrayInputStream(bytes), storage);
+    Assert.assertEquals(results.get("f").get(0).data(), "value", "the longest legal boundary must parse");
+
+    try {
+      parse("UTF-8", "multipart/form-data; boundary=" + longest + "x", new ByteArrayInputStream(bytes), storage);
+      Assert.fail("a boundary past 70 characters must be refused");
+    } catch (IllegalStateException expected) {
+      Assert.assertTrue(expected.getMessage().contains("70"), "the refusal must name the limit: " + expected.getMessage());
+    }
   }
 
 }

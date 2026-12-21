@@ -84,17 +84,17 @@ public class Http2Connection {
   }
 
   /**
-   * the credit probe the parser runs before it allocates a DATA body: the connection window always
-   * applies, the stream window only to a stream still registered here. A frame addressing a closed or
-   * never-opened stream is not refused at the header - that stream path resets or discards it while
-   * still debiting the connection window - so it only has to fit the connection.
+   * the credit probe the parser runs before it allocates a DATA body, and it reads the connection
+   * window only. That is the window this same reader thread debits, so the answer cannot go stale
+   * between the probe and the debit.
+   * <p>A short STREAM window is deliberately not judged here. Stream level flow control is a stream
+   * error (RFC 7540 5.1, 6.9.1): {@link Http2Stream} turns it into one RST_STREAM when it debits, and a
+   * peer whose stream is over the limit is still entitled to a WINDOW_UPDATE that reopens it before that
+   * debit happens. Refusing at the header would answer a stream's misbehaviour by killing the whole
+   * connection - every other multiplexed stream with it - on an observation the stream may invalidate.
    */
-  public boolean dataFrameFitsWindow(int streamId, int length) {
-    if (receiveWindow.get() < length) {
-      return false;
-    }
-    Http2Stream stream = http2Streams.get(boxStreamIdForRegistry(streamId));
-    return stream == null || stream.receiveWindowAllows(length);
+  public boolean dataFrameFitsConnectionWindow(int length) {
+    return receiveWindow.get() >= length;
   }
 
   /**

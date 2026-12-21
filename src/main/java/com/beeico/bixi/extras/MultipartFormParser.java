@@ -301,7 +301,10 @@ public class MultipartFormParser {
         throw new IOException("truncated multipart body: EOF in part data");
       }
       if (n == 0) {
-        continue;
+        // a zero-length read means the carried boundary filled the block, so the
+        // next read could not have advanced: spinning here instead of failing was
+        // reachable before parseBoundary imposed RFC 2046's 70 character cap
+        throw new IOException("multipart boundary does not fit the " + block.length + " byte read block");
       }
       int end = carry + n;
       int marker = indexOfBoundary(block, end, boundary);
@@ -401,6 +404,9 @@ public class MultipartFormParser {
     }
   }
 
+  /** RFC 2046 5.1.1: 1*69 bcharsnospace / bchars, so at most 70 characters */
+  private static final int MAX_BOUNDARY_LENGTH = 70;
+
   /**
    * extract the boundary parameter from a Content-Type header value,
    * handling quoted values and parameters following it
@@ -440,6 +446,16 @@ public class MultipartFormParser {
     String boundary = contentType.substring(start, end);
     if (boundary.isEmpty()) {
       throw new IllegalStateException("empty boundary parameter in content type");
+    }
+    // RFC 2046 5.1.1 caps a boundary at 70 characters, and that cap is what the
+    // copy loop relies on: it carries a boundary straddling two reads inside one
+    // read block, which needs the whole "\r\n--" + boundary marker (the prefix is
+    // added by the caller) shorter than connection.bufferSize. Even where the
+    // charset widens each character, 70 of them stay under the key's 512b floor.
+    // An over-long value is not a legal boundary, so refusing it here beats
+    // refusing a byte sequence that filled the block
+    if (boundary.length() > MAX_BOUNDARY_LENGTH) {
+      throw new IllegalStateException("multipart boundary longer than " + MAX_BOUNDARY_LENGTH + " characters");
     }
     return boundary;
   }

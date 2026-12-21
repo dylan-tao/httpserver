@@ -499,7 +499,13 @@ class ServerImpl {
   private void stopMillis(long delayMillis) {
     try {
       logger.log(Level.INFO, "server shutting down: " + protocol);
-      finished = true;
+      // published under the lock registerConnection checks it under: set outside,
+      // an accept that had already read finished==false could still add itself
+      // AFTER the sweep below snapshots the registry, leaving a socket this
+      // server stopped tracking and never closes
+      synchronized (registrationLock) {
+        finished = true;
+      }
       try {
         socket.close();
       } catch (IOException e) {}

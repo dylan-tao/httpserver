@@ -16,9 +16,9 @@ public class FrameParser {
    * <p>{@code config} is the connection's own server config: it sets both the frame
    * size cap and the body bucket the pool keeps arrays in, so a frame borrowed on a
    * 32KB-frame server is returned to the 32KB bucket instead of being dropped.
-   * <p>{@code connection} is asked for flow-control credit before a DATA body is
-   * allocated, so an over-window frame is refused at its header rather than after
-   * its payload has been read into a buffer the peer had no credit to fill.
+   * <p>{@code connection} is asked for connection window credit before a DATA body is
+   * allocated, so a frame the connection has no credit for is refused at its header rather
+   * than after its payload has been read into a buffer nobody will hand to a handler.
    */
   public static BaseFrame deserialize(InputStream inputStream, byte[] headerScratch, ServerConfig config,
       Http2Connection connection) throws Http2Exception, java.io.IOException {
@@ -36,14 +36,14 @@ public class FrameParser {
           + maxFrameSize + "; header bytes " + java.util.HexFormat.of().formatHex(headerScratch));
     }
 
-    // a DATA payload is the only body whose length the peer picks within a 16MB cap, so the credit
-    // is read before anything is spent on it: reading and then refusing keeps the memory spike and
-    // the wire time the refusal was supposed to avoid
-    if (frameHeader.type() == FrameType.DATA
-        && !connection.dataFrameFitsWindow(frameHeader.streamIdentifier(), frameHeader.length())) {
+    // a DATA payload is the only body whose length the peer picks within a 16MB cap, so the connection
+    // credit is read before anything is spent on it: reading and then refusing keeps the memory spike and
+    // the wire time the refusal was supposed to avoid. Only the connection window is probed - a stream
+    // over its own window is a stream error, settled by the debit in Http2Stream with one RST_STREAM
+    if (frameHeader.type() == FrameType.DATA && !connection.dataFrameFitsConnectionWindow(frameHeader.length())) {
       throw new Http2Exception(Http2ErrorCode.FLOW_CONTROL_ERROR,
-          "DATA of " + frameHeader.length() + " bytes on " + "stream " + frameHeader.streamIdentifier()
-              + " is beyond the receive window; header bytes " + java.util.HexFormat.of().formatHex(headerScratch));
+          "DATA of " + frameHeader.length() + " bytes is beyond the connection receive window; header bytes "
+              + java.util.HexFormat.of().formatHex(headerScratch));
     }
 
     // DATA is the only frame type whose body is consumed and released via
