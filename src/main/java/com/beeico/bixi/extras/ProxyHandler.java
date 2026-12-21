@@ -622,8 +622,20 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
       while (queue != null && !queue.isEmpty()) {
         Pooled pooled = queue.pollLast();
         if (now - pooled.lastUsed <= retention && pooled.socket.isConnected() && !pooled.socket.isClosed()) {
-          pooled.fromPool = true;
-          return pooled;
+          // the pool is keyed by upstream target, not by the server that opened the socket, and one
+          // handler registered on two servers shares one pool: this socket carries the TCP_NODELAY
+          // whichever config created it. That option changes what goes on the wire, so the borrowing
+          // server's own setting is applied rather than inherited
+          try {
+            pooled.socket.setTcpNoDelay(config.getProxyTcpNoDelayEnabled());
+            pooled.fromPool = true;
+            return pooled;
+          } catch (java.net.SocketException e) {
+            // a socket that will not take the option is not a socket to send this
+            // request on: drop it and look at the next pooled entry
+            closeQuietly(pooled.socket);
+            continue;
+          }
         }
         closeQuietly(pooled.socket);
       }

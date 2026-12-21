@@ -42,7 +42,7 @@
 </dependency>
 ```
 
-坐标是 `com.beeico:beeico-bixi-server`，包名与模块名是 `com.beeico.bixi`，系统属性前缀是 `beeico.bixi.`。前缀就是包名去掉反向域名头 `com.`，所以配置文件里的键名和代码里的包名是同一个名字读两面；产品词只出现在坐标里，不进 57 个键名。
+坐标是 `com.beeico:beeico-bixi-server`，包名与模块名是 `com.beeico.bixi`，系统属性前缀是 `beeico.bixi.`。前缀就是包名去掉反向域名头 `com.`，所以配置文件里的键名和代码里的包名是同一个名字读两面；产品词只出现在坐标里，不进 58 个键名。
 
 **要求 JDK 25+**。
 
@@ -162,7 +162,7 @@ String first = qp.getFirst("q");
 String cs = ContentTypeCharset.charset(exchange.getRequestHeaders());
 ```
 
-属性上限（防 DoS）：`form.maxSize`（10MB）、`form.maxParamCount`（1000）、`form.maxMultipartFieldSize`（1MB）、`form.maxPartHeaderLineSize`（64KB，单个 part 的一行头部）、`form.maxTrackedFileCount`（10000，退出清理登记表记住的上传文件数）见参数表；multipart 的分块与推回缓冲按 `connection.bufferSize`（16KB）取。`SimpleFileServer`（测试源码树 `src/test/extras/`，非发布 API）演示了 FormParser/QueryParameters/ContentTypeCharset 的组合用法。
+属性上限（防 DoS）：`form.maxSize`（10MB）、`form.maxParamCount`（1000）、`form.maxMultipartFieldSize`（1MB）、`form.maxPartHeaderLineSize`（64KB，单个 part 的一行头部）、`form.maxPartHeaderCount`（100，单个 part 的头部行数）、`form.maxTrackedFileCount`（10000，退出清理登记表记住的上传文件数）见参数表；multipart 的分块与推回缓冲按 `connection.bufferSize`（16KB）取。`SimpleFileServer`（测试源码树 `src/test/extras/`，非发布 API）演示了 FormParser/QueryParameters/ContentTypeCharset 的组合用法。
 
 ### 简单文件服务器
 
@@ -365,6 +365,7 @@ HttpContext c = server.createContext("/ws", h);
 | `beeico.bixi.form.maxParamCount` | Count | `1000` | url-encoded 表单最大参数个数。超过抛异常（防哈希碰撞 DoS）。`-1` 为不限（`0` 启动报错） |
 | `beeico.bixi.form.maxMultipartFieldSize` | Size | `1mb` | multipart 非文件字段最大字节数。超过抛异常。`-1` 为不限（`0` 启动报错） |
 | `beeico.bixi.form.maxPartHeaderLineSize` | Size | `64kb` | 单个 multipart part 里一行头部的最大字节数，在 part 数据之前解析，原先是私有的 64KB 常量。防的是无换行的无限长行打爆堆：`form.maxMultipartFieldSize` 只管 part 数据，管不到头部。合法区间 `128b`–`1mb` |
+| `beeico.bixi.form.maxPartHeaderCount` | Count | `100` | 单个 multipart part 允许的最大头部行数，原先是内联的 `> 100` 字面量。它和 `form.maxPartHeaderLineSize` 是同一个 DoS 的两半：行长上限挡的是不换行的无限长行，本键挡的是海量短行。下限 `1`，写 `0` 或 `-1` 报错（这不是“额度”开关，放到不限就恢复了它要防的打爆堆路径） |
 | `beeico.bixi.form.maxTrackedFileCount` | Count | `10000` | 解析器为“JVM 退出时尽力删除”记住的上传文件数上限，原先是私有的 10000 常量。它界定的是清理登记表而非单次上传：超过后新文件只是不再登记、留在磁盘上，而解析中断的自清理本就会删掉自己建的文件。一个请求能带多少 part 仍由 `form.maxParamCount` 决定。下限 `1`，写 `0` 报错 |
 
 ---

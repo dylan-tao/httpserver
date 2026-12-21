@@ -63,8 +63,13 @@ public abstract class BufferedWebSocket extends WebSocket {
   }
 
   private static ExecutorService newExecutor(boolean virtualThreads) {
-    return virtualThreads ? Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("beeico-bixi-ws-buffered-", 0).factory())
-        : Executors.newCachedThreadPool();
+    // both branches carry this library's thread name: the platform branch is the
+    // one a deployment sees in a jstack, and an unlabelled pool-N-thread-M there
+    // is a drain task nobody can attribute. daemon, like the h2 reader threads,
+    // so a socket whose consumer never returns cannot hold the JVM open at exit
+    java.util.concurrent.ThreadFactory factory =
+        (virtualThreads ? Thread.ofVirtual() : Thread.ofPlatform().daemon(true)).name("beeico-bixi-ws-buffered-", 0).factory();
+    return virtualThreads ? Executors.newThreadPerTaskExecutor(factory) : Executors.newCachedThreadPool(factory);
   }
 
   private final Future<?> future;

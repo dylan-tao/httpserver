@@ -148,13 +148,15 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   enforces is that server's setting; a handler registered on two servers with different
   `proxy.idleRetentionDuration` values no longer expires by whichever snapshot it read last.
 
-- Four limits that lived as private constants are registry rows now, each keeping the value it
+- Five limits that lived as unreadable constants are registry rows now, each keeping the value it
   hardcoded so nothing changes for a deployment that never mentions them:
   `webSocket.maxPendingFrameCount` (1024) bounds the `BufferedWebSocket` send queue beside
   `webSocket.maxBufferedSize` — the byte cap alone still let a stalled consumer retain one frame object
   per slot — `webSocket.drainTimeout` (6s) bounds how long `close()` waits for that drain task,
-  `form.maxPartHeaderLineSize` (64kb) bounds one multipart part header line, and
-  `form.maxTrackedFileCount` (10000) bounds the parser's exit-cleanup registry. Multipart's read block
+  `form.maxPartHeaderLineSize` (64kb) bounds one multipart part header line,
+  `form.maxPartHeaderCount` (100) bounds how many of those lines one part may carry — the two halves of
+  the same flood, a long line and many short ones — and `form.maxTrackedFileCount` (10000) bounds the
+  parser's exit-cleanup registry. Multipart's read block
   and pushback buffer also follow `connection.bufferSize` (16kb, the size the parser used), which is
   what that key's meaning line already claimed. The wait a connection already closing pays for the
   bytes it was promised is deliberately *not* a key: it stays a fixed 250ms, recorded as a note on

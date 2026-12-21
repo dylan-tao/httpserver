@@ -33,7 +33,7 @@ public final class ConfigKey {
    * an operator types is the name a developer imports with {@code com.} dropped. The brand segments
    * carry the uniqueness that keeps a JVM-wide property table unambiguous, and the domain segment
    * carries ownership of each key - the product word lives in the artifact name instead of in all
-   * 57 keys
+   * 58 keys
    */
   public static final String PREFIX = "beeico.bixi";
 
@@ -279,6 +279,13 @@ public final class ConfigKey {
   public static final ConfigKey FORM_MAX_PART_HEADER_LINE_SIZE =
       entry("form.maxPartHeaderLineSize", Role.AMOUNT, Kind.SIZE).range("128b", "1mb").value("64kb")
           .doc("largest single header line inside one multipart part, read before any part body is parsed").build();
+
+  /** a part's headers are one line each, so the count is the other half of the length cap */
+  public static final ConfigKey FORM_MAX_PART_HEADER_COUNT =
+      entry("form.maxPartHeaderCount", Role.AMOUNT, Kind.COUNT).range("1", MAX_INT).value("100")
+          .note("AMOUNT, not a ceiling: millions of short lines per part OOM the parser the way one long line "
+              + "does, so -1 would lift the guard the key exists to install")
+          .doc("most header lines one multipart part may carry").build();
 
   /** every uploaded file is a temp file this parser must delete */
   public static final ConfigKey FORM_MAX_TRACKED_FILE_COUNT =

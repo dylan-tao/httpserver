@@ -45,7 +45,7 @@ public class ServerConfigNamingTest {
    * role-group list and a changelog line, so the number moves in the same commit as the table or the
    * build says which of those was forgotten
    */
-  private static final int KEY_COUNT = 57;
+  private static final int KEY_COUNT = 58;
 
   private static List<ConfigKey> table() {
     List<ConfigKey> all = ConfigKey.values();

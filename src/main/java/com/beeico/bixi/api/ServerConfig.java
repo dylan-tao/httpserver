@@ -83,6 +83,8 @@ public final class ServerConfig {
 
   private final int formMaxPartHeaderLineSize;
 
+  private final int formMaxPartHeaderCount;
+
   private final int formMaxTrackedFileCount;
 
   // webSocket
@@ -220,6 +222,7 @@ public final class ServerConfig {
     formMaxParamCount = (int) ConfigKey.FORM_MAX_PARAM_COUNT.read(props, bad);
     formMaxMultipartFieldSize = ConfigKey.FORM_MAX_MULTIPART_FIELD_SIZE.read(props, bad);
     formMaxPartHeaderLineSize = (int) ConfigKey.FORM_MAX_PART_HEADER_LINE_SIZE.read(props, bad);
+    formMaxPartHeaderCount = (int) ConfigKey.FORM_MAX_PART_HEADER_COUNT.read(props, bad);
     formMaxTrackedFileCount = (int) ConfigKey.FORM_MAX_TRACKED_FILE_COUNT.read(props, bad);
 
     webSocketMaxFrameSize = ConfigKey.WEBSOCKET_MAX_FRAME_SIZE.read(props, bad);
@@ -527,6 +530,8 @@ public final class ServerConfig {
   public long getFormMaxMultipartFieldSize() { return formMaxMultipartFieldSize; }
 
   public int getFormMaxPartHeaderLineSize() { return formMaxPartHeaderLineSize; }
+
+  public int getFormMaxPartHeaderCount() { return formMaxPartHeaderCount; }
 
   public int getFormMaxTrackedFileCount() { return formMaxTrackedFileCount; }
 

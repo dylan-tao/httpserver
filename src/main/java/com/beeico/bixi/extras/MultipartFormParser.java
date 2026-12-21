@@ -217,8 +217,10 @@ public class MultipartFormParser {
       headers.clear();
 
       int headerLineCount = 0;
+      int maxPartHeaders = config.getFormMaxPartHeaderCount();
+      int maxPartHeaderLineSize = config.getFormMaxPartHeaderLineSize();
       while (true) {
-        s = readLine(charset, is, config.getFormMaxPartHeaderLineSize());
+        s = readLine(charset, is, maxPartHeaderLineSize);
         if (s == null) {
           // EOF mid-part: returning the partial map silently
           // mispresented a cut-off upload as a valid smaller one
@@ -229,8 +231,8 @@ public class MultipartFormParser {
         }
         // line COUNT cap: the per-line length cap alone left an OOM
         // via millions of small header lines for one part
-        if (++headerLineCount > 100) {
-          throw new IOException("multipart part header count exceeds 100");
+        if (++headerLineCount > maxPartHeaders) {
+          throw new IOException("multipart part header count exceeds " + maxPartHeaders);
         }
         headers.add(s);
       }
