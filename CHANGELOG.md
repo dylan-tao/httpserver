@@ -194,13 +194,16 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   something - writing it to a rate or a working budget (`connection.bufferSize`,
   `connection.idleDuration`) is a refusal rather than a
   surprise. `http2.pingInterval` is the one timed key where `-1` switches a feature off instead of
-  raising a ceiling: it is the "no keepalive probing" spelling, and there is no second switch key. Consumers that tested `> 0` / `!= 0` test
+  raising a ceiling: it is the "no keepalive probing" spelling, and there is no second switch key.
+  Consumers that tested `> 0` / `!= 0` test
   `!= ServerConfig.UNLIMITED` instead. Byte ceilings that a client can push past
   `2GB` (`form.maxSize`, `form.maxMultipartFieldSize`, `webSocket.maxBufferedSize`,
   `webSocket.maxFrameSize`, `webSocket.maxMessageSize`) are now `long`;
   `connection.bufferSize` deliberately stays `int` because every consumer allocates a
   `new byte[]` with it, which is also why every `int`-typed key declares a ceiling at
-  `2147483647` - an unbounded size key read as an int would wrap. Hard ranges are
+  `2147483647` - an unbounded size key read as an int would wrap. The same ceiling now covers
+  `ssl.handshakeTimeout`, whose millis are narrowed to an `int` for `setSoTimeout`; the clamp at
+  that call site stays as defence in depth. Hard ranges are
   enforced rather than clamped:
   `connection.bufferSize >= 512b`, `http2.maxFrameSize` within RFC 9113's
   `16384b..16777215b`, `http2.connectionWindowSize >= 65535b`.

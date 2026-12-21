@@ -272,7 +272,7 @@ HttpContext c = server.createContext("/ws", h);
 | `com.beeico.httpserver.dispatch.virtualThreadEnabled` | boolean | `true` | 连接处理是否使用虚拟线程。`false` 回退到平台线程池（cachedThreadPool）。同时控制 BufferedWebSocket 的 drain 线程 |
 | `com.beeico.httpserver.connection.tcpNoDelayEnabled` | boolean | `true` | 所有 accepted socket 的 TCP_NODELAY 初值：h1 连接最终就按它走，判定为 h2 后被 `http2.tcpNoDelayEnabled` 覆盖。开启可防止 SSE/小响应的 Nagle+延迟确认 ~40ms 停顿；h1 无实测吞吐损失 |
 | `com.beeico.httpserver.http2.tcpNoDelayEnabled` | boolean | `false` | **h2 连接**的 TCP_NODELAY，在 ALPN 或明文 prior-knowledge 判定为 h2 后覆盖 `connection.tcpNoDelayEnabled`（两者不是独立开关）。默认关闭（Nagle 合并多路复用小帧写入，实测 NODELAY 开启会使 h2 多路复用吞吐 -8%）。h2 SSE 场景可设 `true` |
-| `com.beeico.httpserver.connection.bufferSize` | Size | `16kb` | 连接级输入/输出缓冲大小，同时用于 h2 流缓冲池和 multipart 预读。下限 `512b`。影响每连接内存 ~2×connection.bufferSize |
+| `com.beeico.httpserver.connection.bufferSize` | Size | `16kb` | 连接级输入/输出缓冲大小，同时用于 h2 流缓冲池和 multipart 预读。下限 `512b`。它决定读写粒度（每次搬运多少字节），不决定额度上限。影响每连接内存 ~2×connection.bufferSize |
 | `com.beeico.httpserver.connection.maxCount` | Count | `-1`（不限） | 最大并发连接数。超过时新连接直接关闭。写 `0` 视为误配，启动报错 |
 | `com.beeico.httpserver.connection.maxIdleCount` | Count | `200` | 最大空闲连接数。超过时清理器关闭最旧的空闲连接。`-1` 为不限，`0` 启动报错 |
 | `com.beeico.httpserver.connection.idleDuration` | Duration | `30s` | 连接空闲判定时长。超过此时长无活动且不在请求中的连接被清理器关闭 |
@@ -282,7 +282,7 @@ HttpContext c = server.createContext("/ws", h);
 | `com.beeico.httpserver.idleReclaim.gcPauseDuration` | Duration | `500ms` | `idleReclaim.gcEnabled=true` 时愿意为一次压缩 committed 堆的显式 GC 付出的停顿上限（毫秒）。仅在 G1 上生效，且只有自上次回收后 committed 堆又增长达到 `idleReclaim.minReturnSize` 才发起。发起前会重新确认服务器此刻无在途请求（缓存清理与 handler 清扫本身耗时，其间到达的请求不该为这次停顿买单）。ZGC/Shenandoah 自行归还、Serial/Parallel 不归还，因此不触发。一旦测到停顿超出预算、或请求被 `-XX:+DisableExplicitGC` 吞掉，整个进程内不再尝试。必须 `> 0`，关闭用 `idleReclaim.gcEnabled=false` |
 | `com.beeico.httpserver.idleReclaim.minReturnSize` | Size | `64mb` | 上面那次显式 GC 的收益门槛：自上次回收以来 committed 堆至少要增长这么多才值得再付一次停顿。衡量的是"这次能拿回多少"，不是空闲空间（空闲服务器上垃圾尚未回收，`freeMemory()` 与老年代占用都会读成"无利可图"）。256MB 小堆上 64MB 可能永远达不到、功能形同关闭，数 GB 堆上 64MB 又过于廉价，按堆容量调整。`0b` 合法，表示只要不低于上次结算的水位即可发起 |
 | `com.beeico.httpserver.connection.cleanerInterval` | Interval | `10s` | 清理器运行周期 |
-| `com.beeico.httpserver.connection.drainSize` | Size | `64kb` | handler 未读完请求体时，连接复用前最多排空的字节数。超过则关闭连接（防走私）。`0b` 合法（不排空、直接关闭连接），负值启动报错 |
+| `com.beeico.httpserver.connection.drainSize` | Size | `64kb` | handler 未读完请求体时，连接复用前最多排空的字节数。超过则关闭连接（防走私）。这是**字节预算**而非缓冲区尺寸：每轮按剩余量裁剪，与 `connection.bufferSize` 没有大小关系要求。`0b` 合法（不排空、直接关闭连接），负值启动报错 |
 | `com.beeico.httpserver.connection.drainTimeout` | Timeout | `1s` | 一次排空最多等多久。有界的阻塞读：不设上限时，一个只发了一半请求体的客户端能把 keep-alive 连接与其后的线程一直占住。等不满就放弃复用、关闭连接。下限 `1ms`，写 `0` 报错 |
 | `com.beeico.httpserver.request.timeout` | Timeout | `-1`（不限） | 请求处理最长允许时间。超时的请求其连接被清理器关闭。不限写裸 `-1`，写 `0` 报错 |
 
@@ -300,7 +300,7 @@ HttpContext c = server.createContext("/ws", h);
 
 | 属性 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
-| `com.beeico.httpserver.ssl.handshakeTimeout` | Timeout | `30s` | SSL 握手超时。超时的连接被关闭，防止恶意客户端永久占用线程 |
+| `com.beeico.httpserver.ssl.handshakeTimeout` | Timeout | `30s` | SSL 握手超时。下限 `1ms`、上限 `2147483647ms`（该值会收窄成 socket 的 int 超时，上限保证收窄无损）。超时的连接被关闭，防止恶意客户端永久占用线程 |
 
 ### HTTP/2
 

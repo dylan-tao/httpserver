@@ -178,8 +178,11 @@ public final class ConfigKey {
           .build();
 
   /** leftover request body bytes a connection may discard and still be reused */
-  public static final ConfigKey CONNECTION_DRAIN_SIZE = entry("connection.drainSize", Role.ZERO_OK, Kind.SIZE).range("0b", null)
-      .value("64kb").doc("bytes of unread request body a keep-alive connection may drain instead of closing").build();
+  public static final ConfigKey CONNECTION_DRAIN_SIZE =
+      entry("connection.drainSize", Role.ZERO_OK, Kind.SIZE).range("0b", null).value("64kb")
+          .doc("byte budget for unread request body a keep-alive connection may discard instead of closing: a budget, not a "
+              + "buffer, so it takes no size relationship from connection.bufferSize, which only sets the chunk granularity")
+          .build();
 
   /** the process wide connection ceiling */
   public static final ConfigKey CONNECTION_MAX_COUNT = entry("connection.maxCount", Role.LIMIT, Kind.COUNT).range("1", MAX_INT)
@@ -447,8 +450,8 @@ public final class ConfigKey {
   // ssl
 
   /** TLS handshake deadline */
-  public static final ConfigKey SSL_HANDSHAKE_TIMEOUT = entry("ssl.handshakeTimeout", Role.AMOUNT, Kind.TIMEOUT).value("30s")
-      .doc("how long a TLS handshake may take before the socket is closed").build();
+  public static final ConfigKey SSL_HANDSHAKE_TIMEOUT = entry("ssl.handshakeTimeout", Role.AMOUNT, Kind.TIMEOUT)
+      .range("1ms", MAX_MILLIS).value("30s").doc("how long a TLS handshake may take before the socket is closed").build();
 
   // dispatch: which threads run a handler
 
