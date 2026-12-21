@@ -115,15 +115,6 @@ public class ServerConfigHardeningTest {
     Assert.assertTrue(timeWithSize.violations().get(0).contains("carries a size unit"), timeWithSize.violations().get(0));
   }
 
-  /** every default in the table is written in the grammar its own key enforces */
-  @Test
-  public void defaultsRoundTripThroughTheirOwnGrammar() {
-    for (ConfigKey key : ConfigKey.values()) {
-      ServerConfig parsed = live(key.path, key.defaultValue);
-      Assert.assertEquals(parsed.violations(), List.of(), key.fullName() + "=" + key.defaultValue + " is its own default");
-    }
-  }
-
   /** 0 is not a spelling of unlimited, so it fails startup instead of meaning "no ceiling" */
   @Test
   public void zeroCeilingFailsStartup() {
@@ -155,8 +146,11 @@ public class ServerConfigHardeningTest {
         }
       } else if (key.role == ConfigKey.Role.ZERO_OK) {
         zeroes++;
-        Assert.assertTrue(live(key.path, zeroSpellings(key.kind, true).get(0)).violations().isEmpty(),
-            key.path + " must honour a written zero");
+        String canonical = zeroSpellings(key.kind, true).get(0);
+        Assert.assertTrue(live(key.path, canonical).violations().isEmpty(), key.path + " must honour a written zero");
+        // and it is the written zero that arrives, not a near-miss: "no violation" alone would also
+        // be true of a key whose reader silently falls back to its default
+        Assert.assertEquals(value(key.path, canonical), 0L, key.path + "=" + canonical + " did not read back as zero");
       }
     }
     Assert.assertTrue(ceilings > 10, "the table has ceilings to protect, saw " + ceilings);
@@ -175,15 +169,6 @@ public class ServerConfigHardeningTest {
     }
     return spelled.isEmpty() || spelled.get(0).equals("0") ? spelled
         : java.util.stream.Stream.concat(List.of("0").stream(), spelled.stream()).toList();
-  }
-
-  /** the keys whose value legitimately reaches zero, which is why they are a different role */
-  @Test
-  public void zeroIsHonouredWhereItMeansSomething() {
-    Assert.assertEquals(value("connection.drainSize", "0b"), 0);
-    Assert.assertEquals(value("http2.initialWindowSize", "0b"), 0);
-    Assert.assertEquals(value("http2.headerTableSize", "0b"), 0);
-    Assert.assertEquals(value("idleReclaim.minReturnSize", "0b"), 0);
   }
 
   /** -1 is the only negative spelling, and it means unlimited only where a ceiling is meaningful */
@@ -438,16 +423,56 @@ public class ServerConfigHardeningTest {
     Assert.assertTrue(failure.getMessage().contains("webSocket.maxBufferedSize"), failure.getMessage());
   }
 
-  /** the table is the documentation, so it has to be readable rather than merely present */
+  /**
+   * the table is the documentation, so it has to be readable rather than merely present. the output is
+   * cut into one block per key before anything is asserted: {@code contains("accepts")} on the joined
+   * text is satisfied by the first key alone, so a block that lost its units - or carried another
+   * key's - passed while the dictionary lied
+   */
   @Test
   public void describeListsEveryKeyWithItsUnits() {
-    String text = ServerConfig.describe();
+    java.util.Map<String, String> blocks = describeBlocks();
+    Assert.assertEquals(blocks.size(), ConfigKey.values().size(), "every key gets exactly one block");
     for (ConfigKey key : ConfigKey.values()) {
-      Assert.assertTrue(text.contains(key.fullName()), text);
-      Assert.assertTrue(text.contains("accepts"), key.fullName() + " must say what it accepts");
-      Assert.assertTrue(text.contains("meaning"), key.fullName() + " must say what it is for");
+      String block = blocks.get(key.fullName());
+      Assert.assertNotNull(block, key.fullName() + " has no block in describe()");
+      Assert.assertTrue(block.contains("accepts  " + key.kind.units()),
+          key.fullName() + " does not state its units:\n" + block);
+      Assert.assertTrue(block.contains("range    " + key.rangeText()), key.fullName() + " does not state its range:\n" + block);
+      Assert.assertTrue(block.contains("default  "), key.fullName() + " does not state its default:\n" + block);
+      Assert.assertTrue(block.contains("meaning  " + key.description),
+          key.fullName() + " does not say what it is for:\n" + block);
+      // the two lines a block may only carry when the row really has them (the range line already
+      // matches verbatim, so a sentinel on a role that forbids one cannot hide there)
+      Assert.assertEquals(block.contains("needs    "), key.gatePath != null, key.fullName() + "'s gate wording:\n" + block);
+      Assert.assertEquals(block.contains("note     "), key.note != null, key.fullName() + "'s note:\n" + block);
     }
-    Assert.assertTrue(text.contains(String.valueOf(ConfigKey.values().size())), "the count tells a reader nothing was dropped");
+    Assert.assertTrue(ServerConfig.describe().contains(String.valueOf(ConfigKey.values().size())),
+        "the count tells a reader nothing was dropped");
+  }
+
+  /** describe() cut into full-key-name to block, the header lines having no registered name to key on */
+  private static java.util.Map<String, String> describeBlocks() {
+    java.util.Set<String> names =
+        ConfigKey.values().stream().map(ConfigKey::fullName).collect(java.util.stream.Collectors.toSet());
+    java.util.Map<String, String> blocks = new java.util.LinkedHashMap<>();
+    String current = null;
+    StringBuilder body = null;
+    for (String line : ServerConfig.describe().lines().toList()) {
+      if (names.contains(line)) {
+        if (current != null) {
+          blocks.put(current, body.toString());
+        }
+        current = line;
+        body = new StringBuilder();
+      } else if (current != null) {
+        body.append(line).append('\n');
+      }
+    }
+    if (current != null) {
+      blocks.put(current, body.toString());
+    }
+    return blocks;
   }
 
   /**

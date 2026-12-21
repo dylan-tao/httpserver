@@ -360,9 +360,19 @@ strict proxy in front of it read the same bytes as two different messages:
   length was checked against `http2.maxFrameSize` and the body read and allocated first, so a peer
   with no credit could still spend a 16MB buffer and the wire time for it before the debit at
   `Http2Connection` / `Http2Stream` noticed and answered FLOW_CONTROL_ERROR. The parser now asks the
-  connection whether the frame fits both windows - the stream's only for a stream still registered,
-  since a frame for a closed stream is discarded there while still counting against the connection
-  window - and refuses before anything is allocated.
+  connection whether the frame fits the connection window - and only that window - before anything is
+  allocated. A stream-level overrun stays a stream error, answered by `Http2Stream` at the debit with
+  RST_STREAM: the reader thread is the same thread that debits the connection window, so that one
+  observation cannot go stale, whereas a stream window can reopen on a concurrent WINDOW_UPDATE between
+  the probe and the debit, where refusing on it would truncate a body the peer is entitled to send.
+  Refusing on the stream window at the parser would also answer one stream's misbehaviour by taking the
+  whole multiplexed connection down with a GOAWAY (`H2StreamErrorScopingTest`).
+- `form.maxPartHeaderLineSize` now bounds the line it claims to. The cap was tested at the top of the
+  read loop, before the next byte was taken, so a header line of limit + 1 bytes reached the parser and
+  the refusal named a number one smaller than the one actually enforced. The check sits where the byte
+  lands now: a line of exactly the configured length parses, the byte past it is refused, and
+  `form.maxPartHeaderCount` - the other half of the same DoS, registered in this release - is driven from
+  a config rather than asserted only against the registry (`MultipartFormParserTest`).
 - `stop()` no longer zeroes the connection count. It closed every registered connection, emptied the
   registry and set the counter to zero, but a socket being accepted during that window had already
   reserved its slot: it was added to a registry nobody would sweep again, closed by its own path, and

@@ -314,7 +314,7 @@ public final class ConfigKey {
       entry("webSocket.maxPendingFrameCount", Role.AMOUNT, Kind.COUNT).range("1", MAX_INT).value("1024")
           .note("a frame-count bound alongside webSocket.maxBufferedSize: the byte cap alone still let a "
               + "stalled consumer hold one retained frame object per queue slot")
-          .doc("most frames BufferedWebSocket queues for one socket before it starts dropping").build();
+          .doc("most frames BufferedWebSocket queues for one socket before a send waits for room").build();
 
   /** close() waits this long for the drain task to flush what is queued */
   public static final ConfigKey WEBSOCKET_DRAIN_TIMEOUT =

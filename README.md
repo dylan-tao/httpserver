@@ -355,7 +355,7 @@ HttpContext c = server.createContext("/ws", h);
 | `beeico.bixi.webSocket.maxFrameSize` | Size | `4mb` | 单帧最大字节数。超过时以 1009（MessageTooBig）关闭。必须 `> 0` |
 | `beeico.bixi.webSocket.maxMessageSize` | Size | `4mb` | 分片聚合后的消息最大字节数。超过时以 1009 关闭。必须 `> 0` |
 | `beeico.bixi.webSocket.maxBufferedSize` | Size | `16mb` | BufferedWebSocket 待发送队列的字节上限。消费端停滞时超过此值抛异常。`-1` 为不限（`0` 启动报错） |
-| `beeico.bixi.webSocket.maxPendingFrameCount` | Count | `1024` | BufferedWebSocket 队列在开始丢弃前容纳的帧数上限，原先是私有的 1024 常量。与 `webSocket.maxBufferedSize` 各管一面：字节上限界定队列总大小，帧数上限界定一个停滞消费端**持有的对象数**——1 字节分片洪水在字节预算内仍能塞进几千个帧。下限 `1`，写 `0` 报错 |
+| `beeico.bixi.webSocket.maxPendingFrameCount` | Count | `1024` | BufferedWebSocket 单个套接字排队的帧数上限，原先是私有的 1024 常量。队列写满后发送方在有限窗口内等空位，不是丢帧；`webSocket.maxBufferedSize` 与它各管一面：字节上限界定队列总大小，帧数上限界定一个停滞消费端**持有的对象数**——1 字节分片洪水在字节预算内仍能塞进几千个帧。下限 `1`，写 `0` 报错 |
 | `beeico.bixi.webSocket.drainTimeout` | Timeout | `6s` | `close()` 等待 drain 任务冲刷完队列的上限，超时即取消任务，原先是私有的 6s 常量。额度要覆盖背压下的连接而非孤立一次 flush：队列满且连接竞争激烈时，叠加 GC 与 CPU 竞争会跑过 2s。设得比 `webSocket.closeHandshakeTimeout` 长时，看门狗会先在 drain 仍运行时拆掉 socket。下限 `1ms`，写 `0` 报错 |
 | `beeico.bixi.webSocket.closeHandshakeTimeout` | Timeout | `10s` | 发出 Close 帧后等待对端回 Close 的时长，超时即拆掉 socket。RFC 6455 8.1 把这个时限交给端点自己定，因此它属于服务器配置：原先是私有的 10s 常量，一个不回 Close 的静默对端能占住 socket 与其后的看门狗槽位 10 秒。下限 `1ms`，写 `0` 报错 |
 | `beeico.bixi.webSocket.allowedOrigins` | list | `none`（空表，仅在策略要求匹配时读取） | WebSocket 握手的 Origin 白名单（RFC 6455 10.2）。命中或配 `*` 才继续 101，否则 403。比较做大小写折叠（RFC 6454 权威源）；可经 `ServerBuilder.config(...)` 按服务器设置。写 `none` 表示空表且**只能单独写**，`none,https://a` 与尾逗号都报错——空项与 `none` 各自都表示“无源”，混在一列里会让读者分不清是没配还是配了零个源 |

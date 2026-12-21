@@ -17,8 +17,9 @@ import com.beeico.bixi.testutil.Await;
 
 /**
  * First coverage for BufferedWebSocket
- * the byte cap on the pending queue. the frame-count bound (1024) alone
- * allowed 1024 x frame-size retention when the consumer stalls.
+ * the byte cap on the pending queue. the frame-count bound alone
+ * allowed one frame-size of retention per queue slot when the consumer stalls,
+ * so both bounds are written into the config every stub here is handed.
  */
 public class BufferedWebSocketTest {
 
@@ -60,7 +61,25 @@ public class BufferedWebSocketTest {
   }
 
   static HttpExchange stubExchange(OutputStream responseBody) {
-    return stubExchange(responseBody, com.beeico.bixi.api.ServerConfig.defaults());
+    return stubExchange(responseBody, queueConfig());
+  }
+
+  /**
+   * the queue depth this suite drives, written into the config it hands the socket rather than
+   * inherited from {@code ServerConfig.defaults()}: the registry default moves, and a loop that says
+   * "fill the queue" while assuming 1024 slots quietly stops filling it
+   */
+  private static final int QUEUE_SLOTS = 64;
+
+  /** the byte bound likewise, so the byte-cap test owns the number it expects to trip */
+  private static final String QUEUED_BYTE_CAP = "8mb";
+
+  /** both queue bounds stated on a per-server config, not the process-wide snapshot */
+  private static com.beeico.bixi.api.ServerConfig queueConfig() {
+    Properties props = new Properties();
+    props.setProperty("webSocket.maxPendingFrameCount", String.valueOf(QUEUE_SLOTS));
+    props.setProperty("webSocket.maxBufferedSize", QUEUED_BYTE_CAP);
+    return com.beeico.bixi.api.ServerConfig.from(props);
   }
 
   /** a stub carrying the server config under test: the drain pool is picked from it */
@@ -161,13 +180,13 @@ public class BufferedWebSocketTest {
     };
 
     // 1MB binary frames: the drain task parks on frame 1 (blocked output),
-    // the queue accumulates, and the 16MB default byte cap must trip
+    // the queue accumulates, and the configured byte cap must trip
     byte[] payload = new byte[1024 * 1024];
     try {
       for (int i = 0; i < 32; i++) {
         ws.sendFrame(new WebSocketFrame(OpCode.Binary, true, payload));
       }
-      Assert.fail("the byte cap must trip before 32MB of queued frames");
+      Assert.fail("the " + QUEUED_BYTE_CAP + " cap must trip before 32MB of queued frames");
     } catch (WebSocketException expected) {
       // MessageTooBig: the retained bytes are bounded
       Assert.assertEquals(expected.getCode(), CloseCode.MessageTooBig);
@@ -206,7 +225,7 @@ public class BufferedWebSocketTest {
     };
 
     // park the drain task on frame 1 (blocked output stream): every
-    // further frame stays queued, so the 1024-frame queue fills
+    // further frame stays queued, so the configured frame-count queue fills
     byte[] payload = new byte[16];
 
     // the racing producer: fills the queue then keeps sending against the
@@ -217,10 +236,10 @@ public class BufferedWebSocketTest {
     Thread producer = Thread.ofVirtual().start(() -> {
       try {
         sending.countDown();
-        // 1024 slots: fill them, plus extra frames that must park on the
-        // full queue until the close frees them (a close that cannot free
+        // QUEUE_SLOTS slots: fill them, plus extra frames that must park on
+        // the full queue until the close frees them (a close that cannot free
         // them parks this loop forever)
-        for (int i = 0; i < 1024 + 64; i++) {
+        for (int i = 0; i < QUEUE_SLOTS + 64; i++) {
           ws.sendFrame(new WebSocketFrame(OpCode.Binary, true, payload));
         }
         sendResult.set(new IOException("all frames enqueued - queue never observed full"));
@@ -230,9 +249,9 @@ public class BufferedWebSocketTest {
     });
     Assert.assertTrue(sending.await(5, TimeUnit.SECONDS));
 
-    // wait for the full-queue park instead of guessing when it happened: 1088
-    // frames against 1024 slots, so a pending count at the cap IS the park
-    Assert.assertTrue(Await.until(5000, () -> ws.pending() >= 1024),
+    // wait for the full-queue park instead of guessing when it happened: more
+    // frames than slots, so a pending count at the cap IS the park
+    Assert.assertTrue(Await.until(5000, () -> ws.pending() >= QUEUE_SLOTS),
         "the producer never filled the queue, so the close raced an empty backlog");
 
     // the concurrent close: completes the close handshake (blocked output
@@ -257,7 +276,7 @@ public class BufferedWebSocketTest {
    * regression guard for the stranded-frame accounting leak: a close
    * racing a sendFrame's CLOSED check can land frames in a queue whose
    * drain task is exiting - never written, never refunded, pinning
-   * pending()/queuedBytes (and up to the 16MB byte cap worth of dead
+   * pending()/queuedBytes (and up to the configured byte cap worth of dead
    * ledger) on the closed websocket. with a STALLED drain (blocked output,
    * canceled by the close timeout) the worst case is deterministic: every
    * queued frame strands. after the close the ledger must be zero -

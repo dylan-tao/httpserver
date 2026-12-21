@@ -269,16 +269,41 @@ public class ServerConfigNamingTest {
     }
   }
 
-  /** the documented spelling of "no ceiling", which no numeric key may spell any other way */
+  /**
+   * the documented spelling of "no ceiling" is -1, for every key, and it is the only one. the old
+   * assertion asked whether a ceiling key happened not to default to zero, which every row passes by
+   * construction: a near-tautology that could not fail. what the table does have to agree on is read
+   * here through the public entry point, both ways - every ceiling role accepts -1, every role that
+   * means an amount refuses it and says why, and no other negative is a second spelling of unlimited.
+   * {@code ServerConfigHardeningTest.minusOneIsTheOnlyNegativeSpelling} covers the same rule against
+   * the unit-bearing spellings; this one walks every numeric row in the table, both roles
+   */
   @Test
   public void unlimitedIsMinusOne() {
     Assert.assertEquals(ServerConfig.UNLIMITED, -1);
+    int sentinelDefaults = 0;
     for (ConfigKey key : table()) {
-      if (key.role.allowsUnlimited()) {
-        Assert.assertTrue(key.defaultValue.startsWith("-1") || !key.defaultValue.equals("0"),
-            key.fullName() + " defaults to a ceiling nobody asked for");
+      if (!key.kind.quantity() && key.kind != ConfigKey.Kind.COUNT) {
+        continue;
       }
+      Properties props = new Properties();
+      props.setProperty(key.fullName(), "-1");
+      List<String> unlimited = ServerConfig.from(props).violations();
+      Assert.assertEquals(unlimited.size(), key.role.allowsUnlimited() ? 0 : 1,
+          key.fullName() + "=-1 on role " + key.role + ": " + unlimited);
+      if (!key.role.allowsUnlimited()) {
+        Assert.assertTrue(unlimited.get(0).contains("-1 is a ceiling"),
+            key.fullName() + "=-1 is refused without saying why: " + unlimited.get(0));
+      }
+      if (key.defaultValue.equals("-1")) {
+        sentinelDefaults++;
+      }
+      // a sentinel nobody configured must not be re-spelled, or the dictionary and the code diverge
+      props.setProperty(key.fullName(), "-2");
+      Assert.assertEquals(ServerConfig.from(props).violations().size(), 1,
+          key.fullName() + "=-2 read as something other than a refusal");
     }
+    Assert.assertTrue(sentinelDefaults >= 1, "the table advertises -1 as a default no key ships");
   }
 
   /**
@@ -362,25 +387,32 @@ public class ServerConfigNamingTest {
   }
 
   /**
+   * every source in the shipped tree. a missing {@code src/main/java} is a broken run, not a passing
+   * one: both walks below guard a rule that has already been broken in this repo's history, and a
+   * silent skip is how such a guard goes quiet without anyone noticing
+   */
+  private static List<Path> mainSources() throws Exception {
+    Path root = Path.of("src/main/java");
+    Assert.assertTrue(Files.isDirectory(root), "the source walk cannot run: " + root.toAbsolutePath()
+        + " is not a directory (surefire must run from the project root)");
+    try (Stream<Path> files = Files.walk(root)) {
+      return files.filter(path -> path.toString().endsWith(".java")).toList();
+    }
+  }
+
+  /**
    * a {@code @link} into {@link ServerConfig} naming a config path is a link to nothing. the packages
    * that carry these comments are not exported, so javadoc skips them and doclint never sees the
    * mistake; this walk is the only thing that does
    */
   @Test
   public void aServerConfigLinkNamesAMemberNotAPath() throws Exception {
-    Path root = Path.of("src/main/java");
-    if (!Files.isDirectory(root)) {
-      return;
-    }
     Pattern pathShaped = Pattern.compile("\\{@link ServerConfig#[a-z0-9]+\\.[A-Za-z]+\\(");
     List<String> hits = new ArrayList<>();
-    try (Stream<Path> files = Files.walk(root)) {
-      List<Path> sources = files.filter(path -> path.toString().endsWith(".java")).toList();
-      for (Path source : sources) {
-        for (String line : Files.readAllLines(source)) {
-          if (pathShaped.matcher(line).find()) {
-            hits.add(source + ": " + line.trim());
-          }
+    for (Path source : mainSources()) {
+      for (String line : Files.readAllLines(source)) {
+        if (pathShaped.matcher(line).find()) {
+          hits.add(source + ": " + line.trim());
         }
       }
     }
@@ -397,23 +429,18 @@ public class ServerConfigNamingTest {
    */
   @Test
   public void noMainCodeReadsTheProcessWideAccessors() throws Exception {
-    Path root = Path.of("src/main/java");
-    if (!Files.isDirectory(root)) {
-      return;
-    }
     Pattern accessorCall = Pattern.compile("ServerConfig\\.[a-z][A-Za-z0-9]*\\(");
     List<String> allowed =
         List.of("ServerConfig.defaults(", "ServerConfig.from(", "ServerConfig.describe(", "ServerConfig.schema(");
     List<String> hits = new ArrayList<>();
-    try (Stream<Path> files = Files.walk(root)) {
-      List<Path> sources = files.filter(path -> path.toString().endsWith(".java"))
-          // the snapshot lives here: its own static accessors are the thing everyone else is barred from calling
-          .filter(path -> !path.endsWith(Path.of("api", "ServerConfig.java"))).toList();
-      for (Path source : sources) {
-        for (String line : Files.readAllLines(source)) {
-          if (accessorCall.matcher(line).find() && allowed.stream().noneMatch(line::contains)) {
-            hits.add(source + ": " + line.trim());
-          }
+    for (Path source : mainSources()) {
+      // the snapshot lives here: its own static accessors are the thing everyone else is barred from calling
+      if (source.endsWith(Path.of("api", "ServerConfig.java"))) {
+        continue;
+      }
+      for (String line : Files.readAllLines(source)) {
+        if (accessorCall.matcher(line).find() && allowed.stream().noneMatch(line::contains)) {
+          hits.add(source + ": " + line.trim());
         }
       }
     }

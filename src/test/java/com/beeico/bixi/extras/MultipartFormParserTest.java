@@ -12,6 +12,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
+import java.util.Properties;
 import org.testng.Assert;
 import org.testng.annotations.Test;
 import com.beeico.bixi.extras.MultipartFormParser.Part;
@@ -226,6 +228,75 @@ public class MultipartFormParserTest {
     } catch (IllegalStateException expected) {
       Assert.assertTrue(expected.getMessage().contains("70"), "the refusal must name the limit: " + expected.getMessage());
     }
+  }
+
+  /**
+   * form.maxPartHeaderLineSize is a line length, not a hint: exactly the configured number of content
+   * bytes parses and one more is refused. the bound used to be tested before the byte was read, so the
+   * longest line that got through was limit + 1 and the refusal named a number the parser did not hold
+   */
+  @Test
+  public void testPartHeaderLineSizeCapIsExact() throws IOException {
+    Path storage = Files.createTempDirectory("mp-line-test");
+    Properties props = new Properties();
+    props.setProperty("form.maxPartHeaderLineSize", "128b");
+    com.beeico.bixi.api.ServerConfig config = com.beeico.bixi.api.ServerConfig.from(props);
+
+    Assert.assertEquals(partWithHeaderLine(storage, config, 128).get("f").get(0).data(), "value",
+        "a line of exactly the configured limit must parse");
+    try {
+      partWithHeaderLine(storage, config, 129);
+      Assert.fail("one byte past the configured line limit must be refused");
+    } catch (IOException expected) {
+      Assert.assertTrue(expected.getMessage().contains("128"), "the refusal must name the limit: " + expected.getMessage());
+    }
+  }
+
+  /** one part carrying an {@code X-Pad} header line whose content is exactly {@code lineBytes} long */
+  private static Map<String, List<Part>> partWithHeaderLine(Path storage, com.beeico.bixi.api.ServerConfig config,
+      int lineBytes) throws IOException {
+    String pad = "X-Pad: " + "a".repeat(lineBytes - "X-Pad: ".length());
+    ByteArrayOutputStream body = new ByteArrayOutputStream();
+    body.write("--b\r\n".getBytes(StandardCharsets.UTF_8));
+    body.write("Content-Disposition: form-data; name=\"f\"\r\n".getBytes(StandardCharsets.UTF_8));
+    body.write((pad + "\r\n").getBytes(StandardCharsets.UTF_8));
+    body.write("\r\nvalue\r\n--b--\r\n".getBytes(StandardCharsets.UTF_8));
+    return parse("UTF-8", "multipart/form-data; boundary=b", new ByteArrayInputStream(body.toByteArray()), storage, config);
+  }
+
+  /**
+   * the other axis of the same abuse: form.maxPartHeaderCount is how many lines one part may carry, so
+   * a stream of millions of short ones cannot outlast the per-line length cap. the count lived as an
+   * unread literal until it joined the registry, and nothing drove it from a config
+   */
+  @Test
+  public void testPartHeaderCountCapIsConfigurable() throws IOException {
+    Path storage = Files.createTempDirectory("mp-count-test");
+    Properties props = new Properties();
+    props.setProperty("form.maxPartHeaderCount", "3");
+    com.beeico.bixi.api.ServerConfig config = com.beeico.bixi.api.ServerConfig.from(props);
+
+    Assert.assertEquals(partWithHeaderLines(storage, config, 3).get("f").get(0).data(), "value",
+        "a part with exactly the configured number of header lines must parse");
+    try {
+      partWithHeaderLines(storage, config, 4);
+      Assert.fail("one header line past the configured count must be refused");
+    } catch (IOException expected) {
+      Assert.assertTrue(expected.getMessage().contains("3"), "the refusal must name the limit: " + expected.getMessage());
+    }
+  }
+
+  /** one part whose header block carries {@code lineCount} lines, the first being the disposition */
+  private static Map<String, List<Part>> partWithHeaderLines(Path storage, com.beeico.bixi.api.ServerConfig config,
+      int lineCount) throws IOException {
+    ByteArrayOutputStream body = new ByteArrayOutputStream();
+    body.write("--b\r\n".getBytes(StandardCharsets.UTF_8));
+    body.write("Content-Disposition: form-data; name=\"f\"\r\n".getBytes(StandardCharsets.UTF_8));
+    for (int extra = 1; extra < lineCount; extra++) {
+      body.write(("X-Pad" + extra + ": v\r\n").getBytes(StandardCharsets.UTF_8));
+    }
+    body.write("\r\nvalue\r\n--b--\r\n".getBytes(StandardCharsets.UTF_8));
+    return parse("UTF-8", "multipart/form-data; boundary=b", new ByteArrayInputStream(body.toByteArray()), storage, config);
   }
 
 }

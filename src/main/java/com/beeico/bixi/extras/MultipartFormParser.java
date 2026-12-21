@@ -611,7 +611,8 @@ public class MultipartFormParser {
 
   /**
    * part header line cap: unbounded lines OOM'd the JVM (64MB heap died to one
-   * 64MB header line), so it comes from form.maxPartHeaderLineSize
+   * 64MB header line), so it comes from form.maxPartHeaderLineSize, which is
+   * the longest line - in content bytes, terminators excluded - this returns
    */
   private static String readLine(Charset charset, InputStream is, int maxLine) throws IOException {
     // per-line cap: part header lines were unbounded, so a client
@@ -620,9 +621,6 @@ public class MultipartFormParser {
     ByteArrayOutputStream bos = new ByteArrayOutputStream();
     boolean prevCR = false;
     while (true) {
-      if (bos.size() > maxLine) {
-        throw new IOException("multipart part header line too long (limit " + maxLine + " bytes)");
-      }
       int c = is.read();
       if (c == -1) {
         if (bos.size() > 0) {
@@ -644,6 +642,12 @@ public class MultipartFormParser {
           prevCR = false;
         }
         bos.write(c);
+        // the bound is tested where the byte lands, not before the read: a
+        // check ahead of it accepted maxLine + 1 bytes and the refusal
+        // named a limit one byte narrower than the one actually enforced
+        if (bos.size() > maxLine) {
+          throw new IOException("multipart part header line too long (limit " + maxLine + " bytes)");
+        }
       }
     }
   }
