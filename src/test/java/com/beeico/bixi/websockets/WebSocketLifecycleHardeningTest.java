@@ -182,4 +182,64 @@ public class WebSocketLifecycleHardeningTest {
     Assert.assertEquals(WebSocket.sanitizeCloseCode(CloseCode.find(4000)), CloseCode.find(4000));
   }
 
+  /**
+   * a locally initiated close must report the code/reason it was asked to
+   * report, even when the peer answers with a codeless close frame (legal per
+   * RFC 6455 5.5.1). before the fix the peer's null/null echo overwrote the
+   * recorded close info in onClose. a raw client is used because the JDK
+   * WebSocket client always echoes a coded close
+   */
+  @Test
+  public void testCodelessEchoKeepsRecordedCloseCode() throws Exception {
+    java.net.Socket socket = new java.net.Socket("127.0.0.1", server.getAddress().getPort());
+    socket.setSoTimeout(5000);
+    java.io.OutputStream out = socket.getOutputStream();
+    java.io.InputStream in = socket.getInputStream();
+    out.write(("GET /ws HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+        + "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n")
+            .getBytes(java.nio.charset.StandardCharsets.ISO_8859_1));
+    out.flush();
+    StringBuilder head = new StringBuilder();
+    int c;
+    while ((c = in.read()) != -1) {
+      head.append((char) c);
+      int n = head.length();
+      if (n >= 4 && head.charAt(n - 4) == '\r' && head.charAt(n - 3) == '\n' && head.charAt(n - 2) == '\r'
+          && head.charAt(n - 1) == '\n') {
+        break;
+      }
+    }
+    Assert.assertTrue(head.toString().startsWith("HTTP/1.1 101"), "handshake must succeed");
+    WebSocket ws = awaitServerWebSocket();
+    Assert.assertNotNull(ws);
+    ws.close(CloseCode.NormalClosure, "bye");
+
+    // read the server's close frame, then answer with a masked, codeless close
+    int b0 = in.read();
+    int b1 = in.read();
+    int len = b1 & 0x7F;
+    if (len == 126) {
+      len = (in.read() & 0xFF) << 8 | (in.read() & 0xFF);
+    }
+    byte[] payload = new byte[len];
+    for (int i = 0; i < len; i++) {
+      payload[i] = (byte) in.read();
+    }
+    Assert.assertEquals(b0 & 0x0F, 0x8, "expected a close frame from the server");
+    java.io.ByteArrayOutputStream echo = new java.io.ByteArrayOutputStream();
+    echo.write(0x88); // FIN + close opcode
+    echo.write(0x80); // masked, zero-length payload
+    echo.write(0x12);
+    echo.write(0x34);
+    echo.write(0x56);
+    echo.write(0x78);
+    out.write(echo.toByteArray());
+    out.flush();
+
+    Assert.assertTrue(closeLatch.await(5, TimeUnit.SECONDS), "onClose must fire");
+    Assert.assertEquals(closeInfo.get(), "code=NormalClosure, reason=bye, remote=false",
+        "the locally recorded close code/reason must survive a codeless echo");
+    socket.close();
+  }
+
 }

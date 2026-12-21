@@ -420,8 +420,14 @@ public abstract class WebSocket {
     }
     logger.log(TRACE, "handleCloseFrame: {0}, code={1}, reason={2}, closing {3}", uri, code, reason, peerAnswering);
     if (peerAnswering) {
-      // Answer for my requested close
-      doClose(code, reason, false);
+      // answering MY requested close: the locally recorded code/reason are
+      // authoritative, not the peer's echo. a peer may legally answer with a
+      // codeless close (RFC 6455 5.5.1) or a different code; reporting that
+      // would overwrite what the application asked close() to report in
+      // onClose. fall back to the echo only if nothing was recorded
+      CloseInfo recorded = pendingClose;
+      doClose(recorded != null && recorded.recorded() ? recorded.code() : code,
+          recorded != null && recorded.recorded() ? recorded.reason() : reason, false);
     } else {
       close(code, reason, true);
     }

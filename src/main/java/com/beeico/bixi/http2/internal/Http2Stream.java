@@ -73,7 +73,7 @@ public class Http2Stream {
   private final int autoTuneCap;
 
   private int replenishThresholdFor(int target) {
-    return Math.min(Math.max(target / 2, connection.config.getHttp2MaxFrameSize()), target);
+    return Http2Connection.replenishThresholdFor(target, connection.config.getHttp2MaxFrameSize());
   }
 
   /** DATA payload bytes received since the last growth; reader-thread-confined */

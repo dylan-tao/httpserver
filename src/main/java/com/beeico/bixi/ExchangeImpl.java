@@ -355,7 +355,7 @@ class ExchangeImpl implements HttpsExchange {
 
     @Override
     protected boolean headRequest() {
-      return HEAD.equals(getRequestMethod());
+      return isHeadRequest();
     }
 
     @Override

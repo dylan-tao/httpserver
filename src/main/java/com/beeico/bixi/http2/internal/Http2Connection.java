@@ -345,8 +345,13 @@ public class Http2Connection {
   /** per-server auto-tune cap, read once instead of per DATA frame */
   private final int autoTuneCap;
 
+  /** the half-window top-up point: never below one frame, never above the target */
+  static int replenishThresholdFor(int target, int maxFrameSize) {
+    return Math.min(Math.max(target / 2, maxFrameSize), target);
+  }
+
   private int replenishThresholdFor(int target) {
-    return Math.min(Math.max(target / 2, config.getHttp2MaxFrameSize()), target);
+    return replenishThresholdFor(target, config.getHttp2MaxFrameSize());
   }
 
   /** DATA payload bytes received since the last window growth; reader-thread-confined */
