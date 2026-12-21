@@ -328,7 +328,7 @@ HttpContext c = server.createContext("/ws", h);
 | 属性 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
 | `com.beeico.httpserver.proxy.connectTimeout` | Timeout | `30s` | 与上游目标建立 TCP/TLS 连接的上限，转发与 CONNECT 隧道都用它。上游卡住时不会永久占住 handler 线程 |
-| `com.beeico.httpserver.proxy.tcpNoDelayEnabled` | boolean | `true` | 代理向上游拨出的 socket 开启 TCP_NODELAY，关掉的代价是 Nagle 把转发出站的请求头或回站的响应头压住一个 ack 才发。与 `connection.tcpNoDelayEnabled` 管的是两个 socket（那条是面向客户端的接收侧），互不影响。CONNECT 隧道自己建的 socket 不经过这条路径，因此不会被设置 |
+| `com.beeico.httpserver.proxy.tcpNoDelayEnabled` | boolean | `true` | 代理向上游拨出的每个 socket 开启 TCP_NODELAY——转发复用的连接和 CONNECT 隧道都算。关掉的代价是 Nagle 把转发出站的请求头或回站的响应头压住一个 ack 才发。与 `connection.tcpNoDelayEnabled` 管的是两个 socket（那条是面向客户端的接收侧），互不影响 |
 | `com.beeico.httpserver.proxy.upstreamResponseTimeout` | Timeout | `60s` | **无请求体**的转发等待上游状态行的上限。带请求体的转发不加此超时：上传进度本身就是界限，任何上限都会切断合法的慢速大上传 |
 | `com.beeico.httpserver.proxy.tunnelSilenceDuration` | Duration | `30s` | 客户端半关闭后，CONNECT 隧道允许连续静默多久再被拆掉（关闭是解开已卡在 read 里的 pump 的唯一可靠手段）。看门狗按同一周期唤醒，任何读写进展都会重置计时。界定的是静默而非总时长，慢速持续流不受影响 |
 | `com.beeico.httpserver.proxy.maxIdlePerHostCount` | Count | `8` | 每个上游 host:port 保留的空闲 keep-alive 连接数，超出时关闭最旧的 |

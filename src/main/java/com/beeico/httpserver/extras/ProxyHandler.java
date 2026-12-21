@@ -66,7 +66,7 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
     if (exchange.getRequestMethod().equals("CONNECT")) {
       if (!authorizeConnect(exchange))
         return;
-      try (Socket s = SocketFactory.getDefault().createSocket()) {
+      try (Socket s = upstreamSocketFactory().createSocket()) {
         var uri = exchange.target().toURI();
         int port;
         try {
@@ -86,6 +86,10 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
         }
         var addr = new InetSocketAddress(uri.getScheme(), port);
         try {
+          // a tunneled write waiting on Nagle is a stall the client feels
+          // as latency, so the tunnel takes the same option the forward
+          // dials with rather than the stack default it used to get
+          s.setTcpNoDelay(exchange.config().getProxyTcpNoDelayEnabled());
           // bound the connect attempt so a stalled upstream cannot
           // hold the tunnel thread indefinitely
           s.connect(addr, (int) exchange.config().getProxyConnectTimeout());

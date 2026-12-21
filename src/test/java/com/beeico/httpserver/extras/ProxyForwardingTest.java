@@ -362,43 +362,113 @@ public class ProxyForwardingTest {
    */
   @Test
   public void testUpstreamTcpNoDelayComesFromTheServersConfig() throws Exception {
-    java.util.Properties defaults = new java.util.Properties();
-    List<Socket> kept = new ArrayList<>();
-    Assert.assertTrue(headOf(forwardThrough(kept, defaults)).startsWith("HTTP/1.1 200"));
-    Assert.assertEquals(kept.size(), 1, "one forward dials one upstream socket");
-    Assert.assertTrue(kept.get(0).getTcpNoDelay(), "the default keeps TCP_NODELAY on the upstream socket");
+    Assert.assertTrue(forwardTcpNoDelay(new java.util.Properties()), "the default keeps TCP_NODELAY on the forward");
 
     java.util.Properties off = new java.util.Properties();
     off.setProperty("proxy.tcpNoDelayEnabled", "false");
-    List<Socket> coalescing = new ArrayList<>();
-    Assert.assertTrue(headOf(forwardThrough(coalescing, off)).startsWith("HTTP/1.1 200"));
-    Assert.assertFalse(coalescing.get(0).getTcpNoDelay(), "a front that switches the option off dials without it");
-
-    for (Socket socket : kept) {
-      socket.close();
-    }
-    for (Socket socket : coalescing) {
-      socket.close();
-    }
+    Assert.assertFalse(forwardTcpNoDelay(off), "a front that switches the option off dials without it");
   }
 
-  /** a front whose proxy records the socket it dials, so the option can be read back */
-  private String forwardThrough(List<Socket> sink, java.util.Properties props) throws IOException {
+  /**
+   * the tunnel builds its own socket rather than borrowing the pooled one, so
+   * it is the upstream path whose option 5.0 changes: a tunneled write used to
+   * wait an acknowledgement instead of going out the way the forward's does
+   */
+  @Test
+  public void testConnectTunnelSocketCarriesTheServersTcpNoDelay() throws Exception {
+    Assert.assertTrue(tunnelTcpNoDelay(new java.util.Properties()), "the default puts TCP_NODELAY on the tunnel");
+
+    java.util.Properties off = new java.util.Properties();
+    off.setProperty("proxy.tcpNoDelayEnabled", "false");
+    Assert.assertFalse(tunnelTcpNoDelay(off), "a front that switches the option off tunnels without it too");
+  }
+
+  /** one absolute-form GET through a front whose proxy records the socket it dialed */
+  private boolean forwardTcpNoDelay(java.util.Properties props) throws IOException {
+    List<Socket> dialed = new ArrayList<>();
     HttpServer watched = com.beeico.httpserver.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0, props);
     watched.createContext("/",
         new ProxyHandler(new ProxyHandler.HostPort("127.0.0.1", backend.getAddress().getPort(), "http")) {
 
           @Override
           protected SocketFactory upstreamSocketFactory() {
-            return new RecordingFactory(SocketFactory.getDefault(), sink);
+            return new RecordingFactory(SocketFactory.getDefault(), dialed);
           }
 
         });
     watched.start();
     try {
-      return proxyGet("", "/", watched);
+      String response = proxyGet("", "/", watched);
+      Assert.assertTrue(headOf(response).startsWith("HTTP/1.1 200"), headOf(response));
+      Assert.assertEquals(dialed.size(), 1, "one forward dials one upstream socket");
+      // read it before the front stops: a closed socket refuses the option back
+      return dialed.get(0).getTcpNoDelay();
     } finally {
       watched.stop(0);
+    }
+  }
+
+  /** one CONNECT round trip through a front whose proxy records the socket it dialed */
+  private boolean tunnelTcpNoDelay(java.util.Properties props) throws IOException, InterruptedException {
+    List<Socket> dialed = new ArrayList<>();
+    try (var target = new java.net.ServerSocket(0, 0, java.net.InetAddress.getLoopbackAddress())) {
+      Thread echo = Thread.ofVirtual().start(() -> {
+        try (java.net.Socket t = target.accept()) {
+          byte[] b = new byte[64];
+          int n;
+          while ((n = t.getInputStream().read(b)) != -1) {
+            t.getOutputStream().write(b, 0, n);
+            t.getOutputStream().flush();
+          }
+        } catch (IOException ignored) {
+          // the tunnel going away is how an echo ends
+        }
+      });
+      HttpServer proxy = com.beeico.httpserver.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0, props);
+      proxy.createContext("/", new ProxyHandler() {
+
+        @Override
+        protected boolean authorizeConnect(HttpExchange exchange) {
+          return true;
+        }
+
+        @Override
+        protected SocketFactory upstreamSocketFactory() {
+          return new RecordingFactory(SocketFactory.getDefault(), dialed);
+        }
+
+      });
+      proxy.start();
+      // the CONNECT target must be a hostname, not an IP literal, for the
+      // same reason testConnectTunnelRoundTrip spells it out
+      String host = java.net.InetAddress.getLoopbackAddress().getHostName();
+      try (Socket socket = new Socket("127.0.0.1", proxy.getAddress().getPort())) {
+        socket.setSoTimeout(10_000);
+        socket.getOutputStream().write(("CONNECT " + host + ":" + target.getLocalPort() + " HTTP/1.1\r\nHost: " + host + ":"
+            + target.getLocalPort() + "\r\n\r\n").getBytes(StandardCharsets.ISO_8859_1));
+        socket.getOutputStream().flush();
+        String head = readHead(socket);
+        Assert.assertTrue(head.startsWith("HTTP/1.1 200"), "CONNECT must be tunneled: " + head);
+        Assert.assertEquals(dialed.size(), 1, "one tunnel dials one upstream socket");
+        boolean noDelay = dialed.get(0).getTcpNoDelay();
+        socket.getOutputStream().write("ping".getBytes(StandardCharsets.UTF_8));
+        socket.getOutputStream().flush();
+        byte[] b = new byte[4];
+        int read = 0;
+        while (read < 4) {
+          int n = socket.getInputStream().read(b, read, 4 - read);
+          if (n == -1) {
+            throw new IOException("tunnel closed after " + read + " of 4 bytes");
+          }
+          read += n;
+        }
+        Assert.assertEquals(new String(b, StandardCharsets.UTF_8), "ping", "tunnel must echo");
+        return noDelay;
+      } finally {
+        proxy.stop(0);
+        target.close();
+        echo.join(5000);
+      }
     }
   }
 

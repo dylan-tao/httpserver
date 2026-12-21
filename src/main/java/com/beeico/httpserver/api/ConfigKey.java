@@ -414,8 +414,9 @@ public final class ConfigKey {
   /** the socket option on the upstream side of a forward */
   public static final ConfigKey PROXY_TCP_NO_DELAY_ENABLED =
       entry("proxy.tcpNoDelayEnabled", Role.NONE, Kind.SWITCH).value("true")
-          .doc("TCP_NODELAY on sockets the proxy dials to an upstream target; left off, Nagle holds the head of a "
-              + "forwarded request or response behind an acknowledgement instead of sending it")
+          .doc("TCP_NODELAY on every socket the proxy dials to an upstream target, forwarded request and CONNECT "
+              + "tunnel alike; left off, Nagle holds the head of a request or response behind an acknowledgement "
+              + "instead of sending it")
           .note("a different socket from the one connection.tcpNoDelayEnabled governs: that one is the client-facing "
               + "accepted socket, this one the upstream side of the same request")
           .build();

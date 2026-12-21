@@ -94,9 +94,11 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   constant it replaces, so an unconfigured proxy behaves exactly as before; what changes is that two
   servers mounting one `ProxyHandler` now bound their own forwards and sweeps, and a test shrinks a
   bound by configuring its own server instead of writing a static field. `proxy.tcpNoDelayEnabled`
-  (`true`) is the same treatment for the socket option dialed on an upstream connection, which was a
-  hardcoded `true`: it governs the forward the pool hands out, while the CONNECT tunnel builds its own
-  socket and never carried the option. The proxy copy buffers read
+  (`true`) is the same treatment for the socket option dialed on an upstream connection: on the pooled
+  forward the default is the constant it replaces, so nothing changes, while the CONNECT tunnel is the one
+  place a proxy behaves differently in 5.0 - it built a socket that never asked for TCP_NODELAY, so its
+  small writes waited an acknowledgement, and it now dials with the same option the forward uses. The
+  tunnel shares the factory hook the assertion reads the option back through. The proxy copy buffers read
   the same `connection.bufferSize` as the rest of the connection layer, so the forward no longer keeps
   a second, unrelated buffer size.
 
