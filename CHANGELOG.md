@@ -360,12 +360,27 @@ strict proxy in front of it read the same bytes as two different messages:
   values differ (RFC 9112 3.3.3). The blanket `clCount > 1` rejection punished honest senders for no
   smuggling gain (`H1HardeningTest`)
 - an HTTP/2 field name that is not a token (a space, a control, an OCTET past 0x7F) ends its stream
-  with PROTOCOL_ERROR at HPACK decode. It previously rode into the request HeaderMap unvalidated and
-  surfaced later - when a handler echoed the name back - as a write-side normalize RuntimeException,
-  a client-shaped input answering 500 (`H2ProtocolHardeningTest`)
+  with PROTOCOL_ERROR during header-list validation. It previously rode into the request HeaderMap
+  unvalidated and surfaced later - when a handler echoed the name back - as a write-side normalize
+  RuntimeException, a client-shaped input answering 500 (`H2ProtocolHardeningTest`)
 - the header-block and decoded-list budget counters are long accumulators, and the HPACK
   length-vs-buffer bound checks add in long: with budget keys near the int ceiling an accumulating
   int could wrap negative and permanently pass its own limit check
+- a multipart boundary is honored only when transport padding and then CRLF (or the closing `--`)
+  follow it, on the first boundary and inside part data alike: the bare prefix match let a data line
+  that merely STARTS with the boundary split a part early, re-parse the remainder as phantom parts
+  and silently accept a corrupt upload as a smaller valid one (RFC 2046, `MultipartHardeningTest`)
+- an unsupported `charset` on a multipart request answers on the IOException (4xx) channel;
+  `Charset.forName` was throwing an unchecked `UnsupportedCharsetException` through a method that
+  declares only IOException, so a client header chose the 500 path
+- a proxied upstream body LONGER than its own `Content-Length` now discards the pooled socket
+  instead of reusing it: the surplus bytes would have been read back as the next request's response,
+  a cross-request poisoning from one broken upstream (`ProxyStalePoolReplayTest`)
+- sending a data frame while a websocket is in its closing handshake throws instead of queuing the
+  frame behind the already-committed Close: on the wire it would have arrived AFTER the close frame
+  and cost a compliant peer a 1002 (RFC 6455 5.5.1). Frames queued before `close()` still flush, and
+  control frames - the handshake itself - stay sendable (`BufferedWebSocketTest`,
+  `WebSocketLifecycleHardeningTest`)
 - chained `HttpExchange.with(...)` overrides now stack through delegating views. `DelegatingExchange`
   forwarded `with()` to the wrapped exchange, so every new override attached to the innermost delegate
   and silently dropped the overrides the chain already added - two `Filter.adaptRequest` passes, or the

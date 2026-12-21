@@ -20,24 +20,33 @@ public class H2DuplicateFinalHeadersTest {
   public void secondFinalSendThrows() throws Exception {
     AtomicReference<String> secondSendError = new AtomicReference<>();
     AtomicReference<String> statusAfterRejectedSend = new AtomicReference<>();
+    // the response is READABLE the moment it commits, while the handler is
+    // still running its post-commit sequence: without this latch the client
+    // thread could assert on references the handler has not assigned yet
+    java.util.concurrent.CountDownLatch handlerDone = new java.util.concurrent.CountDownLatch(1);
     HttpServer server = TestServers.createH2c(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext("/dup", exchange -> {
-      exchange.sendResponseHeaders(200, 0);
-      exchange.getResponseBody().close();
       try {
-        exchange.sendResponseHeaders(500, 0);
-      } catch (IOException e) {
-        secondSendError.set(e.getMessage());
+        exchange.sendResponseHeaders(200, 0);
+        exchange.getResponseBody().close();
+        try {
+          exchange.sendResponseHeaders(500, 0);
+        } catch (IOException e) {
+          secondSendError.set(e.getMessage());
+        }
+        // a rejected second final send must not overwrite the committed
+        // :status header with the discarded response's value
+        statusAfterRejectedSend.set(exchange.getResponseHeaders().getFirst(":status"));
+      } finally {
+        handlerDone.countDown();
       }
-      // a rejected second final send must not overwrite the committed
-      // :status header with the discarded response's value
-      statusAfterRejectedSend.set(exchange.getResponseHeaders().getFirst(":status"));
     });
     server.start();
     try (H2Client client = new H2Client(server.getAddress().getPort())) {
       int stream = client.sendRequest("GET", "/dup", true);
       var response = client.awaitResponse(stream);
       Assert.assertEquals(response.status(), 200, "first final response must be delivered");
+      Assert.assertTrue(handlerDone.await(5, java.util.concurrent.TimeUnit.SECONDS), "the handler must reach the second send");
       Assert.assertEquals(secondSendError.get(), "headers already sent",
           "a second final sendResponseHeaders on h2 must throw like h1");
       Assert.assertEquals(statusAfterRejectedSend.get(), "200",

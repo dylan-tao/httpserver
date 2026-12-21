@@ -118,4 +118,43 @@ public class ProxyStalePoolReplayTest {
     Assert.assertTrue(replayed.endsWith("two"), replayed);
   }
 
+  /**
+   * an upstream whose body is LONGER than its Content-Length leaves the
+   * surplus queued on the socket: pooling that socket hands the leftovers to
+   * the next request as its response. the framing break must discard the
+   * connection instead
+   */
+  @Test
+  public void testOversizedUpstreamBodyIsNotPooled() throws Exception {
+    Thread first = new Thread(() -> {
+      try {
+        Socket peer = upstream.accept();
+        drainRequest(peer.getInputStream());
+        served = peer;
+        peer.getOutputStream()
+            .write(("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nhiEXTRA").getBytes(StandardCharsets.ISO_8859_1));
+        peer.getOutputStream().flush();
+      } catch (IOException ignored) {}
+    });
+    first.start();
+    String response = proxyGet();
+    first.join(5000);
+    Assert.assertTrue(response.startsWith("HTTP/1.1 200"), response);
+    Assert.assertTrue(response.endsWith("hi"), "the client gets exactly the declared body: " + response);
+
+    // if the broken socket were pooled, this answer would never be reached
+    // (the proxy would read "EXTRA" as the response) and this accept would
+    // hang until the test times out
+    Thread second = new Thread(() -> {
+      try {
+        answerOnce("two");
+      } catch (IOException ignored) {}
+    });
+    second.start();
+    String next = proxyGet();
+    second.join(5000);
+    Assert.assertTrue(next.startsWith("HTTP/1.1 200") && next.endsWith("two"),
+        "the surplus bytes must not poison the next response, got: " + next);
+  }
+
 }

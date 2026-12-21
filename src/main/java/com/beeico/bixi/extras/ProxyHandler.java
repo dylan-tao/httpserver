@@ -281,6 +281,13 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
           try (OutputStream os = exchange.getResponseBody()) {
             copyFully(in, os, len, config.getConnectionBufferSize());
           }
+          // an upstream that sent MORE than its declared length leaves those
+          // bytes queued on the socket, where the NEXT pooled request would
+          // read them as its response: any bytes readable right now prove the
+          // framing was broken, so the socket must not be reused
+          if (in.available() > 0) {
+            throw new IOException("upstream body exceeded its declared Content-Length");
+          }
           reusable = !upstreamClose;
         } else {
           // unframed response: EOF is the only boundary, so the socket

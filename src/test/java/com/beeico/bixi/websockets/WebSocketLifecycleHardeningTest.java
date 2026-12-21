@@ -74,6 +74,27 @@ public class WebSocketLifecycleHardeningTest {
     return ws;
   }
 
+  /**
+   * RFC 6455 5.5.1: once close() has begun the handshake no data frame may
+   * ride the wire behind the Close. the rejected send must not disturb the
+   * handshake itself
+   */
+  @Test
+  public void testSendAfterCloseRejected() throws Exception {
+    var client = WebSocketClientUtil.createWSC(server.getAddress().getPort(), "/ws", s -> {}, null);
+    WebSocket ws = awaitServerWebSocket();
+    Assert.assertNotNull(ws);
+    ws.close(CloseCode.NormalClosure, "bye");
+    try {
+      ws.send("late");
+      Assert.fail("a data frame sent after close() must be rejected");
+    } catch (IOException expected) {
+      Assert.assertTrue(expected.getMessage().contains("clos"), expected.getMessage());
+    }
+    client.sendClose(1000, "done").join();
+    Assert.assertTrue(closeLatch.await(5, TimeUnit.SECONDS), "the close handshake must still complete");
+  }
+
   /** close(code, null) is a legal call and must not NPE */
   @Test
   public void testCloseWithNullReason() throws Exception {

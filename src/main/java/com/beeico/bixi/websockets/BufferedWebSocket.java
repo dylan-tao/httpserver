@@ -245,7 +245,10 @@ public abstract class BufferedWebSocket extends WebSocket {
           return;
         }
         inFlight = frame;
-        super.sendFrame(frame);
+        // not sendFrame: the session may already read CLOSING (close() was
+        // called) while these frames were legitimately queued before it, and
+        // the lifecycle gate belongs to the accepting entry point only
+        writeFrameLocked(frame);
         inFlight = null;
         pending.decrementAndGet();
         var payload = frame.getBinaryPayload();
@@ -315,6 +318,13 @@ public abstract class BufferedWebSocket extends WebSocket {
       // after the drain task exited there is no consumer: frames would
       // be silently lost. fail fast like the unbuffered sendFrame does
       throw new IOException("websocket is closed");
+    }
+    if (state == WebSocketLifecycle.CLOSING && !frame.getOpCode().isControlFrame()) {
+      // the queued Close frame has committed this session's output: a data
+      // frame accepted behind it would reach the wire AFTER the close and
+      // cost a compliant peer a 1002 (RFC 6455 5.5.1). control frames stay
+      // enqueuable - they are the handshake itself
+      throw new IOException("websocket is closing");
     }
     var payload = frame.getBinaryPayload();
     int frameBytes = payload == null ? 0 : payload.length;

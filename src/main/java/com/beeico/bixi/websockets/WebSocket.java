@@ -597,6 +597,24 @@ public abstract class WebSocket {
    * overriding sendFrame must preserve the locking
    */
   public void sendFrame(WebSocketFrame frame) throws IOException {
+    if (state == WebSocketLifecycle.CLOSED) {
+      throw new IOException("websocket is closed");
+    }
+    // RFC 6455 5.5.1: once the closing handshake has begun no further data
+    // frame may go out. control frames stay sendable - they ARE the
+    // handshake (the close echo at the top of this same lock region, pongs)
+    if (state == WebSocketLifecycle.CLOSING && !frame.getOpCode().isControlFrame()) {
+      throw new IOException("websocket is closing");
+    }
+    writeFrameLocked(frame);
+  }
+
+  /**
+   * the raw under-lock write primitive, without the lifecycle gate: the
+   * buffered drain uses it so frames accepted BEFORE close() still flush
+   * while the session already reads CLOSING
+   */
+  void writeFrameLocked(WebSocketFrame frame) throws IOException {
     lock.lock();
     try {
       onFrameSent(frame);

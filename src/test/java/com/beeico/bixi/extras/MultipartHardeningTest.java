@@ -140,6 +140,49 @@ public class MultipartHardeningTest {
   }
 
   /**
+   * RFC 2046: a boundary match is a boundary only if transport padding and
+   * then CRLF (or the closing --) follow. a data line merely STARTING with
+   * the boundary must stay data - the lenient prefix match cut the part at
+   * the forged line and re-parsed the remainder, so one such line turned a
+   * corrupt upload into a smaller silently-valid one
+   */
+  @Test
+  public void testForgedBoundaryPrefixInsideDataStaysData() throws IOException {
+    byte[] body = ("--b\r\n" + field("a", "before\r\n--bXtra\r\nafter") + "\r\n--b--\r\n").getBytes(StandardCharsets.UTF_8);
+    var result = MultipartFormParser.parse("UTF-8", "multipart/form-data; boundary=b", new ByteArrayInputStream(body), storage);
+    Assert.assertEquals(result.size(), 1, "the forged line must not split the part: " + result.keySet());
+    Assert.assertEquals(result.get("a").get(0).data(), "before\r\n--bXtra\r\nafter");
+  }
+
+  /**
+   * same rule on the FIRST boundary: a preamble line starting with the
+   * boundary used to be accepted, so everything up to the real boundary was
+   * re-parsed as headers and a phantom part appeared that no sender put there
+   */
+  @Test
+  public void testForgedFirstBoundaryInPreambleIsIgnored() throws IOException {
+    byte[] body = ("x\r\n--bQ\r\nContent-Disposition: form-data; name=\"phantom\"\r\n\r\np\r\n--b\r\n"
+        + "Content-Disposition: form-data; name=\"real\"\r\n\r\nv\r\n--b--\r\n").getBytes(StandardCharsets.UTF_8);
+    var result = MultipartFormParser.parse("UTF-8", "multipart/form-data; boundary=b", new ByteArrayInputStream(body), storage);
+    Assert.assertFalse(result.containsKey("phantom"),
+        "the preamble forged boundary must not create a part: " + result.keySet());
+    Assert.assertEquals(result.get("real").get(0).data(), "v");
+  }
+
+  /** the charset arrives on the client's Content-Type: an unknown one is a 4xx input error, not a 500 */
+  @Test
+  public void testUnknownCharsetIsIOException() {
+    byte[] body = multipart("b", field("a", "v"));
+    try {
+      MultipartFormParser.parse("no-such-charset!!", "multipart/form-data; boundary=b", new ByteArrayInputStream(body),
+          storage);
+      Assert.fail("an unsupported charset must be rejected as input, not crash");
+    } catch (IOException expected) {
+      Assert.assertTrue(expected.getMessage().contains("charset"), expected.getMessage());
+    }
+  }
+
+  /**
    * the total cap covers EVERY byte of the body, not just part data: a
    * boundary-less preamble larger than form.maxSize must trip the
    * total cap. if the preamble streamed uncounted, only the EOF at the end

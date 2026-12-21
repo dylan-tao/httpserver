@@ -478,4 +478,67 @@ public class BufferedWebSocketTest {
     }
   }
 
+  /**
+   * RFC 6455 5.5.1 at the buffered entry point: frames accepted BEFORE
+   * close() still flush in order (the drain writes through the unguarded
+   * primitive), a data frame offered after it is rejected because it would
+   * queue behind the Close, and control frames stay enqueuable - they are
+   * the handshake itself
+   */
+  @Test(timeOut = 15_000)
+  public void testClosingRejectsNewDataButFlushesQueued() throws Exception {
+    java.io.ByteArrayOutputStream wire = new java.io.ByteArrayOutputStream();
+    OutputStream out = new OutputStream() {
+
+      @Override
+      public void write(int b) {
+        wire.write(b);
+      }
+
+      @Override
+      public void write(byte[] b, int off, int len) {
+        wire.write(b, off, len);
+      }
+
+    };
+    BufferedWebSocket ws = new BufferedWebSocket(stubExchange(out)) {
+
+      @Override
+      protected void onClose(CloseCode code, String reason, boolean initiatedByRemote) {}
+
+      @Override
+      protected void onMessage(WebSocketFrame message) {}
+
+    };
+    ws.state = WebSocketLifecycle.OPEN; // the stub never runs readWebsocket
+    byte[] payload = new byte[16];
+    ws.sendFrame(new WebSocketFrame(OpCode.Binary, true, payload));
+    ws.close(CloseCode.NormalClosure, "bye");
+    try {
+      ws.sendFrame(new WebSocketFrame(OpCode.Binary, true, payload));
+      Assert.fail("a data frame queued after close() would reach the wire behind the Close");
+    } catch (IOException expected) {
+      Assert.assertTrue(expected.getMessage().contains("closing"), expected.getMessage());
+    }
+    ws.sendFrame(new WebSocketFrame(OpCode.Pong, true, payload));
+    Assert.assertTrue(Await.until(10_000, () -> frameIndex(wire.toByteArray(), 0x8A) >= 0),
+        "the drain must flush all three frames");
+    byte[] seen = wire.toByteArray();
+    int binary = frameIndex(seen, 0x82);
+    int closeFrame = frameIndex(seen, 0x88);
+    Assert.assertTrue(binary >= 0 && closeFrame >= 0, "the pre-close data and the Close must both reach the wire");
+    Assert.assertTrue(binary < closeFrame && closeFrame < frameIndex(seen, 0x8A), "FIFO order: queued data, close, pong");
+    ws.doClose(CloseCode.NormalClosure, "test done", false);
+  }
+
+  /** first offset of a FIN+opcode header byte in the captured wire, or -1 */
+  private static int frameIndex(byte[] wire, int finOpcode) {
+    for (int i = 0; i < wire.length; i++) {
+      if ((wire[i] & 0xFF) == finOpcode) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
 }

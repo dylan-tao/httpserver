@@ -327,7 +327,7 @@ HttpContext c = server.createContext("/ws", h);
 | `beeico.bixi.http2.autoTuneMaxWindowSize` | Size | `512kb` | 接收窗口自动调优上限（字节）。持续发送的连接/流按活跃度倍增其通告窗口直至该上限（空闲对端维持配置窗口）；流级增长信用随 handler 消费释放，慢 handler 不放大窗口。`0b` 即关闭自动调优（窗口固定为配置值），该键允许 `0`，裸 `0` 与 `0b` 同义 |
 | `beeico.bixi.http2.maxConcurrentStreamCount` | Count | `100` | 每连接最大并发流数。超过时新流收 REFUSED_STREAM（客户端可重试）。`-1` 为无限。100 对齐浏览器行为 |
 | `beeico.bixi.http2.maxHeaderBlockSize` | Size | `128kb` | 单个头块（HEADERS+CONTINUATION 累计）最大字节数。超过返回 ENHANCE_YOUR_CALM（防 CONTINUATION 洪水）。这是一份预算而非上限：头块长度直接与它比较，`-1` 与 `0` 都会启动报错（最下界 `1b`） |
-| `beeico.bixi.http2.headerTableSize` | Size | `4kb` | 本端通告的 SETTINGS_HEADER_TABLE_SIZE（对端 HPACK 动态表大小）。增大可降低头压缩率开销但增加对端内存 |
+| `beeico.bixi.http2.headerTableSize` | Size | `4kb` | 本端通告的 SETTINGS_HEADER_TABLE_SIZE（对端 HPACK 动态表大小）。增大可降低头压缩率开销但增加对端内存。`0b` 即对端不使用动态表（纯静态表+字面量编码），该键允许 `0`，裸 `0` 与 `0b` 同义 |
 | `beeico.bixi.http2.maxHeaderListSize` | Size | `64kb` | 本端通告的 SETTINGS_MAX_HEADER_LIST_SIZE（对端允许发送的头列表上限） |
 | `beeico.bixi.http2.flushDelayEnabled` | boolean | `true` | 默认 `true`：推迟 flush 让流水线响应合并成帧写出，吞吐更高。设 `false` 则每帧写后立即 flush（低延迟模式），SSE 场景建议 `false` |
 | `beeico.bixi.http2.preRenderedInlineEnabled` | boolean | `true` | 默认 `true`：把预渲染响应体与头部内联在同一帧写出。压测 A/B 时设 `false` 走分离 DATA 帧路径 |

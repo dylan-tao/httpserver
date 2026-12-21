@@ -111,7 +111,19 @@ public class MultipartFormParser {
   /** parse with the effective per-server configuration */
   public static Map<String, List<Part>> parse(String encoding, String contentType, InputStream is, Path storage,
       ServerConfig config) throws IOException {
-    Charset charset = encoding == null ? StandardCharsets.ISO_8859_1 : Charset.forName(encoding);
+    // the charset name arrives on the client's Content-Type: an unsupported
+    // one is client input, so it leaves on the IOException (4xx) channel
+    // rather than as an UnsupportedCharsetException 500
+    Charset charset;
+    if (encoding == null) {
+      charset = StandardCharsets.ISO_8859_1;
+    } else {
+      try {
+        charset = Charset.forName(encoding);
+      } catch (IllegalArgumentException bad) {
+        throw new IOException("unsupported multipart charset: " + encoding, bad);
+      }
+    }
 
     String boundary = parseBoundary(contentType);
 
@@ -189,7 +201,20 @@ public class MultipartFormParser {
       if (c == boundaryCheck[matchCount]) {
         matchCount++;
         if (matchCount == boundaryCheck.length) {
-          break;
+          // RFC 2046, the same completeness rule copyPartData enforces: what
+          // follows the first boundary is optional transport padding then
+          // CRLF, or the closing "--". a line that merely STARTS with the
+          // boundary is preamble text - accepting it would misparse the rest
+          // of the preamble as part headers
+          String tail = readLine(charset, is, config.getFormMaxPartHeaderLineSize());
+          if (tail == null || "--".equals(tail.trim())) {
+            return results;
+          }
+          if (tail.isBlank()) {
+            break;
+          }
+          matchCount = 0;
+          continue;
         }
       } else {
         matchCount = 0;
@@ -199,13 +224,8 @@ public class MultipartFormParser {
       }
     }
 
-    // read to end of line
-    String s = readLine(charset, is, config.getFormMaxPartHeaderLineSize());
-    if (s == null || "--".equals(s)) {
-      return results;
-    }
-
     while (true) {
+      String s;
       if (maxParts != ServerConfig.UNLIMITED && partCount >= maxParts) {
         // checked BEFORE the file creation below: throwing after opening one
         // leaks an fd and an orphan file per abusive
@@ -309,7 +329,8 @@ public class MultipartFormParser {
         throw new IOException("multipart boundary does not fit the " + block.length + " byte read block");
       }
       int end = carry + n;
-      int marker = indexOfBoundary(block, end, boundary);
+      int[] pending = new int[1];
+      int marker = indexOfBoundary(block, end, boundary, pending);
       if (marker >= 0) {
         int consumed = marker + boundary.length;
         if (end > consumed) {
@@ -318,6 +339,15 @@ public class MultipartFormParser {
         os.write(block, 0, marker);
         return;
       }
+      if (pending[0] >= 0) {
+        // a candidate delimiter whose padding runs to the block edge: the
+        // following byte decides boundary-vs-data, so hold it (and the
+        // bytes before nothing) for the next read
+        os.write(block, 0, pending[0]);
+        System.arraycopy(block, pending[0], block, 0, end - pending[0]);
+        carry = end - pending[0];
+        continue;
+      }
       int keep = Math.min(boundary.length - 1, end);
       os.write(block, 0, end - keep);
       System.arraycopy(block, end - keep, block, 0, keep);
@@ -325,8 +355,17 @@ public class MultipartFormParser {
     }
   }
 
-  /** first occurrence of {@code boundary} in block[0..end), or -1 */
-  private static int indexOfBoundary(byte[] block, int end, byte[] boundary) {
+  /**
+   * first occurrence of a COMPLETE boundary marker in block[0..end), or -1.
+   * a marker is complete only when the byte after it (skipping RFC 2046
+   * transport padding) is CR or '-': a data line that merely starts with
+   * the boundary must stay data, or one such line splits the part early and
+   * the remainder parses as phantom parts
+   * @param pending if no marker completes but one is undecided at the block
+   *          edge, its start offset lands in pending[0] (else -1)
+   */
+  private static int indexOfBoundary(byte[] block, int end, byte[] boundary, int[] pending) {
+    pending[0] = -1;
     int last = end - boundary.length;
     for (int i = 0; i <= last; i++) {
       if (block[i] != boundary[0]) {
@@ -336,9 +375,23 @@ public class MultipartFormParser {
       while (j < boundary.length && block[i + j] == boundary[j]) {
         j++;
       }
-      if (j == boundary.length) {
+      if (j < boundary.length) {
+        continue;
+      }
+      int k = i + boundary.length;
+      while (k < end && (block[k] == ' ' || block[k] == '\t')) {
+        k++;
+      }
+      if (k == end) {
+        // undecided until the next read: any later candidate would be
+        // shorter still and equally undecided, so carry from here
+        pending[0] = i;
+        return -1;
+      }
+      if (block[k] == '\r' || block[k] == '-') {
         return i;
       }
+      // a data byte: not a boundary, keep scanning
     }
     return -1;
   }
