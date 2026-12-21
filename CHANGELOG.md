@@ -148,6 +148,19 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   enforces is that server's setting; a handler registered on two servers with different
   `proxy.idleRetentionDuration` values no longer expires by whichever snapshot it read last.
 
+- Four limits that lived as private constants are registry rows now, each keeping the value it
+  hardcoded so nothing changes for a deployment that never mentions them:
+  `webSocket.maxPendingFrameCount` (1024) bounds the `BufferedWebSocket` send queue beside
+  `webSocket.maxBufferedSize` — the byte cap alone still let a stalled consumer retain one frame object
+  per slot — `webSocket.drainTimeout` (6s) bounds how long `close()` waits for that drain task,
+  `form.maxPartHeaderLineSize` (64kb) bounds one multipart part header line, and
+  `form.maxTrackedFileCount` (10000) bounds the parser's exit-cleanup registry. Multipart's read block
+  and pushback buffer also follow `connection.bufferSize` (16kb, the size the parser used), which is
+  what that key's meaning line already claimed. The wait a connection already closing pays for the
+  bytes it was promised is deliberately *not* a key: it stays a fixed 250ms, recorded as a note on
+  `connection.drainTimeout`. `ServerConfigNamingTest` now pins the registry's row count, so a new key
+  cannot land without its README row.
+
 - **Breaking:** `HttpExchange.config()` is abstract. It was a `default` returning
   `ServerConfig.defaults()`, so an exchange implementation that forgot to override it answered with
   whichever server started first - the same process-wide view this release removed from
@@ -170,7 +183,7 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   name, are `com.beeico:beeico-bixi-server`. The system property prefix is the package without its
   reverse-DNS head, `beeico.bixi.`: the key an operator types and the package a developer imports
   are one name read from two sides, and the product word lives in the artifact name instead of in
-  all 53 keys. `ConfigKey.PREFIX` is the single place the prefix is spelled.
+  all 57 keys. `ConfigKey.PREFIX` is the single place the prefix is spelled.
 - **Breaking:** every `beeico.bixi.*` property key, its `ServerConfig`
   field and its instance getter were renamed onto one grammar:
   a key is `<domain>.<leaf>` in lowerCamelCase (`connection.idleDuration`,

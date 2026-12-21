@@ -33,7 +33,7 @@ public final class ConfigKey {
    * an operator types is the name a developer imports with {@code com.} dropped. The brand segments
    * carry the uniqueness that keeps a JVM-wide property table unambiguous, and the domain segment
    * carries ownership of each key - the product word lives in the artifact name instead of in all
-   * 53 keys
+   * 57 keys
    */
   public static final String PREFIX = "beeico.bixi";
 
@@ -215,6 +215,8 @@ public final class ConfigKey {
   /** connection.drainSize is a setting, so the wait that goes with it cannot be a constant */
   public static final ConfigKey CONNECTION_DRAIN_TIMEOUT =
       entry("connection.drainTimeout", Role.AMOUNT, Kind.TIMEOUT).range("1ms", MAX_MILLIS).value("1s")
+          .note("the wait for bytes a client still owes; the drain on a connection already closing is a fixed "
+              + "250ms and is not this key, because there the peer promised to send nothing further")
           .doc("how long draining a leftover request body waits for straggling bytes before giving up on keep-alive").build();
 
   /** how often the sweep runs, which is also the resolution of every deadline it enforces */
@@ -273,6 +275,19 @@ public final class ConfigKey {
   public static final ConfigKey FORM_MAX_MULTIPART_FIELD_SIZE = entry("form.maxMultipartFieldSize", Role.LIMIT, Kind.SIZE)
       .value("1mb").doc("largest single name or value inside one multipart request").build();
 
+  /** part header lines are assembled one line at a time, so a long line is the flood */
+  public static final ConfigKey FORM_MAX_PART_HEADER_LINE_SIZE =
+      entry("form.maxPartHeaderLineSize", Role.AMOUNT, Kind.SIZE).range("128b", "1mb").value("64kb")
+          .doc("largest single header line inside one multipart part, read before any part body is parsed").build();
+
+  /** every uploaded file is a temp file this parser must delete */
+  public static final ConfigKey FORM_MAX_TRACKED_FILE_COUNT =
+      entry("form.maxTrackedFileCount", Role.AMOUNT, Kind.COUNT).range("1", MAX_INT).value("10000")
+          .note("bounds the shared exit-cleanup registry, not one upload: past it a file is simply left "
+              + "untracked and survives on disk, which is what the parse's own abort cleanup already deletes "
+              + "regardless. form.maxParamCount decides how many parts a request may carry")
+          .doc("most uploaded files the parser remembers for best-effort deletion at JVM exit").build();
+
   // webSocket: framing limits and the Origin policy
 
   /** one frame's payload */
@@ -287,11 +302,25 @@ public final class ConfigKey {
   public static final ConfigKey WEBSOCKET_MAX_BUFFERED_SIZE = entry("webSocket.maxBufferedSize", Role.LIMIT, Kind.SIZE)
       .value("16mb").doc("bytes BufferedWebSocket holds per socket before it drops the connection").build();
 
+  /** the queue depth behind that byte bound */
+  public static final ConfigKey WEBSOCKET_MAX_PENDING_FRAME_COUNT =
+      entry("webSocket.maxPendingFrameCount", Role.AMOUNT, Kind.COUNT).range("1", MAX_INT).value("1024")
+          .note("a frame-count bound alongside webSocket.maxBufferedSize: the byte cap alone still let a "
+              + "stalled consumer hold one retained frame object per queue slot")
+          .doc("most frames BufferedWebSocket queues for one socket before it starts dropping").build();
+
+  /** close() waits this long for the drain task to flush what is queued */
+  public static final ConfigKey WEBSOCKET_DRAIN_TIMEOUT =
+      entry("webSocket.drainTimeout", Role.AMOUNT, Kind.TIMEOUT).range("1ms", MAX_MILLIS).value("6s")
+          .note("the bound has to cover a backpressured socket under load, not an isolated flush: a full queue "
+              + "through a contended connection runs past 2s once GC and CPU contention join in")
+          .doc("how long closing a BufferedWebSocket waits for its drain task before cancelling it").build();
+
   /** RFC 6455 8.1 leaves the close-handshake timeout to the endpoint, so it belongs to the server */
   public static final ConfigKey WEBSOCKET_CLOSE_HANDSHAKE_TIMEOUT =
       entry("webSocket.closeHandshakeTimeout", Role.AMOUNT, Kind.TIMEOUT).range("1ms", MAX_MILLIS).value("10s")
-          .note("a close waiting on a BufferedWebSocket drain task is bounded separately at 6s, so a value below that "
-              + "lets this watchdog end the socket while the drain is still running")
+          .note("a close waiting on a BufferedWebSocket drain task is bounded by webSocket.drainTimeout, so a "
+              + "value below that lets this watchdog end the socket while the drain is still running")
           .doc("how long the peer is given to echo a close frame before the socket is torn down").build();
 
   /** the Origin handshake policy: a boolean cannot say whether an absent Origin is acceptable */

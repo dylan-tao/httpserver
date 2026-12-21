@@ -309,7 +309,7 @@ public abstract class WebSocket {
           }
           // NOTE: the watchdog calls doCloseLocked DIRECTLY - it must
           // bypass the BufferedWebSocket.doClose override, whose
-          // future.get(DRAIN_TIMEOUT_SECONDS) would stall the shared
+          // future.get(webSocket.drainTimeout) would stall the shared
           // watchdog Timer behind
           // every wedged socket. this bypass is an invariant: routing the
           // watchdog through doClose for "uniformity" reintroduces that

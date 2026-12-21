@@ -72,6 +72,10 @@ public final class ServerConfig {
 
   private final long formMaxMultipartFieldSize;
 
+  private final int formMaxPartHeaderLineSize;
+
+  private final int formMaxTrackedFileCount;
+
   // webSocket
 
   private final long webSocketMaxFrameSize;
@@ -79,6 +83,10 @@ public final class ServerConfig {
   private final long webSocketMaxMessageSize;
 
   private final long webSocketMaxBufferedSize;
+
+  private final int webSocketMaxPendingFrameCount;
+
+  private final long webSocketDrainTimeout;
 
   private final long webSocketCloseHandshakeTimeout;
 
@@ -202,10 +210,14 @@ public final class ServerConfig {
     formMaxSize = ConfigKey.FORM_MAX_SIZE.read(props, bad);
     formMaxParamCount = (int) ConfigKey.FORM_MAX_PARAM_COUNT.read(props, bad);
     formMaxMultipartFieldSize = ConfigKey.FORM_MAX_MULTIPART_FIELD_SIZE.read(props, bad);
+    formMaxPartHeaderLineSize = (int) ConfigKey.FORM_MAX_PART_HEADER_LINE_SIZE.read(props, bad);
+    formMaxTrackedFileCount = (int) ConfigKey.FORM_MAX_TRACKED_FILE_COUNT.read(props, bad);
 
     webSocketMaxFrameSize = ConfigKey.WEBSOCKET_MAX_FRAME_SIZE.read(props, bad);
     webSocketMaxMessageSize = ConfigKey.WEBSOCKET_MAX_MESSAGE_SIZE.read(props, bad);
     webSocketMaxBufferedSize = ConfigKey.WEBSOCKET_MAX_BUFFERED_SIZE.read(props, bad);
+    webSocketMaxPendingFrameCount = (int) ConfigKey.WEBSOCKET_MAX_PENDING_FRAME_COUNT.read(props, bad);
+    webSocketDrainTimeout = ConfigKey.WEBSOCKET_DRAIN_TIMEOUT.read(props, bad);
     webSocketCloseHandshakeTimeout = ConfigKey.WEBSOCKET_CLOSE_HANDSHAKE_TIMEOUT.read(props, bad);
     webSocketOriginPolicy = ConfigKey.WEBSOCKET_ORIGIN_POLICY.readPolicy(props, bad);
     webSocketAllowedOrigins = ConfigKey.WEBSOCKET_ALLOWED_ORIGINS.readList(props, bad);
@@ -489,11 +501,19 @@ public final class ServerConfig {
 
   public long getFormMaxMultipartFieldSize() { return formMaxMultipartFieldSize; }
 
+  public int getFormMaxPartHeaderLineSize() { return formMaxPartHeaderLineSize; }
+
+  public int getFormMaxTrackedFileCount() { return formMaxTrackedFileCount; }
+
   public long getWebSocketMaxFrameSize() { return webSocketMaxFrameSize; }
 
   public long getWebSocketMaxMessageSize() { return webSocketMaxMessageSize; }
 
   public long getWebSocketMaxBufferedSize() { return webSocketMaxBufferedSize; }
+
+  public int getWebSocketMaxPendingFrameCount() { return webSocketMaxPendingFrameCount; }
+
+  public long getWebSocketDrainTimeout() { return webSocketDrainTimeout; }
 
   public List<String> getWebSocketAllowedOrigins() { return webSocketAllowedOrigins; }
 

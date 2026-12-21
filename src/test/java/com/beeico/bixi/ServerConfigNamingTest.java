@@ -40,9 +40,16 @@ public class ServerConfigNamingTest {
    */
   private static final Pattern DOT_LAYERED_CAMEL = Pattern.compile("[a-z][A-Za-z0-9]*\\.[a-z][A-Za-z0-9]*");
 
+  /**
+   * the registry's row count, spelled here on purpose: adding a key is also a README row, a
+   * role-group list and a changelog line, so the number moves in the same commit as the table or the
+   * build says which of those was forgotten
+   */
+  private static final int KEY_COUNT = 57;
+
   private static List<ConfigKey> table() {
     List<ConfigKey> all = ConfigKey.values();
-    Assert.assertTrue(all.size() >= 40, "the registry read back " + all.size() + " keys");
+    Assert.assertEquals(all.size(), KEY_COUNT, "the registry read back a different number of keys than the docs count");
     return all;
   }
 

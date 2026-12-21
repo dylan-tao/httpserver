@@ -28,9 +28,6 @@ public abstract class BufferedWebSocket extends WebSocket {
    */
   private static final ConcurrentMap<Boolean, ExecutorService> EXECUTORS = new ConcurrentHashMap<>(2);
 
-  /** bounds the queue so a fast producer cannot exhaust memory */
-  private static final int MAX_PENDING_FRAMES = 1024;
-
   /**
    * one offer round against a full queue: each expiry re-checks the close
    * state, so a producer parked on a full queue notices a concurrent close
@@ -42,27 +39,15 @@ public abstract class BufferedWebSocket extends WebSocket {
   /** wakes the drain task so it can exit when the connection closes */
   private static final WebSocketFrame POISON_PILL = new WebSocketFrame(OpCode.Close, true, new byte[0]);
 
-  /**
-   * how long close() waits for the drain task to flush queued frames
-   * (including a queued CloseFrame) before cancelling it: long enough for
-   * a full queue under normal load, short enough that close() stays
-   * responsive when the peer stops reading
-   */
-  // the budget has to cover a backpressured socket under load, not the
-  // isolated flush: 200KB through a contended connection exceeds 2s once GC
-  // pressure and CPU contention join in (measured as a ~44% flake rate in
-  // full-suite runs at 2s). the case the bound exists for is a STALLED
-  // consumer, which blocks indefinitely on the socket write and is caught at
-  // 6s just as sharply as at 2s, so the margin costs only the slow-close tail
-  private static final long DRAIN_TIMEOUT_SECONDS = 6;
-
-  private final LinkedBlockingQueue<WebSocketFrame> queue = new LinkedBlockingQueue<>(MAX_PENDING_FRAMES);
+  /** webSocket.maxPendingFrameCount bounds the queue so a fast producer cannot exhaust memory */
+  private final LinkedBlockingQueue<WebSocketFrame> queue =
+      new LinkedBlockingQueue<>(config.getWebSocketMaxPendingFrameCount());
 
   private final AtomicInteger pending = new AtomicInteger();
 
   /**
    * total bytes of queued (not yet written) frames: the frame-count bound
-   * alone allowed 1024 x frame-size retention when the consumer stalls
+   * alone allowed a full queue of retained frame objects when the consumer stalls
    */
   private final java.util.concurrent.atomic.AtomicLong queuedBytes = new java.util.concurrent.atomic.AtomicLong();
 
@@ -131,7 +116,7 @@ public abstract class BufferedWebSocket extends WebSocket {
    * full-suite flake - the JDK client's EOF handling fires onClose(1006)
    * only sometimes; with the CloseFrame delivered it fires onClose(1000)
    * deterministically)
-   * 3. the full-queue fallback (offer failed = 1024 queued frames): poll
+   * 3. the full-queue fallback (offer failed = a full webSocket.maxPendingFrameCount): poll
    * one doomed frame and put() - cannot lose the freed slot to a racing
    * producer. the remaining producers are close-racing sends whose
    * frames are doomed anyway; the read-loop's own CloseFrame enqueue
@@ -192,10 +177,9 @@ public abstract class BufferedWebSocket extends WebSocket {
     if (Thread.currentThread() != drainThread) {
       // called from the read/user thread: wait for the drain task.
       // from the drain task itself this would deadlock on our own
-      // future for the full drain timeout (DRAIN_TIMEOUT_SECONDS)
-      // and then self-interrupt
+      // future for the full webSocket.drainTimeout and then self-interrupt
       try {
-        future.get(DRAIN_TIMEOUT_SECONDS, java.util.concurrent.TimeUnit.SECONDS);
+        future.get(config.getWebSocketDrainTimeout(), java.util.concurrent.TimeUnit.MILLISECONDS);
       } catch (Exception ignored) {
         future.cancel(true);
       }
@@ -304,8 +288,9 @@ public abstract class BufferedWebSocket extends WebSocket {
   /**
    * enqueue a frame for asynchronous delivery by the drain task instead
    * of writing it synchronously: producers never block on a slow
-   * consumer. the queue is bounded by both frame count (1024) and total
-   * bytes (webSocket.maxBufferedSize, exceeding it throws MessageTooBig);
+   * consumer. the queue is bounded by both frame count
+   * (webSocket.maxPendingFrameCount) and total bytes (webSocket.maxBufferedSize,
+   * exceeding it throws MessageTooBig);
    * a FULL queue parks the producer only for bounded offer windows, and
    * the park exits as soon as the websocket closes. close() flushes
    * queued frames before the streams are closed
@@ -322,8 +307,8 @@ public abstract class BufferedWebSocket extends WebSocket {
     long cap = config.getWebSocketMaxBufferedSize();
     if (cap != ServerConfig.UNLIMITED) {
       // bound the retained bytes, not just the frame count: a stalled
-      // consumer with 1024 queued frames could otherwise pin
-      // 1024 x frame-size of memory. CAS loop, not add-then-rollback:
+      // consumer with a full queue could otherwise pin one frame-size
+      // per slot. CAS loop, not add-then-rollback:
       // a concurrent in-cap producer observing an over-cap producer's
       // transient inflated total was wrongly rejected
       while (true) {

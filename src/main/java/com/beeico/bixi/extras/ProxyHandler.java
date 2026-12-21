@@ -569,7 +569,7 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
   /** the drain watchdog: one daemon thread, shared by every tunnel */
   private static final java.util.concurrent.ScheduledExecutorService TUNNEL_WATCHDOG =
       java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
-        Thread t = new Thread(r, "proxy-tunnel-drain");
+        Thread t = new Thread(r, "beeico-bixi-proxy-drain");
         t.setDaemon(true);
         return t;
       });

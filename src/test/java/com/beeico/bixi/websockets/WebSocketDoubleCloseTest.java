@@ -2,6 +2,7 @@ package com.beeico.bixi.websockets;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.util.Properties;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -16,8 +17,9 @@ import com.beeico.bixi.api.HttpServer;
  * regression for the double-close lock deadlock: calling
  * doClose on an already-CLOSING socket while holding the lock deadlocks -
  * BufferedWebSocket.doClose waits for the drain task, whose sendFrames
- * flushes under the same lock. the wait burns the full future.get timeout
- * and then cancels the drain, losing every queued frame.
+ * flushes under the same lock. the wait burns the whole
+ * webSocket.drainTimeout and then cancels the drain, losing every queued
+ * frame.
  */
 public class WebSocketDoubleCloseTest {
 
@@ -85,6 +87,9 @@ public class WebSocketDoubleCloseTest {
 
   HttpServer server;
 
+  /** the config the server under test runs, so the drain budget asserted below is the one enforced */
+  com.beeico.bixi.api.ServerConfig config;
+
   @BeforeMethod
   void setUp() throws IOException {
     queued = new CountDownLatch(1);
@@ -92,7 +97,9 @@ public class WebSocketDoubleCloseTest {
     serverClosed = new CountDownLatch(1);
     closeMillis = -1;
     serverSocket = null;
-    server = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", port), 0);
+    java.util.Properties props = new Properties();
+    config = com.beeico.bixi.api.ServerConfig.from(props);
+    server = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", port), 0, props);
     server.createContext(path, new WebSocketHandler() {
 
       @Override
@@ -137,7 +144,8 @@ public class WebSocketDoubleCloseTest {
     Assert.assertTrue(clientDone.await(10, TimeUnit.SECONDS), "client must see the close");
     Assert.assertEquals(received.get(), FRAMES,
         "every queued frame must be flushed before the close; close took " + closeMillis + "ms");
-    Assert.assertTrue(closeMillis < 6000 - 100, "close() must not burn the full 6s drain budget: " + closeMillis + "ms");
+    Assert.assertTrue(closeMillis < config.getWebSocketDrainTimeout() - 100,
+        "close() must not burn the full webSocket.drainTimeout budget: " + closeMillis + "ms");
   }
 
 }

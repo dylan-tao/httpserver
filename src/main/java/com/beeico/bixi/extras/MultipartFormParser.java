@@ -27,8 +27,6 @@ public class MultipartFormParser {
 
   static final System.Logger logger = System.getLogger("com.beeico.bixi.MultipartFormParser");
 
-  private static final int BUFFER_SIZE = 16 * 1024;
-
   /**
    * a multipart part.
    * either data or file will be non-null, but not both.
@@ -57,12 +55,10 @@ public class MultipartFormParser {
   private static final java.util.concurrent.atomic.AtomicInteger trackedFileCount =
       new java.util.concurrent.atomic.AtomicInteger();
 
-  private static final int MAX_TRACKED_FILES = 10_000;
-
   private static final java.util.concurrent.atomic.AtomicBoolean CLEANUP_HOOK_REGISTERED =
       new java.util.concurrent.atomic.AtomicBoolean();
 
-  private static void trackForExitCleanup(File file) {
+  private static void trackForExitCleanup(File file, int maxTrackedFiles) {
     if (CLEANUP_HOOK_REGISTERED.compareAndSet(false, true)) {
       Runtime.getRuntime().addShutdownHook(new Thread(() -> {
         Path p;
@@ -73,9 +69,9 @@ public class MultipartFormParser {
             // best effort: a locked file simply survives
           }
         }
-      }, "multipart-file-cleanup"));
+      }, "beeico-bixi-multipart-cleanup"));
     }
-    if (trackedFileCount.incrementAndGet() <= MAX_TRACKED_FILES) {
+    if (trackedFileCount.incrementAndGet() <= maxTrackedFiles) {
       CREATED_FILES.offer(file.toPath());
     } else {
       trackedFileCount.decrementAndGet();
@@ -144,8 +140,8 @@ public class MultipartFormParser {
     try {
       // the block reader can see past a boundary into the next part's
       // headers; those bytes are pushed back instead of being discarded
-      return parseBody(charset, boundary, new PushbackInputStream(is, BUFFER_SIZE), results, created, storage, maxParts,
-          config);
+      return parseBody(charset, boundary, new PushbackInputStream(is, config.getConnectionBufferSize()), results, created,
+          storage, maxParts, config);
     } catch (IOException | RuntimeException | Error t) {
       // an aborted parse (truncation, the part-count cap, the total-bytes
       // cap, an IO error) must not leave its already-created files on disk
@@ -161,8 +157,8 @@ public class MultipartFormParser {
         }
         // release the exit-hook tracking too: the
         // abort left the path in CREATED_FILES with the count still up, so
-        // 10k cumulative aborts quietly disabled the shutdown-hook
-        // backstop for every later successful parse
+        // a cap's worth of cumulative aborts quietly disabled the
+        // shutdown-hook backstop for every later successful parse
         untrackForExitCleanup(p);
       }
       throw t;
@@ -204,7 +200,7 @@ public class MultipartFormParser {
     }
 
     // read to end of line
-    String s = readLine(charset, is);
+    String s = readLine(charset, is, config.getFormMaxPartHeaderLineSize());
     if (s == null || "--".equals(s)) {
       return results;
     }
@@ -222,7 +218,7 @@ public class MultipartFormParser {
 
       int headerLineCount = 0;
       while (true) {
-        s = readLine(charset, is);
+        s = readLine(charset, is, config.getFormMaxPartHeaderLineSize());
         if (s == null) {
           // EOF mid-part: returning the partial map silently
           // mispresented a cut-off upload as a valid smaller one
@@ -262,7 +258,7 @@ public class MultipartFormParser {
         // suffix, and created/tracking register only a file that exists
         var opened = openUniqueTarget(storage, meta.filename);
         created.add(opened.path());
-        trackForExitCleanup(opened.path().toFile());
+        trackForExitCleanup(opened.path().toFile(), config.getFormMaxTrackedFileCount());
         os = opened.out();
         File file = opened.path().toFile();
         addToResults = () -> results.computeIfAbsent(meta.name, k -> new LinkedList<Part>())
@@ -272,13 +268,13 @@ public class MultipartFormParser {
       partCount++;
 
       try (os) {
-        copyPartData(is, boundaryCheck, os);
+        copyPartData(is, boundaryCheck, os, config.getConnectionBufferSize());
       }
 
       addToResults.run();
 
       // read to end of line
-      s = readLine(charset, is);
+      s = readLine(charset, is, config.getFormMaxPartHeaderLineSize());
       if ("--".equals(s)) {
         return results;
       }
@@ -291,9 +287,13 @@ public class MultipartFormParser {
    * two virtual calls and an output write per body byte. A boundary that
    * straddles two reads is carried into the next block instead of being
    * emitted as data.
+   * @param bufferSize the read block, which is also the pushback buffer the
+   *          caller sized from the same connection.bufferSize: bytes past a
+   *          boundary never exceed one block, so the unread can never overflow
    */
-  private static void copyPartData(PushbackInputStream is, byte[] boundary, OutputStream os) throws IOException {
-    byte[] block = new byte[BUFFER_SIZE];
+  private static void copyPartData(PushbackInputStream is, byte[] boundary, OutputStream os, int bufferSize)
+      throws IOException {
+    byte[] block = new byte[bufferSize];
     int carry = 0;
     while (true) {
       int n = is.read(block, carry, block.length - carry);
@@ -337,12 +337,6 @@ public class MultipartFormParser {
     }
     return -1;
   }
-
-  /**
-   * part header line cap: unbounded lines OOM'd the JVM (64MB heap died
-   * to one 64MB header line). mirrors the h1 header line cap
-   */
-  private static final int MAX_PART_HEADER_LINE = 64 * 1024;
 
   /**
    * part count / total data caps: the same properties FormParser uses,
@@ -597,11 +591,14 @@ public class MultipartFormParser {
 
   }
 
-  private static String readLine(Charset charset, InputStream is) throws IOException {
+  /**
+   * part header line cap: unbounded lines OOM'd the JVM (64MB heap died to one
+   * 64MB header line), so it comes from form.maxPartHeaderLineSize
+   */
+  private static String readLine(Charset charset, InputStream is, int maxLine) throws IOException {
     // per-line cap: part header lines were unbounded, so a client
     // streaming an endless line (no LF) OOM'd the JVM (the per-field
     // byte cap only guards part DATA)
-    int maxLine = MAX_PART_HEADER_LINE;
     ByteArrayOutputStream bos = new ByteArrayOutputStream();
     boolean prevCR = false;
     while (true) {

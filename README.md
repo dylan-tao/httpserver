@@ -42,7 +42,7 @@
 </dependency>
 ```
 
-坐标是 `com.beeico:beeico-bixi-server`，包名与模块名是 `com.beeico.bixi`，系统属性前缀是 `beeico.bixi.`。前缀就是包名去掉反向域名头 `com.`，所以配置文件里的键名和代码里的包名是同一个名字读两面；产品词只出现在坐标里，不进 53 个键名。
+坐标是 `com.beeico:beeico-bixi-server`，包名与模块名是 `com.beeico.bixi`，系统属性前缀是 `beeico.bixi.`。前缀就是包名去掉反向域名头 `com.`，所以配置文件里的键名和代码里的包名是同一个名字读两面；产品词只出现在坐标里，不进 57 个键名。
 
 **要求 JDK 25+**。
 
@@ -162,7 +162,7 @@ String first = qp.getFirst("q");
 String cs = ContentTypeCharset.charset(exchange.getRequestHeaders());
 ```
 
-属性上限（防 DoS）：`form.maxSize`（10MB）、`form.maxParamCount`（1000）、`form.maxMultipartFieldSize`（1MB）见参数表。`SimpleFileServer`（测试源码树 `src/test/extras/`，非发布 API）演示了 FormParser/QueryParameters/ContentTypeCharset 的组合用法。
+属性上限（防 DoS）：`form.maxSize`（10MB）、`form.maxParamCount`（1000）、`form.maxMultipartFieldSize`（1MB）、`form.maxPartHeaderLineSize`（64KB，单个 part 的一行头部）、`form.maxTrackedFileCount`（10000，退出清理登记表记住的上传文件数）见参数表；multipart 的分块与推回缓冲按 `connection.bufferSize`（16KB）取。`SimpleFileServer`（测试源码树 `src/test/extras/`，非发布 API）演示了 FormParser/QueryParameters/ContentTypeCharset 的组合用法。
 
 ### 简单文件服务器
 
@@ -291,7 +291,7 @@ HttpContext c = server.createContext("/ws", h);
 | `beeico.bixi.idleReclaim.minReturnSize` | Size | `64mb` | 上面那次显式 GC 的收益门槛：自上次回收以来 committed 堆至少要增长这么多才值得再付一次停顿。衡量的是"这次能拿回多少"，不是空闲空间（空闲服务器上垃圾尚未回收，`freeMemory()` 与老年代占用都会读成"无利可图"）。256MB 小堆上 64MB 可能永远达不到、功能形同关闭，数 GB 堆上 64MB 又过于廉价，按堆容量调整。`0b` 合法，表示只要不低于上次结算的水位即可发起 |
 | `beeico.bixi.connection.cleanerInterval` | Interval | `10s` | 清理器运行周期 |
 | `beeico.bixi.connection.drainSize` | Size | `64kb` | handler 未读完请求体时，连接复用前最多排空的字节数。超过则关闭连接（防走私）。这是**字节预算**而非缓冲区尺寸：每轮按剩余量裁剪，与 `connection.bufferSize` 没有大小关系要求。`0b` 合法（不排空、直接关闭连接），负值启动报错 |
-| `beeico.bixi.connection.drainTimeout` | Timeout | `1s` | 一次排空最多等多久。有界的阻塞读：不设上限时，一个只发了一半请求体的客户端能把 keep-alive 连接与其后的线程一直占住。等不满就放弃复用、关闭连接。下限 `1ms`，写 `0` 报错 |
+| `beeico.bixi.connection.drainTimeout` | Timeout | `1s` | 一次排空最多等多久。有界的阻塞读：不设上限时，一个只发了一半请求体的客户端能把 keep-alive 连接与其后的线程一直占住。等不满就放弃复用、关闭连接。下限 `1ms`，写 `0` 报错。**不涵盖**连接已在关闭时的 250ms 固定等待：那里对端已承诺不再发数据，只是等最后几个字节落地，因此不进注册表 |
 | `beeico.bixi.request.timeout` | Timeout | `-1`（不限） | 请求处理最长允许时间。超时的请求其连接被清理器关闭。不限写裸 `-1`，写 `0` 报错 |
 
 ### 请求限制（防 DoS）
@@ -351,6 +351,8 @@ HttpContext c = server.createContext("/ws", h);
 | `beeico.bixi.webSocket.maxFrameSize` | Size | `4mb` | 单帧最大字节数。超过时以 1009（MessageTooBig）关闭。必须 `> 0` |
 | `beeico.bixi.webSocket.maxMessageSize` | Size | `4mb` | 分片聚合后的消息最大字节数。超过时以 1009 关闭。必须 `> 0` |
 | `beeico.bixi.webSocket.maxBufferedSize` | Size | `16mb` | BufferedWebSocket 待发送队列的字节上限。消费端停滞时超过此值抛异常。`-1` 为不限（`0` 启动报错） |
+| `beeico.bixi.webSocket.maxPendingFrameCount` | Count | `1024` | BufferedWebSocket 队列在开始丢弃前容纳的帧数上限，原先是私有的 1024 常量。与 `webSocket.maxBufferedSize` 各管一面：字节上限界定队列总大小，帧数上限界定一个停滞消费端**持有的对象数**——1 字节分片洪水在字节预算内仍能塞进几千个帧。下限 `1`，写 `0` 报错 |
+| `beeico.bixi.webSocket.drainTimeout` | Timeout | `6s` | `close()` 等待 drain 任务冲刷完队列的上限，超时即取消任务，原先是私有的 6s 常量。额度要覆盖背压下的连接而非孤立一次 flush：队列满且连接竞争激烈时，叠加 GC 与 CPU 竞争会跑过 2s。设得比 `webSocket.closeHandshakeTimeout` 长时，看门狗会先在 drain 仍运行时拆掉 socket。下限 `1ms`，写 `0` 报错 |
 | `beeico.bixi.webSocket.closeHandshakeTimeout` | Timeout | `10s` | 发出 Close 帧后等待对端回 Close 的时长，超时即拆掉 socket。RFC 6455 8.1 把这个时限交给端点自己定，因此它属于服务器配置：原先是私有的 10s 常量，一个不回 Close 的静默对端能占住 socket 与其后的看门狗槽位 10 秒。下限 `1ms`，写 `0` 报错 |
 | `beeico.bixi.webSocket.allowedOrigins` | list | `none`（空表，仅在策略要求匹配时读取） | WebSocket 握手的 Origin 白名单（RFC 6455 10.2）。命中或配 `*` 才继续 101，否则 403。比较做大小写折叠（RFC 6454 权威源）；可经 `ServerBuilder.config(...)` 按服务器设置。写 `none` 表示空表且**只能单独写**，`none,https://a` 与尾逗号都报错——空项与 `none` 各自都表示“无源”，混在一列里会让读者分不清是没配还是配了零个源 |
 | `beeico.bixi.webSocket.originPolicy` | policy | `ignore` | 握手的 Origin 校验策略（RFC 6455 10.2）：`ignore` 放行任意来源（默认）；`requireMatch` 要求命中白名单，缺 `Origin` 也拒；`requireMatchOrMissing` 同样要求命中，但放行不带 `Origin` 的非浏览器客户端。策略为 `ignore` 时白名单根本不被读取，先写列表再留默认策略会启动报错 |
@@ -362,6 +364,8 @@ HttpContext c = server.createContext("/ws", h);
 | `beeico.bixi.form.maxSize` | Size | `10mb` | url-encoded 表单请求体最大字节数。超过抛 IOException。`-1` 为不限（`0` 启动报错） |
 | `beeico.bixi.form.maxParamCount` | Count | `1000` | url-encoded 表单最大参数个数。超过抛异常（防哈希碰撞 DoS）。`-1` 为不限（`0` 启动报错） |
 | `beeico.bixi.form.maxMultipartFieldSize` | Size | `1mb` | multipart 非文件字段最大字节数。超过抛异常。`-1` 为不限（`0` 启动报错） |
+| `beeico.bixi.form.maxPartHeaderLineSize` | Size | `64kb` | 单个 multipart part 里一行头部的最大字节数，在 part 数据之前解析，原先是私有的 64KB 常量。防的是无换行的无限长行打爆堆：`form.maxMultipartFieldSize` 只管 part 数据，管不到头部。合法区间 `128b`–`1mb` |
+| `beeico.bixi.form.maxTrackedFileCount` | Count | `10000` | 解析器为“JVM 退出时尽力删除”记住的上传文件数上限，原先是私有的 10000 常量。它界定的是清理登记表而非单次上传：超过后新文件只是不再登记、留在磁盘上，而解析中断的自清理本就会删掉自己建的文件。一个请求能带多少 part 仍由 `form.maxParamCount` 决定。下限 `1`，写 `0` 报错 |
 
 ---
 
