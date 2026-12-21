@@ -517,27 +517,33 @@ public class ServerConfigNamingTest {
    * The two groups the docs enumerate by name - keys that read {@code -1} as "no ceiling", keys where
    * {@code 0} is itself the setting - are membership lists of {@link ConfigKey.Role#LIMIT} and
    * {@link ConfigKey.Role#ZERO_OK}, so they are a rendering of the registry rather than a second copy
-   * of it. Retyping a key's role means moving it in the same commit, in both documents.
+   * of it. Retyping a key's role means moving it in the same commit, in every document that spells the
+   * list out - including the changelog, whose English sentences enumerate the same memberships and
+   * drifted from them once already.
    */
   @Test
   public void theDocumentedRoleGroupsMatchTheirRole() throws Exception {
-    Map<ConfigKey.Role, String> groupAnchors = new LinkedHashMap<>();
-    groupAnchors.put(ConfigKey.Role.LIMIT, "有“不限”选项的键（([^）]*)）");
-    groupAnchors.put(ConfigKey.Role.ZERO_OK, "`0` 本身有意义的键（([^）]*)）");
+    Map<ConfigKey.Role, String> chinese =
+        Map.of(ConfigKey.Role.LIMIT, "有“不限”选项的键（([^）]*)）", ConfigKey.Role.ZERO_OK, "`0` 本身有意义的键（([^）]*)）");
+    Map<ConfigKey.Role, String> english = Map.of(ConfigKey.Role.LIMIT, "A ceiling key \\(([^)]*)\\)", ConfigKey.Role.ZERO_OK,
+        "a key whose role really means zero \\(([^)]*)\\)");
+    Map<String, Map<ConfigKey.Role, String>> documents = new LinkedHashMap<>();
+    documents.put("README.md", chinese);
+    documents.put("MIGRATION.md", chinese);
+    documents.put("CHANGELOG.md", english);
     Pattern keyToken = Pattern.compile("`([a-zA-Z][a-zA-Z0-9.]+)`");
-    for (String document : List.of("README.md", "MIGRATION.md")) {
-      Path file = Path.of(document);
-      if (!Files.isReadable(file)) {
-        continue;
-      }
+    for (Map.Entry<String, Map<ConfigKey.Role, String>> document : documents.entrySet()) {
+      String name = document.getKey();
+      Path file = Path.of(name);
+      Assert.assertTrue(Files.isReadable(file), name + " is not readable, so its role groups went unguarded");
       String text = String.join("\n", Files.readAllLines(file));
-      for (Map.Entry<ConfigKey.Role, String> group : groupAnchors.entrySet()) {
+      for (Map.Entry<ConfigKey.Role, String> group : document.getValue().entrySet()) {
         Matcher bullets = Pattern.compile(group.getValue()).matcher(text);
-        Assert.assertTrue(bullets.find(), document + " no longer lists its " + group.getKey() + " keys");
+        Assert.assertTrue(bullets.find(), name + " no longer lists its " + group.getKey() + " keys");
         Set<String> listed = new LinkedHashSet<>();
         Matcher token = keyToken.matcher(bullets.group(1));
         while (token.find()) {
-          Assert.assertTrue(listed.add(token.group(1)), document + " names " + token.group(1) + " twice");
+          Assert.assertTrue(listed.add(token.group(1)), name + " names " + token.group(1) + " twice");
         }
         Set<String> registered = new LinkedHashSet<>();
         for (ConfigKey key : table()) {
@@ -545,7 +551,7 @@ public class ServerConfigNamingTest {
             registered.add(key.path);
           }
         }
-        Assert.assertEquals(listed, registered, document + " drifted from the " + group.getKey() + " role");
+        Assert.assertEquals(listed, registered, name + " drifted from the " + group.getKey() + " role");
       }
     }
   }

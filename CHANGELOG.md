@@ -229,7 +229,7 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   `request.maxBodySize`, `request.timeout`,
   `form.maxParamCount`, `form.maxSize`, `form.maxMultipartFieldSize`,
   `webSocket.maxBufferedSize`, `http2.maxConcurrentStreamCount`,
-  `http2.maxHeaderBlockSize`, `http2.maxHeaderListSize`) that used to read
+  `http2.maxHeaderListSize`, `http2.pingInterval`) that used to read
   `0` - or any negative - as "no limit" now rejects it at startup; anything below
   `-1` is rejected too, and `-1` itself is only accepted where a ceiling means
   something - writing it to a rate or a working budget (`connection.bufferSize`,
@@ -238,7 +238,8 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   raising a ceiling: it is the "no keepalive probing" spelling, and there is no second switch key.
   Consumers that tested `> 0` / `!= 0` test
   `!= ServerConfig.UNLIMITED` instead. Byte ceilings that a client can push past
-  `2GB` (`form.maxSize`, `form.maxMultipartFieldSize`, `webSocket.maxBufferedSize`,
+  `2GB` (`form.maxSize`, `form.maxMultipartFieldSize`, `request.maxBodySize`,
+  `webSocket.maxBufferedSize`,
   `webSocket.maxFrameSize`, `webSocket.maxMessageSize`) are now `long`;
   `connection.bufferSize` deliberately stays `int` because every consumer allocates a
   `new byte[]` with it, which is also why every `int`-typed key declares a ceiling at
@@ -386,7 +387,7 @@ strict proxy in front of it read the same bytes as two different messages:
   shared by every key, so a ceiling was told to blame a switch it does not have and an ungated
   amount was offered `-1`. Bare `0` and unit-bearing `0b` / `0ms` are refused the same way, while
   a key whose role really means zero (`connection.drainSize`, `http2.initialWindowSize`,
-  `http2.headerTableSize`, `idleReclaim.minReturnSize`) keeps accepting both.
+  `http2.headerTableSize`, `http2.autoTuneMaxWindowSize`, `idleReclaim.minReturnSize`) keeps accepting both.
 - a `Switch` reads `true` or `false` and nothing else: `yes`, `on` and `1` are refused as not
   supported instead of quietly becoming `false`.
 - `-0` no longer draws the unit-less refusal, which ends by naming the bare sentinels and so reads as

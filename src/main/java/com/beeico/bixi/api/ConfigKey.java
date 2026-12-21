@@ -11,7 +11,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * The whole description of every {@code com.beeico.bixi.*} setting: its path, what kind of
+ * The whole description of every {@code beeico.bixi.*} setting: its path, what kind of
  * quantity it holds, the range it can be honoured in, its default, and the sentence a mistaken
  * setting is answered with.
  * <p>A key is {@code <domain>.<leaf>} and the leaf ends in the suffix its {@link Kind} requires.
@@ -200,9 +200,9 @@ public final class ConfigKey {
               + "buffer, so it takes no size relationship from connection.bufferSize, which only sets the chunk granularity")
           .build();
 
-  /** the process wide connection ceiling */
+  /** the connection ceiling for the server holding this config */
   public static final ConfigKey CONNECTION_MAX_COUNT = entry("connection.maxCount", Role.LIMIT, Kind.COUNT).range("1", MAX_INT)
-      .value("-1").doc("most connections served at once by this process").build();
+      .value("-1").doc("most connections one server serves at once; each server counts its own").build();
 
   /** pooled idle keep-alive connections */
   public static final ConfigKey CONNECTION_MAX_IDLE_COUNT = entry("connection.maxIdleCount", Role.LIMIT, Kind.COUNT)

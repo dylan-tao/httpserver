@@ -17,7 +17,7 @@
 
 ## 性能
 
-- 与 JDK 25 内建 `HttpServer` 对照（8 核 macOS、JDK 25、每臂 2 分钟预热、wrk t4/c64、311 项测试门禁的可复现剧本 `src/test/bench/`）：
+- 与 JDK 25 内建 `HttpServer` 对照（8 核 macOS、JDK 25、每臂 2 分钟预热、wrk t4/c64、全量测试门禁的可复现剧本 `src/test/bench/`）：
   - h1 吞吐持平（回环已达平台 syscall 地板：裸 socket 无解析基线的 94–97%）
   - h1 bulk64k **+15%**（writev 合并路径）
   - **GC 暂停次数 -64%**（同负载 189 vs 530 次，256MB 堆）
@@ -145,15 +145,19 @@ ServerBuilder.http()
 
 ```java
 // application/x-www-form-urlencoded
-Map<String, List<String>> params = FormParser.parse(charset, exchange.getRequestBody());
+Map<String, List<String>> params = FormParser.parse(charset, exchange.getRequestBody(), exchange.config());
 
 // multipart/form-data（文件落盘到 storage 目录，data 为内存字段）
-Map<String, List<MultipartFormParser.Part>> parts =
-    MultipartFormParser.parse(charset, contentType, exchange.getRequestBody(), storagePath);
+Map<String, List<MultipartFormParser.Part>> parts = MultipartFormParser.parse(charset, contentType,
+    exchange.getRequestBody(), storagePath, exchange.config());
 for (var part : parts.get("upload")) {
   // part.contentType() / part.filename() / part.data()（内存）/ part.file()（落盘）
 }
+```
 
+上限取自**该服务器自己的** `ServerConfig` 快照，所以在 handler 里要传 `exchange.config()`。不带 config 的重载读进程级 `ServerConfig.defaults()`，只给“根本没有服务器”的调用（脚本、测试夹具）用；把它当 handler 的写法会让一台服务器按另一台的上限解析。
+
+```java
 // 查询串
 QueryParameters qp = QueryParameters.decode(charset, exchange.getRequestQuery());
 String first = qp.getFirst("q");
@@ -257,7 +261,7 @@ HttpContext c = server.createContext("/ws", h);
     `idleReclaim.minReturnSize`、`http2.autoTuneMaxWindowSize`）不受保护，裸 `0` 与 `0b` 都按字面生效——
     但若该键挂在一个已关闭的开关后面，写的值仍会因“不可能生效”被拒。
 - **开关一律 boolean**：`0`、`-1`、`yes`、`on` 都不是 `false` 的写法。
-- **取值必须能兑现，否则启动即报错**：`ServerBuilder.build()` 调用 `ServerConfig.validate()`，一次列出全部问题，
+- **取值必须能兑现，否则启动即报错**：服务器构造时调用 `ServerConfig.validate()`（`ServerBuilder.build()` 与 `HttpServer` 直接创建走同一条路），一次列出全部问题，
   每条都打印**含域名前缀的全名**并给出该键支持的单位、区间、默认值与用途。不存在“告警后回退默认值”：
   越界、单位串族、`yes` 之类的布尔拼写、写在已关闭开关后面的子键、互相矛盾的两个键都会失败。
   静态初始化本身仍不会抛异常（避免整库 `ExceptionInInitializerError`），拒绝只记录到 `violations()`。
@@ -281,7 +285,7 @@ HttpContext c = server.createContext("/ws", h);
 | `beeico.bixi.connection.tcpNoDelayEnabled` | boolean | `true` | 所有 accepted socket 的 TCP_NODELAY 初值：h1 连接最终就按它走，判定为 h2 后被 `http2.tcpNoDelayEnabled` 覆盖。开启可防止 SSE/小响应的 Nagle+延迟确认 ~40ms 停顿；h1 无实测吞吐损失 |
 | `beeico.bixi.http2.tcpNoDelayEnabled` | boolean | `false` | **h2 连接**的 TCP_NODELAY，在 ALPN 或明文 prior-knowledge 判定为 h2 后覆盖 `connection.tcpNoDelayEnabled`（两者不是独立开关）。默认关闭（Nagle 合并多路复用小帧写入，实测 NODELAY 开启会使 h2 多路复用吞吐 -8%）。h2 SSE 场景可设 `true` |
 | `beeico.bixi.connection.bufferSize` | Size | `16kb` | 连接级输入/输出缓冲大小，同时用于 h2 流缓冲池和 multipart 预读。下限 `512b`。它决定读写粒度（每次搬运多少字节），不决定额度上限。影响每连接内存 ~2×connection.bufferSize |
-| `beeico.bixi.connection.maxCount` | Count | `-1`（不限） | 最大并发连接数。超过时新连接直接关闭。写 `0` 视为误配，启动报错 |
+| `beeico.bixi.connection.maxCount` | Count | `-1`（不限） | 单台服务器的最大并发连接数（每台服务器数自己的，不跨服务器共享）。超过时明文连接先回一个 `503` 再关闭；TLS 连接在握手前无法写响应，只能直接关闭。写 `0` 视为误配，启动报错 |
 | `beeico.bixi.connection.maxIdleCount` | Count | `200` | 最大空闲连接数。超过时清理器关闭最旧的空闲连接。`-1` 为不限，`0` 启动报错 |
 | `beeico.bixi.connection.idleDuration` | Duration | `30s` | 连接空闲判定时长。超过此时长无活动且不在请求中的连接被清理器关闭 |
 | `beeico.bixi.idleReclaim.enabled` | boolean | `true` | 深度空闲回收总开关。`false` 时不再排队该次回收（不清 HPACK 缓存、不扫 `Reclaimable`、更不触发 GC） |
@@ -461,7 +465,7 @@ HTTP/2 连接级发送窗口（服务端→客户端方向）初始为 65535 字
 
 ## 测试与合规
 
-- 几乎所有 JDK 原有测试均已包含（全部 TestNG 套件通过（当前 377 项，见 CI））
+- 几乎所有 JDK 原有测试均已包含（TestNG 套件数量以 `src/test/resources/testng.xml` 与 CI 为准）
 - 额外的代理、WebSocket、HTTP/2 合规测试
 - HTTP/2 通过 [h2spec](https://github.com/summerwind/h2spec) 全部规范测试
 

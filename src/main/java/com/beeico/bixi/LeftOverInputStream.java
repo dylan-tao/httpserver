@@ -272,9 +272,9 @@ abstract class LeftOverInputStream extends FilterInputStream {
         t.connection.markDraining();
         // the buffered bytes may not complete the chunk framing
         // (a withheld CRLF makes readImpl block in a socket read):
-        // bound it with the same SoTimeout the empty branch uses,
-        // or the documented 1s drain bound is bypassed and the
-        // connection VT is pinned until the cleaner's 15s sweep
+        // bound it with the same SoTimeout the empty branch uses, or
+        // connection.drainTimeout is bypassed and the connection VT is
+        // pinned until the cleaner's next connection.cleanerInterval pass
         int len;
         // the REMAINING budget (deadline already includes the
         // wait): counting the wait twice (remaining + MAX) goes NEGATIVE
