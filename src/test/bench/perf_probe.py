@@ -235,8 +235,8 @@ def main():
     heap_committed = round(sum(s[3] for s in samples) / len(samples), 2) if samples else None
     ygc_delta = int(samples[-1][4] - samples[0][4]) if len(samples) > 1 else 0
     fgc_delta = int(samples[-1][6] - samples[0][6]) if len(samples) > 1 else 0
-    # jstat_sample slot 5 now carries total GC time (jstat column 18, GCT);
-    # the old [5]+[7] summed YGCT+FGCT and missed concurrent GC pauses.
+    # jstat_sample slot 5 is total GC time (jstat column 18, GCT): summing
+    # YGCT+FGCT instead would miss concurrent GC pauses entirely.
     gc_time_delta = round(samples[-1][5] - samples[0][5], 3) if len(samples) > 1 else 0.0
     fd_avg = round(sum(s[8] for s in samples) / len(samples), 1) if samples else None
     fd_max = max(s[8] for s in samples) if samples else None

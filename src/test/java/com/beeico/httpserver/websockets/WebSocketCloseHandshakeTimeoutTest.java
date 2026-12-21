@@ -78,9 +78,9 @@ public class WebSocketCloseHandshakeTimeoutTest {
         throw new AssertionError("a silent peer was still held after the configured 500ms bound", e);
       }
       // the watchdog allows itself one 1s retry when a stalled write holds the session lock, so
-      // the window is 3s; a hardcoded 10s bound would sit far outside it
+      // a 500ms bound is measured against a window of up to 3s
       Assert.assertTrue(System.currentTimeMillis() - started < 3000,
-          "the socket must be dropped on the server's own close-handshake bound, not the old 10s constant");
+          "the socket must be dropped on the server's own close-handshake bound");
     } finally {
       server.stop(0);
     }

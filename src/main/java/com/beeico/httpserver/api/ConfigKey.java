@@ -484,12 +484,13 @@ public final class ConfigKey {
   /** the switch this key only matters while enabled */
   public final String gatePath;
 
-  /** the value of that switch which makes this key dead */
+  /** the gate value that makes this key dead */
   public final String gateOffValue;
 
   /**
-   * what a reader has to know that the rename alone does not say: an inverted spelling, or an old
-   * value that stood for switching the key off. null for a straight rename
+   * the pitfall this row's accepts / range / default lines cannot carry: a spelling that reads
+   * backwards, or a value that really means switching something else off. null when the row needs
+   * no warning
    */
   public final String note;
 
@@ -1154,7 +1155,7 @@ public final class ConfigKey {
       return this;
     }
 
-    /** what a straight rename cannot say: an inverted spelling, or an old value that was really a switch */
+    /** a warning the value grammar has no way to express */
     Builder note(String text) {
       this.note = text;
       return this;

@@ -361,7 +361,7 @@ public class BufferedWebSocketTest {
       field.setAccessible(true);
       return (Thread) field.get(ws);
     } catch (ReflectiveOperationException e) {
-      throw new IllegalStateException("BufferedWebSocket no longer names its drain thread", e);
+      throw new IllegalStateException("BufferedWebSocket has no drainThread field to read", e);
     }
   }
 

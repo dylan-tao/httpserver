@@ -29,8 +29,7 @@ for i in $(seq 1 $N); do
   rm -f $ckfail
   # capture the line WITHOUT grep -q in the pipeline: -q closes the pipe
   # on first match, tail takes SIGPIPE, and pipefail (correctly) reports
-  # failure even though the run succeeded - the historical trap this
-  # script must not grow back
+  # failure even though the run succeeded
   uline=$($J -cp $CP com.beeico.httpserver.http2.H2Bench $PORT upload256k 10 2>&1 | tail -1)
   case "$uline" in
     *RESULT*) echo "$uline" >> $LOG ;;
