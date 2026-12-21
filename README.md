@@ -254,7 +254,7 @@ HttpContext c = server.createContext("/ws", h);
   每条都打印**含域名前缀的全名**并给出该键支持的单位、区间、默认值与用途。不存在“告警后回退默认值”：
   越界、单位串族、`yes` 之类的布尔拼写、写在已关闭开关后面的子键、互相矛盾的两个键都会失败。
   静态初始化本身仍不会抛异常（避免整库 `ExceptionInInitializerError`），拒绝只记录到 `violations()`。
-- **校验只覆盖 `beeico.bixi.` 命名空间**：前缀下写错的键名会报错并给出最像的键；**旧前缀的键不报错也不生效**——本库从不读它，对应设置静默保持默认（残留的 `-Dcom.beeico.httpserver.maxConnections=4096` 只会让 `connection.maxCount` 停在 `-1`）。升级部署时 `-D` 参数与 `Properties` 必须逐条改名，见 MIGRATION.md 对照表。
+- **校验只覆盖 `beeico.bixi.` 命名空间**：本库只读这个前缀下的键，前缀下写错的键名会报错并给出最像的键；前缀外的系统属性一律不属于本库配置面，不会被读取，只让对应设置保持默认。没有旧名映射表，也没有别名——键名以 README 本表与 `ServerConfig.describe()` 为准。
 
 `ServerConfig.describe()` 打印的就是这张表：每个键的 accepts / range / default / meaning / needs。
 `ServerConfig.schema()` 输出同源的 JSON（Spring Boot 配置元数据形状）。这份 JSON 是**构建期生成、不入库**的：

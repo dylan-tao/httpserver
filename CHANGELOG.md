@@ -171,12 +171,12 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   distinguished by their kind rather than by their name: `connection.idleDuration`
   is how long a connection must be quiet before it counts as idle, `connection.cleanerInterval`
   is how often the sweep runs, and `ssl.handshakeTimeout` is when a caller is given up on.
-  Flat legacy names
-  (`idleInterval`, `bufferBytes`, `maxReqTimeSeconds`, `max_form_bytes`) no longer
-  parse and no aliases are kept: an unregistered key is a startup failure naming the
-  key it probably meant, not a silent fall back to a default, so every deployment
-  must rename its `-D` arguments and `Properties` overrides against the MIGRATION.md
-  table. `ConfigKey` is the single registry the parser, the refusal text,
+  Flat one-word names and unit-bearing keys
+  (`...Millis`, `...Bytes`) no longer parse and no aliases are kept: a key under the
+  prefix that nothing registers is a startup failure naming the key it probably
+  meant, not a silent fall back to a default, so every deployment writes its `-D`
+  arguments and `Properties` overrides against the README key table.
+  `ConfigKey` is the single registry the parser, the refusal text,
   `ServerConfig.describe()`, `ServerConfig.schema()` and the README table all render
   from, and `ServerConfigNamingTest` fails the build when a declared key does not
   keep its suffix, its accessor or its gate honest.

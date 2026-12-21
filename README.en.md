@@ -14,8 +14,8 @@ required.
 
 See [README.md](README.md) for the full Chinese documentation
 (configuration table, benchmark results, tuning guide) and
-[MIGRATION.md](MIGRATION.md) for the 5.0 configuration and API migration:
-renamed keys with no alias table, the value grammar, and the removed
+[MIGRATION.md](MIGRATION.md) for the 5.0 configuration and API contract:
+the naming rule with no alias table, the value grammar, and the removed
 process-wide accessors.
 
 ## Quick start
