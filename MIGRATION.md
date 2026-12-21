@@ -101,9 +101,9 @@ handler 会按它恰好读到的快照来淘汰。实现方加参数即可，语
 | `http2MaxHeaderBlockSize` / `http2MaxHeaderBlockBytes` | `http2.maxHeaderBlockSize` | `131072` → `128kb` |
 | `http2HeaderTableSize` / `http2HeaderTableBytes` | `http2.headerTableSize` | `4096` → `4kb` |
 | `http2MaxHeaderListSize` / `http2MaxHeaderListBytes` | `http2.maxHeaderListSize` | `65536` → `64kb` |
-| `http2AutoTuneMaxWindow` / `http2AutoTuneMaxWindowBytes` | `http2.autoTuneMaxWindowSize` | 值都是字节，`524288` → `512kb`；`0` 曾表示关闭 → `http2.autoTuneEnabled=false` |
-| `http2KeepAlivePingEnabled` | `http2.pingEnabled` | `true` / `false` |
-| `http2PingIntervalMillis` | `http2.pingInterval` | `5000` → `5s` |
+| `http2AutoTuneMaxWindow` / `http2AutoTuneMaxWindowBytes` | `http2.autoTuneMaxWindowSize` | 值都是字节，`524288` → `512kb`；`0`（关闭调优）→ `0b`，量纲写在值里 |
+| `http2KeepAlivePingEnabled` | `http2.pingInterval` | 不再有独立开关：`false` → `-1`（不发 PING），`true` → 省略该键（默认 `5s`） |
+| `http2PingIntervalMillis` | `http2.pingInterval` | `5000` → `5s`；`<=0` 曾表示关闭 → `-1` |
 | `http2PlatformReader` | `http2.platformReaderEnabled` | `true` / `false` |
 | `http2DisableFlushDelay` | `http2.flushDelayEnabled` | **语义取反**：`true` → `false` |
 | `http2DisablePreRenderedInline` | `http2.preRenderedInlineEnabled` | **语义取反**：`true` → `false` |
@@ -136,16 +136,17 @@ handler 会按它恰好读到的快照来淘汰。实现方加参数即可，语
   两者都没有的（`connection.bufferSize`）只报自己的下限 `512b`，不指向不存在的开关。
   0 本身有含义的键（`connection.drainSize`、`http2.initialWindowSize`、`http2.headerTableSize`、
   `idleReclaim.minReturnSize`）是另一类角色，`0` 与 `0b` 都按字面生效。
-- **靠“特殊值”关闭的写法改用 boolean 开关**：
+- **关闭有两种写法**：有独立开关的键翻开关；没有开关的键用该量纲自己的边界值。二者都由启动校验兜住，
+  不再接受“特殊值 + 回退”的旧通道。
 
 | 旧写法（关闭） | 新写法 |
 | --- | --- |
 | `idleReclaimQuietSeconds=0` | `idleReclaim.enabled=false`（默认 `true`） |
 | `idleReclaimGcPauseMillis=0` | `idleReclaim.gcEnabled=true` 才生效，默认 `false`；`idleReclaim.gcPauseDuration` 默认由 `0` 改为 `500ms` |
-| `http2AutoTuneMaxWindow=0` / `http2AutoTuneMaxWindowBytes=0` | `http2.autoTuneEnabled=false`（默认 `true`），上限本身必须带单位且 `> 0` |
-| `http2PingIntervalMillis<=0` | `http2.pingEnabled=false`（默认 `true`），间隔必须带单位 |
+| `http2AutoTuneMaxWindow=0` / `http2AutoTuneMaxWindowBytes=0` | `http2.autoTuneMaxWindowSize=0b`（上限为 0 即不调优，量纲必须写在值里） |
+| `http2PingIntervalMillis<=0` | `http2.pingInterval=-1`（不发 PING，间隔本身必须带单位） |
 
-- **写在已关闭开关后面的子键会被拒绝**：`http2.pingEnabled=false` 同时设 `http2.pingInterval=9s`
+- **写在已关闭开关后面的子键会被拒绝**：`idleReclaim.gcEnabled=false` 同时设 `idleReclaim.gcPauseDuration=9s`
   报错，因为那条取值不可能生效；错误指明要翻哪个开关。一个错误只报一次：开关本身拼错时只报开关，
   子键自己的值被拒时只报子键（也不会再拿它回落后的默认值去和别的键比对），
   一行列表里两个错 token 也只报一行；同一行不会打印两个块。

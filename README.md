@@ -312,16 +312,14 @@ HttpContext c = server.createContext("/ws", h);
 | `com.beeico.httpserver.http2.maxFrameSize` | Size | `16kb` | 本端通告的 SETTINGS_MAX_FRAME_SIZE。出站帧按对端通告值拆分。合法区间 `16384b`–`16777215b`（RFC 9113 的 24 位帧长度字段），区间外启动报错 |
 | `com.beeico.httpserver.http2.initialWindowSize` | Size | `65535b` | 流级流控初始窗口大小。影响单流上传吞吐。`0b` 合法（不发窗口更新） |
 | `com.beeico.httpserver.http2.connectionWindowSize` | Size | `65535b` | 连接级流控窗口大小。下限 `65535b`（RFC 9113 初始窗口），低于则启动报错 |
-| `com.beeico.httpserver.http2.autoTuneEnabled` | boolean | `true` | 接收窗口自动调优总开关。`false` 时连接/流窗口固定为配置值，不再随活跃度倍增 |
-| `com.beeico.httpserver.http2.autoTuneMaxWindowSize` | Size | `512kb` | 接收窗口自动调优上限（字节）。持续发送的连接/流按活跃度倍增其通告窗口直至该上限（空闲对端维持配置窗口）；流级增长信用随 handler 消费释放，慢 handler 不放大窗口。必须 `> 0`，关闭用 `http2.autoTuneEnabled=false` |
+| `com.beeico.httpserver.http2.autoTuneMaxWindowSize` | Size | `512kb` | 接收窗口自动调优上限（字节）。持续发送的连接/流按活跃度倍增其通告窗口直至该上限（空闲对端维持配置窗口）；流级增长信用随 handler 消费释放，慢 handler 不放大窗口。`0b` 即关闭自动调优（窗口固定为配置值），`0` 不带单位会被拒绝 |
 | `com.beeico.httpserver.http2.maxConcurrentStreamCount` | Count | `100` | 每连接最大并发流数。超过时新流收 REFUSED_STREAM（客户端可重试）。`-1` 为无限。100 对齐浏览器行为 |
 | `com.beeico.httpserver.http2.maxHeaderBlockSize` | Size | `128kb` | 单个头块（HEADERS+CONTINUATION 累计）最大字节数。超过返回 ENHANCE_YOUR_CALM（防 CONTINUATION 洪水） |
 | `com.beeico.httpserver.http2.headerTableSize` | Size | `4kb` | 本端通告的 SETTINGS_HEADER_TABLE_SIZE（对端 HPACK 动态表大小）。增大可降低头压缩率开销但增加对端内存 |
 | `com.beeico.httpserver.http2.maxHeaderListSize` | Size | `64kb` | 本端通告的 SETTINGS_MAX_HEADER_LIST_SIZE（对端允许发送的头列表上限） |
 | `com.beeico.httpserver.http2.flushDelayEnabled` | boolean | `true` | 默认 `true`：推迟 flush 让流水线响应合并成帧写出，吞吐更高。设 `false` 则每帧写后立即 flush（低延迟模式），SSE 场景建议 `false` |
 | `com.beeico.httpserver.http2.preRenderedInlineEnabled` | boolean | `true` | 默认 `true`：把预渲染响应体与头部内联在同一帧写出。压测 A/B 时设 `false` 走分离 DATA 帧路径 |
-| `com.beeico.httpserver.http2.pingEnabled` | boolean | `true` | 空闲 h2 连接 keepalive PING 总开关。`false` 时不排 PING 任务（死连接由空闲清理器兜底，行为同 h1） |
-| `com.beeico.httpserver.http2.pingInterval` | Interval | `5s` | 空闲 h2 连接的 keepalive PING 间隔（同时是死连接探测：PING 失败即关闭连接）。必须带单位，关闭用 `http2.pingEnabled=false`。间隔直接决定空闲唤醒成本与死连接检出时间（约 2× 该值） |
+| `com.beeico.httpserver.http2.pingInterval` | Interval | `5s` | 空闲 h2 连接的 keepalive PING 间隔（同时是死连接探测：PING 失败即关闭连接）。间隔必须带单位，`-1` 即关闭探测（不排 PING 任务，死连接由空闲清理器兜底，行为同 h1）。间隔直接决定空闲唤醒成本与死连接检出时间（约 2× 该值） |
 
 ### 反向代理（extras ProxyHandler）
 

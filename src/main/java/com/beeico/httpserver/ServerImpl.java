@@ -132,10 +132,8 @@ class ServerImpl {
   // lifecycle intervals snapshotted from the process-wide config
   private final long cleanerIntervalMillis;
 
+  /** {@code http2.pingInterval}: non-positive means probing is off */
   private final long h2PingIntervalMillis;
-
-  /** {@code http2.pingEnabled}: the switch, not a magic interval value */
-  private final boolean h2KeepAlivePingEnabled;
 
   /**
    * the connection-cleaner timer. created lazily by
@@ -264,7 +262,6 @@ class ServerImpl {
     this.listener = listener;
     this.cleanerIntervalMillis = config.getConnectionCleanerInterval();
     this.h2PingIntervalMillis = config.getHttp2PingInterval();
-    this.h2KeepAlivePingEnabled = config.getHttp2PingEnabled();
     this.idleReclaimQuietMillis = config.getIdleReclaimQuietDuration();
     this.idleReclaimEnabled = config.getIdleReclaimEnabled();
     this.lastActivityAt = System.currentTimeMillis();
@@ -720,7 +717,7 @@ class ServerImpl {
    */
   void h2ConnectionRegistered() {
     synchronized (pingTaskLock) {
-      if (finished || !h2KeepAlivePingEnabled) {
+      if (finished || h2PingIntervalMillis <= 0) {
         return;
       }
       if (pingTask == null) {

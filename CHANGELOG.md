@@ -56,14 +56,13 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   which admits an absent Origin as the non-browser client it is - says how strictly
   that list is applied. Writing the list while the policy stays `ignore` is refused:
   it is config that cannot take effect (`WebSocketOriginPolicyTest`).
-- Four enable switches so "is this on" is a boolean and never a magic number:
-  `com.beeico.httpserver.idleReclaim.enabled` (`true`),
-  `com.beeico.httpserver.idleReclaim.gcEnabled` (`false`),
-  `com.beeico.httpserver.http2.autoTuneEnabled` (`true`) and
-  `com.beeico.httpserver.http2.pingEnabled` (`true`). Each one replaces a
-  value that used to double as an off switch - a quiet window of 0, a pause
-  budget of 0, a window cap of 0, a ping interval of -1 - so the interval can now
-  carry only a real interval.
+- Two enable switches, where a boolean is the only honest spelling of "is this on":
+  `com.beeico.httpserver.idleReclaim.enabled` (`true`) and
+  `com.beeico.httpserver.idleReclaim.gcEnabled` (`false`). Each replaces a value that used to double
+  as an off switch - a quiet window of 0, a pause budget of 0 - so those keys now carry only a real
+  duration. Where the quantity itself has an honest off point the value stays the switch instead:
+  `http2.pingInterval=-1` sends no PING and `http2.autoTuneMaxWindowSize=0b` never grows a window,
+  so neither feature has a second key that can contradict the first.
 - `ServerConfig.validate()` collects every `com.beeico.httpserver.*` value the
   snapshot refused to silently repair and names them all in one
   `IllegalStateException`; `ServerImpl`'s constructor calls it, so a stale or
@@ -193,8 +192,9 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   `0` - or any negative - as "no limit" now rejects it at startup; anything below
   `-1` is rejected too, and `-1` itself is only accepted where a ceiling means
   something - writing it to a rate or a working budget (`connection.bufferSize`,
-  `connection.idleDuration`, `http2.pingInterval`) is a refusal rather than a
-  surprise. Consumers that tested `> 0` / `!= 0` test
+  `connection.idleDuration`) is a refusal rather than a
+  surprise. `http2.pingInterval` is the one timed key where `-1` switches a feature off instead of
+  raising a ceiling: it is the "no keepalive probing" spelling, and there is no second switch key. Consumers that tested `> 0` / `!= 0` test
   `!= ServerConfig.UNLIMITED` instead. Byte ceilings that a client can push past
   `2GB` (`form.maxSize`, `form.maxMultipartFieldSize`, `webSocket.maxBufferedSize`,
   `webSocket.maxFrameSize`, `webSocket.maxMessageSize`) are now `long`;
@@ -247,9 +247,9 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
 - The default h2 keepalive ping interval is `5s` (was 1000ms): each
   idle h2 connection cost ~2-4 syscalls plus a reader wake per second;
   5s cuts that idle traffic 80% while dead-peer detection stays within
-  ~10s. Restore the old cadence with
-  `-Dcom.beeico.httpserver.http2.pingInterval=1s`; the interval no longer reads a
-  non-positive number as "off" - `-Dcom.beeico.httpserver.http2.pingEnabled=false` is.
+  ~10s. Restore the faster cadence with
+  `-Dcom.beeico.httpserver.http2.pingInterval=1s`; to stop probing entirely the same key takes
+  `-1`, which is what `http2.pingEnabled=false` used to say from a second key.
 - Quiet websocket/CONNECT tunnel connections now count toward
   `connection.maxIdleCount` (default 200) once quiet for connection.idleDuration/2:
   their permanent "busy" mark (inRequest stays true for the tunnel's
@@ -339,10 +339,11 @@ strict proxy in front of it read the same bytes as two different messages:
   gate does not accept, a numeric key shipped as `Role.NONE` (whose range no check would ever reach)
   and a non-numeric key shipped with a range all fail the build instead of shipping a table that
   lies to readers.
-- rename guidance says what the rename alone cannot. `http2AutoTuneMaxWindow` is an alias of
-  `http2.autoTuneMaxWindowSize` again - it held bytes, and `0` meant off - and the inverted keys
-  (`http2DisableFlushDelay`, `http2DisablePreRenderedInline`, `websocketAllowMissingOrigin`) print
-  the spelling that reproduces the old behaviour. `render()` spells zero as `0b` / `0ms` so a bound
+- a trap note says what the value grammar cannot. `http2.autoTuneMaxWindowSize` states its own off
+  value (`0b`), `http2.pingInterval` states its own (`-1`), `http2.tcpNoDelayEnabled` says it
+  overrides `connection.tcpNoDelayEnabled` rather than sitting beside it, and
+  `webSocket.closeHandshakeTimeout` says a close waiting on a drain task is bounded separately.
+  `render()` spells zero as `0b` / `0ms` so a bound
   a reader is shown is a value the same key accepts.
 - `ServerConfigNamingTest` and `ServerConfigHardeningTest` now fail on a refusal that names a
   switch the row lacks, on a default its own key rejects, on a unit-less bound, on a `@link` that

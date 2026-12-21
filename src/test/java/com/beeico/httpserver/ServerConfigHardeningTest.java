@@ -309,13 +309,13 @@ public class ServerConfigHardeningTest {
   /** a value behind a switch that turns the feature off cannot take effect, so it cannot be written */
   @Test
   public void aChildBehindADisabledSwitchIsRefused() {
-    ServerConfig parsed = config2("http2.pingEnabled", "false", "http2.pingInterval", "9s");
+    ServerConfig parsed = config2("idleReclaim.gcEnabled", "false", "idleReclaim.gcPauseDuration", "9s");
     Assert.assertEquals(parsed.violations().size(), 1, parsed.violations().toString());
-    Assert.assertTrue(parsed.violations().get(0).contains("http2.pingInterval"), parsed.violations().get(0));
-    Assert.assertTrue(parsed.violations().get(0).contains("http2.pingEnabled"),
+    Assert.assertTrue(parsed.violations().get(0).contains("idleReclaim.gcPauseDuration"), parsed.violations().get(0));
+    Assert.assertTrue(parsed.violations().get(0).contains("idleReclaim.gcEnabled"),
         "the message names the switch: " + parsed.violations().get(0));
     String message = Assert.expectThrows(IllegalStateException.class, parsed::validate).getMessage();
-    Assert.assertTrue(message.contains("http2.pingEnabled = true"), "the refusal says what to flip: " + message);
+    Assert.assertTrue(message.contains("idleReclaim.gcEnabled = true"), "the refusal says what to flip: " + message);
   }
 
   /** keys that contradict each other, which no per-key range can see */
@@ -325,7 +325,7 @@ public class ServerConfigHardeningTest {
     Assert.assertEquals(parsed.violations().size(), 1, parsed.violations().toString());
     Assert.assertTrue(parsed.violations().get(0).contains("connection.maxCount"), parsed.violations().get(0));
 
-    ServerConfig tuned = config2("http2.autoTuneEnabled", "true", "http2.autoTuneMaxWindowSize", "16kb");
+    ServerConfig tuned = config("http2.autoTuneMaxWindowSize", "16kb");
     Assert.assertEquals(tuned.violations().size(), 1,
         "an auto-tune ceiling under the initial window tunes nothing: " + tuned.violations());
 
@@ -409,7 +409,7 @@ public class ServerConfigHardeningTest {
   @Test
   public void zeroIsRefusedHoweverItIsSpelled() {
     for (String[] row : new String[][] {{"connection.bufferSize", "512b", ""}, {"http2.maxFrameSize", "16kb", ""},
-        {"ssl.handshakeTimeout", "1ms", ""}, {"http2.autoTuneMaxWindowSize", "1b", "http2.autoTuneEnabled"}}) {
+        {"ssl.handshakeTimeout", "1ms", ""}, {"idleReclaim.quietDuration", "1ms", "idleReclaim.enabled"}}) {
       for (String zero : new String[] {"0", "0" + byPath(row[0]).kind.baseSymbol()}) {
         ServerConfig parsed = live(row[0], zero);
         Assert.assertEquals(parsed.violations().size(), 1, row[0] + "=" + zero + ": " + parsed.violations());
@@ -425,11 +425,42 @@ public class ServerConfigHardeningTest {
     // a ceiling says -1, and a key where zero is a real setting keeps it
     Assert.assertTrue(live("request.maxBodySize", "0").violations().get(0).contains("-1 is the spelling"),
         "a ceiling offers its own sentinel");
-    for (String key : new String[] {"connection.drainSize", "http2.initialWindowSize", "http2.headerTableSize"}) {
+    for (String key : new String[] {"connection.drainSize", "http2.initialWindowSize", "http2.headerTableSize",
+        "http2.autoTuneMaxWindowSize"}) {
       Assert.assertEquals(live(key, "0").violations(), List.of(), key + "=0 is a setting, not a mistake");
     }
     Assert.assertEquals(config2("idleReclaim.gcEnabled", "true", "idleReclaim.minReturnSize", "0mb").violations(), List.of(),
         "minReturnSize=0 means any reclaimed heap is worth reporting");
+  }
+
+  /**
+   * two h2 features carry their switch in their own value: a cadence of {@code -1} sends no PING, a
+   * ceiling of {@code 0b} tunes nothing. Neither key takes a separate enabled switch, and the words
+   * that used to switch them off are no longer keys at all.
+   */
+  @Test
+  public void offIsAValueOfTheKeyItTurnsOff() {
+    ServerConfig silent = config("http2.pingInterval", "-1");
+    Assert.assertEquals(silent.violations(), List.of(), "no probing must be writable: " + silent.violations());
+    Assert.assertEquals(silent.getHttp2PingInterval(), -1);
+
+    ServerConfig fixed = config("http2.autoTuneMaxWindowSize", "0b");
+    Assert.assertEquals(fixed.violations(), List.of(), "no tuning must be writable: " + fixed.violations());
+    Assert.assertEquals(fixed.getHttp2AutoTuneMaxWindowSize(), 0);
+
+    // a ceiling below the initial window tunes nothing, which is a mistake while tuning is meant to
+    // run - and the whole point while it is off
+    Assert.assertEquals(config2("http2.autoTuneMaxWindowSize", "0b", "http2.initialWindowSize", "64kb").violations(), List.of(),
+        "an off ceiling is not judged as a working ceiling");
+
+    Assert.assertTrue(live("http2.pingInterval", "0").violations().get(0).contains("-1 is the spelling"),
+        "the refusal points at this key's sentinel: " + live("http2.pingInterval", "0").violations().get(0));
+
+    for (String gone : new String[] {"http2.pingEnabled", "http2.autoTuneEnabled"}) {
+      ServerConfig written = config(gone, "false");
+      Assert.assertEquals(written.violations().size(), 1, gone + " is not a key: " + written.violations());
+      Assert.assertTrue(written.violations().get(0).contains("matches no setting"), written.violations().get(0));
+    }
   }
 
   /** {@code none} is the whole list, never an entry inside one, and a comma has to be followed by something */

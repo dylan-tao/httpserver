@@ -368,7 +368,7 @@ public class Http2Connection {
     this.hpack = new HPackContext(config.getHttp2HeaderTableSize());
     // the decoded-size limit tracks the advertised SETTINGS_MAX_HEADER_LIST_SIZE
     this.headerFieldScratch = new com.beeico.httpserver.http2.hpack.HeaderFieldList(config.getHttp2MaxHeaderListSize());
-    this.autoTuneCap = config.getHttp2AutoTuneEnabled() ? config.getHttp2AutoTuneMaxWindowSize() : 0;
+    this.autoTuneCap = config.getHttp2AutoTuneMaxWindowSize();
 
     connectionWindowSize = config.getHttp2ConnectionWindowSize();
     windowTarget = connectionWindowSize;
@@ -711,7 +711,8 @@ public class Http2Connection {
           // window's worth since the last growth is window-cycling - double
           // the target so its bursts stop paying a WINDOW_UPDATE round trip
           // per window. idle or trickle senders never reach the trigger.
-          // bounded by http2AutoTuneEnabled (cap http2.autoTuneMaxWindowSize). frozen while
+          // bounded by http2AutoTuneMaxWindowSize: 0b switches tuning off, so
+          // the same non-positive check gates the growth. frozen while
           // the connection window is gated: arrival-driven growth would
           // let a slow handler's backlog feed its own doubling
           bytesSinceGrowth += frame.getHeader().length();

@@ -335,24 +335,16 @@ public final class ConfigKey {
       entry("http2.headerTableSize", Role.ZERO_OK, Kind.SIZE).range("0b", MAX_INT + "b").value("4kb")
           .doc("SETTINGS_HEADER_TABLE_SIZE advertised to peers; RFC 7541 4.1 charges 32 octets per entry").build();
 
-  /** whether window auto-tuning runs at all; its ceiling is a separate size valued key */
-  public static final ConfigKey HTTP2_AUTO_TUNE_ENABLED = entry("http2.autoTuneEnabled", Role.NONE, Kind.SWITCH).value("true")
-      .doc("grow receive windows with sustained traffic").build();
+  /** auto-tuning ceiling, in bytes; 0 turns tuning off */
+  public static final ConfigKey HTTP2_AUTO_TUNE_MAX_WINDOW_SIZE =
+      entry("http2.autoTuneMaxWindowSize", Role.ZERO_OK, Kind.SIZE).range("0b", MAX_INT + "b").value("512kb")
+          .note("0b is off, not a tiny ceiling: windows stay at the configured sizes and never grow")
+          .doc("largest receive window auto-tuning may reach; 0b leaves tuning off").build();
 
-  /** auto-tuning ceiling, in bytes; {@link #HTTP2_AUTO_TUNE_ENABLED} switches tuning on */
-  public static final ConfigKey HTTP2_AUTO_TUNE_MAX_WINDOW_SIZE = entry("http2.autoTuneMaxWindowSize", Role.AMOUNT, Kind.SIZE)
-      .range("1b", MAX_INT + "b").value("512kb").gate("http2.autoTuneEnabled", "false")
-      .note("this is the ceiling, not the switch: it has no value that stops " + "tuning, http2.autoTuneEnabled = false does")
-      .doc("largest receive window auto-tuning may reach").build();
-
-  /** keepalive probing */
-  public static final ConfigKey HTTP2_PING_ENABLED = entry("http2.pingEnabled", Role.NONE, Kind.SWITCH).value("true")
-      .doc("probe idle h2 connections with a PING to find a dead peer").build();
-
-  /** ping cadence */
-  public static final ConfigKey HTTP2_PING_INTERVAL =
-      entry("http2.pingInterval", Role.AMOUNT, Kind.INTERVAL).value("5s").gate("http2.pingEnabled", "false")
-          .doc("how often an idle h2 connection is probed; a dead peer surfaces within twice this").build();
+  /** keepalive probing: the cadence carries the switch, -1 means never */
+  public static final ConfigKey HTTP2_PING_INTERVAL = entry("http2.pingInterval", Role.LIMIT, Kind.INTERVAL).value("5s")
+      .note("-1 sends no PING at all: a dead peer then surfaces only through the idle cleaner, as on h1")
+      .doc("how often an idle h2 connection is probed; a dead peer surfaces within twice this, -1 turns probing off").build();
 
   /** h2 socket option */
   public static final ConfigKey HTTP2_TCP_NO_DELAY_ENABLED =

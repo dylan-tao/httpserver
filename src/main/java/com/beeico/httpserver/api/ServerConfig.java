@@ -106,11 +106,7 @@ public final class ServerConfig {
 
   private final int http2HeaderTableSize;
 
-  private final boolean http2AutoTuneEnabled;
-
   private final int http2AutoTuneMaxWindowSize;
-
-  private final boolean http2PingEnabled;
 
   private final long http2PingInterval;
 
@@ -221,9 +217,7 @@ public final class ServerConfig {
     http2MaxHeaderBlockSize = (int) ConfigKey.HTTP2_MAX_HEADER_BLOCK_SIZE.read(props, bad);
     http2MaxHeaderListSize = (int) ConfigKey.HTTP2_MAX_HEADER_LIST_SIZE.read(props, bad);
     http2HeaderTableSize = (int) ConfigKey.HTTP2_HEADER_TABLE_SIZE.read(props, bad);
-    http2AutoTuneEnabled = ConfigKey.HTTP2_AUTO_TUNE_ENABLED.readBoolean(props, bad);
     http2AutoTuneMaxWindowSize = (int) ConfigKey.HTTP2_AUTO_TUNE_MAX_WINDOW_SIZE.read(props, bad);
-    http2PingEnabled = ConfigKey.HTTP2_PING_ENABLED.readBoolean(props, bad);
     http2PingInterval = ConfigKey.HTTP2_PING_INTERVAL.read(props, bad);
     http2TcpNoDelayEnabled = ConfigKey.HTTP2_TCP_NO_DELAY_ENABLED.readBoolean(props, bad);
     http2PlatformReaderEnabled = ConfigKey.HTTP2_PLATFORM_READER_ENABLED.readBoolean(props, bad);
@@ -270,7 +264,7 @@ public final class ServerConfig {
               + ConfigKey.CONNECTION_MAX_COUNT.fullName() + " = " + connectionMaxCount + " allows to exist"));
     }
     if (usable(props, ConfigKey.HTTP2_AUTO_TUNE_MAX_WINDOW_SIZE) && !ConfigKey.HTTP2_INITIAL_WINDOW_SIZE.refused(props)
-        && http2AutoTuneEnabled && http2AutoTuneMaxWindowSize < http2InitialWindowSize) {
+        && http2AutoTuneMaxWindowSize > 0 && http2AutoTuneMaxWindowSize < http2InitialWindowSize) {
       bad.add(ConfigKey.HTTP2_AUTO_TUNE_MAX_WINDOW_SIZE.block(ConfigKey.render(http2AutoTuneMaxWindowSize, ConfigKey.Kind.SIZE),
           "is a ceiling below the window " + ConfigKey.HTTP2_INITIAL_WINDOW_SIZE.fullName()
               + " already starts every stream at, so tuning can only ever shrink it"));
@@ -522,11 +516,7 @@ public final class ServerConfig {
 
   public int getHttp2HeaderTableSize() { return http2HeaderTableSize; }
 
-  public boolean getHttp2AutoTuneEnabled() { return http2AutoTuneEnabled; }
-
   public int getHttp2AutoTuneMaxWindowSize() { return http2AutoTuneMaxWindowSize; }
-
-  public boolean getHttp2PingEnabled() { return http2PingEnabled; }
 
   public long getHttp2PingInterval() { return http2PingInterval; }
 

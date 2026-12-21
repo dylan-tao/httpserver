@@ -162,7 +162,7 @@ public class Http2Stream {
     this.streamId = streamId;
     this.registryKey = Integer.valueOf(streamId);
     this.connection = connection;
-    this.autoTuneCap = connection.config.getHttp2AutoTuneEnabled() ? connection.config.getHttp2AutoTuneMaxWindowSize() : 0;
+    this.autoTuneCap = connection.config.getHttp2AutoTuneMaxWindowSize();
     this.logger = connection.logger;
     this.requestHeaders = requestHeaders;
     this.handler = handler;
