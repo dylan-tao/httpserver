@@ -26,6 +26,7 @@
 package com.beeico.httpserver;
 
 import com.beeico.httpserver.api.ServerConfig;
+import com.beeico.httpserver.internal.NoSyncBufferedInputStream;
 
 import java.io.EOFException;
 import java.io.FilterInputStream;
@@ -205,7 +206,8 @@ abstract class LeftOverInputStream extends FilterInputStream {
   private byte[] drainBuffer() {
     byte[] buffer = drainBuffer;
     if (buffer == null) {
-      buffer = new byte[Math.max(2048, server.config().getConnectionBufferSize())];
+      int configured = server.config().getConnectionBufferSize();
+      buffer = new byte[Math.max(NoSyncBufferedInputStream.STAGING_BUFFER_SIZE, configured)];
       drainBuffer = buffer;
     }
     return buffer;

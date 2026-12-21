@@ -13,14 +13,6 @@ public class NoSyncBufferedOutputStream extends FilterOutputStream {
 
   private static final byte[] EMPTY = new byte[0];
 
-  /**
-   * first allocation for a buffered write: a response head plus a small
-   * body fits here. larger payloads grow on demand up to bufferSize, and
-   * the request-boundary shrink returns to this size on the next write
-   * instead of re-allocating 16KB on every low-frequency poll.
-   */
-  private static final int INITIAL_BUFFER_SIZE = 2048;
-
   private final int bufferSize;
 
   /**
@@ -54,9 +46,14 @@ public class NoSyncBufferedOutputStream extends FilterOutputStream {
    */
   protected int count;
 
+  /**
+   * the fallback for a stream built away from a connection (a multipart spool
+   * file): the same size the connection paths take from
+   * {@code com.beeico.httpserver.connection.bufferSize}, large enough that a
+   * typical response is written with a single flush, small enough for many
+   * connections
+   */
   public NoSyncBufferedOutputStream(OutputStream out) {
-    // 16KB: large enough that a typical response is written with a
-    // single flush, small enough for many connections
     this(out, 16384);
   }
 
@@ -124,7 +121,7 @@ public class NoSyncBufferedOutputStream extends FilterOutputStream {
     }
     byte[] old = buf;
     int pending = count;
-    long grown = Math.max(INITIAL_BUFFER_SIZE, (long) needed);
+    long grown = Math.max(NoSyncBufferedInputStream.STAGING_BUFFER_SIZE, (long) needed);
     grown = Math.max(grown, (long) old.length * 2);
     int size = (int) Math.min(bufferSize, 1L << (64 - Long.numberOfLeadingZeros(grown - 1)));
     byte[] next = new byte[size];
@@ -276,7 +273,8 @@ public class NoSyncBufferedOutputStream extends FilterOutputStream {
    * request-boundary shrink: keep a small/medium staging buffer so the next
    * response does not re-allocate, up to the same retention ceiling the read
    * side uses ({@link NoSyncBufferedInputStream#RETAIN_BUFFER_LIMIT}).
-   * buffers above it are released and restart at INITIAL_BUFFER_SIZE on the
+   * buffers above it are released and restart at the shared small staging
+   * size ({@link NoSyncBufferedInputStream#STAGING_BUFFER_SIZE}) on the
    * next write. only call at a safe point with no write in flight (count == 0).
    */
   public void shrinkBuffers() {

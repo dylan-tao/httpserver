@@ -130,7 +130,7 @@ class Http1ConnectionHandler implements Runnable {
    * refreshing), so the whole set stayed resident between polls. below
    * the threshold a steady fast poller keeps its buffers: shrinking
    * per-request would reintroduce exactly the per-request buffer churn
-   * the IDLE_READ_BUFFER_SIZE work removed
+   * the small staging buffer between requests avoids
    */
   private static final long QUIET_OUTPUT_SHRINK_MS = 2000;
 

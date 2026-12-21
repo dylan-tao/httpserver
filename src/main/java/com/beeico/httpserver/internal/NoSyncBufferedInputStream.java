@@ -115,6 +115,12 @@ public class NoSyncBufferedInputStream extends FilterInputStream {
     return buf;
   }
 
+  /**
+   * the fallback for a stream built away from a connection, holding the same
+   * size the connection paths take from
+   * {@code com.beeico.httpserver.connection.bufferSize}. the buffer is not
+   * allocated here: fill() starts at STAGING_BUFFER_SIZE and grows on demand
+   */
   public NoSyncBufferedInputStream(InputStream in) {
     this(in, 16384);
   }
@@ -204,7 +210,7 @@ public class NoSyncBufferedInputStream extends FilterInputStream {
       // across requests - small-request traffic pays ZERO per-request
       // buffer allocation. big requests grow on demand (growBuffer);
       // growing eagerly to 16KB here would churn 18KB per request
-      buffer = new byte[IDLE_READ_BUFFER_SIZE];
+      buffer = new byte[STAGING_BUFFER_SIZE];
       buf = buffer;
     } else if (shrinkRequested) {
       // the idle cleaner asked for a shrink (requestInputShrink). fill
@@ -216,8 +222,8 @@ public class NoSyncBufferedInputStream extends FilterInputStream {
       // bottom of this method needs a slot to land bytes in. one-shot:
       // the flag clears whether or not the buffer was already small
       shrinkRequested = false;
-      if (buffer.length > IDLE_READ_BUFFER_SIZE) {
-        buffer = new byte[IDLE_READ_BUFFER_SIZE];
+      if (buffer.length > STAGING_BUFFER_SIZE) {
+        buffer = new byte[STAGING_BUFFER_SIZE];
         buf = buffer;
       }
     }
@@ -247,17 +253,19 @@ public class NoSyncBufferedInputStream extends FilterInputStream {
   }
 
   /**
-   * small buffer used between requests: the reader thread swaps the 16KB
-   * read buffer down to this size after each request completes (before
-   * blocking on the socket for the next one), and fill() grows it back to
-   * the full bufferSize on demand when a request actually needs it
+   * the small buffer an idle connection holds on either side of it: the reader
+   * thread swaps the 16KB read buffer down to this size after each request
+   * completes (before blocking on the socket for the next one) and fill()
+   * grows it back on demand when a request needs more; the write side allocates
+   * its first buffer at this size and returns to it when shrinking. a request
+   * head plus a small body fits here, which is why nothing starts larger
    */
-  private static final int IDLE_READ_BUFFER_SIZE = 2048;
+  public static final int STAGING_BUFFER_SIZE = 2048;
 
   /**
    * request bodies larger than this grow the read buffer from the small
    * idle size to the full bufferSize, so bulk body reads are 16KB, not
-   * 2KB. related to IDLE_READ_BUFFER_SIZE (grow trigger) and bufferSize
+   * 2KB. related to STAGING_BUFFER_SIZE (the size grown from) and bufferSize
    * (grow target)
    */
   public static final int GROW_BODY_THRESHOLD = 8192;
@@ -318,7 +326,7 @@ public class NoSyncBufferedInputStream extends FilterInputStream {
     if (b == null || needed <= b.length) {
       return;
     }
-    long want = Math.max(needed, (long) IDLE_READ_BUFFER_SIZE * 2);
+    long want = Math.max(needed, (long) STAGING_BUFFER_SIZE * 2);
     int target = (int) Math.min(bufferSize, 1L << (64 - Long.numberOfLeadingZeros(want - 1)));
     if (target <= b.length) {
       return;
