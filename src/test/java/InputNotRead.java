@@ -40,11 +40,11 @@ import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.logging.Level;
 import java.util.logging.Logger;
-import com.beeico.httpserver.testutil.RawClient;
+import com.beeico.bixi.testutil.RawClient;
 import org.testng.annotations.Test;
-import com.beeico.httpserver.api.HttpExchange;
-import com.beeico.httpserver.api.HttpHandler;
-import com.beeico.httpserver.api.HttpServer;
+import com.beeico.bixi.api.HttpExchange;
+import com.beeico.bixi.api.HttpHandler;
+import com.beeico.bixi.api.HttpServer;
 
 public class InputNotRead {
 
@@ -74,7 +74,7 @@ public class InputNotRead {
   public void testSendResponse() throws Exception {
     System.out.println("testSendResponse()");
     InetAddress loopback = InetAddress.getLoopbackAddress();
-    HttpServer server = com.beeico.httpserver.TestServers.create(new InetSocketAddress(loopback, 0), 0);
+    HttpServer server = com.beeico.bixi.TestServers.create(new InetSocketAddress(loopback, 0), 0);
     ExecutorService executor = Executors.newCachedThreadPool(new ServerThreadFactory());
     server.setExecutor(executor);
     try {
@@ -115,7 +115,7 @@ public class InputNotRead {
   public void testCloseOutputStream() throws Exception {
     System.out.println("testCloseOutputStream()");
     InetAddress loopback = InetAddress.getLoopbackAddress();
-    HttpServer server = com.beeico.httpserver.TestServers.create(new InetSocketAddress(loopback, 0), 0);
+    HttpServer server = com.beeico.bixi.TestServers.create(new InetSocketAddress(loopback, 0), 0);
     ExecutorService executor = Executors.newCachedThreadPool(new ServerThreadFactory());
     server.setExecutor(executor);
     try {

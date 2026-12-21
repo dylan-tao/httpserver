@@ -4,12 +4,12 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
-    <groupId>io.github.robaho</groupId>
-    <artifactId>httpserver</artifactId>
+    <groupId>com.beeico</groupId>
+    <artifactId>beeico-bixi-server</artifactId>
     <version>5.0.0-SNAPSHOT</version>
     <packaging>jar</packaging>
 
-    <name>HttpServer</name>
+    <name>Bixi HTTP Server</name>
     <description>A zero-dependency HTTP server with its own API, designed for virtual threads. Includes HTTP/1.1, HTTP/2 and WebSocket support.</description>
     <url>https://github.com/dylan-tao/httpserver</url>
 
@@ -159,7 +159,7 @@
                     <argLine>-XX:+UseCompactObjectHeaders</argLine>
                     <systemPropertyVariables>
                         <java.util.logging.config.file>logging.properties</java.util.logging.config.file>
-                        <com.beeico.httpserver.http2.overSslEnabled>true</com.beeico.httpserver.http2.overSslEnabled>
+                        <beeico.bixi.http2.overSslEnabled>true</beeico.bixi.http2.overSslEnabled>
                         <!-- no http2.overPlaintextEnabled here: cleartext h2 is a PER-SERVER
                              setting (Http1ConnectionHandler reads the server's own
                              config), so the h2c tests enable it themselves through
@@ -170,7 +170,7 @@
                              above every other test's request body (largest
                              is the 256KB h2 upload) so only the cap tests
                              hit it -->
-                        <com.beeico.httpserver.request.maxBodySize>1mb</com.beeico.httpserver.request.maxBodySize>
+                        <beeico.bixi.request.maxBodySize>1mb</beeico.bixi.request.maxBodySize>
                     </systemPropertyVariables>
                 </configuration>
             </plugin>

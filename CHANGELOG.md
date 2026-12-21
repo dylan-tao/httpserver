@@ -16,8 +16,8 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   `ServerBuilder.config(...)`. A server's own snapshot is what every handler and connection reads,
   through `server.config()` or `exchange.config()`; `ServerConfig.defaults()` remains for a caller
   with no server at all, such as a parser run outside any server.
-- Self-reclaiming idle pass: `com.beeico.httpserver.idleReclaim.enabled` (default `true`)
-  switches the pass on and `com.beeico.httpserver.idleReclaim.quietDuration` (default 300s)
+- Self-reclaiming idle pass: `beeico.bixi.idleReclaim.enabled` (default `true`)
+  switches the pass on and `beeico.bixi.idleReclaim.quietDuration` (default 300s)
   is how long a server must stay quiet before it runs. It is armed by the last
   connection closing and by a cleaner pass
   that found nothing in flight, and cancelled by the next request, so it runs
@@ -32,10 +32,10 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   report the outcome (`ProxyIdleSweepTest`, `HeaderCaseCacheTest`,
   `IdleReclaimTest`).
 - The same pass can hand the freed memory back to the operating system, off by
-  default: `com.beeico.httpserver.idleReclaim.gcEnabled` (`false`) is the switch,
-  `com.beeico.httpserver.idleReclaim.gcPauseDuration` (`500ms`) is the pause
+  default: `beeico.bixi.idleReclaim.gcEnabled` (`false`) is the switch,
+  `beeico.bixi.idleReclaim.gcPauseDuration` (`500ms`) is the pause
   ceiling the pass may pay for one explicit collection when it is on, and
-  `com.beeico.httpserver.idleReclaim.minReturnSize` (`64mb`) is how much
+  `beeico.bixi.idleReclaim.minReturnSize` (`64mb`) is how much
   committed heap has to have grown since the pass last settled it before that
   pause is worth asking for - the figure a 256MB heap can never reach and a
   several-gigabyte heap should not settle for. `IdleHeapReclaim` drives
@@ -47,23 +47,23 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   image; `module-info` declares that one `requires`. The outcome is the `heap`
   component of `IdleReclaimReport` (`IdleHeapReclaimTest`, `IdleReclaimTest`).
 - Opt-in websocket Origin policy (RFC 6455 10.2):
-  `com.beeico.httpserver.webSocket.allowedOrigins` (comma separated, case folded,
+  `beeico.bixi.webSocket.allowedOrigins` (comma separated, case folded,
   `*` accepts any origin that is present) answers a handshake from an unlisted
   origin with 403 instead of 101, and
-  `com.beeico.httpserver.webSocket.originPolicy` - `ignore` (the default, which
+  `beeico.bixi.webSocket.originPolicy` - `ignore` (the default, which
   upgrades every origin and never reads the list), `requireMatch`, which also
   refuses a handshake that carries no Origin header, or `requireMatchOrMissing`,
   which admits an absent Origin as the non-browser client it is - says how strictly
   that list is applied. Writing the list while the policy stays `ignore` is refused:
   it is config that cannot take effect (`WebSocketOriginPolicyTest`).
 - Two enable switches, where a boolean is the only honest spelling of "is this on":
-  `com.beeico.httpserver.idleReclaim.enabled` (`true`) and
-  `com.beeico.httpserver.idleReclaim.gcEnabled` (`false`). Each replaces a value that used to double
+  `beeico.bixi.idleReclaim.enabled` (`true`) and
+  `beeico.bixi.idleReclaim.gcEnabled` (`false`). Each replaces a value that used to double
   as an off switch - a quiet window of 0, a pause budget of 0 - so those keys now carry only a real
   duration. Where the quantity itself has an honest off point the value stays the switch instead:
   `http2.pingInterval=-1` sends no PING and `http2.autoTuneMaxWindowSize=0b` never grows a window,
   so neither feature has a second key that can contradict the first.
-- `ServerConfig.validate()` collects every `com.beeico.httpserver.*` value the
+- `ServerConfig.validate()` collects every `beeico.bixi.*` value the
   snapshot refused to silently repair and names them all in one
   `IllegalStateException`; `ServerImpl`'s constructor calls it, so a stale or
   mistyped deployment fails when the server is built instead of quietly running on
@@ -123,7 +123,7 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   any other, and the refusal sends the operator to the key list. The rename map was a second source
   of truth for names nothing reads (`ServerConfigNamingTest.noKeyKeepsAnEarlierSpelling`).
 - JDK-compatibility leftovers: `AccessController` wrapper, `jdk.httpserver.connection.maxCount`
-  property (renamed to `com.beeico.httpserver.connection.maxCount`), JDK logger names,
+  property (renamed to `beeico.bixi.connection.maxCount`), JDK logger names,
   jtreg `@modules` metadata, the compile-only `test_mains` corpus, and the
   built-in `/__stats` / `/__debug` endpoints with their `ServerStats` /
   `Http2Stats` counter chains.
@@ -151,11 +151,14 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
 - `HeaderMap` is no longer a `Map`: hot paths use normalized direct accessors
   (`getFirstNormalized`, `setNormalized`, `countNormalized`, `forEachRaw`);
   `AbstractMap` views, `compute/merge/replace` and `Map.Entry` allocation are gone.
-- Package root renamed from `robaho.net.httpserver` to `com.beeico.httpserver`;
-  the JPMS module and all `robaho.net.httpserver.*` system properties were
-  renamed to `com.beeico.httpserver` / `com.beeico.httpserver.*`.
-- **Breaking:** every `com.beeico.httpserver.*` property key, its `ServerConfig`
-  field, its static accessor and its instance getter were renamed onto one grammar:
+- Package root and JPMS module renamed from `robaho.net.httpserver` to `com.beeico.bixi`, and the
+  Maven coordinates from `io.github.robaho:httpserver` to `com.beeico:beeico-bixi-server` (which is
+  also what the jar is called now). The system property prefix is the package without its
+  reverse-DNS head, `beeico.bixi.`: the key an operator types and the package a developer imports
+  are one name read from two sides, and the product word lives in the artifact name instead of in
+  all 53 keys. `ConfigKey.PREFIX` is the single place the prefix is spelled.
+- **Breaking:** every `beeico.bixi.*` property key, its `ServerConfig`
+  field and its instance getter were renamed onto one grammar:
   a key is `<domain>.<leaf>` in lowerCamelCase (`connection.idleDuration`,
   `request.timeout`, `webSocket.maxFrameSize`), and the leaf ends in the suffix of
   what it measures - `Size`, `Count`, `Timeout`, `Interval`, `Duration`, `Enabled`,
@@ -179,7 +182,7 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   keep its suffix, its accessor or its gate honest.
 - The jar now ships the same table as
   `META-INF/spring-configuration-metadata.json`, so an IDE autocompletes every
-  `com.beeico.httpserver.*` key with its type, its unit-bearing default and, for a
+  `beeico.bixi.*` key with its type, its unit-bearing default and, for a
   policy key, its closed set of choices while `.properties` is being written. No
   Spring dependency is involved - the path is a convention some indexers read - and
   the file is rendered from `ServerConfig.schema()` by a build hook instead of being
@@ -217,13 +220,13 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
 - `Filter.Chain` allocates one cursor per exchange instead of one chain object
   per filter invocation.
 - `ServerConfig` is a per-server immutable snapshot built from the
-  `com.beeico.httpserver.*` system properties: `ServerConfig.from(Properties)`
+  `beeico.bixi.*` system properties: `ServerConfig.from(Properties)`
   plus `ServerBuilder.config(...)` tune one server without a JVM restart, and
   `ServerConfig.defaults()` remains for context-free helpers.
   `ServerOptions.withConfig(...)` is gone.
 - Middleware registration moved to `ServerBuilder.middleware(path, filter)` and
   `HttpContext.addFilter(filter)`; `ServerConfig` moved to the exported `api`
-  package, and `com.beeico.httpserver` is no longer exported by the module.
+  package, and `com.beeico.bixi` is no longer exported by the module.
 - Authentication uses the sealed `AuthResult` (`Authenticated` / `Retry` /
   `Rejected`) instead of the JDK `Authenticator.Result` family.
 - `java.logging` and `java.net.http` module dependencies are gone: JUL call sites
@@ -247,7 +250,7 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   process; `Response` flyweights the fixed status/length shapes; context
   protocol matching no longer allocates a lowercased string.
 - Test/build cleanup: the vendored `jdk.test.lib` harness was reduced to three
-  local helpers under `com.beeico.httpserver.testutil`; dead test mains, stale
+  local helpers under `com.beeico.bixi.testutil`; dead test mains, stale
   jtreg headers and the empty `java_default/HttpExchange` source root were
   removed. `AutoCloseableHttpExchange` is now a TestNG regression test.
 - FrameParser's FRAME_SIZE_ERROR now reports the raw 9 header bytes hex
@@ -256,7 +259,7 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   idle h2 connection cost ~2-4 syscalls plus a reader wake per second;
   5s cuts that idle traffic 80% while dead-peer detection stays within
   ~10s. Restore the faster cadence with
-  `-Dcom.beeico.httpserver.http2.pingInterval=1s`; to stop probing entirely the same key takes
+  `-Dbeeico.bixi.http2.pingInterval=1s`; to stop probing entirely the same key takes
   `-1`, which is what `http2.pingEnabled=false` used to say from a second key.
 - Quiet websocket/CONNECT tunnel connections now count toward
   `connection.maxIdleCount` (default 200) once quiet for connection.idleDuration/2:
@@ -266,7 +269,7 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   the window) never count; the deliberate idle-close exemption for
   websockets (a quiet session is legal) is unchanged.
 
-- `com.beeico.httpserver.request.timeout` is parsed as seconds and exposed in milliseconds;
+- `beeico.bixi.request.timeout` is parsed as seconds and exposed in milliseconds;
   structural cleanup shares response-body mechanics in `AbstractResponseBody`
   and merges the HTTPS facade into `HttpServerImpl`.
 
@@ -296,7 +299,7 @@ strict proxy in front of it read the same bytes as two different messages:
   "no opinion" and continues the chain; the unhandled case previously sent
   zero bytes on a connection that stayed marked reusable.
 - `ServerConfig` no longer aborts JVM startup on a malformed numeric
-  `-Dcom.beeico.httpserver.*` property: it warns and falls back to the default, and
+  `-Dbeeico.bixi.*` property: it warns and falls back to the default, and
   a `request.timeout` the cleaner used to read as a live 0 second budget - which
   closed every busy connection per sweep - is now a refused value at build time.
 

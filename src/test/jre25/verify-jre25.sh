@@ -9,7 +9,7 @@ cd "$ROOT"
 
 "$MVN" -q -DskipTests clean package
 
-JAR="$(ls target/httpserver-*.jar | grep -Ev -- '-sources|-javadoc' | head -1)"
+JAR="$(ls target/beeico-bixi-server-*.jar | grep -Ev -- '-sources|-javadoc' | head -1)"
 if [[ -z "$JAR" ]]; then
   echo "no core jar produced" >&2
   exit 1
@@ -39,7 +39,7 @@ if grep -Eq '^[[:space:]]*requires[[:space:]]' src/main/java/module-info.java; t
 fi
 
 JDEPS="$("$JAVA_HOME/bin/jdeps" -s target/classes | sed '/^[[:space:]]*$/d')"
-if [[ "$JDEPS" != "com.beeico.httpserver -> java.base" ]]; then
+if [[ "$JDEPS" != "com.beeico.bixi -> java.base" ]]; then
   echo "jdeps must report java.base only:" >&2
   echo "$JDEPS" >&2
   exit 1

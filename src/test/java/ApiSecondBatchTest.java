@@ -24,16 +24,16 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
-import com.beeico.httpserver.api.AttributeKey;
-import com.beeico.httpserver.api.AttributeStore;
-import com.beeico.httpserver.api.HeaderMap;
-import com.beeico.httpserver.api.HttpContext;
-import com.beeico.httpserver.api.HttpExchange;
-import com.beeico.httpserver.api.HttpPrincipal;
-import com.beeico.httpserver.api.RequestBody;
-import com.beeico.httpserver.api.RequestTarget;
-import com.beeico.httpserver.api.ResponseBody;
-import com.beeico.httpserver.internal.ExchangeState;
+import com.beeico.bixi.api.AttributeKey;
+import com.beeico.bixi.api.AttributeStore;
+import com.beeico.bixi.api.HeaderMap;
+import com.beeico.bixi.api.HttpContext;
+import com.beeico.bixi.api.HttpExchange;
+import com.beeico.bixi.api.HttpPrincipal;
+import com.beeico.bixi.api.RequestBody;
+import com.beeico.bixi.api.RequestTarget;
+import com.beeico.bixi.api.ResponseBody;
+import com.beeico.bixi.internal.ExchangeState;
 
 public class ApiSecondBatchTest {
 
@@ -231,7 +231,7 @@ public class ApiSecondBatchTest {
 
   @Test
   public void testRequestBodyCachedPerExchange() throws Exception {
-    var server = com.beeico.httpserver.TestServers.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+    var server = com.beeico.bixi.TestServers.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
     AtomicBoolean sameBody = new AtomicBoolean();
     server.createContext("/", exchange -> {
       try (var in = exchange.getRequestBody()) {

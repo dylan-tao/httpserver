@@ -17,7 +17,7 @@ import java.net.Socket;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.testng.annotations.Test;
-import com.beeico.httpserver.api.HttpServer;
+import com.beeico.bixi.api.HttpServer;
 
 public class InputRead100Test {
 
@@ -32,7 +32,7 @@ public class InputRead100Test {
   public static void testContinue() throws Exception {
     System.out.println("testContinue()");
     InetAddress loopback = InetAddress.getLoopbackAddress();
-    HttpServer server = com.beeico.httpserver.TestServers.create(new InetSocketAddress(loopback, 0), 0);
+    HttpServer server = com.beeico.bixi.TestServers.create(new InetSocketAddress(loopback, 0), 0);
     try {
       server.createContext(someContext, msg -> {
         System.err.println("Handling request: " + msg.target().rawTarget());

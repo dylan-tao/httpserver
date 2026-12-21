@@ -32,8 +32,8 @@ MVN="${MVN:-/Users/dylan/Program/apache-maven-3.9.10/bin/mvn}"
 CP="$ROOT/target/classes:$ROOT/target/test-classes"
 JFC="$DIR/cpu-alloc.jfc"
 
-if [ ! -f "$ROOT/target/classes/com/beeico/httpserver/ServerImpl.class" ] \
-   || [ ! -f "$ROOT/target/test-classes/com/beeico/httpserver/http2/H2Bench.class" ]; then
+if [ ! -f "$ROOT/target/classes/com/beeico/bixi/ServerImpl.class" ] \
+   || [ ! -f "$ROOT/target/test-classes/com/beeico/bixi/http2/H2Bench.class" ]; then
   (cd "$ROOT" && "$MVN" -q -DskipTests test-compile) || exit 1
 fi
 
@@ -61,8 +61,8 @@ for h in "${BROWSER_HEADERS[@]}"; do
 done
 
 case "$SCENARIO" in
-  h1small|h1browser|h1massive|mixed) PORT="${BENCH_PORT:-18086}"; SERVER=com.beeico.httpserver.bench.BenchServer; SCHEME=http ;;
-  tls) PORT="${TLS_PORT:-18443}"; SERVER=com.beeico.httpserver.bench.TlsBenchServer; SCHEME=https ;;
+  h1small|h1browser|h1massive|mixed) PORT="${BENCH_PORT:-18086}"; SERVER=com.beeico.bixi.bench.BenchServer; SCHEME=http ;;
+  tls) PORT="${TLS_PORT:-18443}"; SERVER=com.beeico.bixi.bench.TlsBenchServer; SCHEME=https ;;
   *) echo "unknown scenario: $SCENARIO" >&2; exit 2 ;;
 esac
 
@@ -87,8 +87,8 @@ cleanup() {
 }
 trap cleanup EXIT
 
-nohup "$J" "${EXTRA_ARGS[@]}" -Dcom.beeico.httpserver.http2.overPlaintextEnabled=true \
-  -Dcom.beeico.httpserver.request.maxBodySize=1mb \
+nohup "$J" "${EXTRA_ARGS[@]}" -Dbeeico.bixi.http2.overPlaintextEnabled=true \
+  -Dbeeico.bixi.request.maxBodySize=1mb \
   -cp "$CP" "$SERVER" "$PORT" > "$LOG" 2>&1 &
 PID=$!
 
@@ -131,7 +131,7 @@ case "$SCENARIO" in
     run_probe "$LABEL.warm" "$URL" "$CONCURRENCY" --seconds 2 --insecure >/dev/null
     ;;
   mixed)
-    "$J" -cp "$CP" com.beeico.httpserver.http2.H2Bench "$PORT" seq 1000 > "$OUT/$LABEL.h2warm.txt" 2>&1
+    "$J" -cp "$CP" com.beeico.bixi.http2.H2Bench "$PORT" seq 1000 > "$OUT/$LABEL.h2warm.txt" 2>&1
     run_probe "$LABEL.warm" "$URL" "$CONCURRENCY" --seconds 2 >/dev/null
     ;;
 esac
@@ -156,7 +156,7 @@ case "$SCENARIO" in
     run_probe "$LABEL" "$URL" "$CONCURRENCY" --insecure || rc=$?
     ;;
   mixed)
-    "$J" -cp "$CP" com.beeico.httpserver.http2.H2Bench "$PORT" mux8 "${H2_COUNT:-20000}" \
+    "$J" -cp "$CP" com.beeico.bixi.http2.H2Bench "$PORT" mux8 "${H2_COUNT:-20000}" \
       > "$OUT/$LABEL.h2.txt" 2>&1 &
     H2PID=$!
     run_probe "$LABEL.h1" "$URL" "$CONCURRENCY" || rc=$?

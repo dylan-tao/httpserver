@@ -44,17 +44,17 @@ import java.util.Arrays;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
-import com.beeico.httpserver.testutil.URIBuilder;
+import com.beeico.bixi.testutil.URIBuilder;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
-import com.beeico.httpserver.api.AttributeStore;
-import com.beeico.httpserver.api.HeaderMap;
-import com.beeico.httpserver.api.HttpContext;
-import com.beeico.httpserver.api.HttpExchange;
-import com.beeico.httpserver.api.HttpHandler;
-import com.beeico.httpserver.api.HttpPrincipal;
-import com.beeico.httpserver.api.HttpServer;
-import com.beeico.httpserver.api.RequestTarget;
+import com.beeico.bixi.api.AttributeStore;
+import com.beeico.bixi.api.HeaderMap;
+import com.beeico.bixi.api.HttpContext;
+import com.beeico.bixi.api.HttpExchange;
+import com.beeico.bixi.api.HttpHandler;
+import com.beeico.bixi.api.HttpPrincipal;
+import com.beeico.bixi.api.HttpServer;
+import com.beeico.bixi.api.RequestTarget;
 
 /** Tests for the project-owned HeaderMap API (no Map compatibility surface). */
 public class HeadersTest {
@@ -381,7 +381,7 @@ public class HeadersTest {
   @Test(dataProvider = "responseHeaders")
   public void testNullResponseHeaders(String headerKey, List<String> headerVal) throws Exception {
     var handler = new Handler(headerKey, headerVal);
-    var server = com.beeico.httpserver.TestServers.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+    var server = com.beeico.bixi.TestServers.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
     server.createContext("/", handler);
     server.start();
     try {
@@ -389,8 +389,7 @@ public class HeadersTest {
       var request = HttpRequest.newBuilder(uri(server, "")).build();
       assertThrows(IOE, () -> client.send(request, HttpResponse.BodyHandlers.ofString()));
       assertEquals(throwable.get().getClass(), NPE);
-      assertTrue(
-          Arrays.stream(throwable.get().getStackTrace()).anyMatch(e -> e.getClassName().startsWith("com.beeico.httpserver")));
+      assertTrue(Arrays.stream(throwable.get().getStackTrace()).anyMatch(e -> e.getClassName().startsWith("com.beeico.bixi")));
     } finally {
       server.stop(0);
     }

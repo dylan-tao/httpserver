@@ -1,0 +1,100 @@
+package com.beeico.bixi.api;
+
+import java.net.InetSocketAddress;
+import java.util.List;
+import java.util.function.Consumer;
+
+/**
+ * Observability hooks for server connections and requests. Callbacks run on
+ * the accepting/handler virtual thread; an exception thrown by a listener is
+ * swallowed and logged so instrumentation cannot break request handling.
+ * Register instances with {@code ServerBuilder.listener(...)}.
+ */
+public interface ServerListener {
+
+  /** A client connection was accepted. */
+  default void connectionOpened(InetSocketAddress remote) {}
+
+  /** A client connection was closed. */
+  default void connectionClosed(InetSocketAddress remote) {}
+
+  /** A request entered the filter chain. */
+  default void requestStarted(String method, String path, String protocol) {}
+
+  /** A request finished, with its final status and elapsed time. */
+  default void requestCompleted(String method, String path, int status, long elapsedNanos) {}
+
+  /** A request failed before producing a final response. */
+  default void requestFailed(String method, String path, Throwable error) {}
+
+  /**
+   * The server went quiet and queued its one-shot idle reclaim pass, due once it has
+   * been silent for its whole {@code idleReclaim.quietDuration} window. Traffic that resumes
+   * inside the window voids the pass and queues a new one, so the count of these
+   * events tracks how often the server stopped, not how many passes ran.
+   */
+  default void idleQueued(long quietMillis) {}
+
+  /** The idle reclaim pass ran at the end of a quiet window, reporting what it released. */
+  default void idleReclaimed(IdleReclaimReport report) {}
+
+  /** Fans an event out to every registered listener. */
+  final class Multicast implements ServerListener {
+
+    private static final System.Logger logger = System.getLogger("com.beeico.bixi.ServerListener");
+
+    private final ServerListener[] delegates;
+
+    public Multicast(List<ServerListener> listeners) {
+      delegates = listeners.toArray(ServerListener[]::new);
+    }
+
+    /** one throwing listener must not silence the others or escape the caller */
+    private void each(String event, Consumer<ServerListener> callback) {
+      for (ServerListener l : delegates) {
+        try {
+          callback.accept(l);
+        } catch (Throwable t) {
+          logger.log(System.Logger.Level.WARNING, () -> event + " listener failed: " + t);
+        }
+      }
+    }
+
+    @Override
+    public void connectionOpened(InetSocketAddress remote) {
+      each("connectionOpened", l -> l.connectionOpened(remote));
+    }
+
+    @Override
+    public void connectionClosed(InetSocketAddress remote) {
+      each("connectionClosed", l -> l.connectionClosed(remote));
+    }
+
+    @Override
+    public void requestStarted(String method, String path, String protocol) {
+      each("requestStarted", l -> l.requestStarted(method, path, protocol));
+    }
+
+    @Override
+    public void requestCompleted(String method, String path, int status, long elapsedNanos) {
+      each("requestCompleted", l -> l.requestCompleted(method, path, status, elapsedNanos));
+    }
+
+    @Override
+    public void requestFailed(String method, String path, Throwable error) {
+      each("requestFailed", l -> l.requestFailed(method, path, error));
+    }
+
+    @Override
+    public void idleQueued(long quietMillis) {
+      each("idleQueued", l -> l.idleQueued(quietMillis));
+    }
+
+    @Override
+    public void idleReclaimed(IdleReclaimReport report) {
+      each("idleReclaimed", l -> l.idleReclaimed(report));
+    }
+
+  }
+
+}

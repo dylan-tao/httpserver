@@ -39,16 +39,16 @@ CP="$ROOT/target/classes:$ROOT/target/test-classes"
 JFC="$DIR/cpu-alloc.jfc"
 PORT="${BENCH_PORT:-18086}"
 
-if [ ! -f "$ROOT/target/classes/com/beeico/httpserver/ServerImpl.class" ] \
-   || [ ! -f "$ROOT/target/test-classes/com/beeico/httpserver/http2/H2Bench.class" ]; then
+if [ ! -f "$ROOT/target/classes/com/beeico/bixi/ServerImpl.class" ] \
+   || [ ! -f "$ROOT/target/test-classes/com/beeico/bixi/http2/H2Bench.class" ]; then
   (cd "$ROOT" && "$MVN" -q -DskipTests test-compile) || exit 1
 fi
 
 start_server() {
   local log="$OUT/$LABEL.server.log"
-  nohup "$J" -Dcom.beeico.httpserver.http2.overPlaintextEnabled=true \
-    -Dcom.beeico.httpserver.request.maxBodySize=1mb \
-    -cp "$CP" com.beeico.httpserver.bench.BenchServer "$PORT" > "$log" 2>&1 &
+  nohup "$J" -Dbeeico.bixi.http2.overPlaintextEnabled=true \
+    -Dbeeico.bixi.request.maxBodySize=1mb \
+    -cp "$CP" com.beeico.bixi.bench.BenchServer "$PORT" > "$log" 2>&1 &
   SERVER_PID=$!
   for _ in $(seq 1 60); do
     curl -fsS -m 1 "http://127.0.0.1:$PORT/hello" >/dev/null 2>&1 && return 0
@@ -103,7 +103,7 @@ case "$MODE" in
     STOP="$OUT/$LABEL.jstack.stop"; rm -f "$STOP" "$OUT/$LABEL.jstack.txt"
     jstack_sampler "$SERVER_PID" "$OUT/$LABEL.jstack.txt" "$STOP" 0.5 &
     JS_PID=$!
-    "$J" -cp "$CP" com.beeico.httpserver.http2.H2Bench "$PORT" muxBig "$TOTAL" "$LANES" \
+    "$J" -cp "$CP" com.beeico.bixi.http2.H2Bench "$PORT" muxBig "$TOTAL" "$LANES" \
       | tee "$OUT/$LABEL.h2.txt"
     rc=${PIPESTATUS[0]}
     touch "$STOP"; wait "$JS_PID" 2>/dev/null || true

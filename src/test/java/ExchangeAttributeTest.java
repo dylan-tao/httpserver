@@ -36,13 +36,13 @@ import java.net.http.HttpResponse;
 import java.util.logging.ConsoleHandler;
 import java.util.logging.Level;
 import java.util.logging.Logger;
-import com.beeico.httpserver.testutil.URIBuilder;
+import com.beeico.bixi.testutil.URIBuilder;
 import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
-import com.beeico.httpserver.api.AttributeKey;
-import com.beeico.httpserver.api.HttpExchange;
-import com.beeico.httpserver.api.HttpHandler;
-import com.beeico.httpserver.api.HttpServer;
+import com.beeico.bixi.api.AttributeKey;
+import com.beeico.bixi.api.HttpExchange;
+import com.beeico.bixi.api.HttpHandler;
+import com.beeico.bixi.api.HttpServer;
 
 public class ExchangeAttributeTest {
 
@@ -65,7 +65,7 @@ public class ExchangeAttributeTest {
   @Test
   public void testExchangeAttributes() throws Exception {
     var handler = new AttribHandler();
-    var server = com.beeico.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
+    var server = com.beeico.bixi.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
     server.createContext("/", handler);
     server.start();
     try {

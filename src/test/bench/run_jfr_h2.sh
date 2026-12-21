@@ -24,8 +24,8 @@ MVN="${MVN:-/Users/dylan/Program/apache-maven-3.9.10/bin/mvn}"
 [ -x "$MVN" ] || MVN=mvn
 CP="$ROOT/target/classes:$ROOT/target/test-classes"
 
-if [ ! -f "$ROOT/target/classes/com/beeico/httpserver/ServerImpl.class" ] \
-   || [ ! -f "$ROOT/target/test-classes/com/beeico/httpserver/http2/H2Bench.class" ]; then
+if [ ! -f "$ROOT/target/classes/com/beeico/bixi/ServerImpl.class" ] \
+   || [ ! -f "$ROOT/target/test-classes/com/beeico/bixi/http2/H2Bench.class" ]; then
   (cd "$ROOT" && "$MVN" -q -DskipTests test-compile) || exit 1
 fi
 
@@ -42,9 +42,9 @@ cleanup() {
 }
 trap cleanup EXIT
 
-nohup "$J" -Dcom.beeico.httpserver.http2.overPlaintextEnabled=true \
-  -Dcom.beeico.httpserver.request.maxBodySize=1mb \
-  -cp "$CP" com.beeico.httpserver.bench.BenchServer "$PORT" > "$LOG" 2>&1 &
+nohup "$J" -Dbeeico.bixi.http2.overPlaintextEnabled=true \
+  -Dbeeico.bixi.request.maxBodySize=1mb \
+  -cp "$CP" com.beeico.bixi.bench.BenchServer "$PORT" > "$LOG" 2>&1 &
 PID=$!
 
 ready=0
@@ -60,7 +60,7 @@ if [ "$ready" -ne 1 ]; then
   exit 1
 fi
 
-"$J" -cp "$CP" com.beeico.httpserver.http2.H2Bench "$PORT" seq 2000 > "$OUT/$LABEL.warmup.txt" || exit 1
+"$J" -cp "$CP" com.beeico.bixi.http2.H2Bench "$PORT" seq 2000 > "$OUT/$LABEL.warmup.txt" || exit 1
 
 "$JCMD" "$PID" JFR.start name=alloc settings=profile filename="$JFR" >/dev/null || {
   echo "JFR.start failed; see $LOG" >&2
@@ -73,7 +73,7 @@ else
   scenarios="$SCENARIO"
 fi
 for sc in $scenarios; do
-  "$J" -cp "$CP" com.beeico.httpserver.http2.H2Bench "$PORT" "$sc" "$COUNT" \
+  "$J" -cp "$CP" com.beeico.bixi.http2.H2Bench "$PORT" "$sc" "$COUNT" \
     | tee "$OUT/$LABEL.$sc.bench.txt" || exit 1
 done
 

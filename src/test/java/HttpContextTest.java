@@ -30,9 +30,9 @@ import static org.testng.Assert.assertThrows;
 
 import java.io.IOException;
 import org.testng.annotations.Test;
-import com.beeico.httpserver.api.HttpContext;
-import com.beeico.httpserver.api.HttpExchange;
-import com.beeico.httpserver.api.HttpHandler;
+import com.beeico.bixi.api.HttpContext;
+import com.beeico.bixi.api.HttpExchange;
+import com.beeico.bixi.api.HttpHandler;
 
 public class HttpContextTest {
 
@@ -40,7 +40,7 @@ public class HttpContextTest {
 
   @Test
   public static void test() throws IOException {
-    final var server = com.beeico.httpserver.TestServers.create(null, 0);
+    final var server = com.beeico.bixi.TestServers.create(null, 0);
     final var path = "/foo/";
 
     assertThrows(IAE, () -> server.removeContext(path));
@@ -69,7 +69,7 @@ public class HttpContextTest {
    */
   @Test
   public static void testSubcontext() throws IOException {
-    final var server = com.beeico.httpserver.TestServers.create(null, 0);
+    final var server = com.beeico.bixi.TestServers.create(null, 0);
     server.createContext("/foo/bar/");
     server.createContext("/foo/");
 

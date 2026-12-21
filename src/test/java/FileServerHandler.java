@@ -28,9 +28,9 @@ import java.io.OutputStream;
 import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import com.beeico.httpserver.api.HeaderMap;
-import com.beeico.httpserver.api.HttpExchange;
-import com.beeico.httpserver.api.HttpHandler;
+import com.beeico.bixi.api.HeaderMap;
+import com.beeico.bixi.api.HttpExchange;
+import com.beeico.bixi.api.HttpHandler;
 
 /**
  * Implements a basic static content HTTP file server handler
@@ -115,7 +115,7 @@ public class FileServerHandler implements HttpHandler {
       p.flush();
       p.close();
     } else if (map.getFirst("XFixed") != null) {
-      com.beeico.httpserver.extras.Sendfile.serve(t, f.toPath(), contentType);
+      com.beeico.bixi.extras.Sendfile.serve(t, f.toPath(), contentType);
     } else {
       t.sendResponseHeaders(200, 0);
       try (OutputStream os = t.getResponseBody(); FileInputStream fis = new FileInputStream(f)) {

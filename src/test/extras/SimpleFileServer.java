@@ -29,15 +29,15 @@ import java.util.concurrent.Executors;
 import java.util.logging.ConsoleHandler;
 import java.util.logging.Level;
 import java.util.logging.Logger;
-import com.beeico.httpserver.testutil.SimpleSSLContext;
-import com.beeico.httpserver.LogFilter;
-import com.beeico.httpserver.api.HttpContext;
-import com.beeico.httpserver.api.HttpExchange;
-import com.beeico.httpserver.api.HttpHandler;
-import com.beeico.httpserver.api.HttpServer;
-import com.beeico.httpserver.api.HttpsConfigurator;
-import com.beeico.httpserver.extras.ContentTypeCharset;
-import com.beeico.httpserver.extras.QueryParameters;
+import com.beeico.bixi.testutil.SimpleSSLContext;
+import com.beeico.bixi.LogFilter;
+import com.beeico.bixi.api.HttpContext;
+import com.beeico.bixi.api.HttpExchange;
+import com.beeico.bixi.api.HttpHandler;
+import com.beeico.bixi.api.HttpServer;
+import com.beeico.bixi.api.HttpsConfigurator;
+import com.beeico.bixi.extras.ContentTypeCharset;
+import com.beeico.bixi.extras.QueryParameters;
 
 /**
  * Implements a basic static content HTTP server
@@ -71,12 +71,12 @@ public class SimpleFileServer {
         String logfile = args[2];
         HttpServer server;
         if(port==443) {
-            var httpsServer = com.beeico.httpserver.TestServers.createHttps(new InetSocketAddress(port), 8192);
+            var httpsServer = com.beeico.bixi.TestServers.createHttps(new InetSocketAddress(port), 8192);
             var ctx = new SimpleSSLContext().get();
             httpsServer.setHttpsConfigurator(new HttpsConfigurator (ctx));
             server = httpsServer;
         } else {
-            server = com.beeico.httpserver.TestServers.create(new InetSocketAddress(port), 8192);
+            server = com.beeico.bixi.TestServers.create(new InetSocketAddress(port), 8192);
         }
         HttpHandler h = new FileServerHandler(rootDir);
         HttpHandler h1 = new EchoHandler();

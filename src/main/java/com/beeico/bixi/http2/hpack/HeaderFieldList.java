@@ -1,0 +1,224 @@
+package com.beeico.bixi.http2.hpack;
+
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
+import com.beeico.bixi.http2.Http2ErrorCode;
+import com.beeico.bixi.http2.Http2Exception;
+import com.beeico.bixi.internal.BloomSet;
+import com.beeico.bixi.internal.OpenAddressMap;
+
+/**
+ * container for emitted Http2HeaderField from field block decoding. Many of the rules of valid
+ * headers require multi-field inspection, so aggregating and validating at the end is an easier
+ * design
+ */
+public class HeaderFieldList implements Iterable<Http2HeaderField> {
+
+  private static final BloomSet prohibitedHeaderFields =
+      BloomSet.of("connection", "keep-alive", "proxy-connection", "transfer-encoding", "upgrade");
+
+  private static final BloomSet requiredHeaderFields = BloomSet.of(":path", ":method", ":scheme");
+
+  private static final BloomSet pseudoHeadersIn = BloomSet.of(":authority", ":method", ":path", ":scheme");
+
+  private final List<Http2HeaderField> fields = new ArrayList<>();
+
+  private final OpenAddressMap pseudoHeaders = new OpenAddressMap(8);
+
+  private boolean hasNonPseudoHeader = false;
+
+  /** per-connection field pool: steady-state requests reuse these objects */
+  private final List<Http2HeaderField> fieldPool = new ArrayList<>();
+
+  private int poolIndex;
+
+  /**
+   * decoded-field size limit (our advertised SETTINGS_MAX_HEADER_LIST_SIZE):
+   * name + value octets + 32 per field, counted AFTER decoding. non-positive =
+   * unlimited (ServerConfig.UNLIMITED for a configured value). the compressed-block byte cap alone does not bound this - a
+   * field that compresses to a few bytes may decode to megabytes
+   */
+  private final int maxListBytes;
+
+  /** running decoded size of the fields accepted so far */
+  private int decodedBytes;
+
+  /**
+   * the first field-validation violation, recorded instead of thrown
+   * mid-block. RFC 9113 8.3.1 makes a malformed request a STREAM error, but
+   * throwing from addHeaderField aborts the HPACK decode and leaves the rest
+   * of the block unconsumed - the dynamic table is connection-wide state, so
+   * the desync turns one bad stream into COMPRESSION_ERROR on every later
+   * request of the connection. validate() surfaces it once the block is done
+   */
+  private Http2Exception violation;
+
+  /** first Content-Length seen in the block, to catch a conflicting duplicate */
+  private String contentLength;
+
+  public HeaderFieldList() {
+    this(0);
+  }
+
+  /** @param maxListBytes the decoded size limit; non-positive disables the check */
+  public HeaderFieldList(int maxListBytes) {
+    this.maxListBytes = maxListBytes;
+  }
+
+  /**
+   * add a Http2HeaderField to the collection performing any per field validation
+   */
+  public void addHeaderField(Http2HeaderField source) throws Http2Exception {
+    if (source.isPseudoHeader() && !pseudoHeadersIn.contains(source.getName())) {
+      recordViolation(Http2ErrorCode.PROTOCOL_ERROR, "invalid pseudo header " + source.getName());
+      return;
+    }
+    if (prohibitedHeaderFields.contains(source.getName())) {
+      recordViolation(Http2ErrorCode.PROTOCOL_ERROR, "prohibited header field " + source.getName());
+      return;
+    }
+    if (source.getName().equals("te") && !source.getValue().equals("trailers")) {
+      recordViolation(Http2ErrorCode.PROTOCOL_ERROR, "prohibited header field " + source.getName());
+      return;
+    }
+    // RFC 9110 6.3.5 via RFC 9113 8.3.1: duplicated Content-Length is a
+    // malformed request. the first value is the one the body accounting used
+    // to trust, so a second different value is a request-smuggling
+    // differential between this server and anything in front of it
+    if (source.getName().equals("content-length")) {
+      if (contentLength == null) {
+        contentLength = source.getValue();
+      } else if (!contentLength.equals(source.getValue())) {
+        recordViolation(Http2ErrorCode.PROTOCOL_ERROR, "conflicting content-length values");
+        return;
+      }
+    }
+    if (!source.isPseudoHeader()) {
+      hasNonPseudoHeader = true;
+    }
+    if (source.isPseudoHeader() && hasNonPseudoHeader) {
+      recordViolation(Http2ErrorCode.PROTOCOL_ERROR, "pseudo-header fields must appear before regular header fields");
+      return;
+    }
+    Http2HeaderField field = borrowField(source);
+    if (maxListBytes > 0) {
+      decodedBytes += HPackContext.utf8Length(field.getName())
+          + (field.getValue() == null ? 0 : HPackContext.utf8Length(field.getValue())) + 32;
+      if (decodedBytes > maxListBytes) {
+        recordViolation(Http2ErrorCode.ENHANCE_YOUR_CALM, "decoded header list exceeds " + maxListBytes + " bytes");
+        return;
+      }
+    }
+    if (field.isPseudoHeader()) {
+      Object previous = pseudoHeaders.put(field.getName(), field);
+      // RFC 9113 8.3: every request pseudo-header appears at most once. the
+      // required trio is caught by validate() either way, but a duplicated
+      // :authority is the smuggling differential this must not serve: the
+      // routing here reads the FIRST value, a front entity that trusts the
+      // last sends the same bytes to another site
+      if (previous != null && (requiredHeaderFields.contains(field.getName()) || ":authority".equals(field.getName()))) {
+        recordViolation(Http2ErrorCode.PROTOCOL_ERROR, "invalid duplicate header " + field.getName());
+        return;
+      }
+    }
+    fields.add(field);
+  }
+
+  /** keep the first violation: it is the client's actual mistake */
+  private void recordViolation(Http2ErrorCode code, String message) {
+    if (violation == null) {
+      violation = new Http2Exception(code, message);
+    }
+  }
+
+  private Http2HeaderField borrowField(Http2HeaderField source) {
+    Http2HeaderField field;
+    if (poolIndex < fieldPool.size()) {
+      field = fieldPool.get(poolIndex);
+    } else {
+      field = new Http2HeaderField();
+      fieldPool.add(field);
+    }
+    poolIndex++;
+    field.setName(source.name, source.normalizedName);
+    field.setValue(source.value);
+    return field;
+  }
+
+  /**
+   * true when the value carries no content after stripping HTTP OWS
+   * (SP/HTAB, RFC 9110 5.5). avoids String.trim()'s temp String on every
+   * required-pseudo-header check in validate().
+   */
+  private static boolean isEmpty(String s) {
+    if (s == null) {
+      return true;
+    }
+    for (int i = 0; i < s.length(); i++) {
+      char c = s.charAt(i);
+      if (c != ' ' && c != '\t') {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * recycle this container for the next request on the same (reader)
+   * thread: drops the field list and the pseudo-header map. the
+   * per-connection scratch pattern mirrors h1's HEADER_TABLE - the
+   * retained ArrayList capacity converges to this connection's request
+   * header count, so steady-state requests stop allocating the list
+   * (JFR: 22.9MB/30k through HeaderFieldList + the decode list copy)
+   */
+  public void reset() {
+    fields.clear();
+    pseudoHeaders.clear();
+    hasNonPseudoHeader = false;
+    poolIndex = 0;
+    decodedBytes = 0;
+    violation = null;
+    contentLength = null;
+  }
+
+  @Override
+  public Iterator<Http2HeaderField> iterator() {
+    return fields.iterator();
+  }
+
+  /**
+   * perform the multi-field validation of the collection of header fields
+   */
+  public void validate() throws Http2Exception {
+    if (violation != null) {
+      throw violation;
+    }
+    for (var fieldName : requiredHeaderFields.values()) {
+      var ph = pseudoHeaders.get(fieldName);
+      if (ph == null || isEmpty(((Http2HeaderField) ph).getValue())) {
+        throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, "missing required header field " + fieldName);
+      }
+    }
+    // RFC 9113 8.3.1: an h2 request target is ALWAYS origin-form. an
+    // absolute-form (":path: http://host/x") or scheme-relative path is a
+    // malformed request, and the one this server routes on is not the one a
+    // front entity that re-reads the authority would forward
+    Object pathField = pseudoHeaders.get(":path");
+    if (pathField != null) {
+      String path = ((Http2HeaderField) pathField).getValue();
+      int start = 0;
+      while (start < path.length() && (path.charAt(start) == ' ' || path.charAt(start) == '\t')) {
+        start++;
+      }
+      if (start == path.length() || path.charAt(start) != '/') {
+        throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, ":path must be in origin form");
+      }
+    }
+  }
+
+  public int size() {
+    return fields.size();
+  }
+
+}

@@ -32,7 +32,7 @@ import static org.testng.Assert.expectThrows;
 
 import java.nio.charset.Charset;
 import org.testng.annotations.Test;
-import com.beeico.httpserver.api.BasicAuthenticator;
+import com.beeico.bixi.api.BasicAuthenticator;
 
 
 public class BasicAuthenticatorExceptionCheck {

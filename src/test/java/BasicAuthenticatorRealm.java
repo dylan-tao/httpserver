@@ -39,12 +39,12 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse.BodyHandlers;
-import com.beeico.httpserver.testutil.URIBuilder;
+import com.beeico.bixi.testutil.URIBuilder;
 import org.testng.annotations.Test;
-import com.beeico.httpserver.api.BasicAuthenticator;
-import com.beeico.httpserver.api.HeaderMap;
-import com.beeico.httpserver.api.HttpHandlers;
-import com.beeico.httpserver.api.HttpServer;
+import com.beeico.bixi.api.BasicAuthenticator;
+import com.beeico.bixi.api.HeaderMap;
+import com.beeico.bixi.api.HttpHandlers;
+import com.beeico.bixi.api.HttpServer;
 
 public class BasicAuthenticatorRealm {
 
@@ -56,7 +56,7 @@ public class BasicAuthenticatorRealm {
 
   @Test
   public static void testURLConnection() throws Exception {
-    var server = com.beeico.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 0);
+    var server = com.beeico.bixi.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 0);
     var handler = HttpHandlers.of(200, HeaderMap.of(), "");
     var context = server.createContext("/test", handler);
     var auth = new ServerAuthenticator(REALM);
@@ -76,7 +76,7 @@ public class BasicAuthenticatorRealm {
 
   @Test
   public static void testURLConnectionAuthenticated() throws Exception {
-    var server = com.beeico.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 0);
+    var server = com.beeico.bixi.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 0);
     var handler = HttpHandlers.of(200, HeaderMap.of(), "foo");
     var context = server.createContext("/test", handler);
     var auth = new ServerAuthenticator(REALM);
@@ -97,7 +97,7 @@ public class BasicAuthenticatorRealm {
 
   @Test
   public static void testHttpClient() throws Exception {
-    var server = com.beeico.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 0);
+    var server = com.beeico.bixi.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 0);
     var client = HttpClient.newBuilder().proxy(NO_PROXY).build();
     var request = HttpRequest.newBuilder(uri(server)).build();
     var handler = HttpHandlers.of(200, HeaderMap.of(), "foo");
@@ -118,7 +118,7 @@ public class BasicAuthenticatorRealm {
 
   @Test
   public static void testHttpClientAuthenticated() throws Exception {
-    var server = com.beeico.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 0);
+    var server = com.beeico.bixi.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 0);
     var request = HttpRequest.newBuilder(uri(server)).build();
     var handler = HttpHandlers.of(200, HeaderMap.of(), "foo");
     var context = server.createContext("/test", handler);

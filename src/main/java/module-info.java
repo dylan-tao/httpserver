@@ -1,7 +1,7 @@
-module com.beeico.httpserver {
+module com.beeico.bixi {
     requires java.management;
-    exports com.beeico.httpserver.api;
-    exports com.beeico.httpserver.extras;
-    exports com.beeico.httpserver.websockets;
-    exports com.beeico.httpserver.http2;
+    exports com.beeico.bixi.api;
+    exports com.beeico.bixi.extras;
+    exports com.beeico.bixi.websockets;
+    exports com.beeico.bixi.http2;
 }

@@ -25,8 +25,8 @@ JCMD="$JAVA_HOME/bin/jcmd"; [ -x "$JCMD" ] || JCMD=jcmd
 MVN="${MVN:-/Users/dylan/Program/apache-maven-3.9.10/bin/mvn}"
 [ -x "$MVN" ] || MVN=mvn
 
-if [ ! -f "$ROOT/target/classes/com/beeico/httpserver/ServerImpl.class" ] \
-   || [ ! -f "$ROOT/target/test-classes/com/beeico/httpserver/bench/BenchServer.class" ]; then
+if [ ! -f "$ROOT/target/classes/com/beeico/bixi/ServerImpl.class" ] \
+   || [ ! -f "$ROOT/target/test-classes/com/beeico/bixi/bench/BenchServer.class" ]; then
   (cd "$ROOT" && "$MVN" -q -DskipTests test-compile) || exit 1
 fi
 
@@ -44,10 +44,10 @@ cleanup() {
 }
 trap cleanup EXIT
 
-nohup "$J" -Dcom.beeico.httpserver.http2.overPlaintextEnabled=true \
-  -Dcom.beeico.httpserver.request.maxBodySize=1mb \
+nohup "$J" -Dbeeico.bixi.http2.overPlaintextEnabled=true \
+  -Dbeeico.bixi.request.maxBodySize=1mb \
   -cp "$ROOT/target/classes:$ROOT/target/test-classes" \
-  com.beeico.httpserver.bench.BenchServer "$PORT" > "$LOG" 2>&1 &
+  com.beeico.bixi.bench.BenchServer "$PORT" > "$LOG" 2>&1 &
 PID=$!
 
 ready=0

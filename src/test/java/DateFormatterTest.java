@@ -38,13 +38,13 @@ import java.net.http.HttpResponse;
 import java.util.concurrent.Executors;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import com.beeico.httpserver.testutil.URIBuilder;
+import com.beeico.bixi.testutil.URIBuilder;
 import org.testng.annotations.AfterTest;
 import org.testng.annotations.BeforeTest;
 import org.testng.annotations.Test;
-import com.beeico.httpserver.api.HttpExchange;
-import com.beeico.httpserver.api.HttpHandler;
-import com.beeico.httpserver.api.HttpServer;
+import com.beeico.bixi.api.HttpExchange;
+import com.beeico.bixi.api.HttpHandler;
+import com.beeico.bixi.api.HttpServer;
 
 /**
  */
@@ -69,7 +69,7 @@ public class DateFormatterTest {
     String zone = "(GMT)";
     format = days + dayNo + month + hour + zone;
     pattern = Pattern.compile(format);
-    server = com.beeico.httpserver.TestServers.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 10);
+    server = com.beeico.bixi.TestServers.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 10);
     server.createContext("/server", new DateFormatHandler());
     server.setExecutor(Executors.newCachedThreadPool());
     httpURI = URIBuilder.newBuilder().host(server.getAddress().getAddress()).port(server.getAddress().getPort()).scheme("http")

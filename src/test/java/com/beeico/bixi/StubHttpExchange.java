@@ -1,0 +1,66 @@
+package com.beeico.bixi;
+
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import com.beeico.bixi.api.AttributeStore;
+import com.beeico.bixi.api.HeaderMap;
+import com.beeico.bixi.api.HttpContext;
+import com.beeico.bixi.api.HttpExchange;
+import com.beeico.bixi.api.HttpPrincipal;
+import com.beeico.bixi.api.RequestTarget;
+
+public class StubHttpExchange implements HttpExchange {
+
+  private final AttributeStore typedAttributes = AttributeStore.create();
+
+  @Override
+  public AttributeStore attributes() {
+    return typedAttributes;
+  }
+
+  @Override
+  public HeaderMap getRequestHeaders() { return null; }
+
+  @Override
+  public HeaderMap getResponseHeaders() { return null; }
+
+  @Override
+  public RequestTarget target() {
+    return RequestTarget.ofRaw("/");
+  }
+
+  @Override
+  public String getRequestMethod() { return null; }
+
+  @Override
+  public HttpContext getHttpContext() { return null; }
+
+  @Override
+  public void close() {}
+
+  @Override
+  public InputStream getRequestBody() { return null; }
+
+  @Override
+  public OutputStream getResponseBody() { return null; }
+
+  @Override
+  public void sendResponseHeaders(int rCode, long responseLength) {}
+
+  @Override
+  public InetSocketAddress getRemoteAddress() { return null; }
+
+  @Override
+  public int getResponseCode() { return 0; }
+
+  @Override
+  public InetSocketAddress getLocalAddress() { return null; }
+
+  @Override
+  public String getProtocol() { return null; }
+
+  @Override
+  public HttpPrincipal getPrincipal() { return null; }
+
+}

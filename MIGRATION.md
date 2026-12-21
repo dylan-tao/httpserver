@@ -1,7 +1,9 @@
 # 5.0 迁移（配置与 API，无兼容层）
 
-5.0 是一次完全自有化的破坏性发布：包名、模块名与系统属性前缀统一为
-`com.beeico.httpserver`（原 `com.sun.net.httpserver.*` / `robaho.net.httpserver.*`），
+5.0 是一次完全自有化的破坏性发布：包名、模块名与 Maven 坐标统一为
+`com.beeico.bixi` / `com.beeico:beeico-bixi-server`（原
+`com.sun.net.httpserver.*` / `robaho.net.httpserver.*` / `io.github.robaho:httpserver`），
+系统属性前缀 `beeico.bixi.` 就是包名去掉反向域名头 `com.`，
 `OptimizedHeaders` / `LazyRequestHeaders` 由单一 `HeaderMap` 取代，公共入口只有
 `ServerBuilder` / `ServerRuntime`。启动方式与完整键表见 [README.md](README.md)。
 
@@ -10,7 +12,7 @@
   同一 context 下所有 exchange 共享同一份值；请求路径/查询串用 `getRequestPath()` /
   `getRequestRawPath()` / `getRequestQuery()` 或 `target()`，属性用类型化的
   `AttributeKey`：`setAttribute(AttributeKey<T>, T)` / `getAttribute(AttributeKey<T>)` / `attributes()`。
-- `com.beeico.httpserver.connection.headerPoolingEnabled` 默认 **`true`**：请求头表在 exchange
+- `beeico.bixi.connection.headerPoolingEnabled` 默认 **`true`**：请求头表在 exchange
   关闭时回收复用，免除 keep-alive 每请求的表分配。若 handler 在 `close()` 之后仍持有
   `getRequestHeaders()` 返回的对象，将看到被清空/复用的内容；需要快照语义时把它设为 `false`。
   请求头字节预算默认 `8kb`，超限请求行返回 414、头块超限返回 431。
@@ -35,7 +37,8 @@
 服务器**发起的一次 pass，过期门槛就该用那台服务器的配置，否则一个挂在两台不同配置服务器上的
 handler 会按它恰好读到的快照来淘汰。实现方加参数即可，语义不变。
 
-`ProxyHandler` 的五个进程级常量与两个可变 static 测试钩子进入注册表，成为可配置键：
+`ProxyHandler` 的五个进程级常量与两个可变 static 测试钩子进入注册表，成为可配置键
+（下方两张表的键名都省略 `beeico.bixi.` 前缀，完整键名见 README.md 的键表）：
 
 | 旧写法 | 新键 | 默认 |
 |---|---|---|
@@ -49,7 +52,7 @@ handler 会按它恰好读到的快照来淘汰。实现方加参数即可，语
 | `ProxyHandler.DEFAULT_BUFFER_SIZE = 16384` | 复用 `connection.bufferSize` | `16kb`（与旧常量同值） |
 
 默认值逐项等同旧常量，行为无变化；测试不再改写静态字段，而是给被测服务器
-`ServerBuilder.config(...)` / `-Dcom.beeico.httpserver.proxy.*` 设置一次。
+`ServerBuilder.config(...)` / `-Dbeeico.bixi.proxy.*` 设置一次。
 
 同样从私有常量变成可配置键的还有两处，默认值同样等同旧常量：
 
@@ -62,10 +65,12 @@ handler 会按它恰好读到的快照来淘汰。实现方加参数即可，语
 
 5.0 起键名是 `<域>.<叶子>` 的 lowerCamelCase，**量纲写在值里而不是键名里**：
 `ServerConfig` 的字段与实例 getter 同步改名（进程级静态访问器已整体移除，见上一节）。旧键不再被读取，且不像历史那样
-“静默落回默认值”——未注册的键与被拒绝的取值都会让 `ServerBuilder.build()` 失败，
+“静默落回默认值”——前缀下的未注册键与被拒绝的取值都会让 `ServerBuilder.build()` 失败，
 错误把未注册的键列为“matches no setting”，在编辑距离够近时给出最像的键，并指向
-`ServerConfig.describe()` 这份完整字典。本分支**不保留任何旧名映射表**：旧名不会被翻译成
-新键，下表只是给人对照用的。部署方的 `-D` 参数与 `Properties` 覆盖必须逐条改名。
+`ServerConfig.describe()` 这份完整字典。**换了前缀的旧名不在本库命名空间里，不会被读到，也不会报错**：
+它只是让对应设置回到默认值（例：残留的 `-Dcom.beeico.httpserver.maxConnections=4096` 会让
+`connection.maxCount` 保持默认 `-1`，即不限连接数）。本分支**不保留任何旧名映射表**：旧名不会被翻译成
+新键，下表只是给人对照用的。部署方的 `-D` 参数与 `Properties` 覆盖必须逐条改名（下表键名省略 `beeico.bixi.` 前缀）。
 
 | 旧键 | 新键 | 旧写法 → 新写法 |
 | --- | --- | --- |

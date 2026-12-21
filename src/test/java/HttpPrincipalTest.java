@@ -27,7 +27,7 @@
 import static org.testng.Assert.assertEquals;
 
 import org.testng.annotations.Test;
-import com.beeico.httpserver.api.HttpPrincipal;
+import com.beeico.bixi.api.HttpPrincipal;
 
 public class HttpPrincipalTest {
 

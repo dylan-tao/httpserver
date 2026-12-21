@@ -1,4 +1,4 @@
-# httpserver (com.beeico)
+# beeico-bixi-server (com.beeico.bixi)
 
 > 本文档为中文版。英文使用文档见 [README.en.md](README.en.md)。
 > This README is in Chinese; see [README.en.md](README.en.md) for English.
@@ -11,7 +11,7 @@
 - **HTTP/1.1**：完整实现，支持 keep-alive、pipelining、chunked、trailer
 - **HTTP/2**：[RFC 9113](https://www.rfc-editor.org/rfc/rfc9113.html) 合规（h2c + ALPN），含 HPACK Huffman 编解码、流控、多路复用
 - **WebSocket**：基于 nanohttpd 修改的 RFC 6455 实现
-- **代理**：[ProxyHandler](https://github.com/dylan-tao/httpserver/blob/main/src/main/java/com/beeico/httpserver/extras/ProxyHandler.java) 支持 HTTP 转发（含 chunked 请求体）、HTTPS 上游与 CONNECT 隧道；上游响应 trailer 不转发（服务端无 trailer 发射 API，缓冲会引入内存/延迟成本）
+- **代理**：[ProxyHandler](https://github.com/dylan-tao/httpserver/blob/main/src/main/java/com/beeico/bixi/extras/ProxyHandler.java) 支持 HTTP 转发（含 chunked 请求体）、HTTPS 上游与 CONNECT 隧道；上游响应 trailer 不转发（服务端无 trailer 发射 API，缓冲会引入内存/延迟成本）
 - **虚拟线程原生**：默认执行器即虚拟线程；JEP 491 后 monitor 锁不再 pin 虚拟线程，连接/请求热路径以无锁 CAS 与短临界区的 `synchronized` 为主，无阻塞的全局锁
 - **零依赖**：仅 200KB jar，无任何第三方库
 
@@ -27,22 +27,22 @@
 
 ## 版本路线图
 
-- **5.0.0**（当前 `5.0.0-SNAPSHOT`）：性能与自有 API 大版本。h2 流控重写（parse-site credit）、分配战役（writev、HPACK interning、scratch 复用）、移除 JDK 兼容层、包名与系统属性前缀统一为 `com.beeico.httpserver`。协议栈微优化已触到测量噪声地板——9 项实验全部否决（见 `PERFORMANCE_NOTES.md`），不再作为后续主线。
+- **5.0.0**（当前 `5.0.0-SNAPSHOT`）：性能与自有 API 大版本。h2 流控重写（parse-site credit）、分配战役（writev、HPACK interning、scratch 复用）、移除 JDK 兼容层、包名与模块名 `com.beeico.bixi`（坐标 `com.beeico:beeico-bixi-server`，系统属性前缀即包名去掉 `com.`）。协议栈微优化已触到测量噪声地板——9 项实验全部否决（见 `PERFORMANCE_NOTES.md`），不再作为后续主线。
 - **6.0.0**（规划）：定位为 **RPC 底座**，面向 h2 长连接、多路复用、小消息、低延迟的微服务调用。投入重点从协议栈 CPU 微优化转向功能层：流控/背压策略、stream 超时与取消（RST）语义、metadata 头预注册、多连接选路池，以及序列化与业务集成。部署与协议约束见下方「6.0.0 RPC 底座：协议注意事项」。
 
 ## Maven
 
-[![Maven Central](https://img.shields.io/maven-central/v/io.github.robaho/httpserver.svg?label=Maven%20Central)](https://mvnrepository.com/artifact/io.github.robaho/httpserver)
+[![Maven Central](https://img.shields.io/maven-central/v/com.beeico/beeico-bixi-server.svg?label=Maven%20Central)](https://mvnrepository.com/artifact/com.beeico/beeico-bixi-server)
 
 ```xml
 <dependency>
-  <groupId>io.github.robaho</groupId>
-  <artifactId>httpserver</artifactId>
+  <groupId>com.beeico</groupId>
+  <artifactId>beeico-bixi-server</artifactId>
   <version>使用徽章中的版本号（去掉前缀 v）</version>
 </dependency>
 ```
 
-坐标是 `groupId io.github.robaho`（仓库地址同源），而包名、模块名与系统属性前缀都是 `com.beeico.httpserver`。两者有意分离：包名前缀不写进依赖坐标。
+坐标是 `com.beeico:beeico-bixi-server`，包名与模块名是 `com.beeico.bixi`，系统属性前缀是 `beeico.bixi.`。前缀就是包名去掉反向域名头 `com.`，所以配置文件里的键名和代码里的包名是同一个名字读两面；产品词只出现在坐标里，不进 53 个键名。
 
 **要求 JDK 25+**。
 
@@ -51,8 +51,8 @@
 核心 jar 是**库**：没有 `main` 方法，也没有 `Main-Class`，不能直接 `java -jar` 启动。`main`、参数解析、配置加载和 handler 注册都属于上层应用。推荐用 `ServerBuilder` 初始化：
 
 ```java
-import com.beeico.httpserver.api.ServerBuilder;
-import com.beeico.httpserver.api.ServerRuntime;
+import com.beeico.bixi.api.ServerBuilder;
+import com.beeico.bixi.api.ServerRuntime;
 
 ServerRuntime server = ServerBuilder.http()
     .host("0.0.0.0")
@@ -66,7 +66,7 @@ server.stop(java.time.Duration.ofSeconds(2));
 server.awaitTermination();
 ```
 
-`ServerRuntime` 暴露 `start()`、`stop()`、`stop(Duration)`、`awaitTermination()`、`isRunning()`、`address()`，并继承 `AutoCloseable`（`close()` 等价于立即 `stop()`）。`ServerBuilder` 是唯一的创建入口；`ServerOptions` 只控制生命周期，传输/协议调优通过进程级 `-Dcom.beeico.httpserver.*` 系统属性完成，同一 JVM 内所有 server 共享该配置；需要隔离调优时请启动多个 JVM 实例。
+`ServerRuntime` 暴露 `start()`、`stop()`、`stop(Duration)`、`awaitTermination()`、`isRunning()`、`address()`，并继承 `AutoCloseable`（`close()` 等价于立即 `stop()`）。`ServerBuilder` 是唯一的创建入口；`ServerOptions` 只控制生命周期。传输/协议调优的默认值来自进程级 `-Dbeeico.bixi.*` 系统属性，同一 JVM 内所有 server 共享这份默认；需要按服务器隔离时用 `ServerBuilder.config(ServerConfig)` 传入一份快照覆盖它。
 
 ### JRE25 运行验证
 
@@ -86,10 +86,10 @@ bash src/test/jre25/verify-jre25.sh
 import java.io.IOException;
 import java.io.OutputStream;
 
-import com.beeico.httpserver.api.HttpExchange;
-import com.beeico.httpserver.api.HttpHandler;
-import com.beeico.httpserver.api.ServerBuilder;
-import com.beeico.httpserver.api.ServerRuntime;
+import com.beeico.bixi.api.HttpExchange;
+import com.beeico.bixi.api.HttpHandler;
+import com.beeico.bixi.api.ServerBuilder;
+import com.beeico.bixi.api.ServerRuntime;
 
 public class Test {
     static void main(String[] args) throws Exception {
@@ -117,16 +117,16 @@ public class Test {
 
 ## API 总览
 
-模块名 `com.beeico.httpserver`（JPMS）。导出 4 个包，只依赖 `java.base`；不依赖 `jdk.httpserver`、`JDK SPI` 或 `--add-opens`。完整契约见 javadoc jar。
+模块名 `com.beeico.bixi`（JPMS）。导出 4 个包，依赖 `java.base` 加 `java.management`（只有 deep-idle 归还堆那一步读 MXBean，见 `idleReclaim.gcEnabled`）；不依赖 `jdk.httpserver`、`JDK SPI` 或 `--add-opens`。完整契约见 javadoc jar。
 
 | 包 | 内容 |
 |---|---|
-| `com.beeico.httpserver.api` | 自有 API：`HttpServer`、`HttpsServer`、`ServerRuntime`、`ServerBuilder`、`ServerOptions`、`ServerConfig`、`HeaderMap`、`Response`、`Filter`、`AuthFilter`、认证与 exchange 类型 |
-| `com.beeico.httpserver.extras` | 工具：`Sendfile`（零拷贝）、`FormParser`、`MultipartFormParser`、`QueryParameters`、`ContentTypeCharset`、`ProxyHandler` |
-| `com.beeico.httpserver.websockets` | RFC 6455：`WebSocketHandler`、`WebSocket`、`BufferedWebSocket`、`WebSocketFrame`、`CloseFrame`、`CloseCode`、`OpCode`、`WebSocketException` |
-| `com.beeico.httpserver.http2` | h2 类型：`Http2ErrorCode`（错误码枚举）、`Http2Exception` |
+| `com.beeico.bixi.api` | 自有 API：`HttpServer`、`HttpsServer`、`ServerRuntime`、`ServerBuilder`、`ServerOptions`、`ServerConfig`、`HeaderMap`、`Response`、`Filter`、`AuthFilter`、认证与 exchange 类型 |
+| `com.beeico.bixi.extras` | 工具：`Sendfile`（零拷贝）、`FormParser`、`MultipartFormParser`、`QueryParameters`、`ContentTypeCharset`、`ProxyHandler` |
+| `com.beeico.bixi.websockets` | RFC 6455：`WebSocketHandler`、`WebSocket`、`BufferedWebSocket`、`WebSocketFrame`、`CloseFrame`、`CloseCode`、`OpCode`、`WebSocketException` |
+| `com.beeico.bixi.http2` | h2 类型：`Http2ErrorCode`（错误码枚举）、`Http2Exception` |
 
-`com.beeico.httpserver` 与 `com.beeico.httpserver.internal` 均为非导出实现包；`HttpConnection`、`Http2ExchangeImpl`、`HttpServerImpl`、`HttpsServerImpl` 等实现类不构成 API。
+`com.beeico.bixi` 与 `com.beeico.bixi.internal` 均为非导出实现包；`HttpConnection`、`Http2ExchangeImpl`、`HttpServerImpl`、`HttpsServerImpl` 等实现类不构成 API。
 
 ### 认证（AuthFilter）
 
@@ -195,7 +195,7 @@ HttpHandler h = new EchoWebSocketHandler();
 HttpContext c = server.createContext("/ws", h);
 ```
 
-更多示例见 [websocket 测试目录](https://github.com/dylan-tao/httpserver/tree/main/src/test/java/com/beeico/httpserver/websockets)。底层 API 来自 [nanohttpd](https://github.com/NanoHttpd/nanohttpd)。
+更多示例见 [websocket 测试目录](https://github.com/dylan-tao/httpserver/tree/main/src/test/java/com/beeico/bixi/websockets)。底层 API 来自 [nanohttpd](https://github.com/NanoHttpd/nanohttpd)。
 
 ### 回调契约（WebSocket）
 
@@ -254,6 +254,7 @@ HttpContext c = server.createContext("/ws", h);
   每条都打印**含域名前缀的全名**并给出该键支持的单位、区间、默认值与用途。不存在“告警后回退默认值”：
   越界、单位串族、`yes` 之类的布尔拼写、写在已关闭开关后面的子键、互相矛盾的两个键都会失败。
   静态初始化本身仍不会抛异常（避免整库 `ExceptionInInitializerError`），拒绝只记录到 `violations()`。
+- **校验只覆盖 `beeico.bixi.` 命名空间**：前缀下写错的键名会报错并给出最像的键；**旧前缀的键不报错也不生效**——本库从不读它，对应设置静默保持默认（残留的 `-Dcom.beeico.httpserver.maxConnections=4096` 只会让 `connection.maxCount` 停在 `-1`）。升级部署时 `-D` 参数与 `Properties` 必须逐条改名，见 MIGRATION.md 对照表。
 
 `ServerConfig.describe()` 打印的就是这张表：每个键的 accepts / range / default / meaning / needs。
 `ServerConfig.schema()` 输出同源的 JSON（Spring Boot 配置元数据形状）。这份 JSON 是**构建期生成、不入库**的：
@@ -269,57 +270,57 @@ HttpContext c = server.createContext("/ws", h);
 
 | 属性 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
-| `com.beeico.httpserver.dispatch.virtualThreadEnabled` | boolean | `true` | 连接处理是否使用虚拟线程。`false` 回退到平台线程池（cachedThreadPool）。同时控制 BufferedWebSocket 的 drain 线程 |
-| `com.beeico.httpserver.connection.tcpNoDelayEnabled` | boolean | `true` | 所有 accepted socket 的 TCP_NODELAY 初值：h1 连接最终就按它走，判定为 h2 后被 `http2.tcpNoDelayEnabled` 覆盖。开启可防止 SSE/小响应的 Nagle+延迟确认 ~40ms 停顿；h1 无实测吞吐损失 |
-| `com.beeico.httpserver.http2.tcpNoDelayEnabled` | boolean | `false` | **h2 连接**的 TCP_NODELAY，在 ALPN 或明文 prior-knowledge 判定为 h2 后覆盖 `connection.tcpNoDelayEnabled`（两者不是独立开关）。默认关闭（Nagle 合并多路复用小帧写入，实测 NODELAY 开启会使 h2 多路复用吞吐 -8%）。h2 SSE 场景可设 `true` |
-| `com.beeico.httpserver.connection.bufferSize` | Size | `16kb` | 连接级输入/输出缓冲大小，同时用于 h2 流缓冲池和 multipart 预读。下限 `512b`。它决定读写粒度（每次搬运多少字节），不决定额度上限。影响每连接内存 ~2×connection.bufferSize |
-| `com.beeico.httpserver.connection.maxCount` | Count | `-1`（不限） | 最大并发连接数。超过时新连接直接关闭。写 `0` 视为误配，启动报错 |
-| `com.beeico.httpserver.connection.maxIdleCount` | Count | `200` | 最大空闲连接数。超过时清理器关闭最旧的空闲连接。`-1` 为不限，`0` 启动报错 |
-| `com.beeico.httpserver.connection.idleDuration` | Duration | `30s` | 连接空闲判定时长。超过此时长无活动且不在请求中的连接被清理器关闭 |
-| `com.beeico.httpserver.idleReclaim.enabled` | boolean | `true` | 深度空闲回收总开关。`false` 时不再排队该次回收（不清 HPACK 缓存、不扫 `Reclaimable`、更不触发 GC） |
-| `com.beeico.httpserver.idleReclaim.quietDuration` | Duration | `300s` | 深度空闲回收窗口。服务器持续无请求分发到达该时长后，一次性释放跨连接的状态：HPACK 首字符大小写缓存，以及实现 `Reclaimable` 的已注册 handler（如 `ProxyHandler` 的上游连接池）。每次进入空闲只执行一次，请求恢复即取消。必须 `> 0`，关闭用 `idleReclaim.enabled=false` |
-| `com.beeico.httpserver.idleReclaim.gcEnabled` | boolean | `false` | 是否允许那次深度空闲回收把堆归还操作系统（显式 `System.gc()`）。默认关闭：成本是进程级 safepoint |
-| `com.beeico.httpserver.idleReclaim.gcPauseDuration` | Duration | `500ms` | `idleReclaim.gcEnabled=true` 时愿意为一次压缩 committed 堆的显式 GC 付出的停顿上限（毫秒）。仅在 G1 上生效，且只有自上次回收后 committed 堆又增长达到 `idleReclaim.minReturnSize` 才发起。发起前会重新确认服务器此刻无在途请求（缓存清理与 handler 清扫本身耗时，其间到达的请求不该为这次停顿买单）。ZGC/Shenandoah 自行归还、Serial/Parallel 不归还，因此不触发。一旦测到停顿超出预算、或请求被 `-XX:+DisableExplicitGC` 吞掉，整个进程内不再尝试。必须 `> 0`，关闭用 `idleReclaim.gcEnabled=false` |
-| `com.beeico.httpserver.idleReclaim.minReturnSize` | Size | `64mb` | 上面那次显式 GC 的收益门槛：自上次回收以来 committed 堆至少要增长这么多才值得再付一次停顿。衡量的是"这次能拿回多少"，不是空闲空间（空闲服务器上垃圾尚未回收，`freeMemory()` 与老年代占用都会读成"无利可图"）。256MB 小堆上 64MB 可能永远达不到、功能形同关闭，数 GB 堆上 64MB 又过于廉价，按堆容量调整。`0b` 合法，表示只要不低于上次结算的水位即可发起 |
-| `com.beeico.httpserver.connection.cleanerInterval` | Interval | `10s` | 清理器运行周期 |
-| `com.beeico.httpserver.connection.drainSize` | Size | `64kb` | handler 未读完请求体时，连接复用前最多排空的字节数。超过则关闭连接（防走私）。这是**字节预算**而非缓冲区尺寸：每轮按剩余量裁剪，与 `connection.bufferSize` 没有大小关系要求。`0b` 合法（不排空、直接关闭连接），负值启动报错 |
-| `com.beeico.httpserver.connection.drainTimeout` | Timeout | `1s` | 一次排空最多等多久。有界的阻塞读：不设上限时，一个只发了一半请求体的客户端能把 keep-alive 连接与其后的线程一直占住。等不满就放弃复用、关闭连接。下限 `1ms`，写 `0` 报错 |
-| `com.beeico.httpserver.request.timeout` | Timeout | `-1`（不限） | 请求处理最长允许时间。超时的请求其连接被清理器关闭。不限写裸 `-1`，写 `0` 报错 |
+| `beeico.bixi.dispatch.virtualThreadEnabled` | boolean | `true` | 连接处理是否使用虚拟线程。`false` 回退到平台线程池（cachedThreadPool）。同时控制 BufferedWebSocket 的 drain 线程 |
+| `beeico.bixi.connection.tcpNoDelayEnabled` | boolean | `true` | 所有 accepted socket 的 TCP_NODELAY 初值：h1 连接最终就按它走，判定为 h2 后被 `http2.tcpNoDelayEnabled` 覆盖。开启可防止 SSE/小响应的 Nagle+延迟确认 ~40ms 停顿；h1 无实测吞吐损失 |
+| `beeico.bixi.http2.tcpNoDelayEnabled` | boolean | `false` | **h2 连接**的 TCP_NODELAY，在 ALPN 或明文 prior-knowledge 判定为 h2 后覆盖 `connection.tcpNoDelayEnabled`（两者不是独立开关）。默认关闭（Nagle 合并多路复用小帧写入，实测 NODELAY 开启会使 h2 多路复用吞吐 -8%）。h2 SSE 场景可设 `true` |
+| `beeico.bixi.connection.bufferSize` | Size | `16kb` | 连接级输入/输出缓冲大小，同时用于 h2 流缓冲池和 multipart 预读。下限 `512b`。它决定读写粒度（每次搬运多少字节），不决定额度上限。影响每连接内存 ~2×connection.bufferSize |
+| `beeico.bixi.connection.maxCount` | Count | `-1`（不限） | 最大并发连接数。超过时新连接直接关闭。写 `0` 视为误配，启动报错 |
+| `beeico.bixi.connection.maxIdleCount` | Count | `200` | 最大空闲连接数。超过时清理器关闭最旧的空闲连接。`-1` 为不限，`0` 启动报错 |
+| `beeico.bixi.connection.idleDuration` | Duration | `30s` | 连接空闲判定时长。超过此时长无活动且不在请求中的连接被清理器关闭 |
+| `beeico.bixi.idleReclaim.enabled` | boolean | `true` | 深度空闲回收总开关。`false` 时不再排队该次回收（不清 HPACK 缓存、不扫 `Reclaimable`、更不触发 GC） |
+| `beeico.bixi.idleReclaim.quietDuration` | Duration | `300s` | 深度空闲回收窗口。服务器持续无请求分发到达该时长后，一次性释放跨连接的状态：HPACK 首字符大小写缓存，以及实现 `Reclaimable` 的已注册 handler（如 `ProxyHandler` 的上游连接池）。每次进入空闲只执行一次，请求恢复即取消。必须 `> 0`，关闭用 `idleReclaim.enabled=false` |
+| `beeico.bixi.idleReclaim.gcEnabled` | boolean | `false` | 是否允许那次深度空闲回收把堆归还操作系统（显式 `System.gc()`）。默认关闭：成本是进程级 safepoint |
+| `beeico.bixi.idleReclaim.gcPauseDuration` | Duration | `500ms` | `idleReclaim.gcEnabled=true` 时愿意为一次压缩 committed 堆的显式 GC 付出的停顿上限（毫秒）。仅在 G1 上生效，且只有自上次回收后 committed 堆又增长达到 `idleReclaim.minReturnSize` 才发起。发起前会重新确认服务器此刻无在途请求（缓存清理与 handler 清扫本身耗时，其间到达的请求不该为这次停顿买单）。ZGC/Shenandoah 自行归还、Serial/Parallel 不归还，因此不触发。一旦测到停顿超出预算、或请求被 `-XX:+DisableExplicitGC` 吞掉，整个进程内不再尝试。必须 `> 0`，关闭用 `idleReclaim.gcEnabled=false` |
+| `beeico.bixi.idleReclaim.minReturnSize` | Size | `64mb` | 上面那次显式 GC 的收益门槛：自上次回收以来 committed 堆至少要增长这么多才值得再付一次停顿。衡量的是"这次能拿回多少"，不是空闲空间（空闲服务器上垃圾尚未回收，`freeMemory()` 与老年代占用都会读成"无利可图"）。256MB 小堆上 64MB 可能永远达不到、功能形同关闭，数 GB 堆上 64MB 又过于廉价，按堆容量调整。`0b` 合法，表示只要不低于上次结算的水位即可发起 |
+| `beeico.bixi.connection.cleanerInterval` | Interval | `10s` | 清理器运行周期 |
+| `beeico.bixi.connection.drainSize` | Size | `64kb` | handler 未读完请求体时，连接复用前最多排空的字节数。超过则关闭连接（防走私）。这是**字节预算**而非缓冲区尺寸：每轮按剩余量裁剪，与 `connection.bufferSize` 没有大小关系要求。`0b` 合法（不排空、直接关闭连接），负值启动报错 |
+| `beeico.bixi.connection.drainTimeout` | Timeout | `1s` | 一次排空最多等多久。有界的阻塞读：不设上限时，一个只发了一半请求体的客户端能把 keep-alive 连接与其后的线程一直占住。等不满就放弃复用、关闭连接。下限 `1ms`，写 `0` 报错 |
+| `beeico.bixi.request.timeout` | Timeout | `-1`（不限） | 请求处理最长允许时间。超时的请求其连接被清理器关闭。不限写裸 `-1`，写 `0` 报错 |
 
 ### 请求限制（防 DoS）
 
 | 属性 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
-| `com.beeico.httpserver.request.maxLineSize` | Size | `64kb` | 请求行最大字节数。超过返回 414；单个头行超过返回 431 |
-| `com.beeico.httpserver.request.maxHeaderCount` | Count | `200` | 请求头最大数量。超过返回 400 |
-| `com.beeico.httpserver.request.maxHeaderBlockSize` | Size | `8kb` | 请求头总字节数上限（请求行 + 全部头 + 空行累计）。默认对齐 Tomcat/Jetty/Netty，覆盖 15–20 个浏览器头。`-1` 为不限（`0` 启动报错）；超过返回 431 |
-| `com.beeico.httpserver.request.maxBodySize` | Size | `-1`（不限） | 请求体最大字节数。超过时连接被关闭（防超大 body 占用内存）。`-1` 为不限（`0` 启动报错） |
-| `com.beeico.httpserver.connection.headerPoolingEnabled` | boolean | `true` | 连接级复用请求头表，避免 keep-alive 每请求分配 `keys[]/values[]`。**默认开启**：应用不得在 exchange 关闭后保留 `getRequestHeaders()` 返回的对象；需要 JDK HttpExchange 的快照语义时设 `false` |
+| `beeico.bixi.request.maxLineSize` | Size | `64kb` | 请求行最大字节数。超过返回 414；单个头行超过返回 431 |
+| `beeico.bixi.request.maxHeaderCount` | Count | `200` | 请求头最大数量。超过返回 400 |
+| `beeico.bixi.request.maxHeaderBlockSize` | Size | `8kb` | 请求头总字节数上限（请求行 + 全部头 + 空行累计）。默认对齐 Tomcat/Jetty/Netty，覆盖 15–20 个浏览器头。`-1` 为不限（`0` 启动报错）；超过返回 431 |
+| `beeico.bixi.request.maxBodySize` | Size | `-1`（不限） | 请求体最大字节数。超过时连接被关闭（防超大 body 占用内存）。`-1` 为不限（`0` 启动报错） |
+| `beeico.bixi.connection.headerPoolingEnabled` | boolean | `true` | 连接级复用请求头表，避免 keep-alive 每请求分配 `keys[]/values[]`。**默认开启**：应用不得在 exchange 关闭后保留 `getRequestHeaders()` 返回的对象；需要 JDK HttpExchange 的快照语义时设 `false` |
 
 ### SSL
 
 | 属性 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
-| `com.beeico.httpserver.ssl.handshakeTimeout` | Timeout | `30s` | SSL 握手超时。下限 `1ms`、上限 `2147483647ms`（该值会收窄成 socket 的 int 超时，上限保证收窄无损）。超时的连接被关闭，防止恶意客户端永久占用线程 |
+| `beeico.bixi.ssl.handshakeTimeout` | Timeout | `30s` | SSL 握手超时。下限 `1ms`、上限 `2147483647ms`（该值会收窄成 socket 的 int 超时，上限保证收窄无损）。超时的连接被关闭，防止恶意客户端永久占用线程 |
 
 ### HTTP/2
 
 | 属性 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
-| `com.beeico.httpserver.http2.overSslEnabled` | boolean | `false` | 通过 SSL/ALPN 协商启用 HTTP/2 |
-| `com.beeico.httpserver.http2.overPlaintextEnabled` | boolean | `false` | 在非 SSL 连接上启用 HTTP/2（需客户端 prior-knowledge，即直接发送 h2 preface）。RFC 9113 已弃用 upgrade 机制故不支持 |
-| `com.beeico.httpserver.http2.platformReaderEnabled` | boolean | `false` | h2 连接 reader 使用独立平台线程执行器（handler 仍在常规执行器）。**仅适合长连接高多路复用**（mux8 A/B +9.3%）；短连接每连接新建 OS 线程，12 轮 A/B **-28.6% rps**，务必保持 off |
-| `com.beeico.httpserver.http2.maxFrameSize` | Size | `16kb` | 本端通告的 SETTINGS_MAX_FRAME_SIZE。出站帧按对端通告值拆分。合法区间 `16384b`–`16777215b`（RFC 9113 的 24 位帧长度字段），区间外启动报错 |
-| `com.beeico.httpserver.http2.initialWindowSize` | Size | `65535b` | 流级流控初始窗口大小。影响单流上传吞吐。`0b` 合法（不发窗口更新） |
-| `com.beeico.httpserver.http2.connectionWindowSize` | Size | `65535b` | 连接级流控窗口大小。下限 `65535b`（RFC 9113 初始窗口），低于则启动报错 |
-| `com.beeico.httpserver.http2.autoTuneMaxWindowSize` | Size | `512kb` | 接收窗口自动调优上限（字节）。持续发送的连接/流按活跃度倍增其通告窗口直至该上限（空闲对端维持配置窗口）；流级增长信用随 handler 消费释放，慢 handler 不放大窗口。`0b` 即关闭自动调优（窗口固定为配置值），`0` 不带单位会被拒绝 |
-| `com.beeico.httpserver.http2.maxConcurrentStreamCount` | Count | `100` | 每连接最大并发流数。超过时新流收 REFUSED_STREAM（客户端可重试）。`-1` 为无限。100 对齐浏览器行为 |
-| `com.beeico.httpserver.http2.maxHeaderBlockSize` | Size | `128kb` | 单个头块（HEADERS+CONTINUATION 累计）最大字节数。超过返回 ENHANCE_YOUR_CALM（防 CONTINUATION 洪水） |
-| `com.beeico.httpserver.http2.headerTableSize` | Size | `4kb` | 本端通告的 SETTINGS_HEADER_TABLE_SIZE（对端 HPACK 动态表大小）。增大可降低头压缩率开销但增加对端内存 |
-| `com.beeico.httpserver.http2.maxHeaderListSize` | Size | `64kb` | 本端通告的 SETTINGS_MAX_HEADER_LIST_SIZE（对端允许发送的头列表上限） |
-| `com.beeico.httpserver.http2.flushDelayEnabled` | boolean | `true` | 默认 `true`：推迟 flush 让流水线响应合并成帧写出，吞吐更高。设 `false` 则每帧写后立即 flush（低延迟模式），SSE 场景建议 `false` |
-| `com.beeico.httpserver.http2.preRenderedInlineEnabled` | boolean | `true` | 默认 `true`：把预渲染响应体与头部内联在同一帧写出。压测 A/B 时设 `false` 走分离 DATA 帧路径 |
-| `com.beeico.httpserver.http2.pingInterval` | Interval | `5s` | 空闲 h2 连接的 keepalive PING 间隔（同时是死连接探测：PING 失败即关闭连接）。间隔必须带单位，`-1` 即关闭探测（不排 PING 任务，死连接由空闲清理器兜底，行为同 h1）。间隔直接决定空闲唤醒成本与死连接检出时间（约 2× 该值） |
+| `beeico.bixi.http2.overSslEnabled` | boolean | `false` | 通过 SSL/ALPN 协商启用 HTTP/2 |
+| `beeico.bixi.http2.overPlaintextEnabled` | boolean | `false` | 在非 SSL 连接上启用 HTTP/2（需客户端 prior-knowledge，即直接发送 h2 preface）。RFC 9113 已弃用 upgrade 机制故不支持 |
+| `beeico.bixi.http2.platformReaderEnabled` | boolean | `false` | h2 连接 reader 使用独立平台线程执行器（handler 仍在常规执行器）。**仅适合长连接高多路复用**（mux8 A/B +9.3%）；短连接每连接新建 OS 线程，12 轮 A/B **-28.6% rps**，务必保持 off |
+| `beeico.bixi.http2.maxFrameSize` | Size | `16kb` | 本端通告的 SETTINGS_MAX_FRAME_SIZE。出站帧按对端通告值拆分。合法区间 `16384b`–`16777215b`（RFC 9113 的 24 位帧长度字段），区间外启动报错 |
+| `beeico.bixi.http2.initialWindowSize` | Size | `65535b` | 流级流控初始窗口大小。影响单流上传吞吐。`0b` 合法（不发窗口更新） |
+| `beeico.bixi.http2.connectionWindowSize` | Size | `65535b` | 连接级流控窗口大小。下限 `65535b`（RFC 9113 初始窗口），低于则启动报错 |
+| `beeico.bixi.http2.autoTuneMaxWindowSize` | Size | `512kb` | 接收窗口自动调优上限（字节）。持续发送的连接/流按活跃度倍增其通告窗口直至该上限（空闲对端维持配置窗口）；流级增长信用随 handler 消费释放，慢 handler 不放大窗口。`0b` 即关闭自动调优（窗口固定为配置值），`0` 不带单位会被拒绝 |
+| `beeico.bixi.http2.maxConcurrentStreamCount` | Count | `100` | 每连接最大并发流数。超过时新流收 REFUSED_STREAM（客户端可重试）。`-1` 为无限。100 对齐浏览器行为 |
+| `beeico.bixi.http2.maxHeaderBlockSize` | Size | `128kb` | 单个头块（HEADERS+CONTINUATION 累计）最大字节数。超过返回 ENHANCE_YOUR_CALM（防 CONTINUATION 洪水） |
+| `beeico.bixi.http2.headerTableSize` | Size | `4kb` | 本端通告的 SETTINGS_HEADER_TABLE_SIZE（对端 HPACK 动态表大小）。增大可降低头压缩率开销但增加对端内存 |
+| `beeico.bixi.http2.maxHeaderListSize` | Size | `64kb` | 本端通告的 SETTINGS_MAX_HEADER_LIST_SIZE（对端允许发送的头列表上限） |
+| `beeico.bixi.http2.flushDelayEnabled` | boolean | `true` | 默认 `true`：推迟 flush 让流水线响应合并成帧写出，吞吐更高。设 `false` 则每帧写后立即 flush（低延迟模式），SSE 场景建议 `false` |
+| `beeico.bixi.http2.preRenderedInlineEnabled` | boolean | `true` | 默认 `true`：把预渲染响应体与头部内联在同一帧写出。压测 A/B 时设 `false` 走分离 DATA 帧路径 |
+| `beeico.bixi.http2.pingInterval` | Interval | `5s` | 空闲 h2 连接的 keepalive PING 间隔（同时是死连接探测：PING 失败即关闭连接）。间隔必须带单位，`-1` 即关闭探测（不排 PING 任务，死连接由空闲清理器兜底，行为同 h1）。间隔直接决定空闲唤醒成本与死连接检出时间（约 2× 该值） |
 
 ### 反向代理（extras ProxyHandler）
 
@@ -327,33 +328,33 @@ HttpContext c = server.createContext("/ws", h);
 
 | 属性 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
-| `com.beeico.httpserver.proxy.connectTimeout` | Timeout | `30s` | 与上游目标建立 TCP/TLS 连接的上限，转发与 CONNECT 隧道都用它。上游卡住时不会永久占住 handler 线程 |
-| `com.beeico.httpserver.proxy.tcpNoDelayEnabled` | boolean | `true` | 代理向上游拨出的每个 socket 开启 TCP_NODELAY——转发复用的连接和 CONNECT 隧道都算。关掉的代价是 Nagle 把转发出站的请求头或回站的响应头压住一个 ack 才发。与 `connection.tcpNoDelayEnabled` 管的是两个 socket（那条是面向客户端的接收侧），互不影响 |
-| `com.beeico.httpserver.proxy.upstreamResponseTimeout` | Timeout | `60s` | **无请求体**的转发等待上游状态行的上限。带请求体的转发不加此超时：上传进度本身就是界限，任何上限都会切断合法的慢速大上传 |
-| `com.beeico.httpserver.proxy.tunnelSilenceDuration` | Duration | `30s` | 客户端半关闭后，CONNECT 隧道允许连续静默多久再被拆掉（关闭是解开已卡在 read 里的 pump 的唯一可靠手段）。看门狗按同一周期唤醒，任何读写进展都会重置计时。界定的是静默而非总时长，慢速持续流不受影响 |
-| `com.beeico.httpserver.proxy.maxIdlePerHostCount` | Count | `8` | 每个上游 host:port 保留的空闲 keep-alive 连接数，超出时关闭最旧的 |
-| `com.beeico.httpserver.proxy.maxIdleHostCount` | Count | `64` | 同时保留的上游目标数上限。预算按目标计数，所以一个陈旧目标会挤掉活跃目标并提前触发整个空闲池的丢弃 |
-| `com.beeico.httpserver.proxy.idleRetentionDuration` | Duration | `30s` | 池中连接空闲多久之后不再复用而是关闭，同时是服务器空闲清扫过期的门槛。仅在 `acquire` 里比较过的话，停止收到流量的目标会永远留着它的 socket 和背后的文件描述符 |
-| `com.beeico.httpserver.proxy.maxHeaderBlockSize` | Size | `256kb` | 单个上游响应头块解码后的字节上限，超过即放弃这次转发。刻意宽于任何入站上限：上游是源站而不是被管控的客户端。入站头数量仍由 `request.maxHeaderCount` 界定 |
+| `beeico.bixi.proxy.connectTimeout` | Timeout | `30s` | 与上游目标建立 TCP/TLS 连接的上限，转发与 CONNECT 隧道都用它。上游卡住时不会永久占住 handler 线程 |
+| `beeico.bixi.proxy.tcpNoDelayEnabled` | boolean | `true` | 代理向上游拨出的每个 socket 开启 TCP_NODELAY——转发复用的连接和 CONNECT 隧道都算。关掉的代价是 Nagle 把转发出站的请求头或回站的响应头压住一个 ack 才发。与 `connection.tcpNoDelayEnabled` 管的是两个 socket（那条是面向客户端的接收侧），互不影响 |
+| `beeico.bixi.proxy.upstreamResponseTimeout` | Timeout | `60s` | **无请求体**的转发等待上游状态行的上限。带请求体的转发不加此超时：上传进度本身就是界限，任何上限都会切断合法的慢速大上传 |
+| `beeico.bixi.proxy.tunnelSilenceDuration` | Duration | `30s` | 客户端半关闭后，CONNECT 隧道允许连续静默多久再被拆掉（关闭是解开已卡在 read 里的 pump 的唯一可靠手段）。看门狗按同一周期唤醒，任何读写进展都会重置计时。界定的是静默而非总时长，慢速持续流不受影响 |
+| `beeico.bixi.proxy.maxIdlePerHostCount` | Count | `8` | 每个上游 host:port 保留的空闲 keep-alive 连接数，超出时关闭最旧的 |
+| `beeico.bixi.proxy.maxIdleHostCount` | Count | `64` | 同时保留的上游目标数上限。预算按目标计数，所以一个陈旧目标会挤掉活跃目标并提前触发整个空闲池的丢弃 |
+| `beeico.bixi.proxy.idleRetentionDuration` | Duration | `30s` | 池中连接空闲多久之后不再复用而是关闭，同时是服务器空闲清扫过期的门槛。仅在 `acquire` 里比较过的话，停止收到流量的目标会永远留着它的 socket 和背后的文件描述符 |
+| `beeico.bixi.proxy.maxHeaderBlockSize` | Size | `256kb` | 单个上游响应头块解码后的字节上限，超过即放弃这次转发。刻意宽于任何入站上限：上游是源站而不是被管控的客户端。入站头数量仍由 `request.maxHeaderCount` 界定 |
 
 ### WebSocket
 
 | 属性 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
-| `com.beeico.httpserver.webSocket.maxFrameSize` | Size | `4mb` | 单帧最大字节数。超过时以 1009（MessageTooBig）关闭。必须 `> 0` |
-| `com.beeico.httpserver.webSocket.maxMessageSize` | Size | `4mb` | 分片聚合后的消息最大字节数。超过时以 1009 关闭。必须 `> 0` |
-| `com.beeico.httpserver.webSocket.maxBufferedSize` | Size | `16mb` | BufferedWebSocket 待发送队列的字节上限。消费端停滞时超过此值抛异常。`-1` 为不限（`0` 启动报错） |
-| `com.beeico.httpserver.webSocket.closeHandshakeTimeout` | Timeout | `10s` | 发出 Close 帧后等待对端回 Close 的时长，超时即拆掉 socket。RFC 6455 8.1 把这个时限交给端点自己定，因此它属于服务器配置：原先是私有的 10s 常量，一个不回 Close 的静默对端能占住 socket 与其后的看门狗槽位 10 秒。下限 `1ms`，写 `0` 报错 |
-| `com.beeico.httpserver.webSocket.allowedOrigins` | list | `none`（空表，仅在策略要求匹配时读取） | WebSocket 握手的 Origin 白名单（RFC 6455 10.2）。命中或配 `*` 才继续 101，否则 403。比较做大小写折叠（RFC 6454 权威源）；可经 `ServerBuilder.config(...)` 按服务器设置。写 `none` 表示空表且**只能单独写**，`none,https://a` 与尾逗号都报错——空项与 `none` 各自都表示“无源”，混在一列里会让读者分不清是没配还是配了零个源 |
-| `com.beeico.httpserver.webSocket.originPolicy` | policy | `ignore` | 握手的 Origin 校验策略（RFC 6455 10.2）：`ignore` 放行任意来源（默认）；`requireMatch` 要求命中白名单，缺 `Origin` 也拒；`requireMatchOrMissing` 同样要求命中，但放行不带 `Origin` 的非浏览器客户端。策略为 `ignore` 时白名单根本不被读取，先写列表再留默认策略会启动报错 |
+| `beeico.bixi.webSocket.maxFrameSize` | Size | `4mb` | 单帧最大字节数。超过时以 1009（MessageTooBig）关闭。必须 `> 0` |
+| `beeico.bixi.webSocket.maxMessageSize` | Size | `4mb` | 分片聚合后的消息最大字节数。超过时以 1009 关闭。必须 `> 0` |
+| `beeico.bixi.webSocket.maxBufferedSize` | Size | `16mb` | BufferedWebSocket 待发送队列的字节上限。消费端停滞时超过此值抛异常。`-1` 为不限（`0` 启动报错） |
+| `beeico.bixi.webSocket.closeHandshakeTimeout` | Timeout | `10s` | 发出 Close 帧后等待对端回 Close 的时长，超时即拆掉 socket。RFC 6455 8.1 把这个时限交给端点自己定，因此它属于服务器配置：原先是私有的 10s 常量，一个不回 Close 的静默对端能占住 socket 与其后的看门狗槽位 10 秒。下限 `1ms`，写 `0` 报错 |
+| `beeico.bixi.webSocket.allowedOrigins` | list | `none`（空表，仅在策略要求匹配时读取） | WebSocket 握手的 Origin 白名单（RFC 6455 10.2）。命中或配 `*` 才继续 101，否则 403。比较做大小写折叠（RFC 6454 权威源）；可经 `ServerBuilder.config(...)` 按服务器设置。写 `none` 表示空表且**只能单独写**，`none,https://a` 与尾逗号都报错——空项与 `none` 各自都表示“无源”，混在一列里会让读者分不清是没配还是配了零个源 |
+| `beeico.bixi.webSocket.originPolicy` | policy | `ignore` | 握手的 Origin 校验策略（RFC 6455 10.2）：`ignore` 放行任意来源（默认）；`requireMatch` 要求命中白名单，缺 `Origin` 也拒；`requireMatchOrMissing` 同样要求命中，但放行不带 `Origin` 的非浏览器客户端。策略为 `ignore` 时白名单根本不被读取，先写列表再留默认策略会启动报错 |
 
 ### 表单解析（extras）
 
 | 属性 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
-| `com.beeico.httpserver.form.maxSize` | Size | `10mb` | url-encoded 表单请求体最大字节数。超过抛 IOException。`-1` 为不限（`0` 启动报错） |
-| `com.beeico.httpserver.form.maxParamCount` | Count | `1000` | url-encoded 表单最大参数个数。超过抛异常（防哈希碰撞 DoS）。`-1` 为不限（`0` 启动报错） |
-| `com.beeico.httpserver.form.maxMultipartFieldSize` | Size | `1mb` | multipart 非文件字段最大字节数。超过抛异常。`-1` 为不限（`0` 启动报错） |
+| `beeico.bixi.form.maxSize` | Size | `10mb` | url-encoded 表单请求体最大字节数。超过抛 IOException。`-1` 为不限（`0` 启动报错） |
+| `beeico.bixi.form.maxParamCount` | Count | `1000` | url-encoded 表单最大参数个数。超过抛异常（防哈希碰撞 DoS）。`-1` 为不限（`0` 启动报错） |
+| `beeico.bixi.form.maxMultipartFieldSize` | Size | `1mb` | multipart 非文件字段最大字节数。超过抛异常。`-1` 为不限（`0` 启动报错） |
 
 ---
 
@@ -362,8 +363,8 @@ HttpContext c = server.createContext("/ws", h);
 | 场景 | 推荐配置 |
 |---|---|
 | 高吞吐 h2 多路复用 | 默认即可（http2.tcpNoDelayEnabled=false） |
-| h2 SSE / 低延迟 | `-Dcom.beeico.httpserver.http2.tcpNoDelayEnabled=true -Dcom.beeico.httpserver.http2.flushDelayEnabled=false` |
-| h2 通用吞吐（推荐起点） | `-Dcom.beeico.httpserver.http2.initialWindowSize=128kb -Dcom.beeico.httpserver.http2.connectionWindowSize=128kb`（`128kb`：默认 64KB 的一半窗口往返，流级缓冲增量约 +64KB/流，内存与吞吐的平衡点；更大上传场景再上调） |
+| h2 SSE / 低延迟 | `-Dbeeico.bixi.http2.tcpNoDelayEnabled=true -Dbeeico.bixi.http2.flushDelayEnabled=false` |
+| h2 通用吞吐（推荐起点） | `-Dbeeico.bixi.http2.initialWindowSize=128kb -Dbeeico.bixi.http2.connectionWindowSize=128kb`（`128kb`：默认 64KB 的一半窗口往返，流级缓冲增量约 +64KB/流，内存与吞吐的平衡点；更大上传场景再上调） |
 | 内存受限（容器/多实例） | `-XX:+UseCompactObjectHeaders` + G1（默认） |
 | 延迟敏感（P99 SLA） | `-XX:+UseZGC -XX:+ZGenerational` |
 | 吞吐优先、内存充裕 | `-XX:+UseZGC -XX:+ZGenerational`（不设 Xmx，自适应堆） |
@@ -375,13 +376,13 @@ HttpContext c = server.createContext("/ws", h);
 6.0.0 定位为 h2 RPC 底座（长连接 + 多路复用 + 小消息 + 低延迟敏感）。以下约束来自已完成的实测与 JFR 结论，优先于任何代码级微优化：
 
 - **优先 h2c，不要在服务端 TLS 上抠性能**：本机配对 A/B（4 连接 × 8 流，20 万请求/轮 × 4 轮）h2c prior-knowledge **107,423 rps** vs h2 over TLS **29,573 rps**，TLS 慢 **3.63x**。该差距含客户端加解密开销，但远大于任何协议栈微优化。内网可信部署直接 h2c；服务网格 mTLS / 跨可用区场景 TLS 成本会重新出现，这是部署选择而非代码优化。详见 `PERFORMANCE_NOTES.md`。
-- **h2c 仅支持 prior-knowledge**：h2c 是**按服务器**开关——`ServerBuilder.http().config(ServerConfig.from(props))` 里设 `http2.overPlaintextEnabled=true`（不设 JVM 属性也能只让这一个服务器启用），或用默认配置时设 `-Dcom.beeico.httpserver.http2.overPlaintextEnabled=true`；客户端首帧直接发 h2 preface，RFC 9113 已弃用 upgrade，不支持 101 切换。
+- **h2c 仅支持 prior-knowledge**：h2c 是**按服务器**开关——`ServerBuilder.http().config(ServerConfig.from(props))` 里设 `http2.overPlaintextEnabled=true`（不设 JVM 属性也能只让这一个服务器启用），或用默认配置时设 `-Dbeeico.bixi.http2.overPlaintextEnabled=true`；客户端首帧直接发 h2 preface，RFC 9113 已弃用 upgrade，不支持 101 切换。
 - **客户端必须主动发 connection-level WINDOW_UPDATE**：否则服务端 64KB 发送窗口耗尽后写线程阻塞（压测曾因此挂起）。配合 `http2.initialWindowSize` / `http2.connectionWindowSize` / `http2.autoTuneMaxWindowSize` 调大，细节见下方“客户端流控窗口指引”。
 - **小消息默认合批，不要盲目开低延迟开关**：`http2.tcpNoDelayEnabled=false`、`http2.flushDelayEnabled=true` 是吞吐最优；仅 RPC P99 硬 SLA 或 SSE 场景才改用低延迟组合。两个 NODELAY 键不是独立的：`connection.tcpNoDelayEnabled` 是 accepted socket 的初值，`http2.tcpNoDelayEnabled` 在协议判定为 h2 后覆盖它。
 - **长连接才考虑 `http2.platformReaderEnabled=true`**：短连接 -28.6% rps，长连接 mux8 +9.3%，默认 off。RPC 若为每请求新建连接的形态，保持默认值。
 - **HeaderMap 复用语义（RPC metadata 尤其注意）**：`connection.headerPoolingEnabled=true`（默认）下请求/响应头表在 exchange 关闭后被清空复用，handler 不得在 exchange 关闭后持有 `getRequestHeaders()` / `getResponseHeaders()` 引用。把 metadata 映射成业务对象时须在 handler 内拷贝；需要 JDK 快照语义时设 `false`。另见“已知差异”中异步迟到读取请求头返回空表的约束。
 - **预算投向功能层，而非协议栈微优化**：已否决 9 项微优化（收益在测量噪声内或只是热点搬家，见 `PERFORMANCE_NOTES.md`）。6.0.0 真正该投入的是流控/背压策略、stream 超时与取消（RST）语义、metadata 头预注册、多连接选路池，以及序列化/业务逻辑层。
-- **A/B 判定纪律**：优化统一走 `-Dcom.beeico.httpserver.<name>` 开关、默认 off；正反序配对，收益 <5% 或与机器漂移同量级即回退；短连接压测客户端需 `SO_LINGER(0)` 避免临时端口耗尽。
+- **A/B 判定纪律**：优化统一走 `-Dbeeico.bixi.<name>` 开关、默认 off；正反序配对，收益 <5% 或与机器漂移同量级即回退；短连接压测客户端需 `SO_LINGER(0)` 避免临时端口耗尽。
 
 ### 部署配方（实测数据）
 

@@ -8,10 +8,10 @@ come from these scripts.
 
 | file | what it does |
 |---|---|
-| `../java/com/beeico/httpserver/bench/BenchServer.java` | the load-test server: h1+h2c on one port, endpoints `/hello` (128B), `/echo` (upload contract `ok <n>`), `/large64k` `/large1m` (fixed bodies), `/file` (10MB classic streaming), `/sendfile` (library zero-copy path via `extras.Sendfile`), `/bulk64k` `/bulkx16` (single-call big writes — the writev shape), `/drain` (handler never reads the body), `/ws` (websocket echo) |
-| `../java/com/beeico/httpserver/bench/WsBench.java` | websocket echo client with byte-exact verification per frame (caught the double-masking bug), flow-control compliant |
-| `../java/com/beeico/httpserver/bench/ChurnBench.java` | multi-threaded connection churn (connect→GET→close) — accept/TIME_WAIT ceiling analysis |
-| `../java/com/beeico/httpserver/bench/DrainBench.java` | unread-body drain path load |
+| `../java/com/beeico/bixi/bench/BenchServer.java` | the load-test server: h1+h2c on one port, endpoints `/hello` (128B), `/echo` (upload contract `ok <n>`), `/large64k` `/large1m` (fixed bodies), `/file` (10MB classic streaming), `/sendfile` (library zero-copy path via `extras.Sendfile`), `/bulk64k` `/bulkx16` (single-call big writes — the writev shape), `/drain` (handler never reads the body), `/ws` (websocket echo) |
+| `../java/com/beeico/bixi/bench/WsBench.java` | websocket echo client with byte-exact verification per frame (caught the double-masking bug), flow-control compliant |
+| `../java/com/beeico/bixi/bench/ChurnBench.java` | multi-threaded connection churn (connect→GET→close) — accept/TIME_WAIT ceiling analysis |
+| `../java/com/beeico/bixi/bench/DrainBench.java` | unread-body drain path load |
 | `regress_boundary.py` | 46-case boundary suite (the repo's 38-case `src/test/python/edge_boundary_suite.py` plus the sendfile-specific cases: HEAD, keep-alive reuse, mixed zero-copy/classic, h2 fallback). single-round runner: `BENCH_PORT=18080 python3 regress_boundary.py <round-no>` (round no is the sampling seed) |
 | `regressN.sh` | N-round boundary regression: per round, 5 sendfile cases + 4 sampled boundary cases + 10 parallel checksum-verified downloads + h2 upload/seq + health gate. exits nonzero on any failure |
 | `final6.sh` | N-round full scenario sweep for A/B comparisons (h1 hello/bulk/file/sendfile + h2 upload/download/seq/mux8), mean±stdev from the N rounds |
@@ -36,15 +36,15 @@ mvn -q compile test-compile
 
 # 1. start the bench server (any port)
 J=$JAVA_HOME/bin/java
-$J -Dcom.beeico.httpserver.http2.overPlaintextEnabled=true \
-   -Dcom.beeico.httpserver.request.maxBodySize=1mb \
-   -cp target/test-classes:target/classes com.beeico.httpserver.bench.BenchServer 18080
+$J -Dbeeico.bixi.http2.overPlaintextEnabled=true \
+   -Dbeeico.bixi.request.maxBodySize=1mb \
+   -cp target/test-classes:target/classes com.beeico.bixi.bench.BenchServer 18080
 
 # 2. boundary regression (20/60 rounds)
 src/test/bench/regressN.sh 60
 
 # 3. websocket echo verification (any frame size)
-$J -cp target/test-classes:target/classes com.beeico.httpserver.bench.WsBench 18080 65536 2000
+$J -cp target/test-classes:target/classes com.beeico.bixi.bench.WsBench 18080 65536 2000
 
 # 4. throughput A/B: sweep against two builds (e.g. a git worktree at the base)
 src/test/bench/final6.sh v30 target/classes 6

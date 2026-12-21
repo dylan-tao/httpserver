@@ -49,11 +49,11 @@ import java.util.logging.Logger;
 import org.testng.annotations.BeforeTest;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
-import com.beeico.httpserver.api.AttributeKey;
-import com.beeico.httpserver.api.Filter;
-import com.beeico.httpserver.api.HttpExchange;
-import com.beeico.httpserver.api.HttpHandler;
-import com.beeico.httpserver.api.HttpServer;
+import com.beeico.bixi.api.AttributeKey;
+import com.beeico.bixi.api.Filter;
+import com.beeico.bixi.api.HttpExchange;
+import com.beeico.bixi.api.HttpHandler;
+import com.beeico.bixi.api.HttpServer;
 
 public class FilterTest {
 
@@ -124,7 +124,7 @@ public class FilterTest {
   @Test(dataProvider = "throwingFilters")
   public void testException(Filter filter, Class<Exception> exception) throws Exception {
     var handler = new EchoHandler();
-    var server = com.beeico.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
+    var server = com.beeico.bixi.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
     server.createContext("/", handler).addFilter(filter);
     server.start();
     try {
@@ -146,7 +146,7 @@ public class FilterTest {
   public void testBeforeHandler() throws Exception {
     var handler = new EchoHandler();
     var filter = Filter.beforeHandler("Add x-foo response header", e -> e.getResponseHeaders().set("x-foo", "bar"));
-    var server = com.beeico.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
+    var server = com.beeico.bixi.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
     server.createContext("/", handler).addFilter(filter);
     server.start();
     try {
@@ -166,7 +166,7 @@ public class FilterTest {
     var handler = new EchoHandler();
     var filter1 = Filter.beforeHandler("Add x-foo response header", e -> e.getResponseHeaders().set("x-foo", "bar"));
     var filter2 = Filter.beforeHandler("Update x-foo response header", e -> e.getResponseHeaders().set("x-foo", "barbar"));
-    var server = com.beeico.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
+    var server = com.beeico.bixi.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
     var context = server.createContext("/", handler);
     context.addFilter(filter1);
     context.addFilter(filter2);
@@ -198,7 +198,7 @@ public class FilterTest {
         throw new UncheckedIOException(ioe);
       }
     });
-    var server = com.beeico.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
+    var server = com.beeico.bixi.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
     server.createContext("/", handler).addFilter(filter);
     server.start();
     try {
@@ -218,7 +218,7 @@ public class FilterTest {
     var handler = new EchoHandler();
     var respCode = new CompletableFuture<Integer>();
     var filter = Filter.afterHandler("Log response code", e -> respCode.complete(e.getResponseCode()));
-    var server = com.beeico.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
+    var server = com.beeico.bixi.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
     server.createContext("/", handler).addFilter(filter);
     server.start();
     try {
@@ -239,7 +239,7 @@ public class FilterTest {
     final var value = "some value";
     var filter1 = Filter.afterHandler("Set attribute", e -> e.setAttribute(ATTR, value));
     var filter2 = Filter.afterHandler("Read attribute", e -> attr.complete(e.getAttribute(ATTR)));
-    var server = com.beeico.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
+    var server = com.beeico.bixi.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
     var context = server.createContext("/", handler);
     context.addFilter(filter2);
     context.addFilter(filter1);
@@ -271,7 +271,7 @@ public class FilterTest {
         throw new UncheckedIOException(ioe);
       }
     });
-    var server = com.beeico.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
+    var server = com.beeico.bixi.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
     server.createContext("/", handler).addFilter(filter);
     server.start();
     try {
@@ -291,7 +291,7 @@ public class FilterTest {
     var respCode = new CompletableFuture<Integer>();
     var beforeFilter = Filter.beforeHandler("Add x-foo response header", e -> e.getResponseHeaders().set("x-foo", "bar"));
     var afterFilter = Filter.afterHandler("Log response code", e -> respCode.complete(e.getResponseCode()));
-    var server = com.beeico.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
+    var server = com.beeico.bixi.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
     var context = server.createContext("/", handler);
     context.addFilter(beforeFilter);
     context.addFilter(afterFilter);
@@ -317,7 +317,7 @@ public class FilterTest {
       inspectedURI.set(r.target().toURI());
       return r;
     });
-    var server = com.beeico.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
+    var server = com.beeico.bixi.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
     server.createContext("/", handler).addFilter(filter);
     server.start();
     try {
@@ -351,7 +351,7 @@ public class FilterTest {
       assertEquals(r.getRequestMethod(), originalExchange.getRequestMethod());
       return r.with("x-foo", List.of("bar"));
     });
-    var server = com.beeico.httpserver.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
+    var server = com.beeico.bixi.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
     var context = server.createContext("/", handler);
     context.addFilter(captureFilter);
     context.addFilter(adaptFilter);

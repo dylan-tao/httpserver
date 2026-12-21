@@ -9,8 +9,8 @@
 # env:
 #   BENCH_PORT, JAVA_HOME (JDK 25)
 #   PROCESSES (client OS processes, default 1; >1 bypasses the Python GIL)
-#   A_SERVER_CLASS / B_SERVER_CLASS (default com.beeico.httpserver.bench.BenchServer)
-#   A_MARKER / B_MARKER (default com/beeico/httpserver/ServerImpl.class)
+#   A_SERVER_CLASS / B_SERVER_CLASS (default com.beeico.bixi.bench.BenchServer)
+#   A_MARKER / B_MARKER (default com/beeico/bixi/ServerImpl.class)
 #   A_TEST_CLASSES / B_TEST_CLASSES (extra classpath entries, optional)
 #   A_JVM_ARGS / B_JVM_ARGS (space-separated -D flags)
 set -o pipefail
@@ -28,11 +28,11 @@ export JAVA_HOME="${JAVA_HOME:-$(/usr/libexec/java_home -v 25 2>/dev/null)}"
 J="$JAVA_HOME/bin/java"; [ -x "$J" ] || J=java
 PID=""
 
-DEFAULT_JVM_ARGS="-Dcom.beeico.httpserver.http2.overPlaintextEnabled=true -Dcom.beeico.httpserver.request.maxBodySize=1mb"
-SERVER_A="${A_SERVER_CLASS:-com.beeico.httpserver.bench.BenchServer}"
-SERVER_B="${B_SERVER_CLASS:-com.beeico.httpserver.bench.BenchServer}"
-MARKER_A="${A_MARKER:-com/beeico/httpserver/ServerImpl.class}"
-MARKER_B="${B_MARKER:-com/beeico/httpserver/ServerImpl.class}"
+DEFAULT_JVM_ARGS="-Dbeeico.bixi.http2.overPlaintextEnabled=true -Dbeeico.bixi.request.maxBodySize=1mb"
+SERVER_A="${A_SERVER_CLASS:-com.beeico.bixi.bench.BenchServer}"
+SERVER_B="${B_SERVER_CLASS:-com.beeico.bixi.bench.BenchServer}"
+MARKER_A="${A_MARKER:-com/beeico/bixi/ServerImpl.class}"
+MARKER_B="${B_MARKER:-com/beeico/bixi/ServerImpl.class}"
 ARGS_A="${A_JVM_ARGS:-$DEFAULT_JVM_ARGS}"
 ARGS_B="${B_JVM_ARGS:-$DEFAULT_JVM_ARGS}"
 

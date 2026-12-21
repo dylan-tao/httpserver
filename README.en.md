@@ -1,4 +1,4 @@
-# httpserver (com.beeico)
+# beeico-bixi-server (com.beeico.bixi)
 
 This file is a short summary. The Chinese README is the complete reference.
 
@@ -25,8 +25,8 @@ The embedding application owns `main`, configuration and lifecycle. Use
 `ServerBuilder` to configure and bind a server:
 
 ```java
-import com.beeico.httpserver.api.ServerBuilder;
-import com.beeico.httpserver.api.ServerRuntime;
+import com.beeico.bixi.api.ServerBuilder;
+import com.beeico.bixi.api.ServerRuntime;
 
 ServerRuntime server = ServerBuilder.http()
     .host("0.0.0.0")

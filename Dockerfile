@@ -10,10 +10,20 @@ RUN mvn -B -ntp -DskipTests -Dmaven.source.skip=true -Dmaven.javadoc.skip=true p
 # ---- runtime stage: the demo file server on a JRE ----
 FROM eclipse-temurin:25-jre
 WORKDIR /app
-COPY --from=build /src/target/httpserver-*.jar httpserver.jar
+COPY --from=build /src/target/beeico-bixi-server-*.jar bixi-server.jar
 # the demo mains (SimpleFileServer, FileServerHandler, ...) are test sources
 COPY --from=build /src/target/test-classes ./test-classes
 RUN mkdir -p /app/fileserver
 EXPOSE 8080
 # demo endpoints: /files (static content), /echo, /devnull, / (hello world)
-CMD ["java", "-XX:+UseCompactObjectHeaders", "-XX:MaxRAMPercentage=50", "-XX:+UseG1GC", "-XX:G1PeriodicGCInterval=30000", "-Dcom.beeico.httpserver.maxConnections=4096", "-Dcom.beeico.httpserver.maxIdleConnections=100", "-Dcom.beeico.httpserver.idleInterval=15", "-Dcom.beeico.httpserver.clockTick=5000", "-Dcom.beeico.httpserver.maxReqTime=60", "-Dcom.beeico.httpserver.http2PingIntervalMillis=10000", "-Dcom.beeico.httpserver.maxRequestBodySize=1048576", "-Dcom.beeico.httpserver.max_form_bytes=1048576", "-Dcom.beeico.httpserver.max_form_params=200", "-Dcom.beeico.httpserver.max_multipart_field_bytes=262144", "-Dcom.beeico.httpserver.bufferSize=16384", "-Dcom.beeico.httpserver.http2MaxConcurrentStreams=100", "-Dcom.beeico.httpserver.http2InitialWindowSize=65535", "-Dcom.beeico.httpserver.http2ConnectionWindowSize=65535", "-Dcom.beeico.httpserver.http2AutoTuneMaxWindow=524288", "-cp", "httpserver.jar:test-classes", "SimpleFileServer", "fileserver", "8080", "fileserver/logfile.txt"]
+# every -D names a registered key and carries the unit its kind requires; the key table is in README.md
+CMD ["java", "-XX:+UseCompactObjectHeaders", "-XX:MaxRAMPercentage=50", "-XX:+UseG1GC", "-XX:G1PeriodicGCInterval=30000", \
+    "-Dbeeico.bixi.connection.maxCount=4096", \
+    "-Dbeeico.bixi.connection.maxIdleCount=100", "-Dbeeico.bixi.connection.idleDuration=15s", \
+    "-Dbeeico.bixi.connection.cleanerInterval=5s", "-Dbeeico.bixi.connection.bufferSize=16kb", \
+    "-Dbeeico.bixi.request.timeout=60s", "-Dbeeico.bixi.request.maxBodySize=1mb", \
+    "-Dbeeico.bixi.form.maxSize=1mb", "-Dbeeico.bixi.form.maxParamCount=200", \
+    "-Dbeeico.bixi.form.maxMultipartFieldSize=256kb", "-Dbeeico.bixi.http2.pingInterval=10s", \
+    "-Dbeeico.bixi.http2.maxConcurrentStreamCount=100", "-Dbeeico.bixi.http2.initialWindowSize=65535b", \
+    "-Dbeeico.bixi.http2.connectionWindowSize=65535b", "-Dbeeico.bixi.http2.autoTuneMaxWindowSize=512kb", \
+    "-cp", "bixi-server.jar:test-classes", "SimpleFileServer", "fileserver", "8080", "fileserver/logfile.txt"]

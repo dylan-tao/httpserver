@@ -1,0 +1,322 @@
+package com.beeico.bixi.http2;
+
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import org.testng.Assert;
+import org.testng.annotations.AfterMethod;
+import org.testng.annotations.BeforeMethod;
+import org.testng.annotations.Test;
+import com.beeico.bixi.api.HttpServer;
+import com.beeico.bixi.http2.hpack.HPackContext;
+
+/**
+ * P0 protocol-correctness regressions: HEAD rejects must not carry a body,
+ * a HEADERS+END_STREAM request must honor its declared Content-Length,
+ * zero-increment WINDOW_UPDATE and ENABLE_PUSH=1 must be scoped correctly,
+ * response commit must strip hop-by-hop headers, and :authority/Host must
+ * agree.
+ */
+public class H2ProtocolHardeningTest {
+
+  private HttpServer server;
+
+  @BeforeMethod
+  void setUp() throws IOException {
+    server = com.beeico.bixi.TestServers.createH2c(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext("/echo", exchange -> {
+      byte[] body = exchange.getRequestBody().readAllBytes();
+      exchange.sendResponseHeaders(200, body.length);
+      try (var os = exchange.getResponseBody()) {
+        os.write(body);
+      }
+    });
+    // consumes the body, answers without one: upload probes never depend
+    // on the window-limited response path
+    server.createContext("/sink", exchange -> {
+      exchange.getRequestBody().readAllBytes();
+      exchange.sendResponseHeaders(200, -1);
+    });
+    server.createContext("/hop", exchange -> {
+      exchange.getResponseHeaders().set("Connection", "X-Foo");
+      exchange.getResponseHeaders().set("X-Foo", "bar");
+      exchange.getResponseHeaders().set("Transfer-encoding", "chunked");
+      exchange.sendResponseHeaders(200, 3);
+      try (var os = exchange.getResponseBody()) {
+        os.write("abc".getBytes(StandardCharsets.UTF_8));
+      }
+    });
+    server.start();
+  }
+
+  @AfterMethod
+  void tearDown() {
+    if (server != null) {
+      server.stop(0);
+    }
+  }
+
+  /** HEAD on a rejected (404) stream: headers say Content-length, but no DATA may follow */
+  @Test
+  public void testHeadRejectHasNoBody() throws Exception {
+    try (H2Client client = new H2Client(server.getAddress().getPort())) {
+      int stream = client.sendRequest("HEAD", "/nope", true);
+      var response = client.awaitResponse(stream);
+      Assert.assertEquals(response.status(), 404);
+      Assert.assertEquals(response.data().length, 0, "a HEAD reject must not carry DATA frames");
+    }
+  }
+
+  /**
+   * HEADERS+END_STREAM with a declared Content-length and no DATA frames:
+   * a stream error (RST PROTOCOL_ERROR), not a dispatched request, and the
+   * connection stays usable
+   */
+  @Test
+  public void testHeadersEndStreamContentLengthMismatch() throws Exception {
+    try (H2Client client = new H2Client(server.getAddress().getPort())) {
+      // field NAMES must be lowercase in h2 (RFC 9113 8.1.2) - an
+      // upper-case name is itself a connection-level PROTOCOL_ERROR
+      int stream = client.sendRequest("POST", "/echo", true, "content-length", "5");
+      var response = client.awaitResponse(stream);
+      Assert.assertFalse(response.goaway(),
+          "a request-side CL mismatch is stream-scoped (goaway code " + client.goawayErrorCode + ")");
+      Assert.assertNotNull(response.rstErrorCode(), "stream must be reset");
+      Assert.assertEquals(response.rstErrorCode().intValue(), H2Client.PROTOCOL_ERROR);
+
+      int stream2 = client.sendRequest("GET", "/echo", true);
+      var response2 = client.awaitResponse(stream2);
+      Assert.assertFalse(response2.goaway());
+      Assert.assertEquals(response2.status(), 200, "connection must stay usable after the stream error");
+    }
+  }
+
+  /**
+   * zero-increment WINDOW_UPDATE on a stream: RFC 9113 6.9 - a STREAM
+   * error (RST on that stream only), never a connection GOAWAY
+   */
+  @Test
+  public void testZeroWindowUpdateOnStreamIsStreamScoped() throws Exception {
+    try (H2Client client = new H2Client(server.getAddress().getPort())) {
+      int stream = client.sendRequest("POST", "/sink", false);
+      client.writeRawFrame(H2Client.TYPE_WINDOW_UPDATE, 0, stream, new byte[4]);
+      var response = client.awaitResponse(stream);
+      Assert.assertFalse(response.goaway(), "zero stream increment must not GOAWAY the connection");
+      Assert.assertNotNull(response.rstErrorCode(), "the stream must be reset");
+      Assert.assertEquals(response.rstErrorCode().intValue(), H2Client.PROTOCOL_ERROR);
+
+      int stream2 = client.sendRequest("GET", "/echo", true);
+      var response2 = client.awaitResponse(stream2);
+      Assert.assertFalse(response2.goaway());
+      Assert.assertEquals(response2.status(), 200, "connection must stay usable after the stream reset");
+    }
+  }
+
+  /** zero-increment WINDOW_UPDATE on stream 0: a CONNECTION error (GOAWAY PROTOCOL_ERROR) */
+  @Test
+  public void testZeroWindowUpdateOnConnectionIsConnectionScoped() throws Exception {
+    try (H2Client client = new H2Client(server.getAddress().getPort())) {
+      client.writeRawFrame(H2Client.TYPE_WINDOW_UPDATE, 0, 0, new byte[4]);
+      int stream = client.sendRequest("GET", "/echo", true);
+      var response = client.awaitResponse(stream);
+      Assert.assertTrue(response.goaway(), "zero connection increment must GOAWAY");
+      Assert.assertEquals(client.goawayErrorCode, H2Client.PROTOCOL_ERROR);
+    }
+  }
+
+  /** SETTINGS_ENABLE_PUSH=1 from a client: connection error PROTOCOL_ERROR (RFC 9113 6.5.2) */
+  @Test
+  public void testEnablePushOneIsProtocolError() throws Exception {
+    try (H2Client client = new H2Client(server.getAddress().getPort())) {
+      byte[] payload = {0x00, 0x02, 0x00, 0x00, 0x00, 0x01};
+      client.writeRawFrame(H2Client.TYPE_SETTINGS, 0, 0, payload);
+      int stream = client.sendRequest("GET", "/echo", true);
+      var response = client.awaitResponse(stream);
+      Assert.assertTrue(response.goaway(), "ENABLE_PUSH=1 must be a connection error");
+      Assert.assertEquals(client.goawayErrorCode, H2Client.PROTOCOL_ERROR);
+    }
+  }
+
+  /** a request without :authority is malformed: a clean 400, not an INTERNAL_ERROR reset */
+  @Test
+  public void testMissingAuthorityRejected400() throws Exception {
+    try (H2Client client = new H2Client(server.getAddress().getPort())) {
+      int stream = client.sendRawRequest(":method", "GET", ":scheme", "http", ":path", "/echo");
+      var response = client.awaitResponse(stream);
+      Assert.assertFalse(response.goaway());
+      Assert.assertEquals(response.status(), 400, "missing :authority must be a clean 400");
+    }
+  }
+
+  /** Host disagreeing with :authority is malformed (RFC 9113 8.3.1): 400 */
+  @Test
+  public void testHostAuthorityMismatchRejected400() throws Exception {
+    try (H2Client client = new H2Client(server.getAddress().getPort())) {
+      int stream = client.sendRawRequest(":method", "GET", ":scheme", "http", ":path", "/echo", ":authority", "127.0.0.1",
+          "host", "evil.example.com");
+      var response = client.awaitResponse(stream);
+      Assert.assertFalse(response.goaway());
+      Assert.assertEquals(response.status(), 400, "Host != :authority must be a clean 400");
+    }
+  }
+
+  /**
+   * RFC 9113 8.3: every request pseudo-header appears at most once. routing on
+   * the first :authority while a front entity trusts the last is the same
+   * caching/smuggling differential the Host check above closes
+   */
+  @Test
+  public void testDuplicateAuthorityIsStreamError() throws Exception {
+    try (H2Client client = new H2Client(server.getAddress().getPort())) {
+      int stream = client.sendRawRequest(":method", "GET", ":scheme", "http", ":path", "/echo", ":authority", "127.0.0.1",
+          ":authority", "other.example.com");
+      var response = client.awaitResponse(stream);
+      Assert.assertFalse(response.goaway(), "a malformed request is scoped to its stream");
+      Assert.assertEquals(response.rstErrorCode(), Integer.valueOf(H2Client.PROTOCOL_ERROR),
+          "a duplicated :authority must reset the stream, not be served");
+    }
+  }
+
+  /**
+   * RFC 9113 8.3.1: an h2 request target is always origin-form. an
+   * absolute-form :path is a malformed request, not a path named "http:"
+   */
+  @Test
+  public void testNonOriginFormPathIsStreamError() throws Exception {
+    try (H2Client client = new H2Client(server.getAddress().getPort())) {
+      int stream = client.sendRawRequest(":method", "GET", ":scheme", "http", ":path", "http://127.0.0.1/echo", ":authority",
+          "127.0.0.1");
+      var response = client.awaitResponse(stream);
+      Assert.assertFalse(response.goaway());
+      Assert.assertEquals(response.rstErrorCode(), Integer.valueOf(H2Client.PROTOCOL_ERROR),
+          ":path must be origin-form: " + response.rstErrorCode());
+    }
+  }
+
+  /**
+   * a client-originated PUSH_PROMISE carries a header block no other branch
+   * decodes. skipping that block desyncs the connection-wide HPACK dynamic
+   * table, so every LATER request on the connection would be indexed
+   * against entries the client never inserted. RFC 9113 6.7 makes it a
+   * connection error, which also makes the desync moot
+   */
+  @Test
+  public void testClientPushPromiseIsConnectionError() throws Exception {
+    try (H2Client client = new H2Client(server.getAddress().getPort())) {
+      byte[] block = H2Client.encodeHeaders("x-promise", "1");
+      byte[] payload = new byte[4 + block.length];
+      payload[3] = 2; // promised stream id (server ids are even)
+      System.arraycopy(block, 0, payload, 4, block.length);
+      client.writeRawFrame(H2Client.TYPE_PUSH_PROMISE, H2Client.FLAG_END_HEADERS, 3, payload);
+      int stream = client.sendRequest("GET", "/echo", true);
+      var response = client.awaitResponse(stream);
+      Assert.assertTrue(response.goaway(), "PUSH_PROMISE must GOAWAY rather than be skipped undecoded");
+      Assert.assertEquals(client.goawayErrorCode, H2Client.PROTOCOL_ERROR);
+    }
+  }
+
+  /** handler-set hop-by-hop headers (and Connection-named fields) must not reach the wire */
+  @Test
+  public void testHopByHopHeadersStripped() throws Exception {
+    try (H2Client client = new H2Client(server.getAddress().getPort())) {
+      int stream = client.sendRequest("GET", "/hop", true);
+      var response = client.awaitResponse(stream);
+      Assert.assertEquals(response.status(), 200);
+      List<String> names = decodeHeaderNames(response.headers());
+      Assert.assertFalse(names.contains("connection"), "Connection must be stripped: " + names);
+      Assert.assertFalse(names.contains("x-foo"), "Connection-named fields must be stripped: " + names);
+      Assert.assertFalse(names.contains("transfer-encoding"), "Transfer-encoding must be stripped: " + names);
+    }
+  }
+
+  /**
+   * decode the header NAMES of a server response block: the server
+   * encodes :status indexed and regular names either via the static table
+   * or as literal-without-indexing (possibly Huffman-coded payloads)
+   */
+  static List<String> decodeHeaderNames(byte[] block) throws IOException {
+    List<String> names = new ArrayList<>();
+    if (block == null) {
+      return names;
+    }
+    HPackContext staticTable = new HPackContext(0);
+    int i = 0;
+    while (i < block.length) {
+      int b = block[i] & 0xFF;
+      if ((b & 0x80) != 0) {
+        // indexed field, 7-bit prefix (static indices are < 127)
+        int index = b & 0x7F;
+        var field = staticTable.getHeaderField(index);
+        if (field == null) {
+          throw new IOException("unexpected dynamic-table index " + index + " at " + i);
+        }
+        names.add(field.getName());
+        i += 1;
+        continue;
+      }
+      String name;
+      if ((b & 0xC0) == 0x40) {
+        // literal with incremental indexing, 6-bit name prefix
+        int[] pos = {i};
+        int index = readVarint(block, pos, 6);
+        name = index == 0 ? decodeLiteral(block, pos) : staticTable.getHeaderField(index).getName();
+        i = decodeSkipValue(block, pos[0]);
+      } else {
+        // literal without/never indexing, 4-bit name prefix
+        int[] pos = {i};
+        int index = readVarint(block, pos, 4);
+        name = index == 0 ? decodeLiteral(block, pos) : staticTable.getHeaderField(index).getName();
+        i = decodeSkipValue(block, pos[0]);
+      }
+      names.add(name);
+    }
+    return names;
+  }
+
+  /** 4/6/7-bit prefix varint: returns (value << 32) | nextIndex packed like the server decoder */
+  private static int readVarint(byte[] block, int[] pos, int prefixBits) {
+    int i = pos[0];
+    int value = block[i] & ((1 << prefixBits) - 1);
+    i++;
+    if (value < (1 << prefixBits) - 1) {
+      pos[0] = i;
+      return value;
+    }
+    int m = 0;
+    int b;
+    do {
+      b = block[i++] & 0xFF;
+      value += (b & 0x7F) << m;
+      m += 7;
+    } while ((b & 0x80) != 0);
+    pos[0] = i;
+    return value;
+  }
+
+  /** decode a length-prefixed literal string (raw or Huffman); advances pos past it */
+  private static String decodeLiteral(byte[] block, int[] pos) throws IOException {
+    int i = pos[0];
+    boolean huffman = (block[i] & 0x80) != 0;
+    int[] lenPos = {i};
+    int len = readVarint(block, lenPos, 7);
+    pos[0] = lenPos[0] + len;
+    try {
+      if (huffman) {
+        return com.beeico.bixi.http2.hpack.Huffman.decode(block, lenPos[0], len);
+      }
+      return new String(block, lenPos[0], len, StandardCharsets.US_ASCII);
+    } catch (com.beeico.bixi.http2.Http2Exception e) {
+      throw new IOException(e);
+    }
+  }
+
+  /** skip (without decoding) the value literal starting at i; returns the next offset */
+  private static int decodeSkipValue(byte[] block, int i) throws IOException {
+    int[] pos = {i};
+    decodeLiteral(block, pos);
+    return pos[0];
+  }
+
+}

@@ -91,7 +91,7 @@ metadata 头预注册、多连接选路池。避免 `decodeString` hash/比较�
 
 ## 测量方法备忘
 
-- 开关模式：新增优化统一走 ServerConfig + `-Dcom.beeico.httpserver.<name>`，默认 off；
+- 开关模式：新增优化统一走 ServerConfig + `-Dbeeico.bixi.<name>`，默认 off；
   off 跑全量 `mvn verify`，on 跑全量 `mvn test`，再做正反序配对 A/B。
 - 已知 flaky：`H2DuplicateFinalHeadersTest.secondFinalSendThrows`，失败时重跑确认。
 - 短连接压测客户端需 `SO_LINGER(0)` 避免 TIME_WAIT 耗尽临时端口（`BindException`）。

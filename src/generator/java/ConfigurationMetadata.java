@@ -1,8 +1,8 @@
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import com.beeico.httpserver.api.ConfigKey;
-import com.beeico.httpserver.api.ServerConfig;
+import com.beeico.bixi.api.ConfigKey;
+import com.beeico.bixi.api.ServerConfig;
 
 /**
  * Build tool, not shipped code: the {@code config-editor-metadata} execution runs this at

@@ -13,7 +13,7 @@
          (borrow/return protocol), not a redundant nullcheck -->
     <Match><Bug pattern="RCN_REDUNDANT_NULLCHECK_OF_NONNULL_VALUE"/>
         <Or>
-            <Class name="com.beeico.httpserver.ChunkedOutputStream"/>
+            <Class name="com.beeico.bixi.ChunkedOutputStream"/>
         </Or>
     </Match>
     <!-- h2 frame & HPACK field holders in non-exported packages
@@ -21,7 +21,7 @@
          fields model the on-the-wire layout, mutation mirrors parse -->
     <Match><Bug pattern="PA_PUBLIC_PRIMITIVE_ATTRIBUTE"/>
         <Or>
-            <Class name="~com\.beeico\.httpserver\.http2\.(frame|hpack)\..*"/>
+            <Class name="~com\.beeico\.bixi\.http2\.(frame|hpack)\..*"/>
         </Or>
     </Match>
     <!-- stop()'s socket close swallows IOException deliberately:
@@ -29,7 +29,7 @@
          was already dead -->
     <Match><Bug pattern="DE_MIGHT_IGNORE"/>
         <Or>
-            <Class name="com.beeico.httpserver.ServerImpl"/>
+            <Class name="com.beeico.bixi.ServerImpl"/>
         </Or>
     </Match>
     <!-- instanceof on a field whose declared type is the BASE type is a
@@ -37,20 +37,20 @@
          vacuous (HttpConnection.os, FrameHeader.debug's catch family) -->
     <Match><Bug pattern="BC_VACUOUS_INSTANCEOF,REC_CATCH_EXCEPTION"/>
         <Or>
-            <Class name="com.beeico.httpserver.HttpConnection"/>
-            <Class name="com.beeico.httpserver.http2.frame.FrameHeader"/>
+            <Class name="com.beeico.bixi.HttpConnection"/>
+            <Class name="com.beeico.bixi.http2.frame.FrameHeader"/>
         </Or>
     </Match>
     <!-- pool-drop semantics documented at the call site: full pool
          discards the buffer by design (allocator produces fresh on miss) -->
     <Match><Bug pattern="RV_RETURN_VALUE_IGNORED_BAD_PRACTICE"/>
-        <Class name="com.beeico.httpserver.http2.frame.DataFrameBodyPool"/>
+        <Class name="com.beeico.bixi.http2.frame.DataFrameBodyPool"/>
     </Match>
     <!-- the deep-idle heap step is an explicit collection by design: off
          unless a pause budget is configured, G1 only, and it switches itself
          off for the process the first time the request is swallowed or the
          measured pause overruns that budget -->
     <Match><Bug pattern="DM_GC"/>
-        <Class name="com.beeico.httpserver.internal.IdleHeapReclaim"/>
+        <Class name="com.beeico.bixi.internal.IdleHeapReclaim"/>
     </Match>
 </FindBugsFilter>

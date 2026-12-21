@@ -30,20 +30,20 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import org.testng.annotations.Test;
-import com.beeico.httpserver.api.HttpServer;
+import com.beeico.bixi.api.HttpServer;
 
 public class CreateHttpServerTest {
 
   @Test
   public void TestCreate() throws IOException {
-    var server = com.beeico.httpserver.TestServers.create();
+    var server = com.beeico.bixi.TestServers.create();
     assertTrue(server instanceof HttpServer);
   }
 
   @Test
   public void TestCreateWithParameters() throws IOException {
     var addr = new InetSocketAddress(InetAddress.getLoopbackAddress(), 0);
-    var server = com.beeico.httpserver.TestServers.create(addr, 123);
+    var server = com.beeico.bixi.TestServers.create(addr, 123);
     assertTrue(server instanceof HttpServer);
   }
 

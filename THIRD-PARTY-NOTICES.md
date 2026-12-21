@@ -13,12 +13,12 @@ declared in the <licenses> section of pom.xml:
    Portions of the API-compatible surface and behavioral semantics are
    derived from or modeled on the OpenJDK jdk.httpserver module. Three small
    test utilities (URIBuilder, SimpleSSLContext, RawClient) remain under
-   src/test/java/com/beeico/httpserver/testutil with their original Oracle
+   src/test/java/com/beeico/bixi/testutil with their original Oracle
    headers; the rest of the vendored jdk.test.lib harness was removed.
 
 2. NanoHTTPD (https://github.com/NanoHttpd/nanohttpd)
    License: BSD 3-Clause (see the bundled
-   src/main/java/com/beeico/httpserver/websockets/LICENSE.md, identical to
+   src/main/java/com/beeico/bixi/websockets/LICENSE.md, identical to
    https://github.com/NanoHttpd/nanohttpd/blob/efb2ebf85a2b06f7c508aba9eaad5377e3a01e81/LICENSE.md)
    Portions of the original HTTP/1.1 parsing design derive from NanoHTTPD.
 
