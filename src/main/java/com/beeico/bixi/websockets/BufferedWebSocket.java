@@ -259,8 +259,13 @@ public abstract class BufferedWebSocket extends WebSocket {
       if (inFlight != null) {
         refund(inFlight);
       }
-      onException(ex);
-      doClose(CloseCode.AbnormalClosure, ex.toString(), false);
+      // doClose is guarded against onException throwing: a user override
+      // that fails must not strand the session OPEN on a dead consumer
+      try {
+        onException(ex);
+      } finally {
+        doClose(CloseCode.AbnormalClosure, ex.toString(), false);
+      }
     } catch (InterruptedException ex) {
       // the drain task is cancelled via future.cancel(true) on the
       // close timeout path - interruption is the expected exit signal.
@@ -279,8 +284,11 @@ public abstract class BufferedWebSocket extends WebSocket {
         refund(inFlight);
       }
       IOException wrapped = new IOException("websocket send failed: " + ex, ex);
-      onException(wrapped);
-      doClose(CloseCode.AbnormalClosure, wrapped.toString(), false);
+      try {
+        onException(wrapped);
+      } finally {
+        doClose(CloseCode.AbnormalClosure, wrapped.toString(), false);
+      }
     } finally {
       // every exit path (pill, write failure, cancellation) ends the
       // consumer: what is still queued is stranded, and the close may

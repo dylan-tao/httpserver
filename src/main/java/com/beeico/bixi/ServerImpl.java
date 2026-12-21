@@ -141,7 +141,7 @@ class ServerImpl {
 
   private final CountDownLatch terminated = new CountDownLatch(1);
 
-  // lifecycle intervals snapshotted from the process-wide config
+  // lifecycle intervals snapshotted from this server's config
   private final long cleanerIntervalMillis;
 
   /** {@code http2.pingInterval}: non-positive means probing is off */
@@ -367,7 +367,9 @@ class ServerImpl {
     }
   }
 
-  public void bind(InetSocketAddress addr, int backlog) throws IOException {
+  // same monitor as start(): the bound check-then-act must not interleave with
+  // a concurrent start reading the flag between socket.bind and bound = true
+  public synchronized void bind(InetSocketAddress addr, int backlog) throws IOException {
     if (bound) {
       throw new BindException("HttpServer already bound");
     }
@@ -409,14 +411,16 @@ class ServerImpl {
     dispatcherThread.start();
   }
 
-  public void setExecutor(Executor executor) {
+  public synchronized void setExecutor(Executor executor) {
     if (started) {
       throw new IllegalStateException("server already started");
     }
     this.executor = executor;
   }
 
-  public Executor getExecutor() { return executor; }
+  // synchronized to match setExecutor's monitor (SpotBugs UG_SYNC_SET_UNSYNC_GET);
+  // the lock is contended only during the once-per-server bind/start window
+  public synchronized Executor getExecutor() { return executor; }
 
   ServerConfig config() {
     return config;
@@ -466,7 +470,7 @@ class ServerImpl {
     return h2ReaderExecutor;
   }
 
-  public void setHttpsConfigurator(HttpsConfigurator config) {
+  public synchronized void setHttpsConfigurator(HttpsConfigurator config) {
     if (config == null) {
       throw new NullPointerException("null HttpsConfigurator");
     }
@@ -476,7 +480,7 @@ class ServerImpl {
     this.httpsConfig = config;
   }
 
-  public HttpsConfigurator getHttpsConfigurator() { return httpsConfig; }
+  public synchronized HttpsConfigurator getHttpsConfigurator() { return httpsConfig; }
 
   public final boolean isFinishing() { return finished; }
 
@@ -888,7 +892,7 @@ class ServerImpl {
     return connectionCount;
   }
 
-  HttpsConfigurator httpsConfig() {
+  synchronized HttpsConfigurator httpsConfig() {
     return httpsConfig;
   }
 

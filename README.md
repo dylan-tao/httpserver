@@ -305,7 +305,7 @@ HttpContext c = server.createContext("/ws", h);
 | `beeico.bixi.request.maxLineSize` | Size | `64kb` | 请求行最大字节数。超过返回 414；单个头行超过返回 431 |
 | `beeico.bixi.request.maxHeaderCount` | Count | `200` | 请求头最大数量。超过返回 400 |
 | `beeico.bixi.request.maxHeaderBlockSize` | Size | `8kb` | 请求头总字节数上限（请求行 + 全部头 + 空行累计）。默认对齐 Tomcat/Jetty/Netty，覆盖 15–20 个浏览器头。这是一份预算而非上限，`-1` 与 `0` 都会启动报错（最下界 `128b`）；超过返回 431 |
-| `beeico.bixi.request.maxBodySize` | Size | `-1`（不限） | 请求体最大字节数。超过时连接被关闭（防超大 body 占用内存）。`-1` 为不限（`0` 启动报错） |
+| `beeico.bixi.request.maxBodySize` | Size | `-1`（不限） | 请求体最大字节数。声明超限的 `Content-Length` 返回 413；chunked/h2-DATA 边读边超限时 h1 终止交换、h2 复位流（防超大 body 占用内存）。`-1` 为不限（`0` 启动报错） |
 | `beeico.bixi.connection.headerPoolingEnabled` | boolean | `true` | 连接级复用请求/响应头表，避免 keep-alive 每请求分配 `keys[]/values[]`。**默认开启**：应用不得在 exchange 关闭后保留 `getRequestHeaders()` 返回的对象；需要 JDK HttpExchange 的快照语义时设 `false` |
 
 ### SSL
