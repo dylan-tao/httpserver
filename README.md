@@ -70,7 +70,7 @@ server.awaitTermination();
 
 ### JRE25 运行验证
 
-核心 jar 不含 `main`，因此运行验证使用测试树里的 `Jre25Smoke`，并用 `jlink` 构造只含 `java.base` 的最小镜像：
+核心 jar 不含 `main`，因此运行验证使用测试树里的 `Jre25Smoke`，并用 `jlink` 构造只含 `java.base` 与 `java.management` 的最小镜像：
 
 ```
 MVN=/path/to/apache-maven-3.9.10/bin/mvn \
@@ -78,7 +78,7 @@ JAVA_HOME="$(/usr/libexec/java_home -v 25)" \
 bash src/test/jre25/verify-jre25.sh
 ```
 
-脚本会先 `clean package`（清掉 `target` 中残留的 SPI 资源），检查 jar 中无 `META-INF/services`、无 `Main-Class`、无已删除类型，并显式断言 `module-info.java` 无 `requires`、`jdeps -s` 只输出 `java.base`；随后用最小 JRE25 镜像编译并运行 `Jre25Smoke`，验证真实请求与生命周期。该脚本已接入 CI（`JRE25 decoupling gate`）。
+脚本会先 `clean package`（清掉 `target` 中残留的 SPI 资源），检查 jar 中无 `META-INF/services`、无 `Main-Class`、无已删除类型，并显式断言 `module-info.java` 只有 `requires java.management` 这一条、`jdeps -s` 只输出 `java.base` 与 `java.management`；随后用最小 JRE25 镜像编译并运行 `Jre25Smoke`，验证真实请求与生命周期。该脚本已接入 CI（`JRE25 decoupling gate`）。
 
 ### 示例
 

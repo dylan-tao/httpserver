@@ -32,21 +32,24 @@ if unzip -l "$JAR" | grep -qE 'DefaultHttpServerProvider|OptimizedHeaders|LazyRe
   exit 1
 fi
 
-if grep -Eq '^[[:space:]]*requires[[:space:]]' src/main/java/module-info.java; then
-  echo "module-info.java must not declare requires:" >&2
+REQUIRES="$(grep -E '^[[:space:]]*requires[[:space:]]' src/main/java/module-info.java | tr -d '[:space:]')"
+if [[ "$REQUIRES" != "requiresjava.management;" ]]; then
+  echo "module-info.java may require java.management and nothing else, found: $REQUIRES" >&2
   grep -En '^[[:space:]]*requires[[:space:]]' src/main/java/module-info.java >&2
   exit 1
 fi
 
-JDEPS="$("$JAVA_HOME/bin/jdeps" -s target/classes | sed '/^[[:space:]]*$/d')"
-if [[ "$JDEPS" != "com.beeico.bixi -> java.base" ]]; then
-  echo "jdeps must report java.base only:" >&2
+JDEPS="$("$JAVA_HOME/bin/jdeps" -s target/classes | sed '/^[[:space:]]*$/d' | sort)"
+EXPECTED="com.beeico.bixi -> java.base
+com.beeico.bixi -> java.management"
+if [[ "$JDEPS" != "$EXPECTED" ]]; then
+  echo "jdeps must report java.base and java.management only:" >&2
   echo "$JDEPS" >&2
   exit 1
 fi
 
 "$JAVA_HOME/bin/jlink" --no-header-files --no-man-pages --strip-debug \
-  --add-modules java.base \
+  --add-modules java.base,java.management \
   --output target/jre25-runtime
 
 rm -rf target/jre25-smoke-classes

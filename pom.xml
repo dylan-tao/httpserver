@@ -9,7 +9,7 @@
     <version>5.0.0-SNAPSHOT</version>
     <packaging>jar</packaging>
 
-    <name>Bixi HTTP Server</name>
+    <name>beeico-bixi-server</name>
     <description>A zero-dependency HTTP server with its own API, designed for virtual threads. Includes HTTP/1.1, HTTP/2 and WebSocket support.</description>
     <url>https://github.com/dylan-tao/httpserver</url>
 

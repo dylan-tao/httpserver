@@ -51,5 +51,5 @@ Requires JRE 25 at runtime; no JDK provider property and no `--add-opens` are
 needed.
 
 Run `bash src/test/jre25/verify-jre25.sh` with a JDK 25 `JAVA_HOME` to build a
-minimal `jlink` image (`java.base` only) and smoke test the library on a pure
-JRE25 runtime.
+minimal `jlink` image (`java.base` plus the one `java.management` read) and smoke
+test the library on a pure JRE25 runtime.

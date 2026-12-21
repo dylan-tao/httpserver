@@ -230,9 +230,10 @@ scratch reuse, frame header pooling), and structural cleanup of the God class.
   `Rejected`) instead of the JDK `Authenticator.Result` family.
 - `java.logging` and `java.net.http` module dependencies are gone: JUL call sites
   use `System.Logger`, and `ProxyHandler` forwards with raw sockets.
-- `verify-jre25.sh` now asserts no `requires`, `jdeps = java.base`, no SPI,
-  no `Main-Class`, and no deleted types before the jlink smoke test; CI runs
-  it as a dedicated `JRE25 decoupling gate`.
+- `verify-jre25.sh` asserts the single `requires java.management`, `jdeps = java.base` plus
+  `java.management`, no SPI, no `Main-Class`, and no deleted types, then builds a
+  `java.base,java.management` jlink image for the smoke test; CI runs it as a dedicated
+  `JRE25 decoupling gate`.
 - Hot request paths no longer allocate `List` views for header lookup:
   `HeaderMap.containsTokenNormalized` / `forEachRawValue` back h1/h2 Connection,
   Transfer-Encoding and Content-Length checks, `bodyWrappers` is lazy, and
