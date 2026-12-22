@@ -120,6 +120,14 @@ class ServerImpl {
   // as soon as the server goes idle instead of sleeping the full delay
   private final java.util.concurrent.atomic.AtomicInteger activeExchanges = new java.util.concurrent.atomic.AtomicInteger();
 
+  // exchanges that have switched into a long-lived tunnel (101 WebSocket /
+  // CONNECT). their doFilter call stays blocked until the tunnel closes, so
+  // activeExchanges alone never reaches 0 while a quiet WS is open. tracked
+  // separately so fullyIdle() can subtract them without changing stop(delay)'s
+  // semantics (a tunnel still counts as in-flight for shutdown draining).
+  private final java.util.concurrent.atomic.AtomicInteger activeTunnelExchanges =
+      new java.util.concurrent.atomic.AtomicInteger();
+
   private volatile boolean finished = false;
 
   // volatile: isRunning() and the executor bind/start guards answer from
@@ -723,7 +731,15 @@ class ServerImpl {
       // and beginRequest() is in-flight parse work stop() must wait for -
       // before the signal it looked idle and the sweep abandoned the
       // half-received request immediately
-      if (c.inRequest || c.hasPartialLine() || (c.http2Connection != null && c.http2Connection.requestsInProgress.get() > 0)) {
+      // a handed-off tunnel (WebSocket/CONNECT) keeps inRequest=true for
+      // its whole life but is idle by traffic; ConnectionCleanerTask
+      // already exempts it via !streamsHandedOff. without the same
+      // exemption here a single quiet WS connection makes fullyIdle()
+      // permanently false: HPACK case caches, Reclaimable.reclaimIdle()
+      // (ProxyHandler upstream pool) and the idle GC never run, and the
+      // cleaner re-arms a zero-delay task every tick that fails its gate.
+      if ((c.inRequest && !c.streamsHandedOff) || c.hasPartialLine()
+          || (c.http2Connection != null && c.http2Connection.requestsInProgress.get() > 0)) {
         return false;
       }
     }
@@ -1099,7 +1115,20 @@ class ServerImpl {
 
   /** the reclaim pass may only run with nothing in flight and no connection parsing */
   boolean fullyIdle() {
-    return activeExchanges.get() == 0 && noConnectionBusy();
+    // subtract tunnel exchanges: their doFilter stays blocked for the
+    // whole WS/CONNECT lifetime, so they would otherwise pin this at 0
+    // forever even though the tunnel is idle by traffic
+    return activeExchanges.get() - activeTunnelExchanges.get() <= 0 && noConnectionBusy();
+  }
+
+  /** an exchange switched into a 101/CONNECT tunnel: exclude it from idle accounting */
+  void exchangeEnteredTunnel() {
+    activeTunnelExchanges.incrementAndGet();
+  }
+
+  /** the tunnel's doFilter is unwinding: drop the tunnel-exclusion */
+  void exchangeLeftTunnel() {
+    activeTunnelExchanges.decrementAndGet();
   }
 
   long idleReclaimQuietMillis() {
@@ -1115,11 +1144,19 @@ class ServerImpl {
    * shared by the h1 and h2 request paths so the counting cannot drift
    */
   void doFilterTracked(Filter.Chain chain, com.beeico.bixi.api.HttpExchange exchange) throws IOException {
-    long started = System.nanoTime();
-    String method = exchange.getRequestMethod();
-    String path = exchange.target().rawTarget();
     String protocol = exchange.getProtocol();
-    if (listener != null) {
+    // the listener-facing values are only needed when a listener is
+    // installed. in the (default) no-listener case skip the nanoTime and
+    // rawTarget() calls - the latter can synthesize a URI from components
+    // on h2, a per-request allocation on the hottest path.
+    final boolean hasListener = listener != null;
+    long started = 0;
+    String method = null;
+    String path = null;
+    if (hasListener) {
+      started = System.nanoTime();
+      method = exchange.getRequestMethod();
+      path = exchange.target().rawTarget();
       try {
         listener.requestStarted(method, path, protocol);
       } catch (Throwable e) {
@@ -1138,7 +1175,7 @@ class ServerImpl {
       if (protocol.contains("2") && logger.isLoggable(Level.DEBUG)) {
         logReply(exchange.getResponseCode(), exchange.getRequestMethod() + " " + exchange.target().rawTarget(), "");
       }
-      if (listener != null) {
+      if (hasListener) {
         try {
           listener.requestCompleted(method, path, exchange.getResponseCode(), System.nanoTime() - started);
         } catch (Throwable e) {
@@ -1146,7 +1183,7 @@ class ServerImpl {
         }
       }
     } catch (IOException | RuntimeException | Error e) {
-      if (listener != null) {
+      if (hasListener) {
         try {
           listener.requestFailed(method, path, e);
         } catch (Throwable le) {
@@ -1156,6 +1193,12 @@ class ServerImpl {
       throw e;
     } finally {
       activeExchanges.decrementAndGet();
+      // a tunnel exchange (101 WebSocket / CONNECT) incremented the
+      // tunnel counter at handoff; its doFilter only unwinds now, when
+      // the tunnel closes. drop the exclusion in lockstep.
+      if (exchange instanceof ExchangeImpl ei && ei.connection != null && ei.connection.streamsHandedOff) {
+        exchangeLeftTunnel();
+      }
     }
   }
 

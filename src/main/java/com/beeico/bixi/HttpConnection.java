@@ -423,7 +423,12 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
    * flush would race the external writer
    */
   void handOffStreams() {
-    streamsHandedOff = true;
+    if (!streamsHandedOff) {
+      streamsHandedOff = true;
+      // the exchange's doFilter stays blocked until the tunnel closes;
+      // exclude it from idle accounting so deep-idle can still run
+      server.exchangeEnteredTunnel();
+    }
   }
 
   /**

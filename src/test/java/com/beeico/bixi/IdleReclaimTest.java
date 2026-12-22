@@ -510,6 +510,41 @@ public class IdleReclaimTest {
     }
   }
 
+  /**
+   * A quiet WebSocket tunnel keeps its connection inRequest=true for its
+   * whole life (handOffStreams only sets streamsHandedOff). ConnectionCleanerTask
+   * exempts such tunnels with !streamsHandedOff; noConnectionBusy() must do
+   * the same. Otherwise the cleaner sees a permanently busy registry and
+   * re-arms a zero-delay reclaim pass every tick that fails its gate.
+   */
+  @Test
+  public void quietWebSocketTunnelDoesNotBlockDeepIdle() throws Exception {
+    HttpServerImpl server = new HttpServerImpl(new InetSocketAddress("127.0.0.1", 0), 0, ServerOptions.defaults(),
+        floorless("1s", "60s"), new Probe());
+    server.createContext("/ws", new com.beeico.bixi.websockets.EchoWebSocketHandler());
+    server.start();
+    try (Socket ws = new Socket("127.0.0.1", server.getAddress().getPort())) {
+      ws.setSoTimeout(5000);
+      // RFC 6455 handshake: a 101 response hands the streams off to the
+      // websocket, leaving inRequest=true + streamsHandedOff=true
+      ws.getOutputStream()
+          .write(("GET /ws HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n"
+              + "Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n")
+                  .getBytes(StandardCharsets.ISO_8859_1));
+      ws.getOutputStream().flush();
+      // read just the 101 status line + headers, not to EOF (the tunnel stays open)
+      byte[] head = new byte[512];
+      int n = ws.getInputStream().read(head);
+      Assert.assertTrue(n > 0 && new String(head, 0, n, StandardCharsets.ISO_8859_1).startsWith("HTTP/1.1 101"),
+          "websocket handshake must succeed");
+      Assert.assertTrue(awaitTrue(() -> server.server.fullyIdle(), 3000),
+          "a quiet websocket tunnel must not pin the server out of deep-idle " + "(activeExchanges="
+              + server.server.activeExchangeCount() + ", noBusy=" + server.server.noConnectionBusy() + ")");
+    } finally {
+      server.stop(0);
+    }
+  }
+
   /** the arm happens on the server's own close path, after the client already saw EOF */
   private static boolean awaitTrue(java.util.function.BooleanSupplier probe, long millis) throws InterruptedException {
     long deadline = System.currentTimeMillis() + millis;
