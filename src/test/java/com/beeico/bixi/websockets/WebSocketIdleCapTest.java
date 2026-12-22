@@ -29,13 +29,13 @@ import com.beeico.bixi.api.HttpServer;
  * exemption for websockets (a quiet session is legal) is untouched - the
  * idle-close branch still requires !busy, which a websocket never is.
  * <p>
- * determinism strategy: the production constants (cap=200, IDLE_INTERVAL
- * =30s) are static-final, so the test does NOT touch them. instead it
+ * determinism strategy: the production constants (cap=100, IDLE_INTERVAL
+ * =60s) are static-final, so the test does NOT touch them. instead it
  * fills the server with plain h1 keep-alive connections and backdates the
  * POPULATIONS' activity clocks (HttpConnection.setLastActivityTime is
  * public; the sweep and counters are reached through the package bridge):
- * fillers aged 20s sit inside the idle-close threshold (30s) but over the
- * cap-listing threshold (15s); websockets aged 25s are the OLDEST idle
+ * fillers aged 40s sit inside the idle-close threshold (60s) but over the
+ * cap-listing threshold (30s); websockets aged 50s are the OLDEST idle
  * population. one synchronous production sweep then must trim exactly the
  * websockets beyond the cap. removal from the registry is synchronous
  * (closeConnection removes inline), so the post-sweep counts assert
@@ -114,39 +114,39 @@ public class WebSocketIdleCapTest {
   }
 
   /**
-   * the cap sweep must trim QUIET websockets: 200 fillers aged 20s (exactly
-   * the cap) + 6 quiet websockets aged 25s (the oldest population) - one
+   * the cap sweep must trim QUIET websockets: 100 fillers aged 40s (exactly
+   * the cap) + 6 quiet websockets aged 50s (the oldest population) - one
    * sweep trims exactly the 6 websockets. their clients observe the
    * abnormal close; every filler within the cap survives
    */
   @Test
   public void testQuietWebSocketsCountTowardIdleCap() throws Exception {
     List<Socket> fillers = new ArrayList<>();
-    for (int i = 0; i < 200; i++) {
+    for (int i = 0; i < 100; i++) {
       fillers.add(openFiller());
     }
-    Assert.assertEquals(com.beeico.bixi.WebSocketIdleCapBridge.connectionCount(server), 200,
+    Assert.assertEquals(com.beeico.bixi.WebSocketIdleCapBridge.connectionCount(server), 100,
         "filler connections must be tracked");
 
     CountDownLatch closed = new CountDownLatch(6);
     for (int i = 0; i < 6; i++) {
       openWs(closed);
     }
-    Assert.assertEquals(com.beeico.bixi.WebSocketIdleCapBridge.connectionCount(server), 206);
+    Assert.assertEquals(com.beeico.bixi.WebSocketIdleCapBridge.connectionCount(server), 106);
 
-    // age the populations: fillers 20s quiet, websockets 25s quiet (the
-    // oldest). both under the 30s idle-close threshold; both over the
-    // 15s cap-listing threshold
-    Assert.assertEquals(com.beeico.bixi.WebSocketIdleCapBridge.ageKeepAliveH1Connections(server, 20_000), 200,
+    // age the populations: fillers 40s quiet, websockets 50s quiet (the
+    // oldest). both under the 60s idle-close threshold; both over the
+    // 30s cap-listing threshold
+    Assert.assertEquals(com.beeico.bixi.WebSocketIdleCapBridge.ageKeepAliveH1Connections(server, 40_000), 100,
         "all fillers aged");
-    Assert.assertEquals(com.beeico.bixi.WebSocketIdleCapBridge.ageHandedOffConnections(server, 25_000), 6,
+    Assert.assertEquals(com.beeico.bixi.WebSocketIdleCapBridge.ageHandedOffConnections(server, 50_000), 6,
         "all websockets aged (handed-off)");
 
-    // ONE production sweep: 206 idle candidates > 200 cap -> trim the 6
+    // ONE production sweep: 106 idle candidates > 100 cap -> trim the 6
     // oldest = the websockets
     com.beeico.bixi.WebSocketIdleCapBridge.sweep(server);
 
-    Assert.assertEquals(com.beeico.bixi.WebSocketIdleCapBridge.connectionCount(server), 200,
+    Assert.assertEquals(com.beeico.bixi.WebSocketIdleCapBridge.connectionCount(server), 100,
         "exactly the 6 websockets beyond the cap are trimmed");
     Assert.assertTrue(closed.await(10, TimeUnit.SECONDS), "the trimmed websockets' clients must observe the close");
     for (Socket s : fillers) {
@@ -156,7 +156,7 @@ public class WebSocketIdleCapTest {
 
   /**
    * an ACTIVE websocket never counts toward the cap: its activity clock is
-   * refreshed by the chatter itself, so with 202 quiet fillers aged 20s
+   * refreshed by the chatter itself, so with 102 quiet fillers aged 40s
    * (2 beyond the cap) and one chatting websocket, the sweep trims the 2
    * OLDEST FILLERS - proving the sweep ran and exerted the cap - and
    * spares the fresh websocket
@@ -164,20 +164,20 @@ public class WebSocketIdleCapTest {
   @Test
   public void testActiveWebSocketNotCountedTowardCap() throws Exception {
     List<Socket> fillers = new ArrayList<>();
-    for (int i = 0; i < 202; i++) {
+    for (int i = 0; i < 102; i++) {
       fillers.add(openFiller());
     }
     var closed = new CountDownLatch(1);
     var active = openWs(closed);
 
     // age ONLY the fillers; the websocket stays fresh (chatter within ms)
-    Assert.assertEquals(com.beeico.bixi.WebSocketIdleCapBridge.ageKeepAliveH1Connections(server, 20_000), 202);
+    Assert.assertEquals(com.beeico.bixi.WebSocketIdleCapBridge.ageKeepAliveH1Connections(server, 40_000), 102);
 
     com.beeico.bixi.WebSocketIdleCapBridge.sweep(server);
 
-    // the sweep trimmed the 2 oldest fillers down to the cap: 200
+    // the sweep trimmed the 2 oldest fillers down to the cap: 100
     // fillers + the still-fresh websocket remain
-    Assert.assertEquals(com.beeico.bixi.WebSocketIdleCapBridge.connectionCount(server), 201,
+    Assert.assertEquals(com.beeico.bixi.WebSocketIdleCapBridge.connectionCount(server), 101,
         "the sweep must trim fillers to the cap");
     Assert.assertEquals(closed.getCount(), 1L, "an actively-chattering websocket must never be idle-capped");
     active.sendText("still-alive", true).join();

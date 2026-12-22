@@ -207,15 +207,15 @@ public final class ConfigKey {
 
   /** pooled idle keep-alive connections */
   public static final ConfigKey CONNECTION_MAX_IDLE_COUNT = entry("connection.maxIdleCount", Role.LIMIT, Kind.COUNT)
-      .range("1", MAX_INT).value("200").doc("most idle keep-alive connections held open for reuse").build();
+      .range("1", MAX_INT).value("100").doc("most idle keep-alive connections held open for reuse").build();
 
   /** how long a connection must carry no traffic to count as idle */
   public static final ConfigKey CONNECTION_IDLE_DURATION = entry("connection.idleDuration", Role.AMOUNT, Kind.DURATION)
-      .value("30s").doc("traffic-free time after which a connection is considered idle").build();
+      .value("60s").doc("traffic-free time after which a connection is considered idle").build();
 
   /** connection.drainSize is a setting, so the wait that goes with it cannot be a constant */
   public static final ConfigKey CONNECTION_DRAIN_TIMEOUT =
-      entry("connection.drainTimeout", Role.AMOUNT, Kind.TIMEOUT).range("1ms", MAX_MILLIS).value("1s")
+      entry("connection.drainTimeout", Role.AMOUNT, Kind.TIMEOUT).range("1ms", MAX_MILLIS).value("5s")
           .note("the wait for bytes a client still owes; the drain on a connection already closing is a fixed "
               + "250ms and is not this key, because there the peer promised to send nothing further")
           .doc("how long draining a leftover request body waits for straggling bytes before giving up on keep-alive").build();
@@ -239,11 +239,11 @@ public final class ConfigKey {
   // request: what one request may look like
 
   /** how long one exchange may take */
-  public static final ConfigKey REQUEST_TIMEOUT = entry("request.timeout", Role.LIMIT, Kind.TIMEOUT).value("-1")
+  public static final ConfigKey REQUEST_TIMEOUT = entry("request.timeout", Role.LIMIT, Kind.TIMEOUT).value("60s")
       .doc("time one exchange may occupy its connection and worker").build();
 
   /** declared body ceiling */
-  public static final ConfigKey REQUEST_MAX_BODY_SIZE = entry("request.maxBodySize", Role.LIMIT, Kind.SIZE).value("-1")
+  public static final ConfigKey REQUEST_MAX_BODY_SIZE = entry("request.maxBodySize", Role.LIMIT, Kind.SIZE).value("1mb")
       .doc("largest request body accepted; a declared oversize body gets 413").build();
 
   /**
@@ -252,7 +252,7 @@ public final class ConfigKey {
    * "unlimited", and the bound keeps that arithmetic inside an int
    */
   public static final ConfigKey REQUEST_MAX_LINE_SIZE = entry("request.maxLineSize", Role.AMOUNT, Kind.SIZE).range("64b", "1mb")
-      .value("64kb").doc("per-line byte cap: the longest request line (over it answers 414) and the "
+      .value("8kb").doc("per-line byte cap: the longest request line (over it answers 414) and the "
           + "longest single header line, name or value (over it answers 431)")
       .build();
 
@@ -268,7 +268,7 @@ public final class ConfigKey {
   // form: parser budgets
 
   /** accumulated form body */
-  public static final ConfigKey FORM_MAX_SIZE = entry("form.maxSize", Role.LIMIT, Kind.SIZE).value("10mb")
+  public static final ConfigKey FORM_MAX_SIZE = entry("form.maxSize", Role.LIMIT, Kind.SIZE).value("1mb")
       .doc("largest urlencoded or multipart body the parsers will accumulate").build();
 
   /** form field count */
@@ -379,7 +379,7 @@ public final class ConfigKey {
 
   /** SETTINGS_MAX_CONCURRENT_STREAMS */
   public static final ConfigKey HTTP2_MAX_CONCURRENT_STREAM_COUNT =
-      entry("http2.maxConcurrentStreamCount", Role.LIMIT, Kind.COUNT).range("1", MAX_INT).value("100")
+      entry("http2.maxConcurrentStreamCount", Role.LIMIT, Kind.COUNT).range("1", MAX_INT).value("128")
 
           .doc("SETTINGS_MAX_CONCURRENT_STREAMS advertised to peers").build();
 

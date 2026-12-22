@@ -140,10 +140,10 @@ public class Jdk25ParityTest {
   public void headerBlockBudgetRejected() throws Exception {
     server.createContext("/", ex -> respond(ex, "ok"));
     server.start();
-    byte[] big = new byte[60 * 1024];
+    byte[] big = new byte[1024];
     Arrays.fill(big, (byte) 'v');
     StringBuilder sb = new StringBuilder("GET / HTTP/1.1\r\nHost: b\r\n");
-    for (int i = 0; i < 8; i++) { // 8 x ~60KB = ~480KB > the default header block budget
+    for (int i = 0; i < 16; i++) { // 16 x 1KB = ~16KB > the default header block budget, each line under 8KB
       sb.append("X-Big-").append(i).append(':').append(new String(big)).append("\r\n");
     }
     sb.append("Connection: close\r\n\r\n");
@@ -155,8 +155,8 @@ public class Jdk25ParityTest {
   public void requestLineOverHeaderBudgetIs414() throws Exception {
     server.createContext("/", ex -> respond(ex, "ok"));
     server.start();
-    // 9KB request line: over the 8KB header budget but below the 64KB
-    // readLine hard cap - the case that must classify as 414, not 431
+    // 9KB request line: over the 8KB line budget but below the parser's
+    // 2x-line-budget buffer - the case that must classify as 414, not 431
     StringBuilder sb = new StringBuilder("GET /");
     for (int i = 0; i < 9000; i++) {
       sb.append('x');
@@ -170,11 +170,11 @@ public class Jdk25ParityTest {
   public void headerValueOverLineSizeIs431() throws Exception {
     server.createContext("/", ex -> respond(ex, "ok"));
     server.start();
-    // a 70KB header VALUE is past request.maxLineSize (64kb): the same
+    // a 9KB header VALUE is past request.maxLineSize (8kb): the same
     // "one header line too large" the name path answers, so the reply is 431
     // and not a demoted 400 (the README states 431 for either overflow)
     StringBuilder sb = new StringBuilder("GET / HTTP/1.1\r\nHost: b\r\nX-Big: ");
-    for (int i = 0; i < 70000; i++) {
+    for (int i = 0; i < 9 * 1024; i++) {
       sb.append('v');
     }
     sb.append("\r\nConnection: close\r\n\r\n");

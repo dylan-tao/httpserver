@@ -145,13 +145,13 @@ public class H2PhantomStreamTest {
   @Test
   public void testDataOnConcurrentRefusedStreamKeepsConnection() throws Exception {
     try (H2Client client = new H2Client(server.getAddress().getPort())) {
-      // fill SETTINGS_MAX_CONCURRENT_STREAMS (default 100) with parked POSTs
-      for (int i = 0; i < 100; i++) {
+      // fill SETTINGS_MAX_CONCURRENT_STREAMS (default 128) with parked POSTs
+      for (int i = 0; i < 128; i++) {
         client.sendRequest("POST", "/echo", false);
       }
-      int refused = client.sendRequest("POST", "/echo", false); // stream id 201
+      int refused = client.sendRequest("POST", "/echo", false); // stream id 257
       var refusal = client.awaitResponse(refused);
-      Assert.assertEquals(refusal.rstErrorCode(), Integer.valueOf(REFUSED_STREAM), "the 101st stream must be refused");
+      Assert.assertEquals(refusal.rstErrorCode(), Integer.valueOf(REFUSED_STREAM), "the 129th stream must be refused");
 
       // free one slot: the RST is processed synchronously by the reader,
       // so the registry has already dipped before the next frame arrives
@@ -163,7 +163,7 @@ public class H2PhantomStreamTest {
 
       // the connection survives: all accepted streams complete (their
       // responses batch-flush at the last close)
-      for (int i = 0; i < 100; i++) {
+      for (int i = 0; i < 128; i++) {
         int id = 2 * i + 1;
         if (id != 3) { // cancelled above
           client.sendData(id, "done".getBytes(StandardCharsets.UTF_8), true);
@@ -172,7 +172,7 @@ public class H2PhantomStreamTest {
       var first = client.awaitResponse(1, 15_000);
       Assert.assertFalse(first.goaway(), "in-flight DATA on a refused stream must not GOAWAY the connection");
       Assert.assertEquals(first.status(), 200, "the connection must keep serving accepted streams");
-      var last = client.awaitResponse(199, 15_000);
+      var last = client.awaitResponse(255, 15_000);
       Assert.assertEquals(last.status(), 200, "the last accepted stream must complete too");
     }
   }
@@ -181,17 +181,17 @@ public class H2PhantomStreamTest {
   @Test
   public void testWindowUpdateOnConcurrentRefusedStreamKeepsConnection() throws Exception {
     try (H2Client client = new H2Client(server.getAddress().getPort())) {
-      for (int i = 0; i < 100; i++) {
+      for (int i = 0; i < 128; i++) {
         client.sendRequest("POST", "/echo", false);
       }
-      int refused = client.sendRequest("POST", "/echo", false); // stream id 201
+      int refused = client.sendRequest("POST", "/echo", false); // stream id 257
       var refusal = client.awaitResponse(refused);
-      Assert.assertEquals(refusal.rstErrorCode(), Integer.valueOf(REFUSED_STREAM), "the 101st stream must be refused");
+      Assert.assertEquals(refusal.rstErrorCode(), Integer.valueOf(REFUSED_STREAM), "the 129th stream must be refused");
 
       client.sendRstStream(3, H2Client.CANCEL);
       client.writeWindowUpdate(refused, 1000);
 
-      for (int i = 0; i < 100; i++) {
+      for (int i = 0; i < 128; i++) {
         int id = 2 * i + 1;
         if (id != 3) { // cancelled above
           client.sendData(id, "done".getBytes(StandardCharsets.UTF_8), true);
@@ -200,7 +200,7 @@ public class H2PhantomStreamTest {
       var first = client.awaitResponse(1, 15_000);
       Assert.assertFalse(first.goaway(), "in-flight WU on a refused stream must not GOAWAY the connection");
       Assert.assertEquals(first.status(), 200, "the connection must keep serving accepted streams");
-      var last = client.awaitResponse(199, 15_000);
+      var last = client.awaitResponse(255, 15_000);
       Assert.assertEquals(last.status(), 200, "the last accepted stream must complete too");
     }
   }

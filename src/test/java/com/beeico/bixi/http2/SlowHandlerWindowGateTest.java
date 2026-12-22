@@ -16,8 +16,8 @@ import com.beeico.bixi.api.ServerConfig;
  * M1 memory-bound regression: with parse-site (arrival-side) stream credit
  * the client's flow-control window never runs out, so a handler slower than
  * the wire could accumulate an unbounded arrived-but-unconsumed DataIn
- * queue - the only OOM vector in the default deployment (request.maxBodySize
- * defaults to unlimited). the watermark gate withholds replenishment while
+ * queue - the residual memory-bound vector even with request.maxBodySize
+ * defaulting to 1mb. the watermark gate withholds replenishment while
  * the backlog is above 2x the window target; the consumption-side recovery
  * re-opens the window once the handler drains.
  * <p>

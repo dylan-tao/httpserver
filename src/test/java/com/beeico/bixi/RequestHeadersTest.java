@@ -241,7 +241,7 @@ public class RequestHeadersTest {
     // the per-builder limit: a value pushing past request.maxLineSize throws
     // the 431-mapped exception, not the plain IOException that would demote
     // it to a 400 (the name path throws the same type for the same condition)
-    byte[] longValue = new byte[70 * 1024];
+    byte[] longValue = new byte[9 * 1024];
     java.util.Arrays.fill(longValue, (byte) 'v');
     String request = "GET blah\r\nKEY:" + new String(longValue) + "\r\n\r\n";
     var r = new HttpRequestParser(new ByteArrayInputStream(request.getBytes()), new ByteArrayOutputStream());

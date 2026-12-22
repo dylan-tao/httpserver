@@ -244,7 +244,7 @@ public class ServerConfigHardeningTest {
   @Test
   public void aConvertedDefaultIsTheNumberItReplaced() {
     Assert.assertEquals(ConfigKey.CONNECTION_BUFFER_SIZE.defaultBase, 16_384);
-    Assert.assertEquals(ConfigKey.CONNECTION_DRAIN_TIMEOUT.defaultBase, 1_000);
+    Assert.assertEquals(ConfigKey.CONNECTION_DRAIN_TIMEOUT.defaultBase, 5_000);
     Assert.assertEquals(ConfigKey.WEBSOCKET_CLOSE_HANDSHAKE_TIMEOUT.defaultBase, 10_000);
     Assert.assertEquals(ConfigKey.PROXY_CONNECT_TIMEOUT.defaultBase, 30_000);
     Assert.assertEquals(ConfigKey.PROXY_UPSTREAM_RESPONSE_TIMEOUT.defaultBase, 60_000);
@@ -254,7 +254,7 @@ public class ServerConfigHardeningTest {
     Assert.assertEquals(ConfigKey.PROXY_IDLE_RETENTION_DURATION.defaultBase, 30_000);
     Assert.assertEquals(ConfigKey.PROXY_MAX_HEADER_BLOCK_SIZE.defaultBase, 256 * 1024);
     // renamed rows keep their value, only the spelling and the kind moved
-    Assert.assertEquals(ConfigKey.CONNECTION_IDLE_DURATION.defaultBase, 30_000);
+    Assert.assertEquals(ConfigKey.CONNECTION_IDLE_DURATION.defaultBase, 60_000);
     Assert.assertTrue(ConfigKey.DISPATCH_VIRTUAL_THREAD_ENABLED.readBoolean(new Properties(), new ArrayList<>()));
   }
 

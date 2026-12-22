@@ -99,8 +99,8 @@ public class ProxyForwardingTest {
    * where the forwarded request (body included) has been fully written, so the upload spends
    * none of it. What the bound must cover is the upstream going quiet AFTER the upload: an
    * origin that consumes a whole request body and then says nothing would otherwise hold the
-   * handler thread and the socket indefinitely, the one other bound (request.timeout) defaulting
-   * to unlimited
+   * handler thread and the socket indefinitely; request.timeout now defaults to 60s, while this
+   * proxy-specific bound covers the post-upload read directly
    */
   @Test
   public void testBodyfulForwardIsBoundedByResponseTimeout() throws Exception {

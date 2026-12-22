@@ -76,14 +76,14 @@ public class FormParserTest {
   }
 
   /**
-   * the form.maxSize cap (10MB default): a body over the cap throws -
+   * the form.maxSize cap (1MB default): a body over the cap throws -
    * the cap had zero test coverage. the cap is read at class-init, so
-   * this exercises the real default (a 10MB+1 body), not a runtime
+   * this exercises the real default (a 1MB+1 body), not a runtime
    * property override
    */
   @Test
   public void testMaxFormBytesCap() throws Exception {
-    int cap = 10 * 1024 * 1024;
+    int cap = 1 * 1024 * 1024;
     var over = new byte[cap + 1];
     Assert.assertThrows(IOException.class, () -> FormParser.parse("UTF-8", new ByteArrayInputStream(over)));
   }
