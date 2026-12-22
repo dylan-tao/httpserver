@@ -24,13 +24,14 @@
 /*
  */
 
-import static org.testng.Assert.assertTrue;
+import com.beeico.bixi.api.HttpServer;
+import org.testng.annotations.Test;
 
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
-import org.testng.annotations.Test;
-import com.beeico.bixi.api.HttpServer;
+
+import static org.testng.Assert.assertTrue;
 
 public class CreateHttpServerTest {
 

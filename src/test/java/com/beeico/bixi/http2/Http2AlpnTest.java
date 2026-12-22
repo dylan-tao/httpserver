@@ -1,8 +1,12 @@
 package com.beeico.bixi.http2;
 
-import static org.testng.Assert.assertEquals;
-import static org.testng.Assert.assertTrue;
+import com.beeico.bixi.api.HttpExchange;
+import com.beeico.bixi.api.HttpsConfigurator;
+import com.beeico.bixi.api.HttpsServer;
+import com.beeico.bixi.testutil.SimpleSSLContext;
+import org.testng.annotations.Test;
 
+import javax.net.ssl.SSLContext;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -14,12 +18,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
-import javax.net.ssl.SSLContext;
-import com.beeico.bixi.testutil.SimpleSSLContext;
-import org.testng.annotations.Test;
-import com.beeico.bixi.api.HttpExchange;
-import com.beeico.bixi.api.HttpsConfigurator;
-import com.beeico.bixi.api.HttpsServer;
+
+import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertTrue;
 
 /**
  * End-to-end coverage of the ALPN path: the JDK HttpClient offers "h2" in the

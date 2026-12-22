@@ -1,8 +1,9 @@
 package com.beeico.bixi.extras;
 
-import java.io.UnsupportedEncodingException;
 import org.testng.Assert;
 import org.testng.annotations.Test;
+
+import java.io.UnsupportedEncodingException;
 
 /**
  * QueryParameters had ZERO tests despite being exported API: key

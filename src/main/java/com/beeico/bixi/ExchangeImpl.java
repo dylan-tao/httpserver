@@ -25,6 +25,19 @@
 
 package com.beeico.bixi;
 
+import com.beeico.bixi.api.AbstractResponseBody;
+import com.beeico.bixi.api.AttributeStore;
+import com.beeico.bixi.api.HeaderMap;
+import com.beeico.bixi.api.HttpPrincipal;
+import com.beeico.bixi.api.HttpsExchange;
+import com.beeico.bixi.api.RequestBody;
+import com.beeico.bixi.api.RequestTarget;
+import com.beeico.bixi.api.ResponseBody;
+import com.beeico.bixi.api.ResponseDescriptor;
+import com.beeico.bixi.api.ServerConfig;
+import com.beeico.bixi.internal.ExchangeBundle;
+
+import javax.net.ssl.SSLSession;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -32,27 +45,12 @@ import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
 import java.net.InetSocketAddress;
 import java.net.StandardSocketOptions;
-import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.function.UnaryOperator;
-import javax.net.ssl.SSLSession;
-import com.beeico.bixi.api.AbstractResponseBody;
-import com.beeico.bixi.api.AttributeStore;
-import com.beeico.bixi.api.HeaderMap;
-import com.beeico.bixi.api.HttpExchange;
-import com.beeico.bixi.api.HttpPrincipal;
-import com.beeico.bixi.api.HttpsExchange;
-import com.beeico.bixi.api.ServerConfig;
-import com.beeico.bixi.api.RequestBody;
-import com.beeico.bixi.api.RequestTarget;
-import com.beeico.bixi.api.ResponseDescriptor;
-import com.beeico.bixi.api.ResponseBody;
-import com.beeico.bixi.internal.ExchangeBundle;
 
 class ExchangeImpl implements HttpsExchange {
 

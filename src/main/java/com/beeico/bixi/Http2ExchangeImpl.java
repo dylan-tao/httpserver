@@ -1,14 +1,5 @@
 package com.beeico.bixi;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.net.InetSocketAddress;
-import java.nio.ByteBuffer;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.function.UnaryOperator;
-import javax.net.ssl.SSLSession;
 import com.beeico.bixi.api.AbstractResponseBody;
 import com.beeico.bixi.api.AttributeStore;
 import com.beeico.bixi.api.BodyMode;
@@ -18,10 +9,19 @@ import com.beeico.bixi.api.HttpPrincipal;
 import com.beeico.bixi.api.HttpsExchange;
 import com.beeico.bixi.api.RequestBody;
 import com.beeico.bixi.api.RequestTarget;
-import com.beeico.bixi.api.ResponseDescriptor;
 import com.beeico.bixi.api.ResponseBody;
+import com.beeico.bixi.api.ResponseDescriptor;
 import com.beeico.bixi.http2.internal.Http2Stream;
 import com.beeico.bixi.internal.ExchangeBundle;
+
+import javax.net.ssl.SSLSession;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.function.UnaryOperator;
 
 class Http2ExchangeImpl implements HttpsExchange {
 

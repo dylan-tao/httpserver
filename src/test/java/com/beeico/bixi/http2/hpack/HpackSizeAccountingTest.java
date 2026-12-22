@@ -1,10 +1,11 @@
 package com.beeico.bixi.http2.hpack;
 
-import java.nio.charset.StandardCharsets;
-import org.testng.Assert;
-import org.testng.annotations.Test;
 import com.beeico.bixi.http2.Http2ErrorCode;
 import com.beeico.bixi.http2.Http2Exception;
+import org.testng.Assert;
+import org.testng.annotations.Test;
+
+import java.nio.charset.StandardCharsets;
 
 /**
  * P0 HPACK accounting regressions: the dynamic table size must count UTF-8

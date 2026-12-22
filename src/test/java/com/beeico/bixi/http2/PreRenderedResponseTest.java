@@ -1,17 +1,18 @@
 package com.beeico.bixi.http2;
 
+import com.beeico.bixi.TestServers;
+import com.beeico.bixi.api.HeaderMap;
+import com.beeico.bixi.api.HttpServer;
+import com.beeico.bixi.api.PreRenderedResponse;
+import org.testng.Assert;
+import org.testng.annotations.Test;
+
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import org.testng.Assert;
-import org.testng.annotations.Test;
-import com.beeico.bixi.TestServers;
-import com.beeico.bixi.api.HeaderMap;
-import com.beeico.bixi.api.HttpServer;
-import com.beeico.bixi.api.PreRenderedResponse;
 
 /** Tests for the {@link PreRenderedResponse} response type and createPreRendered API. */
 public class PreRenderedResponseTest {

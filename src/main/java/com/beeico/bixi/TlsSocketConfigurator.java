@@ -1,10 +1,11 @@
 package com.beeico.bixi;
 
-import java.net.InetSocketAddress;
-import javax.net.ssl.SSLParameters;
-import javax.net.ssl.SSLSocket;
 import com.beeico.bixi.api.HttpsConfigurator;
 import com.beeico.bixi.api.HttpsParameters;
+
+import javax.net.ssl.SSLParameters;
+import javax.net.ssl.SSLSocket;
+import java.net.InetSocketAddress;
 
 class TlsSocketConfigurator {
 

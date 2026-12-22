@@ -1,8 +1,16 @@
-import static org.testng.Assert.assertEquals;
-import static org.testng.Assert.assertFalse;
-import static org.testng.Assert.assertNull;
-import static org.testng.Assert.assertThrows;
-import static org.testng.Assert.assertTrue;
+import com.beeico.bixi.api.AttributeKey;
+import com.beeico.bixi.api.AttributeStore;
+import com.beeico.bixi.api.HeaderMap;
+import com.beeico.bixi.api.HttpContext;
+import com.beeico.bixi.api.HttpExchange;
+import com.beeico.bixi.api.HttpPrincipal;
+import com.beeico.bixi.api.RequestBody;
+import com.beeico.bixi.api.RequestTarget;
+import com.beeico.bixi.api.ResponseBody;
+import com.beeico.bixi.api.ServerConfig;
+import com.beeico.bixi.internal.ExchangeBundle;
+import org.testng.annotations.DataProvider;
+import org.testng.annotations.Test;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -22,19 +30,13 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
-import org.testng.annotations.DataProvider;
-import org.testng.annotations.Test;
-import com.beeico.bixi.api.AttributeKey;
-import com.beeico.bixi.api.AttributeStore;
-import com.beeico.bixi.api.HeaderMap;
-import com.beeico.bixi.api.HttpContext;
-import com.beeico.bixi.api.HttpExchange;
-import com.beeico.bixi.api.HttpPrincipal;
-import com.beeico.bixi.api.RequestBody;
-import com.beeico.bixi.api.RequestTarget;
-import com.beeico.bixi.api.ServerConfig;
-import com.beeico.bixi.api.ResponseBody;
-import com.beeico.bixi.internal.ExchangeBundle;
+
+import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertFalse;
+import static org.testng.Assert.assertNull;
+import static org.testng.Assert.assertSame;
+import static org.testng.Assert.assertThrows;
+import static org.testng.Assert.assertTrue;
 
 public class ApiSecondBatchTest {
 
@@ -51,7 +53,7 @@ public class ApiSecondBatchTest {
     assertEquals(h2.scheme(), "https");
     assertEquals(h2.authority(), "example.com");
     assertEquals(h2.toURI().toString(), "https://example.com/x?y=1");
-    assertTrue(h2.toURI() == h2.toURI());
+    assertSame(h2.toURI(), h2.toURI());
   }
 
   @Test
@@ -129,7 +131,7 @@ public class ApiSecondBatchTest {
     AttributeKey<String> key = new AttributeKey<>("store");
     AttributeStore store = exchange.attributes();
 
-    assertTrue(store == exchange.attributes());
+    assertSame(store, exchange.attributes());
     assertFalse(store.contains(key));
     store.set(key, "v1");
     assertTrue(store.contains(key));
@@ -146,8 +148,8 @@ public class ApiSecondBatchTest {
     HttpExchange adapted = base.with("x-base", List.of("2"));
     assertEquals(adapted.requestHeaders().getFirst("X-Base"), "2");
     assertEquals(base.requestHeaders().getFirst("X-Base"), "1");
-    assertTrue(adapted.target() == base.target());
-    assertTrue(adapted.attributes() == base.attributes());
+    assertSame(adapted.target(), base.target());
+    assertSame(adapted.attributes(), base.attributes());
     assertEquals(adapted.getRequestMethod(), "GET");
   }
 
@@ -207,7 +209,7 @@ public class ApiSecondBatchTest {
     assertEquals(target.path(), path);
     assertEquals(target.query(), query);
     assertEquals(target.toURI().toString(), uri);
-    assertTrue(target.toURI() == target.toURI());
+    assertSame(target.toURI(), target.toURI());
   }
 
   @Test
@@ -223,8 +225,8 @@ public class ApiSecondBatchTest {
     RequestTarget target = RequestTarget.ofComponents("https", "example.com", "/x", "y=1");
     String view = target.rawTarget();
     assertEquals(view, "https://example.com/x?y=1");
-    assertTrue(view == target.rawTarget());
-    assertTrue(target.toURI() == target.toURI());
+    assertSame(view, target.rawTarget());
+    assertSame(target.toURI(), target.toURI());
   }
 
   @Test
@@ -301,7 +303,7 @@ public class ApiSecondBatchTest {
     ByteArrayOutputStream out = new ByteArrayOutputStream();
     ResponseBody.writeBuffers(out, new ByteBuffer[] {direct});
     assertEquals(direct.position(), payload.length);
-    assertEquals(new String(out.toByteArray(), StandardCharsets.ISO_8859_1), new String(payload, StandardCharsets.ISO_8859_1));
+    assertEquals(out.toString(StandardCharsets.ISO_8859_1), new String(payload, StandardCharsets.ISO_8859_1));
 
     ByteBuffer failingBuffer = ByteBuffer.allocateDirect(3);
     failingBuffer.put("abc".getBytes(StandardCharsets.US_ASCII));
@@ -424,7 +426,7 @@ public class ApiSecondBatchTest {
     if (port != null) {
       assertEquals(parsed.getSchemeSpecificPart(), port);
     }
-    assertTrue(target.toURI() == parsed);
+    assertSame(target.toURI(), parsed);
   }
 
   @Test
@@ -495,10 +497,10 @@ public class ApiSecondBatchTest {
     HeaderMap response = new HeaderMap();
     ExchangeBundle state = new ExchangeBundle(target, request, response);
 
-    assertTrue(state.target() == target);
-    assertTrue(state.requestHeaders() == request);
-    assertTrue(state.responseHeaders() == response);
-    assertTrue(state.attributes() == state.attributes());
+    assertSame(state.target(), target);
+    assertSame(state.requestHeaders(), request);
+    assertSame(state.responseHeaders(), response);
+    assertSame(state.attributes(), state.attributes());
     AttributeKey<String> key = new AttributeKey<>("state");
     state.attributes().set(key, "v");
     assertEquals(state.attributes().get(key), "v");

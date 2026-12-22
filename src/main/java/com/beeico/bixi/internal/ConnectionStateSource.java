@@ -1,7 +1,8 @@
 package com.beeico.bixi.internal;
 
-import javax.net.ssl.SSLSession;
 import com.beeico.bixi.api.ServerConfig;
+
+import javax.net.ssl.SSLSession;
 
 /**
  * The connection-level state the h2 engine needs from its owning

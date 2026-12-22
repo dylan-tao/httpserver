@@ -1,5 +1,13 @@
 package com.beeico.bixi.extras;
 
+import com.beeico.bixi.api.HeaderMap;
+import com.beeico.bixi.api.HttpExchange;
+import com.beeico.bixi.api.HttpHandler;
+import com.beeico.bixi.api.Reclaimable;
+import com.beeico.bixi.api.ServerConfig;
+
+import javax.net.SocketFactory;
+import javax.net.ssl.SSLSocketFactory;
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
@@ -19,13 +27,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import javax.net.SocketFactory;
-import javax.net.ssl.SSLSocketFactory;
-import com.beeico.bixi.api.HeaderMap;
-import com.beeico.bixi.api.HttpExchange;
-import com.beeico.bixi.api.HttpHandler;
-import com.beeico.bixi.api.Reclaimable;
-import com.beeico.bixi.api.ServerConfig;
 
 /**
  * proxy requests to another host

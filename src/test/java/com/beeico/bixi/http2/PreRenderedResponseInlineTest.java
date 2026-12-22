@@ -1,16 +1,17 @@
 package com.beeico.bixi.http2;
 
-import java.net.InetSocketAddress;
-import java.nio.charset.StandardCharsets;
-import java.util.concurrent.Executors;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
 import com.beeico.bixi.TestServers;
 import com.beeico.bixi.api.HeaderMap;
 import com.beeico.bixi.api.HttpServer;
 import com.beeico.bixi.api.PreRenderedResponse;
+import org.testng.Assert;
+import org.testng.annotations.AfterMethod;
+import org.testng.annotations.BeforeMethod;
+import org.testng.annotations.Test;
+
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.Executors;
 
 /**
  * Adversarial checks for the HTTP/2 reader inline path for pre-rendered

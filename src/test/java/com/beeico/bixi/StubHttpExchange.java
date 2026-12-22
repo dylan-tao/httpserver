@@ -1,8 +1,5 @@
 package com.beeico.bixi;
 
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.net.InetSocketAddress;
 import com.beeico.bixi.api.AttributeStore;
 import com.beeico.bixi.api.HeaderMap;
 import com.beeico.bixi.api.HttpContext;
@@ -10,6 +7,10 @@ import com.beeico.bixi.api.HttpExchange;
 import com.beeico.bixi.api.HttpPrincipal;
 import com.beeico.bixi.api.RequestTarget;
 import com.beeico.bixi.api.ServerConfig;
+
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
 
 public class StubHttpExchange implements HttpExchange {
 

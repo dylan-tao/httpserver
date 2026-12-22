@@ -1,5 +1,7 @@
 package com.beeico.bixi.api;
 
+import com.beeico.bixi.ServerFactory;
+
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.util.ArrayList;
@@ -8,7 +10,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.Executor;
-import com.beeico.bixi.ServerFactory;
 
 /**
  * Fluent entry point for embedding the server in an application.

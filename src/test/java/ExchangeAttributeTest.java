@@ -21,9 +21,13 @@
  * questions.
  */
 
-import static java.net.http.HttpClient.Builder.NO_PROXY;
-import static org.testng.Assert.assertEquals;
-import static org.testng.Assert.assertNull;
+import com.beeico.bixi.api.AttributeKey;
+import com.beeico.bixi.api.HttpExchange;
+import com.beeico.bixi.api.HttpHandler;
+import com.beeico.bixi.api.HttpServer;
+import com.beeico.bixi.testutil.URIBuilder;
+import org.testng.annotations.BeforeMethod;
+import org.testng.annotations.Test;
 
 import java.io.IOException;
 import java.net.InetAddress;
@@ -36,13 +40,10 @@ import java.net.http.HttpResponse;
 import java.util.logging.ConsoleHandler;
 import java.util.logging.Level;
 import java.util.logging.Logger;
-import com.beeico.bixi.testutil.URIBuilder;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
-import com.beeico.bixi.api.AttributeKey;
-import com.beeico.bixi.api.HttpExchange;
-import com.beeico.bixi.api.HttpHandler;
-import com.beeico.bixi.api.HttpServer;
+
+import static java.net.http.HttpClient.Builder.NO_PROXY;
+import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertNull;
 
 public class ExchangeAttributeTest {
 

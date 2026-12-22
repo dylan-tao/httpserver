@@ -1,11 +1,12 @@
 package com.beeico.bixi.http2.frame;
 
-import java.io.IOException;
-import java.io.OutputStream;
-import java.util.Arrays;
 import com.beeico.bixi.http2.Http2ErrorCode;
 import com.beeico.bixi.http2.Http2Exception;
 import com.beeico.bixi.http2.internal.FrameWireBytes;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.util.Arrays;
 
 /**
  * [rfc7540 Section 6.2] The HEADERS frame (type=0x1) is used to open a stream

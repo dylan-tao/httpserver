@@ -1,11 +1,12 @@
 package com.beeico.bixi;
 
+import com.beeico.bixi.api.ServerConfig;
+
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.PriorityQueue;
 import java.util.TimerTask;
-import com.beeico.bixi.api.ServerConfig;
 
 /**
  * The idle-connection sweeper, extracted from ServerImpl (the God-class

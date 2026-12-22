@@ -1,7 +1,19 @@
 package com.beeico.bixi;
 
-import java.io.IOException;
+import com.beeico.bixi.api.HttpExchange;
+import com.beeico.bixi.api.HttpHandler;
+import com.beeico.bixi.api.IdleReclaimReport;
+import com.beeico.bixi.api.Reclaimable;
+import com.beeico.bixi.api.ServerBuilder;
+import com.beeico.bixi.api.ServerConfig;
+import com.beeico.bixi.api.ServerListener;
+import com.beeico.bixi.api.ServerOptions;
+import org.testng.Assert;
+import org.testng.SkipException;
+import org.testng.annotations.Test;
+
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.lang.management.GarbageCollectorMXBean;
 import java.lang.management.ManagementFactory;
@@ -16,17 +28,6 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
-import org.testng.Assert;
-import org.testng.SkipException;
-import org.testng.annotations.Test;
-import com.beeico.bixi.api.HttpExchange;
-import com.beeico.bixi.api.HttpHandler;
-import com.beeico.bixi.api.IdleReclaimReport;
-import com.beeico.bixi.api.Reclaimable;
-import com.beeico.bixi.api.ServerBuilder;
-import com.beeico.bixi.api.ServerConfig;
-import com.beeico.bixi.api.ServerListener;
-import com.beeico.bixi.api.ServerOptions;
 
 /**
  * the deep-idle pass is a one-shot, not a timer: it is queued when a server goes
@@ -383,7 +384,7 @@ public class IdleReclaimTest {
     Probe probe = new Probe();
     var server = ServerBuilder.http().port(0).config(ServerConfig.from(props)).listener(probe).context("/", pool).build();
     server.start();
-    int port = ((InetSocketAddress) server.address()).getPort();
+    int port = server.address().getPort();
     try (Socket client = new Socket("127.0.0.1", port)) {
       client.setSoTimeout(10_000);
       InputStream in = client.getInputStream();
@@ -522,7 +523,7 @@ public class IdleReclaimTest {
   }
 
   private static void get(com.beeico.bixi.api.ServerLifecycle server, String path) throws IOException {
-    get(((InetSocketAddress) server.address()).getPort(), path);
+    get(server.address().getPort(), path);
   }
 
   private static void get(int port, String path) throws IOException {

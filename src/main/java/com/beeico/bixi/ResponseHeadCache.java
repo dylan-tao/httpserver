@@ -1,10 +1,11 @@
 package com.beeico.bixi;
 
+import com.beeico.bixi.api.HeaderMap;
+
 import java.io.IOException;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
-import com.beeico.bixi.api.HeaderMap;
 
 /**
  * The stateless half of the h1 response head: the per-code caches (status

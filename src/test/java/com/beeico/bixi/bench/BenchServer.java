@@ -1,5 +1,9 @@
 package com.beeico.bixi.bench;
 
+import com.beeico.bixi.api.HttpExchange;
+import com.beeico.bixi.api.HttpHandler;
+import com.beeico.bixi.api.HttpServer;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -10,9 +14,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.concurrent.Executors;
-import com.beeico.bixi.api.HttpExchange;
-import com.beeico.bixi.api.HttpHandler;
-import com.beeico.bixi.api.HttpServer;
 
 /** load-test server: h1 + h2 (prior-knowledge) on 18080 */
 public class BenchServer {

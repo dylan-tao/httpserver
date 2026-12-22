@@ -1,5 +1,9 @@
 package com.beeico.bixi;
 
+import com.beeico.bixi.testutil.Await;
+import org.testng.Assert;
+import org.testng.annotations.Test;
+
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
@@ -11,9 +15,6 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
-import org.testng.Assert;
-import org.testng.annotations.Test;
-import com.beeico.bixi.testutil.Await;
 
 /**
  * direct coverage for the demand-refreshed Date clock every response head

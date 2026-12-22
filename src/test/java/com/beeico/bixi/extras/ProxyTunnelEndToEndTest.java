@@ -1,7 +1,17 @@
 package com.beeico.bixi.extras;
 
-import static org.testng.Assert.assertEquals;
+import com.beeico.bixi.api.BasicAuthenticator;
+import com.beeico.bixi.api.HttpExchange;
+import com.beeico.bixi.api.HttpHandler;
+import com.beeico.bixi.api.HttpServer;
+import com.beeico.bixi.api.HttpsConfigurator;
+import com.beeico.bixi.api.HttpsServer;
+import com.beeico.bixi.testutil.SimpleSSLContext;
+import org.testng.annotations.AfterMethod;
+import org.testng.annotations.BeforeMethod;
+import org.testng.annotations.Test;
 
+import javax.net.ssl.SSLContext;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -11,17 +21,8 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import javax.net.ssl.SSLContext;
-import com.beeico.bixi.testutil.SimpleSSLContext;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
-import com.beeico.bixi.api.BasicAuthenticator;
-import com.beeico.bixi.api.HttpExchange;
-import com.beeico.bixi.api.HttpHandler;
-import com.beeico.bixi.api.HttpServer;
-import com.beeico.bixi.api.HttpsConfigurator;
-import com.beeico.bixi.api.HttpsServer;
+
+import static org.testng.Assert.assertEquals;
 
 /**
  * TestNG end-to-end coverage of the proxy paths: an HTTPS request tunneled

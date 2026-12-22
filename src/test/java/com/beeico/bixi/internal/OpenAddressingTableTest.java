@@ -1,13 +1,14 @@
 package com.beeico.bixi.internal;
 
+import org.testng.Assert;
+import org.testng.annotations.Test;
+
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Set;
-import org.testng.Assert;
-import org.testng.annotations.Test;
 
 /**
  * direct coverage for the flat-array map behind HeaderMap, the HPACK context
@@ -18,14 +19,10 @@ import org.testng.annotations.Test;
  */
 public class OpenAddressingTableTest {
 
-  /** keys that all hash identically: forces linear probing and tombstone reuse */
-  static final class Colliding {
-
-    final String name;
-
-    Colliding(String name) {
-      this.name = name;
-    }
+  /**
+   * keys that all hash identically: forces linear probing and tombstone reuse
+   */
+  record Colliding(String name) {
 
     @Override
     public int hashCode() {
@@ -34,7 +31,7 @@ public class OpenAddressingTableTest {
 
     @Override
     public boolean equals(Object obj) {
-      return obj instanceof Colliding other && other.name.equals(name);
+      return obj instanceof Colliding(String name1) && name1.equals(name);
     }
 
     @Override
@@ -69,7 +66,7 @@ public class OpenAddressingTableTest {
   @Test
   public void removeThenReAddKeepsSizeHonest() {
     OpenAddressingTable<String, String> map = new OpenAddressingTable<>(8);
-    Assert.assertEquals(map.put("a", "1"), null);
+    Assert.assertNull(map.put("a", "1"));
     Assert.assertEquals(map.size(), 1);
     Assert.assertEquals(map.put("a", null), "1", "put-null returns the removed value");
     Assert.assertEquals(map.size(), 0);

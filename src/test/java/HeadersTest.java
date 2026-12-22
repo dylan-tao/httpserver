@@ -23,11 +23,18 @@
  * questions.
  */
 
-import static java.net.http.HttpClient.Builder.NO_PROXY;
-import static org.testng.Assert.assertEquals;
-import static org.testng.Assert.assertFalse;
-import static org.testng.Assert.assertThrows;
-import static org.testng.Assert.assertTrue;
+import com.beeico.bixi.api.AttributeStore;
+import com.beeico.bixi.api.HeaderMap;
+import com.beeico.bixi.api.HttpContext;
+import com.beeico.bixi.api.HttpExchange;
+import com.beeico.bixi.api.HttpHandler;
+import com.beeico.bixi.api.HttpPrincipal;
+import com.beeico.bixi.api.HttpServer;
+import com.beeico.bixi.api.RequestTarget;
+import com.beeico.bixi.api.ServerConfig;
+import com.beeico.bixi.testutil.URIBuilder;
+import org.testng.annotations.DataProvider;
+import org.testng.annotations.Test;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -44,18 +51,13 @@ import java.util.Arrays;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
-import com.beeico.bixi.testutil.URIBuilder;
-import org.testng.annotations.DataProvider;
-import org.testng.annotations.Test;
-import com.beeico.bixi.api.AttributeStore;
-import com.beeico.bixi.api.HeaderMap;
-import com.beeico.bixi.api.HttpContext;
-import com.beeico.bixi.api.HttpExchange;
-import com.beeico.bixi.api.HttpHandler;
-import com.beeico.bixi.api.HttpPrincipal;
-import com.beeico.bixi.api.HttpServer;
-import com.beeico.bixi.api.RequestTarget;
-import com.beeico.bixi.api.ServerConfig;
+
+import static java.net.http.HttpClient.Builder.NO_PROXY;
+import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertFalse;
+import static org.testng.Assert.assertSame;
+import static org.testng.Assert.assertThrows;
+import static org.testng.Assert.assertTrue;
 
 /** Tests for the project-owned HeaderMap API (no Map compatibility surface). */
 public class HeadersTest {
@@ -74,7 +76,7 @@ public class HeadersTest {
   @Test
   public static void testNormalizeFastPathAndSnapshot() {
     String canonical = "Content-type";
-    assertTrue(HeaderMap.normalize(canonical) == canonical);
+    assertSame(HeaderMap.normalize(canonical), canonical);
     assertEquals(HeaderMap.normalize("content-TYPE"), canonical);
     assertThrows(IAE, () -> HeaderMap.normalize("\rContent-Type"));
 

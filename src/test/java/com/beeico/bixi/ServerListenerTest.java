@@ -1,15 +1,16 @@
 package com.beeico.bixi;
 
+import com.beeico.bixi.api.ServerBuilder;
+import com.beeico.bixi.api.ServerListener;
+import org.testng.Assert;
+import org.testng.annotations.Test;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicInteger;
-import org.testng.Assert;
-import org.testng.annotations.Test;
-import com.beeico.bixi.api.ServerBuilder;
-import com.beeico.bixi.api.ServerListener;
 
 /** Contract checks for listener fan-out: one failing listener must not silence the others. */
 public class ServerListenerTest {
@@ -75,7 +76,7 @@ public class ServerListenerTest {
     }).build();
     server.start();
     try {
-      int port = ((InetSocketAddress) server.address()).getPort();
+      int port = server.address().getPort();
       try (Socket s = new Socket("127.0.0.1", port)) {
         s.setSoTimeout(5000);
         s.getOutputStream()
@@ -112,7 +113,7 @@ public class ServerListenerTest {
     }).build();
     server.start();
     try {
-      int port = ((InetSocketAddress) server.address()).getPort();
+      int port = server.address().getPort();
       try (Socket s = new Socket("127.0.0.1", port)) {
         s.setSoTimeout(5000);
         s.getOutputStream()

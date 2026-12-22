@@ -1,23 +1,24 @@
 package com.beeico.bixi;
 
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.net.InetSocketAddress;
-import java.net.Socket;
-import java.util.Arrays;
-import javax.net.ssl.SSLContext;
-import javax.net.ssl.SSLParameters;
-import javax.net.ssl.SSLSocket;
-import com.beeico.bixi.testutil.SimpleSSLContext;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
 import com.beeico.bixi.api.HttpExchange;
 import com.beeico.bixi.api.HttpServer;
 import com.beeico.bixi.api.HttpsConfigurator;
 import com.beeico.bixi.api.HttpsParameters;
 import com.beeico.bixi.api.HttpsServer;
+import com.beeico.bixi.testutil.SimpleSSLContext;
+import org.testng.Assert;
+import org.testng.annotations.AfterMethod;
+import org.testng.annotations.BeforeMethod;
+import org.testng.annotations.Test;
+
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLParameters;
+import javax.net.ssl.SSLSocket;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.util.Arrays;
 
 /**
  * End-to-end regressions for the JDK 25 parity hardening: request validation

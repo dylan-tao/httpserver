@@ -1,5 +1,9 @@
 package com.beeico.bixi.internal;
 
+import com.beeico.bixi.testutil.Await;
+import org.testng.Assert;
+import org.testng.annotations.Test;
+
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -10,9 +14,6 @@ import java.util.Deque;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import org.testng.Assert;
-import org.testng.annotations.Test;
-import com.beeico.bixi.testutil.Await;
 
 /**
  * direct coverage for the connection read buffer. Almost all of its behavior is

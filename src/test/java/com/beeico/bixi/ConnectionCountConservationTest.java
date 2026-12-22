@@ -1,16 +1,17 @@
 package com.beeico.bixi;
 
+import com.beeico.bixi.api.HttpServer;
+import org.testng.Assert;
+import org.testng.annotations.AfterMethod;
+import org.testng.annotations.BeforeMethod;
+import org.testng.annotations.Test;
+
 import java.io.IOException;
 import java.net.HttpURLConnection;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
-import com.beeico.bixi.api.HttpServer;
 
 /**
  * Regression guard for connection-count conservation: the reservation
@@ -81,7 +82,7 @@ public class ConnectionCountConservationTest {
         }).build();
     limited.start();
     try {
-      int port = ((InetSocketAddress) limited.address()).getPort();
+      int port = limited.address().getPort();
       try (Socket hold = new Socket("127.0.0.1", port); Socket rejected = new Socket("127.0.0.1", port)) {
         rejected.setSoTimeout(2000);
         byte[] head = new byte[64];

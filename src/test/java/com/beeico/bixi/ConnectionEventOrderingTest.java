@@ -1,16 +1,17 @@
 package com.beeico.bixi;
 
-import static org.testng.Assert.assertEquals;
-import static org.testng.Assert.assertTrue;
+import com.beeico.bixi.api.ServerBuilder;
+import com.beeico.bixi.api.ServerListener;
+import org.testng.annotations.Test;
 
 import java.io.InputStream;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.util.ArrayList;
 import java.util.List;
-import org.testng.annotations.Test;
-import com.beeico.bixi.api.ServerBuilder;
-import com.beeico.bixi.api.ServerListener;
+
+import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertTrue;
 
 /**
  * a listener must never see connectionClosed before connectionOpened for
@@ -52,7 +53,7 @@ public class ConnectionEventOrderingTest {
     }).build();
     server.start();
     try {
-      try (Socket s = new Socket("127.0.0.1", ((InetSocketAddress) server.address()).getPort())) {
+      try (Socket s = new Socket("127.0.0.1", server.address().getPort())) {
         ServerImpl impl = ((HttpServerImpl) server).server;
         long deadline = System.currentTimeMillis() + 5000;
         while (impl.allConnections().size() < 1) {
@@ -87,7 +88,7 @@ public class ConnectionEventOrderingTest {
     }).build();
     server.start();
     try {
-      int port = ((InetSocketAddress) server.address()).getPort();
+      int port = server.address().getPort();
       try (Socket s = new Socket("127.0.0.1", port)) {
         s.setSoTimeout(5000);
         s.getOutputStream().write("GET /echo HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n".getBytes());

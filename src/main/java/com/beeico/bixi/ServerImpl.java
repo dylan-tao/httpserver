@@ -24,6 +24,18 @@
  */
 package com.beeico.bixi;
 
+import com.beeico.bixi.api.Filter;
+import com.beeico.bixi.api.HttpContext;
+import com.beeico.bixi.api.HttpHandler;
+import com.beeico.bixi.api.HttpServer;
+import com.beeico.bixi.api.HttpsConfigurator;
+import com.beeico.bixi.api.PreRenderedResponse;
+import com.beeico.bixi.api.ServerConfig;
+import com.beeico.bixi.api.ServerListener;
+import com.beeico.bixi.api.ServerOptions;
+import com.beeico.bixi.http2.Http2ErrorCode;
+import com.beeico.bixi.http2.internal.Http2Stream;
+
 import java.io.IOException;
 import java.io.OutputStream;
 import java.lang.System.Logger;
@@ -32,8 +44,6 @@ import java.net.BindException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
-import java.net.URI;
-import java.net.URISyntaxException;
 import java.nio.channels.ServerSocketChannel;
 import java.time.Duration;
 import java.util.Collections;
@@ -45,18 +55,6 @@ import java.util.TimerTask;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
-import com.beeico.bixi.api.Filter;
-import com.beeico.bixi.api.HttpContext;
-import com.beeico.bixi.api.HttpHandler;
-import com.beeico.bixi.api.HttpServer;
-import com.beeico.bixi.api.HttpsConfigurator;
-import com.beeico.bixi.api.PreRenderedResponse;
-import com.beeico.bixi.api.ServerConfig;
-import com.beeico.bixi.api.ServerListener;
-import com.beeico.bixi.api.ServerOptions;
-import com.beeico.bixi.http2.Http2ErrorCode;
-import com.beeico.bixi.http2.Http2Exception;
-import com.beeico.bixi.http2.internal.Http2Stream;
 
 /**
  * Provides implementation for both HTTP and HTTPS

@@ -1,5 +1,14 @@
 package com.beeico.bixi;
 
+import com.beeico.bixi.api.ServerBuilder;
+import com.beeico.bixi.api.ServerConfig;
+import com.beeico.bixi.api.ServerLifecycle;
+import com.beeico.bixi.extras.StaticFileResponder;
+import com.beeico.bixi.testutil.Await;
+import org.testng.Assert;
+import org.testng.annotations.AfterMethod;
+import org.testng.annotations.Test;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.InetSocketAddress;
@@ -13,14 +22,6 @@ import java.nio.file.StandardOpenOption;
 import java.util.Locale;
 import java.util.Properties;
 import java.util.concurrent.atomic.AtomicReference;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.Test;
-import com.beeico.bixi.api.ServerBuilder;
-import com.beeico.bixi.api.ServerConfig;
-import com.beeico.bixi.api.ServerLifecycle;
-import com.beeico.bixi.extras.StaticFileResponder;
-import com.beeico.bixi.testutil.Await;
 
 /**
  * the h1 sendfile bypass. FileChannel.transferTo runs on a non-blocking fd

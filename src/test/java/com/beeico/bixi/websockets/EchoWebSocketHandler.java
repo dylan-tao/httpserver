@@ -1,7 +1,8 @@
 package com.beeico.bixi.websockets;
 
-import java.io.IOException;
 import com.beeico.bixi.api.HttpExchange;
+
+import java.io.IOException;
 
 public class EchoWebSocketHandler extends WebSocketHandler {
 

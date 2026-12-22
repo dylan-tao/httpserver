@@ -4,7 +4,8 @@
 /**
  */
 
-import static java.nio.charset.StandardCharsets.UTF_8;
+import com.beeico.bixi.api.HttpServer;
+import org.testng.annotations.Test;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -16,8 +17,8 @@ import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.util.logging.Level;
 import java.util.logging.Logger;
-import org.testng.annotations.Test;
-import com.beeico.bixi.api.HttpServer;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
 
 public class InputRead100Test {
 

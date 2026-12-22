@@ -1,18 +1,5 @@
 package com.beeico.bixi.http2.internal;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.lang.System.Logger;
-import java.lang.System.Logger.Level;
-import java.net.InetSocketAddress;
-import java.util.concurrent.ConcurrentLinkedQueue;
-import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicLong;
-import java.util.concurrent.locks.LockSupport;
-import javax.net.ssl.SSLSession;
 import com.beeico.bixi.api.HeaderMap;
 import com.beeico.bixi.api.PreRenderedResponse;
 import com.beeico.bixi.api.ServerConfig;
@@ -26,11 +13,25 @@ import com.beeico.bixi.http2.frame.FrameFlag.FlagSet;
 import com.beeico.bixi.http2.frame.FrameHeader;
 import com.beeico.bixi.http2.frame.FrameType;
 import com.beeico.bixi.http2.frame.ResetStreamFrame;
-import com.beeico.bixi.http2.frame.SettingId;
 import com.beeico.bixi.http2.frame.SettingEntry;
+import com.beeico.bixi.http2.frame.SettingId;
 import com.beeico.bixi.http2.frame.WindowUpdateFrame;
 import com.beeico.bixi.http2.hpack.HpackContext;
 import com.beeico.bixi.internal.UnsyncedBufferedOutputStream;
+
+import javax.net.ssl.SSLSession;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.lang.System.Logger;
+import java.lang.System.Logger.Level;
+import java.net.InetSocketAddress;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.LockSupport;
 
 public class Http2Stream {
 

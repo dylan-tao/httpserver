@@ -1,19 +1,20 @@
 package com.beeico.bixi.websockets;
 
-import static org.testng.Assert.assertEquals;
+import com.beeico.bixi.HttpStatusCode;
+import com.beeico.bixi.StubHttpExchange;
+import com.beeico.bixi.api.HeaderMap;
+import com.beeico.bixi.api.HttpExchange;
+import org.testng.Assert;
+import org.testng.annotations.BeforeMethod;
+import org.testng.annotations.Test;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import org.testng.Assert;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
-import com.beeico.bixi.HttpStatusCode;
-import com.beeico.bixi.StubHttpExchange;
-import com.beeico.bixi.api.HeaderMap;
-import com.beeico.bixi.api.HttpExchange;
+
+import static org.testng.Assert.assertEquals;
 
 /*
  * #%L

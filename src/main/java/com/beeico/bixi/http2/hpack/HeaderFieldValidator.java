@@ -1,12 +1,13 @@
 package com.beeico.bixi.http2.hpack;
 
-import java.util.ArrayList;
-import java.util.Iterator;
-import java.util.List;
 import com.beeico.bixi.http2.Http2ErrorCode;
 import com.beeico.bixi.http2.Http2Exception;
 import com.beeico.bixi.internal.ExactHeaderNameSet;
 import com.beeico.bixi.internal.OpenAddressingTable;
+
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
 
 /**
  * container for emitted HeaderField from field block decoding. Many of the rules of valid

@@ -1,10 +1,11 @@
 package com.beeico.bixi.websockets;
 
+import com.beeico.bixi.api.HttpExchange;
+
 import java.io.IOException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Base64;
-import com.beeico.bixi.api.HttpExchange;
 
 public final class WebSocketHandshake {
 

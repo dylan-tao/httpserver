@@ -1,6 +1,8 @@
 package com.beeico.bixi.extras;
 
-import static com.beeico.bixi.extras.MultipartFormParser.parse;
+import com.beeico.bixi.extras.MultipartFormParser.Part;
+import org.testng.Assert;
+import org.testng.annotations.Test;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -14,9 +16,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
-import org.testng.Assert;
-import org.testng.annotations.Test;
-import com.beeico.bixi.extras.MultipartFormParser.Part;
+
+import static com.beeico.bixi.extras.MultipartFormParser.parse;
 
 public class MultipartFormParserTest {
 

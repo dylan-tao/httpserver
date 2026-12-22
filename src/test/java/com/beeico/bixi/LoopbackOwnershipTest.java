@@ -1,8 +1,11 @@
 package com.beeico.bixi;
 
-import static org.testng.Assert.assertEquals;
-import static org.testng.Assert.assertFalse;
-import static org.testng.Assert.assertTrue;
+import com.beeico.bixi.api.HttpExchange;
+import com.beeico.bixi.api.ServerBuilder;
+import com.beeico.bixi.api.ServerLifecycle;
+import org.testng.SkipException;
+import org.testng.annotations.AfterMethod;
+import org.testng.annotations.Test;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -12,12 +15,10 @@ import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
-import org.testng.SkipException;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.Test;
-import com.beeico.bixi.api.HttpExchange;
-import com.beeico.bixi.api.ServerBuilder;
-import com.beeico.bixi.api.ServerLifecycle;
+
+import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertFalse;
+import static org.testng.Assert.assertTrue;
 
 /**
  * an ephemeral wildcard bind can silently own nothing. macOS and the BSDs let a

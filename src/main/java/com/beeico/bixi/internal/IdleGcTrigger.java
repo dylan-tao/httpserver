@@ -1,5 +1,7 @@
 package com.beeico.bixi.internal;
 
+import com.beeico.bixi.api.IdleReclaimReport;
+
 import java.lang.management.GarbageCollectorMXBean;
 import java.lang.management.ManagementFactory;
 import java.lang.management.MemoryPoolMXBean;
@@ -7,7 +9,6 @@ import java.lang.management.MemoryType;
 import java.lang.management.MemoryUsage;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
-import com.beeico.bixi.api.IdleReclaimReport;
 
 /**
  * The one way a server library can hand committed heap back out of the running process:

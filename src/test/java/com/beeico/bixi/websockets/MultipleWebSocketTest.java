@@ -1,6 +1,12 @@
 package com.beeico.bixi.websockets;
 
-import static org.testng.Assert.fail;
+import com.beeico.bixi.LoggingFilter;
+import com.beeico.bixi.api.HttpContext;
+import com.beeico.bixi.api.HttpHandler;
+import com.beeico.bixi.api.HttpServer;
+import org.testng.annotations.AfterMethod;
+import org.testng.annotations.BeforeMethod;
+import org.testng.annotations.Test;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -10,13 +16,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.logging.ConsoleHandler;
 import java.util.logging.Level;
 import java.util.logging.Logger;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
-import com.beeico.bixi.LoggingFilter;
-import com.beeico.bixi.api.HttpContext;
-import com.beeico.bixi.api.HttpHandler;
-import com.beeico.bixi.api.HttpServer;
+
+import static org.testng.Assert.fail;
 
 public class MultipleWebSocketTest {
 

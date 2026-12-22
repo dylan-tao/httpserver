@@ -1,8 +1,8 @@
 package com.beeico.bixi.internal;
 
+import com.beeico.bixi.api.HeaderMap;
 import org.testng.Assert;
 import org.testng.annotations.Test;
-import com.beeico.bixi.api.HeaderMap;
 
 /**
  * direct coverage for {@link HeaderMap#normalize(String)}, the folding every

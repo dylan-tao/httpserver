@@ -1,12 +1,13 @@
 package com.beeico.bixi.http2.hpack;
 
+import com.beeico.bixi.http2.Http2ErrorCode;
+import com.beeico.bixi.http2.Http2Exception;
+
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.util.Arrays;
-import com.beeico.bixi.http2.Http2ErrorCode;
-import com.beeico.bixi.http2.Http2Exception;
 
 /**
  * HPACK huffman codec (RFC 7541 appendix B).

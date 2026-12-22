@@ -1,18 +1,5 @@
 package com.beeico.bixi.http2.internal;
 
-import java.io.EOFException;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.lang.System.Logger;
-import java.lang.System.Logger.Level;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.concurrent.Executor;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicLong;
-import java.util.concurrent.locks.ReentrantLock;
 import com.beeico.bixi.api.HeaderMap;
 import com.beeico.bixi.api.ServerConfig;
 import com.beeico.bixi.http2.Http2ErrorCode;
@@ -28,16 +15,30 @@ import com.beeico.bixi.http2.frame.GoAwayFrame;
 import com.beeico.bixi.http2.frame.HeadersFrame;
 import com.beeico.bixi.http2.frame.PingFrame;
 import com.beeico.bixi.http2.frame.ResetStreamFrame;
-import com.beeico.bixi.http2.frame.SettingId;
 import com.beeico.bixi.http2.frame.SettingEntry;
+import com.beeico.bixi.http2.frame.SettingId;
 import com.beeico.bixi.http2.frame.SettingsFrame;
 import com.beeico.bixi.http2.frame.SettingsMap;
 import com.beeico.bixi.http2.frame.WindowUpdateFrame;
-import com.beeico.bixi.http2.hpack.HpackContext;
-import com.beeico.bixi.http2.hpack.HeaderFieldValidator;
 import com.beeico.bixi.http2.hpack.HeaderField;
-import com.beeico.bixi.internal.HeaderEntryTable;
+import com.beeico.bixi.http2.hpack.HeaderFieldValidator;
+import com.beeico.bixi.http2.hpack.HpackContext;
 import com.beeico.bixi.internal.ConnectionStateSource;
+import com.beeico.bixi.internal.HeaderEntryTable;
+
+import java.io.EOFException;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.lang.System.Logger;
+import java.lang.System.Logger.Level;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.ReentrantLock;
 
 public class Http2Connection {
 

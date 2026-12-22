@@ -1,14 +1,15 @@
 package com.beeico.bixi.http2;
 
-import java.time.Duration;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
-import org.testng.Assert;
-import org.testng.annotations.Test;
 import com.beeico.bixi.TestServers;
 import com.beeico.bixi.api.ServerBuilder;
 import com.beeico.bixi.api.ServerConfig;
 import com.beeico.bixi.api.ServerLifecycle;
+import org.testng.Assert;
+import org.testng.annotations.Test;
+
+import java.time.Duration;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 /**
  * The graceful-stop drain window must still dispatch work. Shutting the private

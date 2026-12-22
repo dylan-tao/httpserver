@@ -1,7 +1,7 @@
 package com.beeico.bixi.api;
 
-import java.util.Objects;
 import javax.net.ssl.SSLContext;
+import java.util.Objects;
 
 /** TLS configuration callback. */
 public class HttpsConfigurator {

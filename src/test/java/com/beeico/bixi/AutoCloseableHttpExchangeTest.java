@@ -22,6 +22,13 @@
  */
 package com.beeico.bixi;
 
+import com.beeico.bixi.api.HttpExchange;
+import com.beeico.bixi.api.HttpHandler;
+import com.beeico.bixi.api.HttpServer;
+import com.beeico.bixi.testutil.URIBuilder;
+import org.testng.Assert;
+import org.testng.annotations.Test;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
@@ -34,26 +41,11 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import org.testng.Assert;
-import org.testng.annotations.Test;
-import com.beeico.bixi.api.HttpExchange;
-import com.beeico.bixi.api.HttpHandler;
-import com.beeico.bixi.api.HttpServer;
-import com.beeico.bixi.testutil.URIBuilder;
 
 /** Ensure HttpExchange's AutoCloseable close closes both request and response streams. */
 public class AutoCloseableHttpExchangeTest {
 
-  private static final class Handler implements HttpHandler {
-
-    private final CountDownLatch latch;
-
-    private final AtomicBoolean closeFail;
-
-    Handler(CountDownLatch latch, AtomicBoolean closeFail) {
-      this.latch = latch;
-      this.closeFail = closeFail;
-    }
+  private record Handler(CountDownLatch latch, AtomicBoolean closeFail) implements HttpHandler {
 
     @Override
     public void handle(HttpExchange exchange) throws IOException {

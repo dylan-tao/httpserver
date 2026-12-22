@@ -25,18 +25,18 @@
 
 package com.beeico.bixi;
 
-import java.io.IOException;
-import java.net.InetSocketAddress;
-import java.time.Duration;
-import java.util.concurrent.Executor;
 import com.beeico.bixi.api.HttpContext;
 import com.beeico.bixi.api.HttpHandler;
-import com.beeico.bixi.api.HttpServer;
 import com.beeico.bixi.api.HttpsConfigurator;
 import com.beeico.bixi.api.HttpsServer;
 import com.beeico.bixi.api.ServerConfig;
 import com.beeico.bixi.api.ServerListener;
 import com.beeico.bixi.api.ServerOptions;
+
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.time.Duration;
+import java.util.concurrent.Executor;
 
 /** Shared implementation for both server facades; {@link HttpsServerImpl} only picks the protocol. */
 class HttpServerImpl extends HttpsServer {

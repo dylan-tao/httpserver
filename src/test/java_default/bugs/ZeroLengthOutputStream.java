@@ -21,7 +21,11 @@
  * questions.
  */
 
-import static org.testng.Assert.assertTrue;
+import com.beeico.bixi.api.HttpExchange;
+import com.beeico.bixi.api.HttpHandler;
+import com.beeico.bixi.api.HttpServer;
+import com.beeico.bixi.testutil.URIBuilder;
+import org.testng.annotations.Test;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -36,11 +40,8 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.logging.SimpleFormatter;
 import java.util.logging.StreamHandler;
-import com.beeico.bixi.testutil.URIBuilder;
-import org.testng.annotations.Test;
-import com.beeico.bixi.api.HttpExchange;
-import com.beeico.bixi.api.HttpHandler;
-import com.beeico.bixi.api.HttpServer;
+
+import static org.testng.Assert.assertTrue;
 
 
 public class ZeroLengthOutputStream

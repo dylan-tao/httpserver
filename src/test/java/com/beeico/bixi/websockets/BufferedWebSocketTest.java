@@ -1,5 +1,12 @@
 package com.beeico.bixi.websockets;
 
+import com.beeico.bixi.api.AttributeStore;
+import com.beeico.bixi.api.HttpExchange;
+import com.beeico.bixi.api.RequestTarget;
+import com.beeico.bixi.testutil.Await;
+import org.testng.Assert;
+import org.testng.annotations.Test;
+
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -8,12 +15,6 @@ import java.util.Properties;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import org.testng.Assert;
-import org.testng.annotations.Test;
-import com.beeico.bixi.api.AttributeStore;
-import com.beeico.bixi.api.HttpExchange;
-import com.beeico.bixi.api.RequestTarget;
-import com.beeico.bixi.testutil.Await;
 
 /**
  * First coverage for BufferedWebSocket

@@ -25,8 +25,6 @@
 
 package com.beeico.bixi;
 
-import com.beeico.bixi.api.ServerConfig;
-
 import java.io.IOException;
 import java.io.InputStream;
 

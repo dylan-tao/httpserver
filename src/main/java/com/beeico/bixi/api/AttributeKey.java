@@ -8,16 +8,10 @@ import java.util.Objects;
  * created keys with the same debug name never collide. Declare one key as a
  * constant and share that instance.</p>
  */
-public final class AttributeKey<T> {
-
-  private final String name;
+public record AttributeKey<T>(String name) {
 
   public AttributeKey(String name) {
     this.name = Objects.requireNonNull(name, "null attribute key name");
-  }
-
-  public String name() {
-    return name;
   }
 
   @Override

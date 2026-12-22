@@ -21,6 +21,10 @@
  * questions.
  */
 
+import com.beeico.bixi.api.HeaderMap;
+import com.beeico.bixi.api.HttpExchange;
+import com.beeico.bixi.api.HttpHandler;
+
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
@@ -28,9 +32,6 @@ import java.io.OutputStream;
 import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import com.beeico.bixi.api.HeaderMap;
-import com.beeico.bixi.api.HttpExchange;
-import com.beeico.bixi.api.HttpHandler;
 
 /**
  * Implements a basic static content HTTP file server handler

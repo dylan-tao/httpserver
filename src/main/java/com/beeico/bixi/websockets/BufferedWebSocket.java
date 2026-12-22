@@ -1,5 +1,9 @@
 package com.beeico.bixi.websockets;
 
+import com.beeico.bixi.ExchangeAttributeKeys;
+import com.beeico.bixi.api.HttpExchange;
+import com.beeico.bixi.api.ServerConfig;
+
 import java.io.IOException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -8,9 +12,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.atomic.AtomicInteger;
-import com.beeico.bixi.ExchangeAttributeKeys;
-import com.beeico.bixi.api.HttpExchange;
-import com.beeico.bixi.api.ServerConfig;
 
 /**
  * a BufferedWebSocket allows the producer to buffer in user space (by limited

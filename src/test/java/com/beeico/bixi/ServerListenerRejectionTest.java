@@ -1,18 +1,18 @@
 package com.beeico.bixi;
 
-import static org.testng.Assert.assertEquals;
-import static org.testng.Assert.assertTrue;
+import com.beeico.bixi.api.ServerBuilder;
+import com.beeico.bixi.api.ServerListener;
+import org.testng.annotations.Test;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Properties;
-import org.testng.annotations.Test;
-import com.beeico.bixi.api.ServerBuilder;
-import com.beeico.bixi.api.ServerListener;
+
+import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertTrue;
 
 /**
  * rejected requests never reach the filter chain but still fire the
@@ -56,7 +56,7 @@ public class ServerListenerRejectionTest {
     }).build();
     server.start();
     try {
-      int port = ((InetSocketAddress) server.address()).getPort();
+      int port = server.address().getPort();
       try (Socket s = new Socket("127.0.0.1", port)) {
         s.setSoTimeout(5000);
         s.getOutputStream().write("GET /nope HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n".getBytes());
@@ -80,7 +80,7 @@ public class ServerListenerRejectionTest {
     }).build();
     server.start();
     try {
-      int port = ((InetSocketAddress) server.address()).getPort();
+      int port = server.address().getPort();
       try (Socket s = new Socket("127.0.0.1", port)) {
         s.setSoTimeout(5000);
         s.getOutputStream().write("GARBAGE\r\n\r\n".getBytes());
@@ -107,7 +107,7 @@ public class ServerListenerRejectionTest {
         }).build();
     server.start();
     try {
-      int port = ((InetSocketAddress) server.address()).getPort();
+      int port = server.address().getPort();
       try (Socket hold = new Socket("127.0.0.1", port); Socket rejected = new Socket("127.0.0.1", port)) {
         rejected.setSoTimeout(2000);
         byte[] head = new byte[64];

@@ -1,24 +1,25 @@
 package com.beeico.bixi;
 
-import static org.testng.Assert.assertEquals;
-import static org.testng.Assert.assertTrue;
+import com.beeico.bixi.api.HttpExchange;
+import com.beeico.bixi.api.HttpsConfigurator;
+import com.beeico.bixi.api.HttpsExchange;
+import com.beeico.bixi.api.HttpsParameters;
+import com.beeico.bixi.testutil.SimpleSSLContext;
+import com.beeico.bixi.testutil.URIBuilder;
+import org.testng.annotations.Test;
 
+import javax.net.ssl.HostnameVerifier;
+import javax.net.ssl.HttpsURLConnection;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLSession;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.Proxy;
 import java.net.URISyntaxException;
 import java.net.URL;
-import javax.net.ssl.HostnameVerifier;
-import javax.net.ssl.HttpsURLConnection;
-import javax.net.ssl.SSLContext;
-import javax.net.ssl.SSLSession;
-import com.beeico.bixi.testutil.SimpleSSLContext;
-import com.beeico.bixi.testutil.URIBuilder;
-import org.testng.annotations.Test;
-import com.beeico.bixi.api.HttpExchange;
-import com.beeico.bixi.api.HttpsConfigurator;
-import com.beeico.bixi.api.HttpsExchange;
-import com.beeico.bixi.api.HttpsParameters;
+
+import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertTrue;
 
 public class SSLSessionTest {
 

@@ -1,5 +1,12 @@
 package com.beeico.bixi.websockets;
 
+import com.beeico.bixi.api.HttpExchange;
+import com.beeico.bixi.api.HttpServer;
+import com.beeico.bixi.api.ServerConfig;
+import org.testng.Assert;
+import org.testng.annotations.AfterMethod;
+import org.testng.annotations.Test;
+
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -10,12 +17,6 @@ import java.util.Properties;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.Test;
-import com.beeico.bixi.api.HttpExchange;
-import com.beeico.bixi.api.HttpServer;
-import com.beeico.bixi.api.ServerConfig;
 
 /**
  * regression guard for the websocket fragment-count cap: the byte cap

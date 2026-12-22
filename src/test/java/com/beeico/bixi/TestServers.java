@@ -1,9 +1,10 @@
 package com.beeico.bixi;
 
-import java.io.IOException;
-import java.net.InetSocketAddress;
 import com.beeico.bixi.api.HttpServer;
 import com.beeico.bixi.api.HttpsServer;
+
+import java.io.IOException;
+import java.net.InetSocketAddress;
 
 /**
  * Test-only construction helper. The public API now creates servers solely

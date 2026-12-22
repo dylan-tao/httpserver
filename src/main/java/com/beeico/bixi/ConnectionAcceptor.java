@@ -1,15 +1,15 @@
 package com.beeico.bixi;
 
 import com.beeico.bixi.api.ServerConfig;
+import com.beeico.bixi.internal.UnsyncedBufferedInputStream;
 
+import javax.net.ssl.SSLSocket;
+import javax.net.ssl.SSLSocketFactory;
 import java.io.IOException;
 import java.lang.System.Logger.Level;
 import java.net.Socket;
 import java.util.List;
 import java.util.function.BiFunction;
-import javax.net.ssl.SSLSocket;
-import javax.net.ssl.SSLSocketFactory;
-import com.beeico.bixi.internal.UnsyncedBufferedInputStream;
 
 /**
  * The accept loop, extracted from ServerImpl (the structural diet): owns the

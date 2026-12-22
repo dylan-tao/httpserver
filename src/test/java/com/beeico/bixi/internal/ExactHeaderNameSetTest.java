@@ -1,9 +1,10 @@
 package com.beeico.bixi.internal;
 
-import java.util.HashSet;
-import java.util.Set;
 import org.testng.Assert;
 import org.testng.annotations.Test;
+
+import java.util.HashSet;
+import java.util.Set;
 
 /**
  * direct coverage for the negative-lookup filter in front of the
@@ -53,7 +54,7 @@ public class ExactHeaderNameSetTest {
     }
     Assert.assertNotNull(candidate, "no bit-overlapping probe found: the second gate went untested");
     ExactHeaderNameSet set = ExactHeaderNameSet.of(MEMBERS);
-    Assert.assertTrue((mask & candidate.hashCode()) == candidate.hashCode(), "the probe must slip past the mask test");
+    Assert.assertEquals(candidate.hashCode(), (mask & candidate.hashCode()), "the probe must slip past the mask test");
     Assert.assertFalse(set.contains(candidate), "the exact lookup must still reject " + candidate);
   }
 

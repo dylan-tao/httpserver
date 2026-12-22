@@ -1,14 +1,14 @@
 package com.beeico.bixi.http2;
 
-import java.net.InetSocketAddress;
-import java.util.ArrayList;
-import java.util.List;
-import org.testng.Assert;
-import org.testng.annotations.Test;
 import com.beeico.bixi.TestServers;
 import com.beeico.bixi.api.ServerBuilder;
 import com.beeico.bixi.api.ServerConfig;
 import com.beeico.bixi.api.ServerListener;
+import org.testng.Assert;
+import org.testng.annotations.Test;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * h2 stream rejects must fire the listener pair with the dispatched-event
@@ -50,7 +50,7 @@ public class H2ListenerRejectionTest {
         }).build();
     server.start();
     try {
-      try (H2Client client = new H2Client(((InetSocketAddress) server.address()).getPort())) {
+      try (H2Client client = new H2Client(server.address().getPort())) {
         int stream = client.sendRawRequest(":method", "GET", ":scheme", "http", ":path", "/echo");
         var response = client.awaitResponse(stream);
         Assert.assertEquals(response.status(), 400);

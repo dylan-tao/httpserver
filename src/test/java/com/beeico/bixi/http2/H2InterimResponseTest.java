@@ -1,5 +1,14 @@
 package com.beeico.bixi.http2;
 
+import com.beeico.bixi.api.HttpsConfigurator;
+import com.beeico.bixi.api.HttpsServer;
+import com.beeico.bixi.testutil.SimpleSSLContext;
+import org.testng.Assert;
+import org.testng.annotations.AfterMethod;
+import org.testng.annotations.BeforeMethod;
+import org.testng.annotations.Test;
+
+import javax.net.ssl.SSLContext;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -7,14 +16,6 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
-import javax.net.ssl.SSLContext;
-import com.beeico.bixi.testutil.SimpleSSLContext;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
-import com.beeico.bixi.api.HttpsConfigurator;
-import com.beeico.bixi.api.HttpsServer;
 
 /**
  * regression for h2 interim responses: a handler sending a

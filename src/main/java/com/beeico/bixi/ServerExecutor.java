@@ -1,11 +1,12 @@
 package com.beeico.bixi;
 
+import com.beeico.bixi.api.ServerConfig;
+
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadFactory;
-import com.beeico.bixi.api.ServerConfig;
 
 /**
  * The default executor, extracted from ServerImpl (the God-class diet):

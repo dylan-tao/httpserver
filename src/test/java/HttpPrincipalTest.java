@@ -24,10 +24,10 @@
 /*
  */
 
-import static org.testng.Assert.assertEquals;
-
-import org.testng.annotations.Test;
 import com.beeico.bixi.api.HttpPrincipal;
+import org.testng.annotations.Test;
+
+import static org.testng.Assert.assertEquals;
 
 public class HttpPrincipalTest {
 

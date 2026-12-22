@@ -1,10 +1,5 @@
 package com.beeico.bixi.http2.hpack;
 
-import java.io.IOException;
-import java.util.ArrayDeque;
-import java.util.Arrays;
-import java.util.List;
-import java.util.Map;
 import com.beeico.bixi.api.HeaderMap;
 import com.beeico.bixi.http2.Http2ErrorCode;
 import com.beeico.bixi.http2.Http2Exception;
@@ -13,6 +8,12 @@ import com.beeico.bixi.http2.frame.FrameFlag.FlagSet;
 import com.beeico.bixi.http2.frame.FrameHeader;
 import com.beeico.bixi.http2.frame.FrameType;
 import com.beeico.bixi.internal.OpenAddressingTable;
+
+import java.io.IOException;
+import java.util.ArrayDeque;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
 
 public class HpackContext {
 
@@ -30,16 +31,7 @@ public class HpackContext {
 
   private final java.util.HashMap<String, DecodedName> decodedNames = new java.util.HashMap<>(32);
 
-  private static final class DecodedName {
-
-    final String name;
-
-    final String normalizedName;
-
-    DecodedName(String name, String normalizedName) {
-      this.name = name;
-      this.normalizedName = normalizedName;
-    }
+  private record DecodedName(String name, String normalizedName) {
 
   }
 
@@ -61,19 +53,7 @@ public class HpackContext {
 
   private final DecodedValue[] decodedValues = new DecodedValue[DECODED_VALUE_SLOTS];
 
-  private static final class DecodedValue {
-
-    final boolean huffman;
-
-    final byte[] raw;
-
-    final String value;
-
-    DecodedValue(boolean huffman, byte[] raw, String value) {
-      this.huffman = huffman;
-      this.raw = raw;
-      this.value = value;
-    }
+  private record DecodedValue(boolean huffman, byte[] raw, String value) {
 
   }
 
@@ -693,16 +673,7 @@ public class HpackContext {
 
     private final java.util.HashMap<String, EncodedName> encodeNames = new java.util.HashMap<>(32);
 
-    private static final class EncodedName {
-
-      final String lower;
-
-      final Integer index;
-
-      EncodedName(String lower, Integer index) {
-        this.lower = lower;
-        this.index = index;
-      }
+    private record EncodedName(String lower, Integer index) {
 
     }
 

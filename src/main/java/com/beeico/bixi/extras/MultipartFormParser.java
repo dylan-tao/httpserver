@@ -1,6 +1,8 @@
 package com.beeico.bixi.extras;
 
 import com.beeico.bixi.api.ServerConfig;
+import com.beeico.bixi.internal.UnsyncedBufferedInputStream;
+import com.beeico.bixi.internal.UnsyncedBufferedOutputStream;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -17,8 +19,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import com.beeico.bixi.internal.UnsyncedBufferedInputStream;
-import com.beeico.bixi.internal.UnsyncedBufferedOutputStream;
 
 /**
  * parse multipart form data

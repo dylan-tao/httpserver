@@ -1,10 +1,11 @@
 package com.beeico.bixi.http2.hpack;
 
-import static org.testng.Assert.assertEquals;
+import org.testng.annotations.Test;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Random;
-import org.testng.annotations.Test;
+
+import static org.testng.Assert.assertEquals;
 
 /**
  * differential tests for the table-driven Huffman decoder against the

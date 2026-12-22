@@ -1,18 +1,19 @@
 package com.beeico.bixi;
 
+import com.beeico.bixi.api.HttpExchange;
+import com.beeico.bixi.api.HttpServer;
+import com.beeico.bixi.api.ServerBuilder;
+import com.beeico.bixi.api.ServerLifecycle;
+import com.beeico.bixi.api.ServerOptions;
+import org.testng.Assert;
+import org.testng.annotations.Test;
+
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import org.testng.Assert;
-import org.testng.annotations.Test;
-import com.beeico.bixi.api.HttpExchange;
-import com.beeico.bixi.api.HttpServer;
-import com.beeico.bixi.api.ServerBuilder;
-import com.beeico.bixi.api.ServerOptions;
-import com.beeico.bixi.api.ServerLifecycle;
 
 /** Verifies that the core artifact exposes lifecycle without an executable entry point. */
 public class ServerLifecycleTest {
@@ -81,10 +82,10 @@ public class ServerLifecycleTest {
     Assert.assertTrue(server instanceof ServerLifecycle);
     server.createContext("/", ServerLifecycleTest::respond);
     server.start();
-    Assert.assertTrue(((ServerLifecycle) server).isRunning());
+    Assert.assertTrue(server.isRunning());
     server.stop();
-    ((ServerLifecycle) server).awaitTermination();
-    Assert.assertFalse(((ServerLifecycle) server).isRunning());
+    server.awaitTermination();
+    Assert.assertFalse(server.isRunning());
   }
 
   @Test

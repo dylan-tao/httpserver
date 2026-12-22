@@ -1,5 +1,11 @@
 package com.beeico.bixi.extras;
 
+import com.beeico.bixi.api.HttpExchange;
+import com.beeico.bixi.api.HttpServer;
+import com.beeico.bixi.extras.ProxyHandler.HostPort;
+import org.testng.Assert;
+import org.testng.annotations.Test;
+
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -9,11 +15,6 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
-import org.testng.Assert;
-import org.testng.annotations.Test;
-import com.beeico.bixi.api.HttpExchange;
-import com.beeico.bixi.api.HttpServer;
-import com.beeico.bixi.extras.ProxyHandler.HostPort;
 
 /**
  * end-to-end coverage for the CONNECT tunnel: a client half-close

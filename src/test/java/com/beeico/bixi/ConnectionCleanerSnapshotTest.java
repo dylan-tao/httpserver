@@ -1,7 +1,7 @@
 package com.beeico.bixi;
 
-import static org.testng.Assert.assertEquals;
-import static org.testng.Assert.assertTrue;
+import com.beeico.bixi.api.HttpServer;
+import org.testng.annotations.Test;
 
 import java.net.InetSocketAddress;
 import java.net.Socket;
@@ -10,8 +10,9 @@ import java.util.Comparator;
 import java.util.Iterator;
 import java.util.List;
 import java.util.PriorityQueue;
-import org.testng.annotations.Test;
-import com.beeico.bixi.api.HttpServer;
+
+import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertTrue;
 
 /**
  * the idle-cap heap must key on the offer-time SNAPSHOT of

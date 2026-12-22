@@ -1,14 +1,15 @@
 package com.beeico.bixi.internal;
 
-import static org.testng.Assert.assertEquals;
-import static org.testng.Assert.assertSame;
+import org.testng.annotations.Test;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.GatheringByteChannel;
 import java.nio.charset.StandardCharsets;
-import org.testng.annotations.Test;
+
+import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertSame;
 
 /**
  * staged output-buffer growth: small responses must not allocate 16KB,

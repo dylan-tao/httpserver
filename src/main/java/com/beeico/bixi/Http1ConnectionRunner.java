@@ -1,8 +1,10 @@
 package com.beeico.bixi;
 
+import com.beeico.bixi.api.Filter;
+import com.beeico.bixi.api.HeaderMap;
+import com.beeico.bixi.api.RequestTarget;
 import com.beeico.bixi.api.ServerConfig;
-
-import static java.nio.charset.StandardCharsets.ISO_8859_1;
+import com.beeico.bixi.internal.UnsyncedBufferedInputStream;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -10,10 +12,8 @@ import java.io.OutputStream;
 import java.lang.System.Logger.Level;
 import java.net.URI;
 import java.net.URISyntaxException;
-import com.beeico.bixi.api.Filter;
-import com.beeico.bixi.api.HeaderMap;
-import com.beeico.bixi.api.RequestTarget;
-import com.beeico.bixi.internal.UnsyncedBufferedInputStream;
+
+import static java.nio.charset.StandardCharsets.ISO_8859_1;
 
 /** package-private: h1 connection-level request loop, extracted from ServerImpl */
 class Http1ConnectionRunner implements Runnable {

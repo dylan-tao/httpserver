@@ -1,12 +1,13 @@
 package com.beeico.bixi;
 
-import java.io.IOException;
-import java.net.InetSocketAddress;
 import com.beeico.bixi.api.HttpServer;
 import com.beeico.bixi.api.HttpsServer;
 import com.beeico.bixi.api.ServerConfig;
 import com.beeico.bixi.api.ServerListener;
 import com.beeico.bixi.api.ServerOptions;
+
+import java.io.IOException;
+import java.net.InetSocketAddress;
 
 /**
  * Internal construction bridge used by {@link com.beeico.bixi.api.ServerBuilder}.

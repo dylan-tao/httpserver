@@ -25,18 +25,19 @@
 
 package com.beeico.bixi;
 
-import java.lang.System.Logger;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import com.beeico.bixi.api.AuthFilter;
 import com.beeico.bixi.api.Authenticator;
 import com.beeico.bixi.api.Filter;
 import com.beeico.bixi.api.HttpContext;
 import com.beeico.bixi.api.HttpHandler;
 import com.beeico.bixi.api.HttpServer;
+
+import java.lang.System.Logger;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * HttpContext represents a mapping between a protocol (http or https) together

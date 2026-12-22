@@ -1,12 +1,13 @@
 package com.beeico.bixi.api;
 
+import com.beeico.bixi.internal.HeaderEntryTable;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
-import com.beeico.bixi.internal.HeaderEntryTable;
 
 /**
  * Case-insensitive, multi-value HTTP header map backed by a specialized

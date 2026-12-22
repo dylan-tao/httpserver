@@ -1,8 +1,9 @@
 package com.beeico.bixi.http2.frame;
 
+import com.beeico.bixi.http2.Http2Exception;
+
 import java.io.IOException;
 import java.io.OutputStream;
-import com.beeico.bixi.http2.Http2Exception;
 
 public class ContinuationFrame extends BaseFrame {
 

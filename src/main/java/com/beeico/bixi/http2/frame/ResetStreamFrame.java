@@ -1,13 +1,14 @@
 package com.beeico.bixi.http2.frame;
 
-import static com.beeico.bixi.http2.internal.FrameWireBytes.readInt;
+import com.beeico.bixi.http2.Http2ErrorCode;
+import com.beeico.bixi.http2.Http2Exception;
+import com.beeico.bixi.http2.internal.FrameWireBytes;
 
 import java.io.IOException;
 import java.io.OutputStream;
 import java.util.List;
-import com.beeico.bixi.http2.Http2ErrorCode;
-import com.beeico.bixi.http2.Http2Exception;
-import com.beeico.bixi.http2.internal.FrameWireBytes;
+
+import static com.beeico.bixi.http2.internal.FrameWireBytes.readInt;
 
 public class ResetStreamFrame extends BaseFrame {
 

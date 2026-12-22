@@ -1,12 +1,13 @@
 package com.beeico.bixi;
 
+import com.beeico.bixi.api.Filter;
+import com.beeico.bixi.api.HttpContext;
+import com.beeico.bixi.api.HttpExchange;
+
 import java.io.IOException;
 import java.text.DateFormat;
 import java.util.Date;
 import java.util.logging.Logger;
-import com.beeico.bixi.api.Filter;
-import com.beeico.bixi.api.HttpContext;
-import com.beeico.bixi.api.HttpExchange;
 
 public class LoggingFilter extends Filter {
 

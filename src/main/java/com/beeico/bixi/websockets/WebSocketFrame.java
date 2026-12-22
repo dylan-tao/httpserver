@@ -33,6 +33,8 @@ package com.beeico.bixi.websockets;
  * #L%
  */
 
+import com.beeico.bixi.api.ServerConfig;
+
 import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
@@ -43,7 +45,6 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
-import com.beeico.bixi.api.ServerConfig;
 
 /**
  * A single WebSocket frame (RFC 6455 5): opcode, FIN bit, optional masking

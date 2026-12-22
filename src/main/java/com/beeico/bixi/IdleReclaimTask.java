@@ -1,12 +1,13 @@
 package com.beeico.bixi;
 
-import java.util.TimerTask;
 import com.beeico.bixi.api.HttpHandler;
 import com.beeico.bixi.api.IdleReclaimReport;
 import com.beeico.bixi.api.Reclaimable;
 import com.beeico.bixi.api.ServerListener;
 import com.beeico.bixi.http2.hpack.HeaderField;
 import com.beeico.bixi.internal.IdleGcTrigger;
+
+import java.util.TimerTask;
 
 /**
  * The one-shot deep-idle pass, scheduled when a server's traffic stops and gone

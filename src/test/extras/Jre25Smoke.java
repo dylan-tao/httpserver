@@ -1,3 +1,7 @@
+import com.beeico.bixi.api.HttpExchange;
+import com.beeico.bixi.api.ServerBuilder;
+import com.beeico.bixi.api.ServerLifecycle;
+
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.InetAddress;
@@ -5,9 +9,6 @@ import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import com.beeico.bixi.api.HttpExchange;
-import com.beeico.bixi.api.ServerBuilder;
-import com.beeico.bixi.api.ServerLifecycle;
 
 /**
  * Application-side smoke main used by the JRE25 verification script. It lives

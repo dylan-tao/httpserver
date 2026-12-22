@@ -1,17 +1,17 @@
 package com.beeico.bixi.http2;
 
-import java.io.IOException;
-import java.net.InetSocketAddress;
-import java.nio.charset.StandardCharsets;
-import java.util.Properties;
-import java.util.concurrent.CountDownLatch;
+import com.beeico.bixi.TestServers;
+import com.beeico.bixi.api.ServerBuilder;
+import com.beeico.bixi.api.ServerConfig;
+import com.beeico.bixi.api.ServerLifecycle;
 import org.testng.Assert;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.Test;
-import com.beeico.bixi.TestServers;
-import com.beeico.bixi.api.ServerLifecycle;
-import com.beeico.bixi.api.ServerBuilder;
-import com.beeico.bixi.api.ServerConfig;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Properties;
+import java.util.concurrent.CountDownLatch;
 
 /**
  * RFC 9113 8.3.1 keeps a malformed REQUEST stream-scoped: one hostile stream

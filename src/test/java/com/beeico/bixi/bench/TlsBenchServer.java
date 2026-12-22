@@ -1,11 +1,12 @@
 package com.beeico.bixi.bench;
 
+import com.beeico.bixi.api.HttpsServer;
+
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.concurrent.Executors;
-import com.beeico.bixi.api.HttpsServer;
 
 /**
  * TLS arm of the bench harness (candidate-2 project check: TLS record

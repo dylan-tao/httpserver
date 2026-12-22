@@ -1,8 +1,8 @@
 package com.beeico.bixi.http2.hpack;
 
+import com.beeico.bixi.http2.Http2Exception;
 import org.testng.Assert;
 import org.testng.annotations.Test;
-import com.beeico.bixi.http2.Http2Exception;
 
 /**
  * Huffman decoding against the RFC 7541 appendix vectors, plus the two

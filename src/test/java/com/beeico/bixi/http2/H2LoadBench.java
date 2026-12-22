@@ -53,7 +53,7 @@ public final class H2LoadBench {
 
   private static final int FLAG_END_HEADERS = 0x04;
 
-  public static void main(String[] args) throws Exception {
+  static void main(String[] args) throws Exception {
     int port = Integer.parseInt(args[0]);
     int count = Integer.parseInt(args[1]);
     int connections = args.length > 2 ? Integer.parseInt(args[2]) : 4;

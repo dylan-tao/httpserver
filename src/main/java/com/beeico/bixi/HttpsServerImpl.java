@@ -25,11 +25,12 @@
 
 package com.beeico.bixi;
 
-import java.io.IOException;
-import java.net.InetSocketAddress;
 import com.beeico.bixi.api.ServerConfig;
 import com.beeico.bixi.api.ServerListener;
 import com.beeico.bixi.api.ServerOptions;
+
+import java.io.IOException;
+import java.net.InetSocketAddress;
 
 /** HTTPS facade: all server behavior is inherited from the shared implementation. */
 class HttpsServerImpl extends HttpServerImpl {

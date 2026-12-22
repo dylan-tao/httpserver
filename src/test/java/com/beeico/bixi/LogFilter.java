@@ -22,6 +22,10 @@ package com.beeico.bixi;
  * questions.
  */
 
+import com.beeico.bixi.api.Filter;
+import com.beeico.bixi.api.HttpContext;
+import com.beeico.bixi.api.HttpExchange;
+
 import java.io.BufferedOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -29,9 +33,6 @@ import java.io.IOException;
 import java.io.PrintStream;
 import java.time.Instant;
 import java.time.format.DateTimeFormatter;
-import com.beeico.bixi.api.Filter;
-import com.beeico.bixi.api.HttpContext;
-import com.beeico.bixi.api.HttpExchange;
 
 public class LogFilter extends Filter {
 
@@ -69,16 +70,8 @@ public class LogFilter extends Filter {
    */
   public void doFilter(HttpExchange t, Filter.Chain chain) throws IOException {
     chain.doFilter(t);
-    StringBuilder sb = new StringBuilder(128);
-    sb.append(timestamp());
-    sb.append(" ");
-    sb.append(t.getRequestMethod());
-    sb.append(" ");
-    sb.append(t.target().rawTarget());
-    sb.append(" ");
-    sb.append(t.getResponseCode());
-    sb.append(" ");
-    sb.append(t.getRemoteAddress());
+    String sb = timestamp() + " " + t.getRequestMethod() + " " + t.target().rawTarget() + " " + t.getResponseCode() + " "
+        + t.getRemoteAddress();
     ps.println(sb);
   }
 

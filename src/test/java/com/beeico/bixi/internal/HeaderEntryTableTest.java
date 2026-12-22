@@ -1,9 +1,10 @@
 package com.beeico.bixi.internal;
 
-import java.util.ArrayList;
-import java.util.List;
 import org.testng.Assert;
 import org.testng.annotations.Test;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * direct coverage for the typed table {@code HeaderMap} stores headers in.

@@ -1,8 +1,8 @@
 package com.beeico.bixi.http2;
 
+import com.beeico.bixi.http2.frame.DataFrameBodyPool;
 import org.testng.Assert;
 import org.testng.annotations.Test;
-import com.beeico.bixi.http2.frame.DataFrameBodyPool;
 
 /**
  * The DATA body pool buckets by frame size because the frame size is per-server state: a pool

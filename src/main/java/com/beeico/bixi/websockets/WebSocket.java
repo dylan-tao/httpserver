@@ -33,9 +33,8 @@ package com.beeico.bixi.websockets;
  * #L%
  */
 
-import static java.lang.System.Logger.Level.DEBUG;
-import static java.lang.System.Logger.Level.INFO;
-import static java.lang.System.Logger.Level.TRACE;
+import com.beeico.bixi.api.HttpExchange;
+import com.beeico.bixi.api.ServerConfig;
 
 import java.io.EOFException;
 import java.io.IOException;
@@ -48,8 +47,10 @@ import java.util.List;
 import java.util.TimerTask;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
-import com.beeico.bixi.api.HttpExchange;
-import com.beeico.bixi.api.ServerConfig;
+
+import static java.lang.System.Logger.Level.DEBUG;
+import static java.lang.System.Logger.Level.INFO;
+import static java.lang.System.Logger.Level.TRACE;
 
 public abstract class WebSocket {
 

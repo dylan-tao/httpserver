@@ -1,7 +1,8 @@
 package com.beeico.bixi.extras;
 
-import java.nio.charset.StandardCharsets;
 import com.beeico.bixi.api.HeaderMap;
+
+import java.nio.charset.StandardCharsets;
 
 /** extracts the charset parameter from the Content-Type header. */
 public class CharsetExtractor {

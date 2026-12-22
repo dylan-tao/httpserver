@@ -21,15 +21,6 @@
  * questions.
  */
 
-import java.io.File;
-import java.io.IOException;
-import java.io.OutputStream;
-import java.net.InetSocketAddress;
-import java.util.concurrent.Executors;
-import java.util.logging.ConsoleHandler;
-import java.util.logging.Level;
-import java.util.logging.Logger;
-import com.beeico.bixi.testutil.SimpleSSLContext;
 import com.beeico.bixi.LogFilter;
 import com.beeico.bixi.api.HttpContext;
 import com.beeico.bixi.api.HttpExchange;
@@ -38,6 +29,16 @@ import com.beeico.bixi.api.HttpServer;
 import com.beeico.bixi.api.HttpsConfigurator;
 import com.beeico.bixi.extras.CharsetExtractor;
 import com.beeico.bixi.extras.QueryParameters;
+import com.beeico.bixi.testutil.SimpleSSLContext;
+
+import java.io.File;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.util.concurrent.Executors;
+import java.util.logging.ConsoleHandler;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /**
  * Implements a basic static content HTTP server

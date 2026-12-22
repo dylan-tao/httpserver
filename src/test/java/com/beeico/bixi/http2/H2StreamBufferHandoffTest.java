@@ -1,14 +1,15 @@
 package com.beeico.bixi.http2;
 
-import java.io.IOException;
-import java.net.InetSocketAddress;
-import java.nio.charset.StandardCharsets;
-import java.util.Arrays;
+import com.beeico.bixi.api.HttpServer;
 import org.testng.Assert;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
-import com.beeico.bixi.api.HttpServer;
+
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 
 /**
  * regression for the stream-buffer handoff slot (P0-4): every Http2Stream takes
@@ -90,7 +91,7 @@ public class H2StreamBufferHandoffTest {
   public void abortedStreamDoesNotPoisonThePool() throws IOException {
     server.createContext("/abort", exchange -> {
       byte[] body = "tail".getBytes(StandardCharsets.US_ASCII);
-      exchange.sendResponseHeaders(200, body.length * 4);
+      exchange.sendResponseHeaders(200, body.length * 4L);
       exchange.getResponseBody().write(body);
       exchange.close();
     });

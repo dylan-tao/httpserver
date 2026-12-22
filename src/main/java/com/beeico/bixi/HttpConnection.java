@@ -25,6 +25,14 @@
 
 package com.beeico.bixi;
 
+import com.beeico.bixi.api.HeaderMap;
+import com.beeico.bixi.api.ServerConfig;
+import com.beeico.bixi.internal.HeaderEntryTable;
+import com.beeico.bixi.internal.UnsyncedBufferedInputStream;
+import com.beeico.bixi.internal.UnsyncedBufferedOutputStream;
+
+import javax.net.ssl.SSLSession;
+import javax.net.ssl.SSLSocket;
 import java.io.FilterInputStream;
 import java.io.FilterOutputStream;
 import java.io.IOException;
@@ -37,13 +45,6 @@ import java.net.Socket;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
-import javax.net.ssl.SSLSession;
-import javax.net.ssl.SSLSocket;
-import com.beeico.bixi.api.HeaderMap;
-import com.beeico.bixi.api.ServerConfig;
-import com.beeico.bixi.internal.HeaderEntryTable;
-import com.beeico.bixi.internal.UnsyncedBufferedInputStream;
-import com.beeico.bixi.internal.UnsyncedBufferedOutputStream;
 
 /**
  * encapsulates all the connection specific state for a HTTP/S connection

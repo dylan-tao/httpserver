@@ -25,12 +25,13 @@
 
 package com.beeico.bixi;
 
+import com.beeico.bixi.api.HttpHandler;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
-import com.beeico.bixi.api.HttpHandler;
 
 class ContextRegistry {
 

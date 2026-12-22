@@ -25,9 +25,12 @@
  *           with HttpURLConnection and HttpClient
  */
 
-import static java.net.http.HttpClient.Builder.NO_PROXY;
-import static java.nio.charset.StandardCharsets.UTF_8;
-import static org.testng.Assert.assertEquals;
+import com.beeico.bixi.api.BasicAuthenticator;
+import com.beeico.bixi.api.FixedResponseHandler;
+import com.beeico.bixi.api.HeaderMap;
+import com.beeico.bixi.api.HttpServer;
+import com.beeico.bixi.testutil.URIBuilder;
+import org.testng.annotations.Test;
 
 import java.net.Authenticator;
 import java.net.HttpURLConnection;
@@ -39,12 +42,10 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse.BodyHandlers;
-import com.beeico.bixi.testutil.URIBuilder;
-import org.testng.annotations.Test;
-import com.beeico.bixi.api.BasicAuthenticator;
-import com.beeico.bixi.api.HeaderMap;
-import com.beeico.bixi.api.FixedResponseHandler;
-import com.beeico.bixi.api.HttpServer;
+
+import static java.net.http.HttpClient.Builder.NO_PROXY;
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.testng.Assert.assertEquals;
 
 public class BasicAuthenticatorRealm {
 

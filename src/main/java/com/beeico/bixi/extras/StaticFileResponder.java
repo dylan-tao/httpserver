@@ -1,9 +1,10 @@
 package com.beeico.bixi.extras;
 
+import com.beeico.bixi.api.HttpExchange;
+
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import com.beeico.bixi.api.HttpExchange;
 
 /**
  * library-managed file responses. on plain h1 the body reaches the socket

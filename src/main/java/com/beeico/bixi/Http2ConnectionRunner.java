@@ -1,11 +1,5 @@
 package com.beeico.bixi;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.lang.System.Logger.Level;
-import java.util.Objects;
-import java.util.concurrent.Executor;
 import com.beeico.bixi.api.PreRenderedResponse;
 import com.beeico.bixi.api.RequestTarget;
 import com.beeico.bixi.api.ServerConfig;
@@ -13,6 +7,13 @@ import com.beeico.bixi.http2.Http2ErrorCode;
 import com.beeico.bixi.http2.Http2Exception;
 import com.beeico.bixi.http2.internal.Http2Connection;
 import com.beeico.bixi.http2.internal.Http2Stream;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.lang.System.Logger.Level;
+import java.util.Objects;
+import java.util.concurrent.Executor;
 
 /**
  * Serves one HTTP/2 connection: the h2c preface (ServerImpl's h1 reader) and

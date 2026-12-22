@@ -1172,7 +1172,7 @@ public final class ConfigKey {
     for (String[] row : table) {
       long unit = Long.parseLong(row[0]);
       if (base != 0 && base % unit == 0) {
-        return Long.toString(base / unit) + row[1];
+        return base / unit + row[1];
       }
     }
     return Long.toString(base);

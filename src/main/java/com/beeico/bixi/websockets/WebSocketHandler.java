@@ -1,11 +1,12 @@
 package com.beeico.bixi.websockets;
 
-import java.io.IOException;
-import java.security.NoSuchAlgorithmException;
 import com.beeico.bixi.HttpStatusCode;
 import com.beeico.bixi.api.HeaderMap;
 import com.beeico.bixi.api.HttpExchange;
 import com.beeico.bixi.api.HttpHandler;
+
+import java.io.IOException;
+import java.security.NoSuchAlgorithmException;
 
 public abstract class WebSocketHandler implements HttpHandler {
 

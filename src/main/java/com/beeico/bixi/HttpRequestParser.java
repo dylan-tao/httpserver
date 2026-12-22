@@ -25,14 +25,15 @@
 
 package com.beeico.bixi;
 
+import com.beeico.bixi.api.HeaderMap;
+import com.beeico.bixi.api.ServerConfig;
+import com.beeico.bixi.internal.UnsyncedBufferedInputStream;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
-import com.beeico.bixi.api.HeaderMap;
-import com.beeico.bixi.api.ServerConfig;
-import com.beeico.bixi.internal.UnsyncedBufferedInputStream;
 
 /**
  */

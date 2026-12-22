@@ -1,17 +1,17 @@
 package com.beeico.bixi;
 
+import com.beeico.bixi.api.ServerConfig;
+import com.beeico.bixi.api.ServerOptions;
+import org.testng.Assert;
+import org.testng.annotations.Test;
+
 import java.io.IOException;
-import java.net.InetSocketAddress;
 import java.util.Set;
 import java.util.Timer;
 import java.util.TimerTask;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import org.testng.Assert;
-import org.testng.annotations.Test;
-import com.beeico.bixi.api.ServerConfig;
-import com.beeico.bixi.api.ServerOptions;
 
 /**
  * The connection cleaner, the idle-reclaim pass and the h2 keepalive ping all

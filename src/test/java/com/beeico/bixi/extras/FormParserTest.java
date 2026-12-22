@@ -1,12 +1,13 @@
 package com.beeico.bixi.extras;
 
+import org.testng.Assert;
+import org.testng.annotations.Test;
+
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
-import org.testng.Assert;
-import org.testng.annotations.Test;
 
 /**
  * guards the FormParser rewrite (index scanning instead of split): the parse
@@ -83,7 +84,7 @@ public class FormParserTest {
    */
   @Test
   public void testMaxFormBytesCap() throws Exception {
-    int cap = 1 * 1024 * 1024;
+    int cap = 1024 * 1024;
     var over = new byte[cap + 1];
     Assert.assertThrows(IOException.class, () -> FormParser.parse("UTF-8", new ByteArrayInputStream(over)));
   }

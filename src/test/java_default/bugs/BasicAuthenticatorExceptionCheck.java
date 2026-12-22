@@ -26,13 +26,14 @@
  */
 
 
+import com.beeico.bixi.api.BasicAuthenticator;
+import org.testng.annotations.Test;
+
+import java.nio.charset.Charset;
+
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.testng.Assert.assertEquals;
 import static org.testng.Assert.expectThrows;
-
-import java.nio.charset.Charset;
-import org.testng.annotations.Test;
-import com.beeico.bixi.api.BasicAuthenticator;
 
 
 public class BasicAuthenticatorExceptionCheck {

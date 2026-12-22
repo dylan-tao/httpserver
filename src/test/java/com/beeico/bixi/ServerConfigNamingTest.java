@@ -1,5 +1,10 @@
 package com.beeico.bixi;
 
+import com.beeico.bixi.api.ConfigKey;
+import com.beeico.bixi.api.ServerConfig;
+import org.testng.Assert;
+import org.testng.annotations.Test;
+
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
@@ -16,10 +21,6 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
-import org.testng.Assert;
-import org.testng.annotations.Test;
-import com.beeico.bixi.api.ConfigKey;
-import com.beeico.bixi.api.ServerConfig;
 
 /**
  * A key's suffix is the validator, not a comment on it: {@code Size} promises the value carries
@@ -177,7 +178,7 @@ public class ServerConfigNamingTest {
   public void anAccessorPerKeyFollowsTheCollapsedPath() {
     for (ConfigKey key : table()) {
       String getter = "get" + pascal(key.path);
-      Assert.assertTrue(find(getter) != null, getter + " is missing");
+      Assert.assertNotNull(find(getter), getter + " is missing");
       try {
         Field field = ServerConfig.class.getDeclaredField(decapitalize(pascal(key.path)));
         Assert.assertFalse(Modifier.isStatic(field.getModifiers()), field.getName() + " must be per-server state");
@@ -222,7 +223,7 @@ public class ServerConfigNamingTest {
     }
     Assert.assertEquals(hits, List.of(), "these read the JVM-wide snapshot instead of the server's own config");
     for (ConfigKey key : table()) {
-      Assert.assertTrue(find("get" + pascal(key.path)) != null, "get" + pascal(key.path) + " is the per-server accessor");
+      Assert.assertNotNull(find("get" + pascal(key.path)), "get" + pascal(key.path) + " is the per-server accessor");
     }
   }
 

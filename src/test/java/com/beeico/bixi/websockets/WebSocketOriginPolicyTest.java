@@ -1,18 +1,19 @@
 package com.beeico.bixi.websockets;
 
+import com.beeico.bixi.api.HttpExchange;
+import com.beeico.bixi.api.ServerBuilder;
+import com.beeico.bixi.api.ServerConfig;
+import com.beeico.bixi.api.ServerLifecycle;
+import org.testng.Assert;
+import org.testng.annotations.AfterMethod;
+import org.testng.annotations.Test;
+
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.Properties;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.Test;
-import com.beeico.bixi.api.HttpExchange;
-import com.beeico.bixi.api.ServerBuilder;
-import com.beeico.bixi.api.ServerConfig;
-import com.beeico.bixi.api.ServerLifecycle;
 
 /**
  * A websocket handshake is a cross-origin request a browser never blocks: the

@@ -1,13 +1,14 @@
 package com.beeico.bixi;
 
+import com.beeico.bixi.api.ServerConfig;
+import org.testng.Assert;
+import org.testng.annotations.Test;
+
 import java.util.Properties;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
-import org.testng.Assert;
-import org.testng.annotations.Test;
-import com.beeico.bixi.api.ServerConfig;
 
 /**
  * guards for the default executor's dispatch contract (P0-1): the

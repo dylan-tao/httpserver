@@ -1,13 +1,14 @@
 package com.beeico.bixi;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Properties;
-import org.testng.Assert;
-import org.testng.annotations.Test;
 import com.beeico.bixi.api.ConfigKey;
 import com.beeico.bixi.api.ServerBuilder;
 import com.beeico.bixi.api.ServerConfig;
+import org.testng.Assert;
+import org.testng.annotations.Test;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Properties;
 
 /**
  * What a key accepts is decided by its suffix, and a value that does not fit is a startup failure

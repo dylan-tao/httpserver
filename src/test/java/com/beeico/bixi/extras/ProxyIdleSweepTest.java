@@ -1,20 +1,21 @@
 package com.beeico.bixi.extras;
 
+import com.beeico.bixi.api.HttpServer;
+import com.beeico.bixi.api.ServerConfig;
+import org.testng.Assert;
+import org.testng.annotations.AfterMethod;
+import org.testng.annotations.BeforeMethod;
+import org.testng.annotations.Test;
+
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
-import java.net.Socket;
 import java.net.ServerSocket;
+import java.net.Socket;
 import java.nio.charset.StandardCharsets;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
-import com.beeico.bixi.api.HttpServer;
-import com.beeico.bixi.api.ServerConfig;
 
 /**
  * A pooled upstream socket is only ever expired by the code that borrows it, so a

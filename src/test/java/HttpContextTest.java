@@ -25,14 +25,15 @@
  *          if context already exists
  */
 
-import static org.testng.Assert.assertEquals;
-import static org.testng.Assert.assertThrows;
-
-import java.io.IOException;
-import org.testng.annotations.Test;
 import com.beeico.bixi.api.HttpContext;
 import com.beeico.bixi.api.HttpExchange;
 import com.beeico.bixi.api.HttpHandler;
+import org.testng.annotations.Test;
+
+import java.io.IOException;
+
+import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertThrows;
 
 public class HttpContextTest {
 
