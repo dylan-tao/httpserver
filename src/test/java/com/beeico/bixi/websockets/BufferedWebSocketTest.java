@@ -510,7 +510,7 @@ public class BufferedWebSocketTest {
       protected void onMessage(WebSocketFrame message) {}
 
     };
-    ws.state = WebSocketLifecycle.OPEN; // the stub never runs readWebsocket
+    ws.state = WebSocketState.OPEN; // the stub never runs readWebsocket
     byte[] payload = new byte[16];
     ws.sendFrame(new WebSocketFrame(OpCode.Binary, true, payload));
     ws.close(CloseCode.NormalClosure, "bye");

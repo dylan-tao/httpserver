@@ -1,13 +1,13 @@
 package com.beeico.bixi.http2.frame;
 
-import static com.beeico.bixi.http2.internal.BinaryCodec.readInt;
+import static com.beeico.bixi.http2.internal.FrameWireBytes.readInt;
 
 import java.io.IOException;
 import java.io.OutputStream;
 import java.util.List;
 import com.beeico.bixi.http2.Http2ErrorCode;
 import com.beeico.bixi.http2.Http2Exception;
-import com.beeico.bixi.http2.internal.BinaryCodec;
+import com.beeico.bixi.http2.internal.FrameWireBytes;
 
 public class ResetStreamFrame extends BaseFrame {
 
@@ -26,7 +26,7 @@ public class ResetStreamFrame extends BaseFrame {
   @Override
   public void writeTo(OutputStream os) throws IOException {
     getHeader().writeTo(os);
-    BinaryCodec.writeInt(os, errorCode.getValue(), 4);
+    FrameWireBytes.writeInt(os, errorCode.getValue(), 4);
     os.flush();
   }
 
@@ -40,8 +40,8 @@ public class ResetStreamFrame extends BaseFrame {
   @Override
   public byte[] encode() {
     byte[] buffer = new byte[4];
-    BinaryCodec.writeInt(buffer, 0, errorCode.getValue(), 4);
-    return BinaryCodec.concat(List.of(getHeader().encode(), buffer));
+    FrameWireBytes.writeInt(buffer, 0, errorCode.getValue(), 4);
+    return FrameWireBytes.concat(List.of(getHeader().encode(), buffer));
   }
 
 }

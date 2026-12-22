@@ -51,6 +51,6 @@
          off for the process the first time the request is swallowed or the
          measured pause overruns that budget -->
     <Match><Bug pattern="DM_GC"/>
-        <Class name="com.beeico.bixi.internal.IdleHeapReclaim"/>
+        <Class name="com.beeico.bixi.internal.IdleGcTrigger"/>
     </Match>
 </FindBugsFilter>

@@ -34,7 +34,7 @@ import com.beeico.bixi.api.RequestBody;
 import com.beeico.bixi.api.RequestTarget;
 import com.beeico.bixi.api.ServerConfig;
 import com.beeico.bixi.api.ResponseBody;
-import com.beeico.bixi.internal.ExchangeState;
+import com.beeico.bixi.internal.ExchangeBundle;
 
 public class ApiSecondBatchTest {
 
@@ -493,7 +493,7 @@ public class ApiSecondBatchTest {
     RequestTarget target = RequestTarget.ofRaw("/state");
     HeaderMap request = new HeaderMap();
     HeaderMap response = new HeaderMap();
-    ExchangeState state = new ExchangeState(target, request, response);
+    ExchangeBundle state = new ExchangeBundle(target, request, response);
 
     assertTrue(state.target() == target);
     assertTrue(state.requestHeaders() == request);

@@ -115,7 +115,7 @@ public class FileServerHandler implements HttpHandler {
       p.flush();
       p.close();
     } else if (map.getFirst("XFixed") != null) {
-      com.beeico.bixi.extras.Sendfile.serve(t, f.toPath(), contentType);
+      com.beeico.bixi.extras.StaticFileResponder.serve(t, f.toPath(), contentType);
     } else {
       t.sendResponseHeaders(200, 0);
       try (OutputStream os = t.getResponseBody(); FileInputStream fis = new FileInputStream(f)) {

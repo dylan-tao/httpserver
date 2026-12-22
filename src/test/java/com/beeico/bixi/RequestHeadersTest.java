@@ -21,7 +21,7 @@ public class RequestHeadersTest {
     var is = new ByteArrayInputStream(request.getBytes());
     var os = new ByteArrayOutputStream();
 
-    Request r = new Request(is, os);
+    HttpRequestParser r = new HttpRequestParser(is, os);
     assertTrue("GET blah".contentEquals(r.requestLine()));
     assertEquals(r.headers().getFirst("KEY"), "VALUE");
   }
@@ -62,7 +62,7 @@ public class RequestHeadersTest {
     var is = new ByteArrayInputStream(request.getBytes());
     var os = new ByteArrayOutputStream();
 
-    Request r = new Request(is, os);
+    HttpRequestParser r = new HttpRequestParser(is, os);
     assertTrue("GET blah".contentEquals(r.requestLine()));
     // RFC 9112 5.2: obs-fold is replaced by a single SP
     assertEquals(r.headers().getFirst("KEY"), "VAL 2");
@@ -74,7 +74,7 @@ public class RequestHeadersTest {
     var is = new ByteArrayInputStream(request.getBytes());
     var os = new ByteArrayOutputStream();
 
-    Request r = new Request(is, os);
+    HttpRequestParser r = new HttpRequestParser(is, os);
     assertTrue("GET blah".contentEquals(r.requestLine()));
     assertEquals(r.headers().getFirst("KEY"), "VAL");
     assertEquals(r.headers().getFirst("KEY2"), "VAL2");
@@ -86,7 +86,7 @@ public class RequestHeadersTest {
     var is = new ByteArrayInputStream(request.getBytes());
     var os = new ByteArrayOutputStream();
 
-    Request r = new Request(is, os);
+    HttpRequestParser r = new HttpRequestParser(is, os);
     assertTrue("GET blah".contentEquals(r.requestLine()));
     assertEquals(r.headers().getFirst("KEY"), "VAL");
     assertEquals(r.headers().getFirst("KEY2"), "VAL2");
@@ -102,12 +102,12 @@ public class RequestHeadersTest {
     var is = new ByteArrayInputStream(request.getBytes());
     var os = new ByteArrayOutputStream();
 
-    var r = new Request(is, os);
+    var r = new HttpRequestParser(is, os);
     assertTrue("GET blah".contentEquals(r.requestLine()));
     assertThrows(IOException.class, () -> r.headers());
     // the legal whitespace cases still work: trailing space in the VALUE
     String ok = "GET blah\r\nKEY2:VAL2 \r\n\r\n";
-    var r2 = new Request(new ByteArrayInputStream(ok.getBytes()), new ByteArrayOutputStream());
+    var r2 = new HttpRequestParser(new ByteArrayInputStream(ok.getBytes()), new ByteArrayOutputStream());
     assertEquals("VAL2", r2.headers().getFirst("KEY2"));
   }
 
@@ -117,7 +117,7 @@ public class RequestHeadersTest {
     var is = new ByteArrayInputStream(request.getBytes());
     var os = new ByteArrayOutputStream();
 
-    Request r = new Request(is, os);
+    HttpRequestParser r = new HttpRequestParser(is, os);
     assertTrue("GET blah".contentEquals(r.requestLine()));
     assertEquals(r.headers().get("KEY"), List.of("VAL", "VAL2", "VAL3"));
   }
@@ -128,7 +128,7 @@ public class RequestHeadersTest {
   public void TestBareLfLines() throws IOException {
     // bare LF terminates both the request line and headers (RFC 9112 2.2)
     String request = "GET blah\nKEY:VAL\n\n";
-    var r = new Request(new ByteArrayInputStream(request.getBytes()), new ByteArrayOutputStream());
+    var r = new HttpRequestParser(new ByteArrayInputStream(request.getBytes()), new ByteArrayOutputStream());
     assertEquals("GET blah", r.requestLine());
     assertEquals("VAL", r.headers().getFirst("KEY"));
   }
@@ -136,10 +136,10 @@ public class RequestHeadersTest {
   @Test
   public void TestRequestLineTrailingCrQuirk() throws IOException {
     // a trailing CR run of exactly 1 is the CRLF terminator...
-    var r1 = new Request(new ByteArrayInputStream("GET a\r\n\r\n".getBytes()), new ByteArrayOutputStream());
+    var r1 = new HttpRequestParser(new ByteArrayInputStream("GET a\r\n\r\n".getBytes()), new ByteArrayOutputStream());
     assertEquals("GET a", r1.requestLine());
     // ... a run of 2+ is all CONTENT (the LF then terminated the line bare)
-    var r2 = new Request(new ByteArrayInputStream("GET a\r\r\n\r\n".getBytes()), new ByteArrayOutputStream());
+    var r2 = new HttpRequestParser(new ByteArrayInputStream("GET a\r\r\n\r\n".getBytes()), new ByteArrayOutputStream());
     assertEquals("GET a\r\r", r2.requestLine());
   }
 
@@ -147,7 +147,7 @@ public class RequestHeadersTest {
   public void TestHeaderTrailingCrSwallowed() throws IOException {
     // ALL trailing CRs before the LF are swallowed in header lines
     String request = "GET blah\r\nKEY:VAL\r\r\r\n\r\n";
-    var r = new Request(new ByteArrayInputStream(request.getBytes()), new ByteArrayOutputStream());
+    var r = new HttpRequestParser(new ByteArrayInputStream(request.getBytes()), new ByteArrayOutputStream());
     assertEquals("VAL", r.headers().getFirst("KEY"));
   }
 
@@ -155,7 +155,7 @@ public class RequestHeadersTest {
   public void TestHeaderBareCrRejected() throws IOException {
     // a CR followed by a non-CR/non-LF byte inside a header line is an error
     String request = "GET blah\r\nKE\rY:VAL\r\n\r\n";
-    var r = new Request(new ByteArrayInputStream(request.getBytes()), new ByteArrayOutputStream());
+    var r = new HttpRequestParser(new ByteArrayInputStream(request.getBytes()), new ByteArrayOutputStream());
     assertEquals("GET blah", r.requestLine());
     assertThrows(IOException.class, () -> r.headers());
   }
@@ -165,7 +165,7 @@ public class RequestHeadersTest {
     // a tab-led line folds into the value; the obs-fold is replaced by
     // a single SP (RFC 9112 5.2)
     String request = "GET blah\r\nKEY:VAL\r\n\tEXT\r\n\r\n";
-    var r = new Request(new ByteArrayInputStream(request.getBytes()), new ByteArrayOutputStream());
+    var r = new HttpRequestParser(new ByteArrayInputStream(request.getBytes()), new ByteArrayOutputStream());
     assertEquals("VAL EXT", r.headers().getFirst("KEY"));
   }
 
@@ -174,7 +174,7 @@ public class RequestHeadersTest {
     // a whitespace-only line is an obs-fold that appends nothing: the
     // header block continues after it
     String request = "GET blah\r\nKEY:VAL\r\n \r\nOTHER:V2\r\n\r\n";
-    var r = new Request(new ByteArrayInputStream(request.getBytes()), new ByteArrayOutputStream());
+    var r = new HttpRequestParser(new ByteArrayInputStream(request.getBytes()), new ByteArrayOutputStream());
     assertEquals("VAL", r.headers().getFirst("KEY"));
     assertEquals("V2", r.headers().getFirst("OTHER"));
   }
@@ -184,7 +184,7 @@ public class RequestHeadersTest {
     // a header line without a colon is a malformed field-line
     // (RFC 9112 5) and is rejected, matching the JDK
     String request = "GET blah\r\nKEYNOOLON\r\n\r\n";
-    var r = new Request(new ByteArrayInputStream(request.getBytes()), new ByteArrayOutputStream());
+    var r = new HttpRequestParser(new ByteArrayInputStream(request.getBytes()), new ByteArrayOutputStream());
     assertThrows(IOException.class, () -> r.headers());
   }
 
@@ -192,7 +192,7 @@ public class RequestHeadersTest {
   public void TestIllegalHeaderNameRejected() throws IOException {
     // a space inside the field-name is not an RFC 7230 tchar
     String request = "GET blah\r\nFoo Bar: 1\r\n\r\n";
-    var r = new Request(new ByteArrayInputStream(request.getBytes()), new ByteArrayOutputStream());
+    var r = new HttpRequestParser(new ByteArrayInputStream(request.getBytes()), new ByteArrayOutputStream());
     assertThrows(IOException.class, () -> r.headers());
   }
 
@@ -207,7 +207,7 @@ public class RequestHeadersTest {
       sb.append("X-Big-").append(i).append(':').append(new String(bigValue)).append("\r\n");
     }
     sb.append("\r\n");
-    var r = new Request(new ByteArrayInputStream(sb.toString().getBytes()), new ByteArrayOutputStream());
+    var r = new HttpRequestParser(new ByteArrayInputStream(sb.toString().getBytes()), new ByteArrayOutputStream());
     assertEquals("GET blah", r.requestLine());
     assertThrows(IOException.class, () -> r.headers());
   }
@@ -218,7 +218,7 @@ public class RequestHeadersTest {
     // block: rejected (RFC 9112 3) - dropping the trailing header silently
     // and dispatching the truncated request is the failure shape here
     String request = "GET blah\r\nKEY:VAL\r\n";
-    var r = new Request(new ByteArrayInputStream(request.getBytes()), new ByteArrayOutputStream());
+    var r = new HttpRequestParser(new ByteArrayInputStream(request.getBytes()), new ByteArrayOutputStream());
     assertEquals("GET blah", r.requestLine());
     try {
       r.headers();
@@ -231,7 +231,7 @@ public class RequestHeadersTest {
   @Test
   public void TestLeadingEmptyLinesSkipped() throws IOException {
     String request = "\r\n\r\nGET blah\r\nKEY:VAL\r\n\r\n";
-    var r = new Request(new ByteArrayInputStream(request.getBytes()), new ByteArrayOutputStream());
+    var r = new HttpRequestParser(new ByteArrayInputStream(request.getBytes()), new ByteArrayOutputStream());
     assertEquals("GET blah", r.requestLine());
     assertEquals("VAL", r.headers().getFirst("KEY"));
   }
@@ -244,9 +244,9 @@ public class RequestHeadersTest {
     byte[] longValue = new byte[70 * 1024];
     java.util.Arrays.fill(longValue, (byte) 'v');
     String request = "GET blah\r\nKEY:" + new String(longValue) + "\r\n\r\n";
-    var r = new Request(new ByteArrayInputStream(request.getBytes()), new ByteArrayOutputStream());
+    var r = new HttpRequestParser(new ByteArrayInputStream(request.getBytes()), new ByteArrayOutputStream());
     assertEquals("GET blah", r.requestLine());
-    assertThrows(Request.HeaderTooLargeException.class, () -> r.headers());
+    assertThrows(HttpRequestParser.HeaderTooLargeException.class, () -> r.headers());
   }
 
   /**

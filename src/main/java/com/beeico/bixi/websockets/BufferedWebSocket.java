@@ -8,7 +8,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.atomic.AtomicInteger;
-import com.beeico.bixi.AttributeKeys;
+import com.beeico.bixi.ExchangeAttributeKeys;
 import com.beeico.bixi.api.HttpExchange;
 import com.beeico.bixi.api.ServerConfig;
 
@@ -89,7 +89,7 @@ public abstract class BufferedWebSocket extends WebSocket {
   public BufferedWebSocket(HttpExchange exchange, int kernelBufferSizeBytes) {
     super(exchange);
     if (kernelBufferSizeBytes != 0) {
-      exchange.setAttribute(AttributeKeys.SOCKET_WRITE_BUFFER, kernelBufferSizeBytes);
+      exchange.setAttribute(ExchangeAttributeKeys.SOCKET_WRITE_BUFFER, kernelBufferSizeBytes);
     }
     future = executor(exchange).submit(() -> {
       drainThread = Thread.currentThread();
@@ -314,12 +314,12 @@ public abstract class BufferedWebSocket extends WebSocket {
    */
   @Override
   public void sendFrame(WebSocketFrame frame) throws IOException {
-    if (state == WebSocketLifecycle.CLOSED) {
+    if (state == WebSocketState.CLOSED) {
       // after the drain task exited there is no consumer: frames would
       // be silently lost. fail fast like the unbuffered sendFrame does
       throw new IOException("websocket is closed");
     }
-    if (state == WebSocketLifecycle.CLOSING && !frame.getOpCode().isControlFrame()) {
+    if (state == WebSocketState.CLOSING && !frame.getOpCode().isControlFrame()) {
       // the queued Close frame has committed this session's output: a data
       // frame accepted behind it would reach the wire AFTER the close and
       // cost a compliant peer a 1002 (RFC 6455 5.5.1). control frames stay
@@ -363,7 +363,7 @@ public abstract class BufferedWebSocket extends WebSocket {
       // exits on CLOSED; a healthy consumer drains a slot within the
       // window and the loop is a plain put() in practice
       while (!queue.offer(frame, OFFER_WINDOW_MILLIS, java.util.concurrent.TimeUnit.MILLISECONDS)) {
-        if (state == WebSocketLifecycle.CLOSED) {
+        if (state == WebSocketState.CLOSED) {
           queuedBytes.addAndGet(-frameBytes);
           pending.decrementAndGet();
           throw new IOException("websocket is closed");
@@ -374,7 +374,7 @@ public abstract class BufferedWebSocket extends WebSocket {
       // with nobody left to write it. identity
       // remove - a concurrent sweep of the same CLOSED state must not
       // take a different, value-equal frame
-      if (state == WebSocketLifecycle.CLOSED && queue.remove(frame)) {
+      if (state == WebSocketState.CLOSED && queue.remove(frame)) {
         queuedBytes.addAndGet(-frameBytes);
         pending.decrementAndGet();
         throw new IOException("websocket is closed");

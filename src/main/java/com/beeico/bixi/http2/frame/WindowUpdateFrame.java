@@ -4,7 +4,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import com.beeico.bixi.http2.Http2ErrorCode;
 import com.beeico.bixi.http2.Http2Exception;
-import com.beeico.bixi.http2.internal.BinaryCodec;
+import com.beeico.bixi.http2.internal.FrameWireBytes;
 
 public class WindowUpdateFrame extends BaseFrame {
 
@@ -29,7 +29,7 @@ public class WindowUpdateFrame extends BaseFrame {
 
     WindowUpdateFrame frame = new WindowUpdateFrame(header);
     try {
-      frame.windowSizeIncrement = BinaryCodec.readInt(frameBody, 0);
+      frame.windowSizeIncrement = FrameWireBytes.readInt(frameBody, 0);
     } catch (Exception e) {
       throw new Http2Exception(Http2ErrorCode.INTERNAL_ERROR, e);
     }
@@ -47,14 +47,14 @@ public class WindowUpdateFrame extends BaseFrame {
   @Override
   public void writeTo(OutputStream os) throws IOException {
     getHeader().writeTo(os);
-    BinaryCodec.writeInt(os, windowSizeIncrement);
+    FrameWireBytes.writeInt(os, windowSizeIncrement);
   }
 
   @Override
   public byte[] encode() {
     byte[] buffer = new byte[9 + 4];
     getHeader().encode(buffer);
-    BinaryCodec.writeInt(buffer, 9, windowSizeIncrement, 4);
+    FrameWireBytes.writeInt(buffer, 9, windowSizeIncrement, 4);
     return buffer;
   }
 

@@ -22,7 +22,7 @@
         <!-- boundary dispatchers catch Throwable by design: client code
              must not kill the accept/parse/dispatch loops -->
         <exclude name="AvoidCatchingThrowable"/>
-        <!-- JDK-parity cleanup idiom (tx = null) and the OpenAddressMap
+        <!-- JDK-parity cleanup idiom (tx = null) and the OpenAddressingTable
              tombstone protocol use null writes deliberately -->
         <exclude name="NullAssignment"/>
         <!-- inner-class wiring in constructors; the "overridable" methods
@@ -47,7 +47,7 @@
         <exclude name="AvoidDuplicateLiterals"/>
         <!-- while ((line = read()) != null) parser idiom -->
         <exclude name="AssignmentInOperand"/>
-        <!-- Request.requestLine()/protocol() pair with same-named fields -->
+        <!-- HttpRequestParser.requestLine()/protocol() pair with same-named fields -->
         <exclude name="AvoidFieldNameMatchingMethodName"/>
         <!-- accept-loop severity routing inspects the throwable type to
              keep client noise out of the WARNING stream -->
@@ -62,7 +62,7 @@
              ownership transfers with the frame, no defensive copies on
              the hot path -->
         <exclude name="ArrayIsStoredDirectly"/>
-        <!-- OpenAddressMap iterators / zero-copy caches: same rationale -->
+        <!-- OpenAddressingTable iterators / zero-copy caches: same rationale -->
         <exclude name="MethodReturnsInternalArray"/>
         <!-- public APIs intentionally expose concrete List/Queue/Map types
              for mutation-friendly results; null-for-absent is the intended

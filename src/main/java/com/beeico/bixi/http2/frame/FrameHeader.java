@@ -4,7 +4,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import com.beeico.bixi.http2.Http2Exception;
 import com.beeico.bixi.http2.frame.FrameFlag.FlagSet;
-import com.beeico.bixi.http2.internal.BinaryCodec;
+import com.beeico.bixi.http2.internal.FrameWireBytes;
 
 /**
  * Create a frame header object
@@ -37,7 +37,7 @@ public record FrameHeader(int length, FrameType type, FlagSet flags, int streamI
    */
   public static FrameHeader parse(byte[] tmpBuffer) throws Http2Exception, java.io.IOException {
     int readIndex = 0;
-    int length = BinaryCodec.readInt(tmpBuffer, readIndex, 3);
+    int length = FrameWireBytes.readInt(tmpBuffer, readIndex, 3);
     readIndex += 3;
 
     FrameType type = FrameType.getEnum(tmpBuffer[readIndex]);
@@ -47,7 +47,7 @@ public record FrameHeader(int length, FrameType type, FlagSet flags, int streamI
     readIndex++;
 
     // RFC 7540 4.1: the reserved high bit must be ignored
-    int streamIdentifier = BinaryCodec.readInt(tmpBuffer, readIndex) & 0x7FFFFFFF;
+    int streamIdentifier = FrameWireBytes.readInt(tmpBuffer, readIndex) & 0x7FFFFFFF;
 
     return new FrameHeader(length, type, flag, streamIdentifier);
   }
@@ -55,8 +55,8 @@ public record FrameHeader(int length, FrameType type, FlagSet flags, int streamI
   public static String debug(byte[] header) {
     try {
       var type = FrameType.getEnum(header[3]);
-      return "length=" + BinaryCodec.readInt(header, 0, 3) + ", type " + type + ", flags "
-          + FrameFlag.getEnumSet(header[4], type) + ", stream " + BinaryCodec.readInt(header, 5);
+      return "length=" + FrameWireBytes.readInt(header, 0, 3) + ", type " + type + ", flags "
+          + FrameFlag.getEnumSet(header[4], type) + ", stream " + FrameWireBytes.readInt(header, 5);
     } catch (Exception ex) {
       // debug/toString helper: any parse failure renders as this stub.
       // readInt throws IOException, so the catch must stay broad (the
@@ -101,10 +101,10 @@ public record FrameHeader(int length, FrameType type, FlagSet flags, int streamI
    * the target array (HPACK frame assembly, the locked DATA write path)
    */
   public static void encodeInto(byte[] buffer, int length, FrameType frameType, FlagSet flags, int streamId) {
-    BinaryCodec.writeInt(buffer, 0, length, 3);
+    FrameWireBytes.writeInt(buffer, 0, length, 3);
     buffer[3] = (byte) (frameType.value & 0xFF);
     buffer[4] = flags.value();
-    BinaryCodec.writeInt(buffer, 5, streamId, 4);
+    FrameWireBytes.writeInt(buffer, 5, streamId, 4);
   }
 
 }

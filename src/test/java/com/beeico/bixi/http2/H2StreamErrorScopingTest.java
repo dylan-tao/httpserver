@@ -9,7 +9,7 @@ import org.testng.Assert;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.Test;
 import com.beeico.bixi.TestServers;
-import com.beeico.bixi.api.ServerRuntime;
+import com.beeico.bixi.api.ServerLifecycle;
 import com.beeico.bixi.api.ServerBuilder;
 import com.beeico.bixi.api.ServerConfig;
 
@@ -21,7 +21,7 @@ import com.beeico.bixi.api.ServerConfig;
  */
 public class H2StreamErrorScopingTest {
 
-  private ServerRuntime server;
+  private ServerLifecycle server;
 
   private CountDownLatch hold;
 

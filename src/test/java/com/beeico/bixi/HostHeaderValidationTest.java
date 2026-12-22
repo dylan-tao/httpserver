@@ -11,7 +11,7 @@ import org.testng.Assert;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
-import com.beeico.bixi.api.ServerRuntime;
+import com.beeico.bixi.api.ServerLifecycle;
 import com.beeico.bixi.api.ServerBuilder;
 
 /**
@@ -22,7 +22,7 @@ import com.beeico.bixi.api.ServerBuilder;
  */
 public class HostHeaderValidationTest {
 
-  private ServerRuntime server;
+  private ServerLifecycle server;
 
   @BeforeMethod
   void setUp() throws IOException {

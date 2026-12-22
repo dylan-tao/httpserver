@@ -6,7 +6,7 @@ import java.util.List;
 import com.beeico.bixi.http2.Http2ErrorCode;
 import com.beeico.bixi.http2.Http2Exception;
 import com.beeico.bixi.http2.frame.FrameFlag.FlagSet;
-import com.beeico.bixi.http2.internal.BinaryCodec;
+import com.beeico.bixi.http2.internal.FrameWireBytes;
 
 public class PingFrame extends BaseFrame {
 
@@ -47,7 +47,7 @@ public class PingFrame extends BaseFrame {
 
   @Override
   public byte[] encode() {
-    return BinaryCodec.concat(List.of(getHeader().encode(), body));
+    return FrameWireBytes.concat(List.of(getHeader().encode(), body));
   }
 
 }

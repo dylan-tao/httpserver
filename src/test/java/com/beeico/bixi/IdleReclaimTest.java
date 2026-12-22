@@ -512,7 +512,7 @@ public class IdleReclaimTest {
     return probe.getAsBoolean();
   }
 
-  private static void get(com.beeico.bixi.api.ServerRuntime server, String path) throws IOException {
+  private static void get(com.beeico.bixi.api.ServerLifecycle server, String path) throws IOException {
     get(((InetSocketAddress) server.address()).getPort(), path);
   }
 

@@ -540,48 +540,17 @@ public class ServerConfigNamingTest {
   }
 
   /**
-   * the English README points at the Chinese dictionary instead of copying it, so it carries no table
-   * to reconcile - but every {@code beeico.bixi.} key it does spell out must still exist in the
-   * registry, or the English-facing docs drift from a rename while the table guard stays green
-   */
-  @Test
-  public void everyKeySpelledInTheEnglishReadmeIsRegistered() throws Exception {
-    Path readme = Path.of("README.en.md");
-    Assert.assertTrue(Files.isReadable(readme), readme + " is not readable, so its key mentions went unguarded");
-    Set<String> known = new LinkedHashSet<>();
-    for (ConfigKey key : table()) {
-      known.add(ConfigKey.PREFIX + "." + key.path);
-    }
-    // the lookbehind keeps a FQN like com.beeico.bixi.api.ServerBuilder out
-    // of the net: only a key spelled at its own left boundary is a mention
-    Pattern token = Pattern.compile("(?<![A-Za-z0-9.])" + Pattern.quote(ConfigKey.PREFIX + ".") + "[a-zA-Z0-9.]+");
-    for (String line : Files.readAllLines(readme)) {
-      Matcher matcher = token.matcher(line);
-      while (matcher.find()) {
-        String spelled = matcher.group().replaceAll("[^a-zA-Z0-9]+$", "");
-        Assert.assertTrue(known.contains(spelled), "README.en.md names " + spelled + " which the registry does not have");
-      }
-    }
-  }
-
-  /**
-   * The two groups the docs enumerate by name - keys that read {@code -1} as "no ceiling", keys where
+   * The two groups the doc enumerates by name - keys that read {@code -1} as "no ceiling", keys where
    * {@code 0} is itself the setting - are membership lists of {@link ConfigKey.Role#LIMIT} and
    * {@link ConfigKey.Role#ZERO_OK}, so they are a rendering of the registry rather than a second copy
-   * of it. Retyping a key's role means moving it in the same commit, in every document that spells the
-   * list out - including the changelog, whose English sentences enumerate the same memberships and
-   * drifted from them once already.
+   * of it. Retyping a key's role means moving it in the same commit as README.md.
    */
   @Test
   public void theDocumentedRoleGroupsMatchTheirRole() throws Exception {
     Map<ConfigKey.Role, String> chinese =
         Map.of(ConfigKey.Role.LIMIT, "有“不限”选项的键（([^）]*)）", ConfigKey.Role.ZERO_OK, "`0` 本身有意义的键（([^）]*)）");
-    Map<ConfigKey.Role, String> english = Map.of(ConfigKey.Role.LIMIT, "A ceiling key \\(([^)]*)\\)", ConfigKey.Role.ZERO_OK,
-        "a key whose role really means zero \\(([^)]*)\\)");
     Map<String, Map<ConfigKey.Role, String>> documents = new LinkedHashMap<>();
     documents.put("README.md", chinese);
-    documents.put("MIGRATION.md", chinese);
-    documents.put("CHANGELOG.md", english);
     Pattern keyToken = Pattern.compile("`([a-zA-Z][a-zA-Z0-9.]+)`");
     for (Map.Entry<String, Map<ConfigKey.Role, String>> document : documents.entrySet()) {
       String name = document.getKey();

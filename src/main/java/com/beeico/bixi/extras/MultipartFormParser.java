@@ -17,8 +17,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import com.beeico.bixi.internal.NoSyncBufferedInputStream;
-import com.beeico.bixi.internal.NoSyncBufferedOutputStream;
+import com.beeico.bixi.internal.UnsyncedBufferedInputStream;
+import com.beeico.bixi.internal.UnsyncedBufferedOutputStream;
 
 /**
  * parse multipart form data
@@ -132,7 +132,7 @@ public class MultipartFormParser {
     // the configured connection buffer size: this wrap exists to amortize
     // the LeftOver lock across single-byte reads, so it follows the same
     // sizing knob as the connection buffers
-    is = new NoSyncBufferedInputStream(is, config.getConnectionBufferSize());
+    is = new UnsyncedBufferedInputStream(is, config.getConnectionBufferSize());
     // every byte of the body - the preamble scan, part headers, and part
     // data - counts against the total cap: a cap over part DATA alone lets a
     // boundary-less or header-heavy body stream unbounded bytes without ever
@@ -455,7 +455,7 @@ public class MultipartFormParser {
     for (int i = 0;; i++) {
       Path candidate = storage.resolve(i == 0 ? safe : base + "-" + i + ext);
       try {
-        OutputStream out = new NoSyncBufferedOutputStream(java.nio.file.Files.newOutputStream(candidate,
+        OutputStream out = new UnsyncedBufferedOutputStream(java.nio.file.Files.newOutputStream(candidate,
             java.nio.file.StandardOpenOption.CREATE_NEW, java.nio.file.StandardOpenOption.WRITE), bufferBytes);
         return new OpenedTarget(candidate, out);
       } catch (java.nio.file.FileAlreadyExistsException e) {

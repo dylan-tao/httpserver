@@ -8,12 +8,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.Executor;
-import com.beeico.bixi.ServerInstances;
+import com.beeico.bixi.ServerFactory;
 
 /**
  * Fluent entry point for embedding the server in an application.
  * <p>The builder only configures and binds a server; it never starts a
- * process or installs a {@code main} method. The returned {@link ServerRuntime}
+ * process or installs a {@code main} method. The returned {@link ServerLifecycle}
  * is owned by the caller, which decides when to start and stop it.</p>
  */
 public final class ServerBuilder {
@@ -146,9 +146,9 @@ public final class ServerBuilder {
 
   /**
    * Binds the configured server and returns its lifecycle handle. The server
-   * is not started; call {@link ServerRuntime#start()} on the result.
+   * is not started; call {@link ServerLifecycle#start()} on the result.
    */
-  public ServerRuntime build() throws IOException {
+  public ServerLifecycle build() throws IOException {
     InetSocketAddress address = resolveAddress();
     // an empty Multicast still allocates a consumer lambda per event on the
     // request path, and every event site already null-checks the listener
@@ -158,11 +158,11 @@ public final class ServerBuilder {
       if (configurator == null) {
         throw new IllegalStateException("HttpsConfigurator required for HTTPS server");
       }
-      HttpsServer https = ServerInstances.createHttpsServer(address, backlog, options, config, listener);
+      HttpsServer https = ServerFactory.createHttpsServer(address, backlog, options, config, listener);
       https.setHttpsConfigurator(configurator);
       server = https;
     } else {
-      server = ServerInstances.createHttpServer(address, backlog, options, config, listener);
+      server = ServerFactory.createHttpServer(address, backlog, options, config, listener);
     }
     if (executor != null) {
       server.setExecutor(executor);

@@ -68,7 +68,7 @@ class ConnectionCleanerTask extends TimerTask {
   }
 
   private void pass() {
-    // System.currentTimeMillis, not the CachedClock snapshot: the
+    // System.currentTimeMillis, not the DateHeaderCache snapshot: the
     // cleaner compares this against lastActivityTime/drainingAt,
     // which are plain wall-clock writes (see HttpConnection) - both
     // sides of the comparison must use the same source
@@ -82,7 +82,7 @@ class ConnectionCleanerTask extends TimerTask {
 
     for (HttpConnection c : server.allConnections()) {
       // an h2c connection's inRequest is only true during the upgrade window
-      // (cleared at the Http2ConnectionHandler handoff); ALPN h2 never sets it.
+      // (cleared at the Http2ConnectionRunner handoff); ALPN h2 never sets it.
       // busy state is requestsInProgress: streams in progress must not be
       // idle-closed mid-flight
       boolean busy = c.inRequest || (c.http2Connection != null && c.http2Connection.requestsInProgress.get() > 0);

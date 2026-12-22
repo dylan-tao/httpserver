@@ -7,7 +7,7 @@ import java.util.Objects;
 import java.util.concurrent.Executor;
 
 /** HTTP server entry point. */
-public abstract class HttpServer implements ServerRuntime {
+public abstract class HttpServer implements ServerLifecycle {
 
   public abstract void bind(InetSocketAddress address, int backlog) throws IOException;
 
@@ -47,7 +47,7 @@ public abstract class HttpServer implements ServerRuntime {
    * equivalent; implementations capable of the shortcut override this.
    * @throws NullPointerException if {@code path} or {@code response} is null
    */
-  public HttpContext createPreRendered(String path, PreRendered response) {
+  public HttpContext createPreRendered(String path, PreRenderedResponse response) {
     Objects.requireNonNull(path, "null path parameter");
     Objects.requireNonNull(response, "null response parameter");
     return createContext(path, preRenderedHandler(response));
@@ -59,7 +59,7 @@ public abstract class HttpServer implements ServerRuntime {
    * the default registration and by implementations that also index the
    * response for an inline fast path.
    */
-  protected static HttpHandler preRenderedHandler(PreRendered response) {
+  protected static HttpHandler preRenderedHandler(PreRenderedResponse response) {
     return exchange -> {
       response.copyHeadersInto(exchange.getResponseHeaders());
       int len = response.bodyLength();

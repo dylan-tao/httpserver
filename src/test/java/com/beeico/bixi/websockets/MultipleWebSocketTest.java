@@ -61,7 +61,7 @@ public class MultipleWebSocketTest {
     // thread: record what arrived and assert on the test thread
     var wrongMsg = new java.util.concurrent.atomic.AtomicReference<String>();
     CountDownLatch latch = new CountDownLatch(1);
-    var client = WebSocketClientUtil.createWSC(9000, path, s -> {
+    var client = TestWebSocketClient.of(9000, path, s -> {
       if ("a_message".equals(s)) {
         latch.countDown();
       } else {
@@ -70,7 +70,7 @@ public class MultipleWebSocketTest {
     }, null);
 
     CountDownLatch latch2 = new CountDownLatch(1);
-    var client2 = WebSocketClientUtil.createWSC(9000, path2, s -> {
+    var client2 = TestWebSocketClient.of(9000, path2, s -> {
       if ("a_message".equals(s)) {
         latch2.countDown();
       } else {

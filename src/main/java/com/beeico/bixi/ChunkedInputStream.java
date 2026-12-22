@@ -30,7 +30,7 @@ import com.beeico.bixi.api.ServerConfig;
 import java.io.IOException;
 import java.io.InputStream;
 
-class ChunkedInputStream extends LeftOverInputStream {
+class ChunkedInputStream extends FramedInputStream {
 
   ChunkedInputStream(ExchangeImpl t, InputStream src) {
     super(t, src);

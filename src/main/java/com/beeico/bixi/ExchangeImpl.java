@@ -50,9 +50,9 @@ import com.beeico.bixi.api.HttpsExchange;
 import com.beeico.bixi.api.ServerConfig;
 import com.beeico.bixi.api.RequestBody;
 import com.beeico.bixi.api.RequestTarget;
-import com.beeico.bixi.api.Response;
+import com.beeico.bixi.api.ResponseDescriptor;
 import com.beeico.bixi.api.ResponseBody;
-import com.beeico.bixi.internal.ExchangeState;
+import com.beeico.bixi.internal.ExchangeBundle;
 
 class ExchangeImpl implements HttpsExchange {
 
@@ -60,11 +60,11 @@ class ExchangeImpl implements HttpsExchange {
 
   HeaderMap rspHdrs;
 
-  Request req;
+  HttpRequestParser req;
 
   String method;
 
-  private final ExchangeState state;
+  private final ExchangeBundle state;
 
   HttpConnection connection;
 
@@ -85,7 +85,7 @@ class ExchangeImpl implements HttpsExchange {
    * the clock snapshot captured with the framework Date header: keeps
    * the string and the encoded bytes in the same generation
    */
-  private CachedClock.ClockValue frameworkClock;
+  private DateHeaderCache.ClockValue frameworkClock;
 
   boolean closed;
 
@@ -103,7 +103,7 @@ class ExchangeImpl implements HttpsExchange {
 
   OutputStream uos;
 
-  LeftOverInputStream uisOrig; // uis may have be a user supplied wrapper
+  FramedInputStream uisOrig; // uis may have be a user supplied wrapper
 
   PlaceholderOutputStream uosOrig;
 
@@ -136,19 +136,19 @@ class ExchangeImpl implements HttpsExchange {
 
   boolean connectionUpgraded = false;
 
-  ExchangeImpl(String m, RequestTarget target, Request req, long len, HttpConnection connection) throws IOException {
+  ExchangeImpl(String m, RequestTarget target, HttpRequestParser req, long len, HttpConnection connection) throws IOException {
     this.req = req;
     // ownership swap: the parse table becomes request-owned and the
     // connection installs a fresh table for the next request. no per-request
     // header copy, retained references stay valid
     this.reqHdrs = req.detachHeaders();
-    // OpenAddressMap-backed response headers: one flat representation,
+    // OpenAddressingTable-backed response headers: one flat representation,
     // borrowed from this connection's pool when opted in (and sized from
     // the previous response's hint when not) so keep-alive responses do
     // not allocate a table + two arrays each time
     this.rspHdrs = connection.borrowResponseHeaders();
     this.method = m;
-    this.state = new ExchangeState(target, this.reqHdrs, this.rspHdrs);
+    this.state = new ExchangeBundle(target, this.reqHdrs, this.rspHdrs);
     this.connection = connection;
     this.reqContentLen = len;
     /* ros only used for headers, body written directly to stream */
@@ -258,7 +258,7 @@ class ExchangeImpl implements HttpsExchange {
     return body;
   }
 
-  LeftOverInputStream getOriginalInputStream() { return uisOrig; }
+  FramedInputStream getOriginalInputStream() { return uisOrig; }
 
   /**
    * true when the client may still be sending bytes for this request: the
@@ -267,7 +267,7 @@ class ExchangeImpl implements HttpsExchange {
    * zero-length body is not pending, so a plain GET keeps the fast close
    */
   boolean requestBodyPending() {
-    LeftOverInputStream is = getOriginalInputStream();
+    FramedInputStream is = getOriginalInputStream();
     if (is == null || is.isEOF()) {
       return false;
     }
@@ -295,7 +295,7 @@ class ExchangeImpl implements HttpsExchange {
    * tear down the connection after a perfectly good response
    */
   void drainOriginalInputStream() {
-    LeftOverInputStream is = getOriginalInputStream();
+    FramedInputStream is = getOriginalInputStream();
     if (is != null && !is.isClosed()) {
       try {
         is.close();
@@ -398,7 +398,7 @@ class ExchangeImpl implements HttpsExchange {
       throw new IOException("headers already sent");
     }
     long requestedContentLen = contentLen;
-    Response response = Response.of(rCode, contentLen, getRequestMethod(), getProtocol());
+    ResponseDescriptor response = ResponseDescriptor.of(rCode, contentLen, getRequestMethod(), getProtocol());
     rCode = response.status();
     contentLen = response.contentLength();
     this.rcode = rCode;
@@ -409,7 +409,7 @@ class ExchangeImpl implements HttpsExchange {
     boolean noContentToSend = false; // assume there is content
     boolean noContentLengthHeader = false; // must not be sent if set
 
-    Integer bufferSize = this.getAttribute(AttributeKeys.SOCKET_WRITE_BUFFER);
+    Integer bufferSize = this.getAttribute(ExchangeAttributeKeys.SOCKET_WRITE_BUFFER);
     if (bufferSize != null) {
       getConnection().getSocket().setOption(StandardSocketOptions.SO_SNDBUF, bufferSize);
     }
@@ -449,7 +449,7 @@ class ExchangeImpl implements HttpsExchange {
       // ONE snapshot: reading the string here and the bytes again in
       // writeHeaders is two volatile reads that could
       // straddle a second rollover and pair different generations
-      frameworkClock = CachedClock.snapshot();
+      frameworkClock = DateHeaderCache.snapshot();
       frameworkDate = frameworkClock.dateAndTime();
       rspHdrs.setNormalized("Date", frameworkDate);
     }
@@ -480,7 +480,7 @@ class ExchangeImpl implements HttpsExchange {
     } else { /* standard response with possible response data */
       if (contentLen == 0) {
         if (http10) {
-          bindResponseBody(o, new UndefinedLengthOutputStream(this, ros));
+          bindResponseBody(o, new CloseDelimitedOutputStream(this, ros));
           close = true;
         } else {
           // the framework owns framing: a handler-set Content-length
@@ -498,11 +498,11 @@ class ExchangeImpl implements HttpsExchange {
         // next to our Content-length is a CL/TE conflict
         rspHdrs.removeNormalized("Transfer-encoding");
         if (!noContentLengthHeader) {
-          rspHdrs.setNormalized("Content-length", Http1ResponseHead.contentLengthString(contentLen));
+          rspHdrs.setNormalized("Content-length", ResponseHeadCache.contentLengthString(contentLen));
         }
         // the sendfile attribute swaps the body stream for a
         // library-managed file transfer (kernel zero-copy on plain h1)
-        SendfileResponse sendfile = SendfileResponse.create(this, ros, contentLen);
+        SendfileOutputStream sendfile = SendfileOutputStream.create(this, ros, contentLen);
         if (sendfile != null) {
           bindResponseBody(o, sendfile);
         } else {
@@ -540,7 +540,7 @@ class ExchangeImpl implements HttpsExchange {
       rspHdrs.removeNormalized("Transfer-encoding");
     }
 
-    writeHeaders(Http1ResponseHead.statusLineBytes(rCode), rspHdrs, ros);
+    writeHeaders(ResponseHeadCache.statusLineBytes(rCode), rspHdrs, ros);
     sentHeaders = !informational;
     if (logger.isLoggable(Level.TRACE)) {
       logger.log(Level.TRACE,
@@ -562,7 +562,7 @@ class ExchangeImpl implements HttpsExchange {
     // one byte per char, so the char counts size the buffer exactly.
     // including the status line here gives all-or-nothing semantics: a
     // validation failure leaves nothing on the wire
-    int total = Http1ResponseHead.headSize(statusLine, map);
+    int total = ResponseHeadCache.headSize(statusLine, map);
     // per-connection scratch: the h1 response head is written on the
     // connection's single VT, so the assembly buffer is reused across
     // responses (this was a per-response allocation)
@@ -578,7 +578,7 @@ class ExchangeImpl implements HttpsExchange {
     System.arraycopy(statusLine, 0, buf, pos, statusLine.length);
     pos += statusLine.length;
     // raw slot scan of the parallel arrays: no entrySet wrappers and no
-    // lambda captures. values were validated by Http1ResponseHead.headSize's pass
+    // lambda captures. values were validated by ResponseHeadCache.headSize's pass
     for (int slot = map.nextEntry(0); slot >= 0; slot = map.nextEntry(slot + 1)) {
       String key = map.keyAt(slot);
       Object raw = map.rawValueAt(slot);
@@ -610,7 +610,7 @@ class ExchangeImpl implements HttpsExchange {
       pos += encodedName.length;
     } else {
       int nameStart = pos;
-      pos = Http1ResponseHead.writeAscii(key, head, pos);
+      pos = ResponseHeadCache.writeAscii(key, head, pos);
       connection.cacheHeaderNameBytes(key, head, nameStart, pos - nameStart);
     }
     head[pos++] = ':';
@@ -620,7 +620,7 @@ class ExchangeImpl implements HttpsExchange {
       System.arraycopy(dateBytes, 0, head, pos, dateBytes.length);
       pos += dateBytes.length;
     } else {
-      pos = Http1ResponseHead.writeAscii(val, head, pos);
+      pos = ResponseHeadCache.writeAscii(val, head, pos);
     }
     head[pos++] = '\r';
     head[pos++] = '\n';

@@ -54,7 +54,7 @@ public class H2StreamBufferHandoffTest {
       for (int i = 0; i < 120; i++) {
         int size = 16 + ((i * 977) % 40000);
         int stream = client.sendRequest("GET", "/size/" + size, true);
-        H2Client.Response response = client.awaitResponse(stream);
+        H2Client.ResponseDescriptor response = client.awaitResponse(stream);
         Assert.assertEquals(response.status(), 200, "stream " + stream + " for size " + size);
         byte[] expected = new byte[size];
         Arrays.fill(expected, (byte) ('A' + (size % 26)));
@@ -76,7 +76,7 @@ public class H2StreamBufferHandoffTest {
         streams[i] = client.sendRequest("GET", "/size/" + sizes[i], true);
       }
       for (int i = 0; i < lanes; i++) {
-        H2Client.Response response = client.awaitResponse(streams[i]);
+        H2Client.ResponseDescriptor response = client.awaitResponse(streams[i]);
         Assert.assertEquals(response.status(), 200);
         byte[] expected = new byte[sizes[i]];
         Arrays.fill(expected, (byte) ('A' + (sizes[i] % 26)));
@@ -100,7 +100,7 @@ public class H2StreamBufferHandoffTest {
         client.awaitResponse(stream, 3000);
       }
       int probe = client.sendRequest("GET", "/size/2048", true);
-      H2Client.Response response = client.awaitResponse(probe);
+      H2Client.ResponseDescriptor response = client.awaitResponse(probe);
       Assert.assertEquals(response.status(), 200);
       byte[] expected = new byte[2048];
       Arrays.fill(expected, (byte) ('A' + (2048 % 26)));

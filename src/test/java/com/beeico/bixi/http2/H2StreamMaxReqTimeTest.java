@@ -8,7 +8,7 @@ import org.testng.annotations.Test;
 import com.beeico.bixi.TestServers;
 import com.beeico.bixi.api.ServerBuilder;
 import com.beeico.bixi.api.ServerConfig;
-import com.beeico.bixi.api.ServerRuntime;
+import com.beeico.bixi.api.ServerLifecycle;
 
 /**
  * request.timeout is documented as a bound on REQUEST processing time. On h1 one
@@ -28,7 +28,7 @@ public class H2StreamMaxReqTimeTest {
     props.setProperty("connection.cleanerInterval", "200ms");
     CountDownLatch entered = new CountDownLatch(1);
     CountDownLatch release = new CountDownLatch(1);
-    ServerRuntime server = ServerBuilder.http().port(0).config(ServerConfig.from(props)).context("/hang", exchange -> {
+    ServerLifecycle server = ServerBuilder.http().port(0).config(ServerConfig.from(props)).context("/hang", exchange -> {
       entered.countDown();
       try {
         release.await();

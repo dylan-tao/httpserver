@@ -9,13 +9,13 @@ import com.beeico.bixi.http2.Http2Exception;
 
 public class SettingsFrame extends BaseFrame {
 
-  ArrayList<SettingParameter> params = new ArrayList<>();
+  ArrayList<SettingEntry> params = new ArrayList<>();
 
   public SettingsFrame(FrameHeader header) {
     super(header);
   }
 
-  public ArrayList<SettingParameter> getSettingParameters() { return params; }
+  public ArrayList<SettingEntry> getSettingParameters() { return params; }
 
   public static SettingsFrame parse(byte[] frameBody, FrameHeader header) throws Http2Exception {
     if (header.streamIdentifier() != 0) {
@@ -36,7 +36,7 @@ public class SettingsFrame extends BaseFrame {
     int paramIndex = 0;
 
     while (paramIndex < frameBody.length) {
-      var param = SettingParameter.parse(Arrays.copyOfRange(frameBody, paramIndex, paramIndex + 6));
+      var param = SettingEntry.parse(Arrays.copyOfRange(frameBody, paramIndex, paramIndex + 6));
       if (param != null) {
         result.params.add(param);
       }
@@ -48,7 +48,7 @@ public class SettingsFrame extends BaseFrame {
   @Override
   public void writeTo(OutputStream os) throws IOException {
 
-    int settingBodySize = params.size() * SettingParameter.PARAMETER_SIZE;
+    int settingBodySize = params.size() * SettingEntry.PARAMETER_SIZE;
 
     FrameHeader header =
         new FrameHeader(settingBodySize, FrameType.SETTINGS, getHeader().flags(), getHeader().streamIdentifier());

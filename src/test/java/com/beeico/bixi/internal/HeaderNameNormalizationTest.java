@@ -8,7 +8,7 @@ import com.beeico.bixi.api.HeaderMap;
  * direct coverage for {@link HeaderMap#normalize(String)}, the folding every
  * header name passes through on both the request and the response side. the
  * canonical form is first-char-upper / rest-lower, NOT Title-Case (the h1 wire
- * parser builds the same shape byte by byte in Request.headers, so the two must
+ * parser builds the same shape byte by byte in HttpRequestParser.headers, so the two must
  * not drift), and an unchanged name must not be reallocated. rejections are
  * pure too: nothing about a name is content-addressed state that could let one
  * accepted call hide a later rejected one.

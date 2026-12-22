@@ -34,7 +34,7 @@ import java.io.InputStream;
  * close() does not close the underlying stream
  */
 
-class FixedLengthInputStream extends LeftOverInputStream {
+class FixedLengthInputStream extends FramedInputStream {
 
   private long remaining;
 

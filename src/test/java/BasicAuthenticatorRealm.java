@@ -43,7 +43,7 @@ import com.beeico.bixi.testutil.URIBuilder;
 import org.testng.annotations.Test;
 import com.beeico.bixi.api.BasicAuthenticator;
 import com.beeico.bixi.api.HeaderMap;
-import com.beeico.bixi.api.HttpHandlers;
+import com.beeico.bixi.api.FixedResponseHandler;
 import com.beeico.bixi.api.HttpServer;
 
 public class BasicAuthenticatorRealm {
@@ -57,7 +57,7 @@ public class BasicAuthenticatorRealm {
   @Test
   public static void testURLConnection() throws Exception {
     var server = com.beeico.bixi.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 0);
-    var handler = HttpHandlers.of(200, HeaderMap.of(), "");
+    var handler = FixedResponseHandler.of(200, HeaderMap.of(), "");
     var context = server.createContext("/test", handler);
     var auth = new ServerAuthenticator(REALM);
 
@@ -77,7 +77,7 @@ public class BasicAuthenticatorRealm {
   @Test
   public static void testURLConnectionAuthenticated() throws Exception {
     var server = com.beeico.bixi.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 0);
-    var handler = HttpHandlers.of(200, HeaderMap.of(), "foo");
+    var handler = FixedResponseHandler.of(200, HeaderMap.of(), "foo");
     var context = server.createContext("/test", handler);
     var auth = new ServerAuthenticator(REALM);
 
@@ -100,7 +100,7 @@ public class BasicAuthenticatorRealm {
     var server = com.beeico.bixi.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 0);
     var client = HttpClient.newBuilder().proxy(NO_PROXY).build();
     var request = HttpRequest.newBuilder(uri(server)).build();
-    var handler = HttpHandlers.of(200, HeaderMap.of(), "foo");
+    var handler = FixedResponseHandler.of(200, HeaderMap.of(), "foo");
     var context = server.createContext("/test", handler);
     var authenticator = new ServerAuthenticator(REALM);
 
@@ -120,7 +120,7 @@ public class BasicAuthenticatorRealm {
   public static void testHttpClientAuthenticated() throws Exception {
     var server = com.beeico.bixi.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 0);
     var request = HttpRequest.newBuilder(uri(server)).build();
-    var handler = HttpHandlers.of(200, HeaderMap.of(), "foo");
+    var handler = FixedResponseHandler.of(200, HeaderMap.of(), "foo");
     var context = server.createContext("/test", handler);
     var auth = new ServerAuthenticator(REALM);
     var client = HttpClient.newBuilder().proxy(NO_PROXY).authenticator(new ClientAuthenticator()).build();

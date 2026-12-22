@@ -168,9 +168,9 @@ class H2Client implements AutoCloseable {
    * @param rstErrorCode RST_STREAM error code for this stream, if any
    * @param goaway the connection saw a GOAWAY
    */
-  record Response(int status, byte[] headers, byte[] data, Integer rstErrorCode, boolean goaway) {}
+  record ResponseDescriptor(int status, byte[] headers, byte[] data, Integer rstErrorCode, boolean goaway) {}
 
-  Response awaitResponse(int streamId) throws IOException {
+  ResponseDescriptor awaitResponse(int streamId) throws IOException {
     return awaitResponse(streamId, 15_000);
   }
 
@@ -230,7 +230,7 @@ class H2Client implements AutoCloseable {
    * default 10s would end a 30s wait after 10s of silence and report a merely
    * slow response as a stall.
    */
-  Response awaitResponse(int streamId, long timeoutMillis) throws IOException {
+  ResponseDescriptor awaitResponse(int streamId, long timeoutMillis) throws IOException {
     long deadline = System.currentTimeMillis() + timeoutMillis;
     ByteArrayOutputStream headers = new ByteArrayOutputStream();
     ByteArrayOutputStream data = new ByteArrayOutputStream();
@@ -264,10 +264,11 @@ class H2Client implements AutoCloseable {
             break;
           case TYPE_GOAWAY:
             recordGoaway(f);
-            return new Response(-1, headers.toByteArray(), data.toByteArray(), null, true);
+            return new ResponseDescriptor(-1, headers.toByteArray(), data.toByteArray(), null, true);
           case TYPE_RST_STREAM:
             if (f.streamId == streamId) {
-              return new Response(-1, headers.toByteArray(), data.toByteArray(), readInt32(f.payload, 0), goawayReceived);
+              return new ResponseDescriptor(-1, headers.toByteArray(), data.toByteArray(), readInt32(f.payload, 0),
+                  goawayReceived);
             }
             heldBack.add(f);
             break;
@@ -275,8 +276,8 @@ class H2Client implements AutoCloseable {
             if (f.streamId == streamId) {
               headers.writeBytes(f.payload);
               if (f.has(FLAG_END_STREAM)) {
-                return new Response(decodeStatus(headers.toByteArray()), headers.toByteArray(), data.toByteArray(), null,
-                    goawayReceived);
+                return new ResponseDescriptor(decodeStatus(headers.toByteArray()), headers.toByteArray(), data.toByteArray(),
+                    null, goawayReceived);
               }
             } else {
               heldBack.add(f);
@@ -293,8 +294,8 @@ class H2Client implements AutoCloseable {
             if (f.streamId == streamId) {
               data.writeBytes(f.payload);
               if (f.has(FLAG_END_STREAM)) {
-                return new Response(decodeStatus(headers.toByteArray()), headers.toByteArray(), data.toByteArray(), null,
-                    goawayReceived);
+                return new ResponseDescriptor(decodeStatus(headers.toByteArray()), headers.toByteArray(), data.toByteArray(),
+                    null, goawayReceived);
               }
             } else {
               heldBack.add(f);
@@ -543,7 +544,7 @@ class H2Client implements AutoCloseable {
       int valueLen = first & 0x7F;
       if (valueLen > 0 && 2 + valueLen <= block.length) {
         try {
-          String value = huffman ? com.beeico.bixi.http2.hpack.Huffman.decode(block, 2, valueLen)
+          String value = huffman ? com.beeico.bixi.http2.hpack.HuffmanCodec.decode(block, 2, valueLen)
               : new String(block, 2, valueLen, StandardCharsets.US_ASCII);
           return Integer.parseInt(value.trim());
         } catch (NumberFormatException | com.beeico.bixi.http2.Http2Exception e) {

@@ -10,7 +10,7 @@ import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
 import com.beeico.bixi.api.HttpServer;
-import com.beeico.bixi.http2.hpack.HPackContext;
+import com.beeico.bixi.http2.hpack.HpackContext;
 
 /**
  * P0 protocol-correctness regressions: HEAD rejects must not carry a body,
@@ -299,7 +299,7 @@ public class H2ProtocolHardeningTest {
     if (block == null) {
       return names;
     }
-    HPackContext staticTable = new HPackContext(0);
+    HpackContext staticTable = new HpackContext(0);
     int i = 0;
     while (i < block.length) {
       int b = block[i] & 0xFF;
@@ -362,7 +362,7 @@ public class H2ProtocolHardeningTest {
     pos[0] = lenPos[0] + len;
     try {
       if (huffman) {
-        return com.beeico.bixi.http2.hpack.Huffman.decode(block, lenPos[0], len);
+        return com.beeico.bixi.http2.hpack.HuffmanCodec.decode(block, lenPos[0], len);
       }
       return new String(block, lenPos[0], len, StandardCharsets.US_ASCII);
     } catch (com.beeico.bixi.http2.Http2Exception e) {

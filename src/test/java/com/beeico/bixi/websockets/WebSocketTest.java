@@ -55,7 +55,7 @@ public class WebSocketTest {
   @Test
   public void testEcho() throws InterruptedException {
     CountDownLatch latch = new CountDownLatch(1);
-    var client = WebSocketClientUtil.createWSC(9000, path, s -> {
+    var client = TestWebSocketClient.of(9000, path, s -> {
       if ("a_message".equals(s)) {
         latch.countDown();
       } else {

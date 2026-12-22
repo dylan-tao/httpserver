@@ -5,8 +5,8 @@ import com.beeico.bixi.api.HttpHandler;
 import com.beeico.bixi.api.IdleReclaimReport;
 import com.beeico.bixi.api.Reclaimable;
 import com.beeico.bixi.api.ServerListener;
-import com.beeico.bixi.http2.hpack.Http2HeaderField;
-import com.beeico.bixi.internal.IdleHeapReclaim;
+import com.beeico.bixi.http2.hpack.HeaderField;
+import com.beeico.bixi.internal.IdleGcTrigger;
 
 /**
  * The one-shot deep-idle pass, scheduled when a server's traffic stops and gone
@@ -21,7 +21,7 @@ import com.beeico.bixi.internal.IdleHeapReclaim;
  * concat, a swept pooled socket was already past its TTL. Nothing here closes a
  * live connection or disturbs an in-flight exchange.
  * <p>Turning that released memory back to the operating system is opt-in and off
- * by default, because it costs the process a safepoint: {@link IdleHeapReclaim}
+ * by default, because it costs the process a safepoint: {@link IdleGcTrigger}
  * is reached only when {@code idleReclaim.gcEnabled} is true. It runs last so the
  * collection can see everything this pass made unreachable, and quiescence is
  * re-checked at that point rather than carried over from the entry gate.
@@ -70,7 +70,7 @@ class IdleReclaimTask extends TimerTask {
     if (quiet < server.idleReclaimQuietMillis() || !server.fullyIdle()) {
       return false;
     }
-    int cachesCleared = Http2HeaderField.clearCaseCaches();
+    int cachesCleared = HeaderField.clearCaseCaches();
     int handlersSwept = 0;
     int handlerResources = 0;
     for (HttpHandler handler : server.registeredHandlers()) {
@@ -95,7 +95,7 @@ class IdleReclaimTask extends TimerTask {
       long gcPauseMillis = server.config().getIdleReclaimGcPauseDuration();
       // minReturnSize is a Size key, so it already arrives in bytes: the figure an operator
       // writes as 64mb and the committed-heap growth this compares against are the same unit
-      heap = IdleHeapReclaim.reclaim(gcPauseMillis, server.config().getIdleReclaimMinReturnSize());
+      heap = IdleGcTrigger.reclaim(gcPauseMillis, server.config().getIdleReclaimMinReturnSize());
     }
     IdleReclaimReport report =
         new IdleReclaimReport(quiet, server.allConnections().size(), cachesCleared, handlersSwept, handlerResources, heap);

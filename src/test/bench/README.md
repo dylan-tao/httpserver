@@ -1,14 +1,13 @@
 # bench/ — load-test & boundary regression harness
 
-Reproducible load-test and boundary-regression harness: every benchmark number
-in README.md, every A/B result, and the measurements quoted in commit messages
-come from these scripts.
+Reproducible load-test and boundary-regression harness. Benchmark numbers in
+README.md come from these scripts.
 
 ## components
 
 | file | what it does |
 |---|---|
-| `../java/com/beeico/bixi/bench/BenchServer.java` | the load-test server: h1+h2c on one port, endpoints `/hello` (128B), `/echo` (upload contract `ok <n>`), `/large64k` `/large1m` (fixed bodies), `/file` (10MB classic streaming), `/sendfile` (library zero-copy path via `extras.Sendfile`), `/bulk64k` `/bulkx16` (single-call big writes — the writev shape), `/drain` (handler never reads the body), `/ws` (websocket echo) |
+| `../java/com/beeico/bixi/bench/BenchServer.java` | the load-test server: h1+h2c on one port, endpoints `/hello` (128B), `/echo` (upload contract `ok <n>`), `/large64k` `/large1m` (fixed bodies), `/file` (10MB classic streaming), `/sendfile` (library zero-copy path via `extras.StaticFileResponder`), `/bulk64k` `/bulkx16` (single-call big writes — the writev shape), `/drain` (handler never reads the body), `/ws` (websocket echo) |
 | `../java/com/beeico/bixi/bench/WsBench.java` | websocket echo client with byte-exact verification per frame (caught the double-masking bug), flow-control compliant |
 | `../java/com/beeico/bixi/bench/ChurnBench.java` | multi-threaded connection churn (connect→GET→close) — accept/TIME_WAIT ceiling analysis |
 | `../java/com/beeico/bixi/bench/DrainBench.java` | unread-body drain path load |
@@ -29,6 +28,12 @@ come from these scripts.
 > `perf_probe.py` and the soak monitor read those indices directly: summing
 > YGCT+FGCT misses concurrent GC time, so it does not report total pause time.
 
+## measurement discipline
+
+- All A/B runs are paired in both orders; gains below 5% or within machine drift are not adopted.
+- Short-connection clients need `SO_LINGER(0)` to avoid ephemeral port exhaustion.
+- h2 clients must send connection-level WINDOW_UPDATE; otherwise the server's 64KB send window stalls writers.
+
 ## usage
 
 ```bash
@@ -47,13 +52,13 @@ src/test/bench/regressN.sh 60
 $J -cp target/test-classes:target/classes com.beeico.bixi.bench.WsBench 18080 65536 2000
 
 # 4. throughput A/B: sweep against two builds (e.g. a git worktree at the base)
-src/test/bench/final6.sh v30 target/classes 6
+src/test/bench/final6.sh baseline target/classes 6
 
 # 5. allocation profile after a fix (10s /hello load, top 25 sites)
-src/test/bench/run_jfr.sh postfix 10 hello
+src/test/bench/run_jfr.sh profile1 10 hello
 
 # 5b. allocation profile under h2c load (20k seq + 20k mux8 requests)
-src/test/bench/run_jfr_h2.sh v14-h2 20000 all
+src/test/bench/run_jfr_h2.sh profile1 20000 all
 
 # 6. replay an A/B between two project roots (each needs target/classes)
 src/test/bench/run_ab.sh base /path/to/base current . 10 16
@@ -65,7 +70,7 @@ use the JDK 25 `jcmd`/`jfr` binaries from `$JAVA_HOME`. They never call
 `pkill`.
 
 The regression's `/sendfile` checksum expects the deterministic 10MB payload
-the BenchServer generates (SHA-256 `462a12a8…`, freshly generated into `java.io.tmpdir` on first start — delete a stale `benchserver-payload10m.bin` there if it predates this harness); a mismatch is reported as
+the BenchServer generates (SHA-256 `462a12a8…`, freshly generated into `java.io.tmpdir` on first start; delete a stale `benchserver-payload10m.bin` there if the checksum no longer matches); a mismatch is reported as
 `CHECKSUM-FAIL` per round.
 
 Dependencies: `python3`, `curl`, `wrk` on PATH (only for `final6.sh`);

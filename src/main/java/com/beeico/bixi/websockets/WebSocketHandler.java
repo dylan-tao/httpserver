@@ -2,7 +2,7 @@ package com.beeico.bixi.websockets;
 
 import java.io.IOException;
 import java.security.NoSuchAlgorithmException;
-import com.beeico.bixi.HttpStatus;
+import com.beeico.bixi.HttpStatusCode;
 import com.beeico.bixi.api.HeaderMap;
 import com.beeico.bixi.api.HttpExchange;
 import com.beeico.bixi.api.HttpHandler;
@@ -17,7 +17,7 @@ public abstract class WebSocketHandler implements HttpHandler {
     // (e.g. from a stubbed exchange) is not rejected.
     String requestMethod = exchange.getRequestMethod();
     if (requestMethod != null && !"GET".equalsIgnoreCase(requestMethod)) {
-      WebSocketHandshake.sendResponseHeaders(exchange, HttpStatus.HTTP_BAD_REQUEST, "websocket handshake must be a GET");
+      WebSocketHandshake.sendResponseHeaders(exchange, HttpStatusCode.HTTP_BAD_REQUEST, "websocket handshake must be a GET");
       return;
     }
 
@@ -26,18 +26,19 @@ public abstract class WebSocketHandler implements HttpHandler {
     // stubbed exchange, so it is not rejected (same shape as the method check)
     String requestVersion = exchange.getProtocol();
     if (requestVersion != null && !"HTTP/1.1".equalsIgnoreCase(requestVersion)) {
-      WebSocketHandshake.sendResponseHeaders(exchange, HttpStatus.HTTP_BAD_REQUEST, "websocket handshake requires HTTP/1.1");
+      WebSocketHandshake.sendResponseHeaders(exchange, HttpStatusCode.HTTP_BAD_REQUEST,
+          "websocket handshake requires HTTP/1.1");
       return;
     }
 
     if (!isWebsocketRequested(headers)) {
-      WebSocketHandshake.sendResponseHeaders(exchange, HttpStatus.HTTP_BAD_REQUEST, "not a websocket upgrade request");
+      WebSocketHandshake.sendResponseHeaders(exchange, HttpStatusCode.HTTP_BAD_REQUEST, "not a websocket upgrade request");
       return;
     }
 
     if (!WebSocketHandshake.HEADER_WEBSOCKET_VERSION_VALUE
         .equalsIgnoreCase(headers.getFirstNormalized(WebSocketHandshake.NORM_VERSION))) {
-      WebSocketHandshake.sendResponseHeaders(exchange, HttpStatus.HTTP_BAD_REQUEST,
+      WebSocketHandshake.sendResponseHeaders(exchange, HttpStatusCode.HTTP_BAD_REQUEST,
           "Invalid Websocket-Version " + headers.getFirstNormalized(WebSocketHandshake.NORM_VERSION));
       return;
     }
@@ -49,12 +50,12 @@ public abstract class WebSocketHandler implements HttpHandler {
     // allow-list is not consulted at all
     String origin = headers.getFirstNormalized(WebSocketHandshake.NORM_ORIGIN);
     if (!exchange.config().isWebSocketOriginAllowed(origin)) {
-      WebSocketHandshake.sendResponseHeaders(exchange, HttpStatus.HTTP_FORBIDDEN, "websocket origin not allowed");
+      WebSocketHandshake.sendResponseHeaders(exchange, HttpStatusCode.HTTP_FORBIDDEN, "websocket origin not allowed");
       return;
     }
 
     if (!headers.containsNormalized(WebSocketHandshake.NORM_KEY)) {
-      WebSocketHandshake.sendResponseHeaders(exchange, HttpStatus.HTTP_BAD_REQUEST, "Missing Websocket-Key");
+      WebSocketHandshake.sendResponseHeaders(exchange, HttpStatusCode.HTTP_BAD_REQUEST, "Missing Websocket-Key");
       return;
     }
     // RFC 6455 4.2.1: the key MUST be base64 of 16 random bytes (24
@@ -62,14 +63,14 @@ public abstract class WebSocketHandler implements HttpHandler {
     // non-conformant client get a 101 computed over garbage
     String wsKey = headers.getFirstNormalized(WebSocketHandshake.NORM_KEY);
     if (wsKey == null || wsKey.length() != 24 || !wsKey.matches("[A-Za-z0-9+/]{22}==")) {
-      WebSocketHandshake.sendResponseHeaders(exchange, HttpStatus.HTTP_BAD_REQUEST, "Invalid Websocket-Key");
+      WebSocketHandshake.sendResponseHeaders(exchange, HttpStatusCode.HTTP_BAD_REQUEST, "Invalid Websocket-Key");
       return;
     }
 
     try {
       exchange.getResponseHeaders().addNormalized(WebSocketHandshake.NORM_ACCEPT, WebSocketHandshake.makeAcceptKey(wsKey));
     } catch (NoSuchAlgorithmException e) {
-      WebSocketHandshake.sendResponseHeaders(exchange, HttpStatus.HTTP_INTERNAL_ERROR,
+      WebSocketHandshake.sendResponseHeaders(exchange, HttpStatusCode.HTTP_INTERNAL_ERROR,
           "The SHA-1 Algorithm required for websockets is not available on the server.");
       return;
     }
@@ -90,7 +91,7 @@ public abstract class WebSocketHandler implements HttpHandler {
     exchange.getResponseHeaders().add(WebSocketHandshake.HEADER_UPGRADE, WebSocketHandshake.HEADER_UPGRADE_VALUE);
     exchange.getResponseHeaders().add(WebSocketHandshake.HEADER_CONNECTION, WebSocketHandshake.HEADER_CONNECTION_VALUE);
 
-    exchange.sendResponseHeaders(HttpStatus.HTTP_SWITCHING_PROTOCOLS, 0);
+    exchange.sendResponseHeaders(HttpStatusCode.HTTP_SWITCHING_PROTOCOLS, 0);
 
     // construct the user websocket only after the 101: the raw-stream
     // handoff (getRequestBody/getResponseBody) switches to the tunnel

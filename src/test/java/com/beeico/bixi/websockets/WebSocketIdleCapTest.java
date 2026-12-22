@@ -73,7 +73,7 @@ public class WebSocketIdleCapTest {
    */
   private java.net.http.WebSocket openWs(CountDownLatch closed) throws Exception {
     CountDownLatch echo = new CountDownLatch(1);
-    var ws = WebSocketClientUtil.createWSC(server.getAddress().getPort(), "/ws", msg -> echo.countDown(), closed::countDown);
+    var ws = TestWebSocketClient.of(server.getAddress().getPort(), "/ws", msg -> echo.countDown(), closed::countDown);
     wsOpens.incrementAndGet();
     ws.sendText("warmup-" + wsOpens.get(), true).join();
     if (!echo.await(5, TimeUnit.SECONDS)) {

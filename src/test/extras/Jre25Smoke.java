@@ -7,7 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import com.beeico.bixi.api.HttpExchange;
 import com.beeico.bixi.api.ServerBuilder;
-import com.beeico.bixi.api.ServerRuntime;
+import com.beeico.bixi.api.ServerLifecycle;
 
 /**
  * Application-side smoke main used by the JRE25 verification script. It lives
@@ -23,7 +23,7 @@ public class Jre25Smoke {
       throw new AssertionError("jdk.httpserver must be absent from the minimal JRE25 image");
     }
 
-    ServerRuntime runtime = ServerBuilder.http()
+    ServerLifecycle runtime = ServerBuilder.http()
         .address(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0))
         .context("/", Jre25Smoke::handle)
         .build();

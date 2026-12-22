@@ -5,7 +5,7 @@ import java.io.OutputStream;
 import java.util.Arrays;
 import com.beeico.bixi.http2.Http2ErrorCode;
 import com.beeico.bixi.http2.Http2Exception;
-import com.beeico.bixi.http2.internal.BinaryCodec;
+import com.beeico.bixi.http2.internal.FrameWireBytes;
 
 /**
  * [rfc7540 Section 6.2] The HEADERS frame (type=0x1) is used to open a stream
@@ -79,7 +79,7 @@ public class HeadersFrame extends BaseFrame {
 
     // check for PADDED flag and if set then store padding length
     if (padded) {
-      int padLength = BinaryCodec.readInt(frameBody, paramIndex, 1);
+      int padLength = FrameWireBytes.readInt(frameBody, paramIndex, 1);
       // the padding must fit AFTER the pad-length octet and the
       // priority fields, not merely inside the whole frame. a zero-length
       // header block between them is legal (RFC 7540 6.2: the block may
@@ -96,7 +96,7 @@ public class HeadersFrame extends BaseFrame {
     // check for PRIORITY flag and if set then store the Exclusive bit (isExclusive) and store streamID
     if (header.flags().contains(FrameFlag.PRIORITY)) {
 
-      var streamId = BinaryCodec.readInt(frameBody, paramIndex, 4);
+      var streamId = FrameWireBytes.readInt(frameBody, paramIndex, 4);
       paramIndex += 4;
 
       headersFrame.setDependentStream(streamId & 0x7FFFFFFFL);
@@ -124,13 +124,13 @@ public class HeadersFrame extends BaseFrame {
   }
 
   /**
-   * never called: outbound HEADERS go through HPackContext.encodeHeaderFrames.
+   * never called: outbound HEADERS go through HpackContext.encodeHeaderFrames.
    * kept only to satisfy the abstract base; a real serialization here would
    * need the flags/priority/padding context this parse-only frame lost
    */
   @Override
   public void writeTo(OutputStream os) throws IOException {
-    throw new UnsupportedOperationException("outbound HEADERS frames are encoded by HPackContext");
+    throw new UnsupportedOperationException("outbound HEADERS frames are encoded by HpackContext");
   }
 
 }

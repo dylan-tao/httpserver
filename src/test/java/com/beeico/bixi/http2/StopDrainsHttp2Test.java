@@ -8,11 +8,11 @@ import org.testng.annotations.Test;
 import com.beeico.bixi.TestServers;
 import com.beeico.bixi.api.ServerBuilder;
 import com.beeico.bixi.api.ServerConfig;
-import com.beeico.bixi.api.ServerRuntime;
+import com.beeico.bixi.api.ServerLifecycle;
 
 /**
  * The graceful-stop drain window must still dispatch work. Shutting the private
- * DefaultExecutor down BEFORE the wait loop would throw RejectedExecutionException
+ * ServerExecutor down BEFORE the wait loop would throw RejectedExecutionException
  * for every h2 stream - they are all dispatched through it - into the
  * connection's reader loop, which tears down the connection and every other
  * in-flight stream on it.
@@ -23,7 +23,7 @@ public class StopDrainsHttp2Test {
   public void newStreamDuringGracefulDrainIsServed() throws Exception {
     CountDownLatch entered = new CountDownLatch(1);
     CountDownLatch release = new CountDownLatch(1);
-    ServerRuntime server =
+    ServerLifecycle server =
         ServerBuilder.http().port(0).config(ServerConfig.from(TestServers.h2cProperties())).context("/hold", exchange -> {
           entered.countDown();
           try {

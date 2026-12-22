@@ -17,7 +17,7 @@ import org.testng.annotations.AfterMethod;
 import org.testng.annotations.Test;
 import com.beeico.bixi.api.HttpExchange;
 import com.beeico.bixi.api.ServerBuilder;
-import com.beeico.bixi.api.ServerRuntime;
+import com.beeico.bixi.api.ServerLifecycle;
 
 /**
  * an ephemeral wildcard bind can silently own nothing. macOS and the BSDs let a
@@ -31,7 +31,7 @@ public class LoopbackOwnershipTest {
 
   private static final Logger LOG = System.getLogger("com.beeico.bixi");
 
-  private ServerRuntime server;
+  private ServerLifecycle server;
 
   @AfterMethod
   void tearDown() {

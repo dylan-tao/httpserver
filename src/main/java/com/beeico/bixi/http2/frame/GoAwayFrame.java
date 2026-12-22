@@ -4,7 +4,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import com.beeico.bixi.http2.Http2ErrorCode;
 import com.beeico.bixi.http2.Http2Exception;
-import com.beeico.bixi.http2.internal.BinaryCodec;
+import com.beeico.bixi.http2.internal.FrameWireBytes;
 
 public class GoAwayFrame extends BaseFrame {
 
@@ -25,8 +25,8 @@ public class GoAwayFrame extends BaseFrame {
   @Override
   public void writeTo(OutputStream os) throws IOException {
     getHeader().writeTo(os);
-    BinaryCodec.writeInt(os, lastSeenStream);
-    BinaryCodec.writeInt(os, errorCode.getValue());
+    FrameWireBytes.writeInt(os, lastSeenStream);
+    FrameWireBytes.writeInt(os, errorCode.getValue());
   }
 
   public static BaseFrame parse(byte[] body, FrameHeader frameHeader) throws Http2Exception {
@@ -41,8 +41,8 @@ public class GoAwayFrame extends BaseFrame {
       // unmasked, a set bit made the id negative, so the GOAWAY drain
       // guard (streamId > clientGoawayStreamId) never fired and the
       // server kept dispatching streams the peer promised not to open
-      var lastSeenStream = BinaryCodec.readInt(body, 0, 4) & 0x7FFFFFFF;
-      var errorCode = BinaryCodec.readInt(body, 4, 4);
+      var lastSeenStream = FrameWireBytes.readInt(body, 0, 4) & 0x7FFFFFFF;
+      var errorCode = FrameWireBytes.readInt(body, 4, 4);
       var code = Http2ErrorCode.getEnum(errorCode);
       if (code.getValue() != errorCode) {
         // unknown error code: RFC 7540 7 allows treating it as

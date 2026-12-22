@@ -50,7 +50,7 @@ import com.beeico.bixi.api.HttpContext;
 import com.beeico.bixi.api.HttpHandler;
 import com.beeico.bixi.api.HttpServer;
 import com.beeico.bixi.api.HttpsConfigurator;
-import com.beeico.bixi.api.PreRendered;
+import com.beeico.bixi.api.PreRenderedResponse;
 import com.beeico.bixi.api.ServerConfig;
 import com.beeico.bixi.api.ServerListener;
 import com.beeico.bixi.api.ServerOptions;
@@ -81,7 +81,7 @@ class ServerImpl {
 
   private HttpsConfigurator httpsConfig;
 
-  private final ContextList contexts;
+  private final ContextRegistry contexts;
 
   /**
    * Immutable responses registered via {@link #createPreRendered}. Kept
@@ -91,7 +91,7 @@ class ServerImpl {
    * default handler in {@code HttpServer.createPreRendered}) so h1 and the
    * h2 fallback path (e.g. insufficient flow-control credit) still work.
    */
-  private final java.util.concurrent.ConcurrentHashMap<String, PreRendered> preRendered =
+  private final java.util.concurrent.ConcurrentHashMap<String, PreRenderedResponse> preRendered =
       new java.util.concurrent.ConcurrentHashMap<>();
 
   private final ServerSocket socket;
@@ -102,7 +102,7 @@ class ServerImpl {
   // ping task ping every OTHER server's connections (N x amplification),
   // let one server's ping failure close another server's live connection,
   // and leaked one server's connection registry into another
-  private final Set<Http2ConnectionHandler> allHttp2Connections = Collections.newSetFromMap(new ConcurrentHashMap<>());
+  private final Set<Http2ConnectionRunner> allHttp2Connections = Collections.newSetFromMap(new ConcurrentHashMap<>());
 
   /**
    * O(1) live connection count: deriving it from allConnections.size()
@@ -284,19 +284,19 @@ class ServerImpl {
     this.logger = System.getLogger("com.beeico.bixi");
 
     https = protocol.equalsIgnoreCase("https");
-    contexts = new ContextList();
+    contexts = new ContextRegistry();
     socket = openListeningSocket(addr, backlog, logger);
     if (addr != null) {
       bound = true;
       logger.log(Level.INFO, "server bound to " + socket.getLocalSocketAddress() + " with backlog " + backlog);
     }
-    dispatcher = new Dispatcher(this);
+    dispatcher = new ConnectionAcceptor(this);
     // the beeico-bixi-cleaner task is NOT scheduled here: it is attached
     // lazily to its own timer on the first accepted connection and
     // detached when the last one closes (see connectionRegistered), so
     // an idle server has no cleaner timer thread at all
-    // note: the shared CachedClock Date cache is refreshed on demand
-    // from the response path (see CachedClock) and has no timer or
+    // note: the shared DateHeaderCache Date cache is refreshed on demand
+    // from the response path (see DateHeaderCache) and has no timer or
     // per-instance lifecycle at all
     // the h2 keepalive ping task is NOT scheduled here: it is attached
     // lazily to its own timer on the first h2 connection and detached
@@ -387,7 +387,7 @@ class ServerImpl {
 
   /**
    * synchronized because the bound/started check-then-act is not otherwise
-   * atomic: two racing starts would each build a DefaultExecutor and a
+   * atomic: two racing starts would each build a ServerExecutor and a
    * dispatcher thread, and only the last one recorded can ever be joined
    */
   public synchronized void start() {
@@ -398,7 +398,7 @@ class ServerImpl {
       throw new IllegalStateException("no HttpsConfigurator set on HttpsServer");
     }
     if (executor == null) {
-      executor = new DefaultExecutor(config);
+      executor = new ServerExecutor(config);
     }
     if (config.getHttp2PlatformReaderEnabled()) {
       h2ReaderExecutor = java.util.concurrent.Executors
@@ -527,7 +527,7 @@ class ServerImpl {
         // shutdown lets reader tasks finish and frees their platform threads
         h2ReaderExecutor.shutdown();
       }
-      // the DefaultExecutor stays LIVE across the drain window below: h1
+      // the ServerExecutor stays LIVE across the drain window below: h1
       // keep-alive handling runs on the connection thread, but every h2
       // stream is dispatched through it, so shutting it down first made each
       // new stream throw RejectedExecutionException into the reader loop and
@@ -601,7 +601,7 @@ class ServerImpl {
       for (HttpConnection c : sweep) {
         closeConnection(c, false);
       }
-      if (executor instanceof DefaultExecutor de) {
+      if (executor instanceof ServerExecutor de) {
         // shut down only after the drain window and the connection sweep: the
         // private executor must not outlive a stopped server, but stopping it
         // EARLIER made every h2 stream that arrived during the drain throw
@@ -643,7 +643,7 @@ class ServerImpl {
     }
   }
 
-  Dispatcher dispatcher;
+  ConnectionAcceptor dispatcher;
 
   public HttpContextImpl createContext(String path, HttpHandler handler) {
     if (handler == null || path == null) {
@@ -671,7 +671,7 @@ class ServerImpl {
    * behave identically; here we ALSO index the response for the h2 reader
    * inline path.
    */
-  public HttpContextImpl createPreRendered(String path, PreRendered response, HttpHandler handler) {
+  public HttpContextImpl createPreRendered(String path, PreRenderedResponse response, HttpHandler handler) {
     if (path == null || response == null) {
       throw new NullPointerException("null path or response parameter");
     }
@@ -683,7 +683,7 @@ class ServerImpl {
   }
 
   /** h2 reader fast path: the immutable response registered for {@code path}, or null. */
-  PreRendered preRenderedFor(String path) {
+  PreRenderedResponse preRenderedFor(String path) {
     return path == null ? null : preRendered.get(path);
   }
 
@@ -853,8 +853,8 @@ class ServerImpl {
     return activeExchanges.get();
   }
 
-  // package-private accessors for the extracted Http2ConnectionHandler
-  Set<Http2ConnectionHandler> allHttp2Connections() {
+  // package-private accessors for the extracted Http2ConnectionRunner
+  Set<Http2ConnectionRunner> allHttp2Connections() {
     return allHttp2Connections;
   }
 
@@ -876,11 +876,11 @@ class ServerImpl {
   boolean isHttps() { return https; }
 
   /** the h2c preface hands the connection to this handler (extracted top-level). */
-  Http2ConnectionHandler newHttp2Handler(HttpConnection connection) throws IOException {
-    return new Http2ConnectionHandler(this, protocol, connection);
+  Http2ConnectionRunner newHttp2Handler(HttpConnection connection) throws IOException {
+    return new Http2ConnectionRunner(this, protocol, connection);
   }
 
-  ContextList contexts() {
+  ContextRegistry contexts() {
     return contexts;
   }
 
@@ -954,7 +954,7 @@ class ServerImpl {
     }
     if (logger.isLoggable(Level.DEBUG)) {
       logger.log(Level.DEBUG,
-          () -> "reply " + r + " [" + code + HttpStatus.msg(code) + "] (" + (text != null ? text : "") + ")");
+          () -> "reply " + r + " [" + code + HttpStatusCode.msg(code) + "] (" + (text != null ? text : "") + ")");
     }
   }
 
@@ -1167,7 +1167,7 @@ class ServerImpl {
    */
   void rejectStream(Http2Stream stream, OutputStream out, String status) throws IOException {
     stream.getResponseHeaders().setNormalized(":status", status);
-    byte[] body = ErrorPage.html(Integer.parseInt(status), null);
+    byte[] body = ErrorHtmlBuilder.html(Integer.parseInt(status), null);
     stream.getResponseHeaders().setNormalized("Content-length", Integer.toString(body.length));
     stream.getResponseHeaders().setNormalized("Content-type", "text/html; charset=utf-8");
     // RFC 9110 9.3.2: a HEAD response carries the same headers as the GET

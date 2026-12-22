@@ -4,7 +4,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import com.beeico.bixi.http2.Http2ErrorCode;
 import com.beeico.bixi.http2.Http2Exception;
-import com.beeico.bixi.http2.internal.BinaryCodec;
+import com.beeico.bixi.http2.internal.FrameWireBytes;
 
 public class PriorityFrame extends BaseFrame {
 
@@ -25,7 +25,7 @@ public class PriorityFrame extends BaseFrame {
     if (body.length != 5) {
       throw new Http2Exception(Http2ErrorCode.FRAME_SIZE_ERROR);
     }
-    var tmp = BinaryCodec.readInt(body, 0, 4);
+    var tmp = FrameWireBytes.readInt(body, 0, 4);
     // the exclusive bit (0x80000000) and the weight byte below are consumed
     // per RFC 7540 6.3 but nothing downstream uses them
     frame.streamDependency = tmp & 0x7FFFFFFF;

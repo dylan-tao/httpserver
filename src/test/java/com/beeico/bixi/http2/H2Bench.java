@@ -129,7 +129,7 @@ public class H2Bench {
     }
   }
 
-  static void check(H2Client.Response r) throws IOException {
+  static void check(H2Client.ResponseDescriptor r) throws IOException {
     if (r.status() != 200 || r.data().length != 128) {
       throw new IOException("bad response: status=" + r.status() + " len=" + r.data().length);
     }

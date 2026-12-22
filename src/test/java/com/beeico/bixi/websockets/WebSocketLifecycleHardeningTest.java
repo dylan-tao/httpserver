@@ -81,7 +81,7 @@ public class WebSocketLifecycleHardeningTest {
    */
   @Test
   public void testSendAfterCloseRejected() throws Exception {
-    var client = WebSocketClientUtil.createWSC(server.getAddress().getPort(), "/ws", s -> {}, null);
+    var client = TestWebSocketClient.of(server.getAddress().getPort(), "/ws", s -> {}, null);
     WebSocket ws = awaitServerWebSocket();
     Assert.assertNotNull(ws);
     ws.close(CloseCode.NormalClosure, "bye");
@@ -139,7 +139,7 @@ public class WebSocketLifecycleHardeningTest {
       }
 
     });
-    var client = WebSocketClientUtil.createWSC(server.getAddress().getPort(), "/echo-ws", s -> {}, null);
+    var client = TestWebSocketClient.of(server.getAddress().getPort(), "/echo-ws", s -> {}, null);
     client.sendText("hi", true).join();
     Assert.assertTrue(inMessage.await(5, TimeUnit.SECONDS), "the handler must be inside onMessage");
     WebSocket ws = holder.get();
@@ -154,7 +154,7 @@ public class WebSocketLifecycleHardeningTest {
   /** close(code, null) is a legal call and must not NPE */
   @Test
   public void testCloseWithNullReason() throws Exception {
-    var client = WebSocketClientUtil.createWSC(server.getAddress().getPort(), "/ws", s -> {}, null);
+    var client = TestWebSocketClient.of(server.getAddress().getPort(), "/ws", s -> {}, null);
     {
       WebSocket ws = awaitServerWebSocket();
       Assert.assertNotNull(ws);

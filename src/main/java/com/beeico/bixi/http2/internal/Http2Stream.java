@@ -14,7 +14,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.LockSupport;
 import javax.net.ssl.SSLSession;
 import com.beeico.bixi.api.HeaderMap;
-import com.beeico.bixi.api.PreRendered;
+import com.beeico.bixi.api.PreRenderedResponse;
 import com.beeico.bixi.api.ServerConfig;
 import com.beeico.bixi.http2.Http2ErrorCode;
 import com.beeico.bixi.http2.Http2Exception;
@@ -26,11 +26,11 @@ import com.beeico.bixi.http2.frame.FrameFlag.FlagSet;
 import com.beeico.bixi.http2.frame.FrameHeader;
 import com.beeico.bixi.http2.frame.FrameType;
 import com.beeico.bixi.http2.frame.ResetStreamFrame;
-import com.beeico.bixi.http2.frame.SettingIdentifier;
-import com.beeico.bixi.http2.frame.SettingParameter;
+import com.beeico.bixi.http2.frame.SettingId;
+import com.beeico.bixi.http2.frame.SettingEntry;
 import com.beeico.bixi.http2.frame.WindowUpdateFrame;
-import com.beeico.bixi.http2.hpack.HPackContext;
-import com.beeico.bixi.internal.NoSyncBufferedOutputStream;
+import com.beeico.bixi.http2.hpack.HpackContext;
+import com.beeico.bixi.internal.UnsyncedBufferedOutputStream;
 
 public class Http2Stream {
 
@@ -40,9 +40,9 @@ public class Http2Stream {
   private final Integer registryKey;
 
   // needs to be accessible for connection to adjust based on SettingsFrame
-  final AtomicLong sendWindow = new AtomicLong(SettingParameter.INITIAL_WINDOW_SIZE);
+  final AtomicLong sendWindow = new AtomicLong(SettingEntry.INITIAL_WINDOW_SIZE);
 
-  private final AtomicLong receiveWindow = new AtomicLong(SettingParameter.INITIAL_WINDOW_SIZE);
+  private final AtomicLong receiveWindow = new AtomicLong(SettingEntry.INITIAL_WINDOW_SIZE);
 
   private final int initialWindowSize;
 
@@ -92,7 +92,7 @@ public class Http2Stream {
 
   private final Logger logger;
 
-  private final com.beeico.bixi.internal.NoSyncBufferedOutputStream outputStream;
+  private final com.beeico.bixi.internal.UnsyncedBufferedOutputStream outputStream;
 
   private final DataIn dataIn;
 
@@ -178,17 +178,17 @@ public class Http2Stream {
     // the stream level buffer bounds the DATA frame size: use 16KB (the
     // default max frame size) so small writes coalesce into full frames
     // instead of 1KB frames with per frame header overhead
-    this.outputStream = new NoSyncBufferedOutputStream(new Http2OutputStream(streamId), connection.pollStreamBuffer());
-    var setting = connection.getRemoteSettings().get(SettingIdentifier.SETTINGS_INITIAL_WINDOW_SIZE);
+    this.outputStream = new UnsyncedBufferedOutputStream(new Http2OutputStream(streamId), connection.pollStreamBuffer());
+    var setting = connection.getRemoteSettings().get(SettingId.SETTINGS_INITIAL_WINDOW_SIZE);
     if (setting != null) {
       sendWindow.set((int) (setting.value));
     }
-    setting = connection.getLocalSettings().get(SettingIdentifier.SETTINGS_INITIAL_WINDOW_SIZE);
+    setting = connection.getLocalSettings().get(SettingId.SETTINGS_INITIAL_WINDOW_SIZE);
     if (setting != null) {
       receiveWindow.set((int) (setting.value));
       initialWindowSize = (int) setting.value;
     } else {
-      initialWindowSize = (int) SettingParameter.INITIAL_WINDOW_SIZE;
+      initialWindowSize = (int) SettingEntry.INITIAL_WINDOW_SIZE;
     }
     streamWindowTarget = initialWindowSize;
     replenishThreshold = replenishThresholdFor(streamWindowTarget);
@@ -221,7 +221,7 @@ public class Http2Stream {
    * the request's declared Content-Length, snapshotted ONCE at construction: a
    * per-call read races the handler
    * thread's {@code request.set("Host", authority)} (ServerImpl.handleStream)
-   * - the two touch the same HeaderMap/OpenAddressMap from two
+   * - the two touch the same HeaderMap/OpenAddressingTable from two
    * threads with no synchronization, so the END_STREAM check could see a
    * torn resize (an error tearing down the connection) or miss the entry
    * and silently skip the RFC 7540 8.1.2.6 content-length consistency check
@@ -805,7 +805,7 @@ public class Http2Stream {
     // `thread` stays null so close()/RST cannot interrupt the reader. Any
     // reservation failure or a body-less request that still needs the VT
     // semantics falls through to the ordinary executor path unchanged.
-    PreRendered pre =
+    PreRenderedResponse pre =
         halfClosed && connection.config.getHttp2PreRenderedInlineEnabled() ? handler.preRenderedFor(requestPath) : null;
     if (pre != null && tryReserveInline(pre.bodyLength())) {
       try {
@@ -906,7 +906,7 @@ public class Http2Stream {
    * goes through writeResponseHeaders afterwards
    */
   public void writeInterimResponseHeaders() throws IOException {
-    var block = HPackContext.encodeHeaderBlock(responseHeaders, connection.headerBlockPool);
+    var block = HpackContext.encodeHeaderBlock(responseHeaders, connection.headerBlockPool);
     connection.lock();
     try {
       block.writeFrames(connection.outputStream, connection.frameHeaderScratch, streamId, false,
@@ -935,7 +935,7 @@ public class Http2Stream {
         // stream-local, only the frame writes need mutual exclusion.
         // this shrinks the per-response critical section ~10x so
         // concurrent streams scale with cores
-        var block = HPackContext.encodeHeaderBlock(responseHeaders, connection.headerBlockPool);
+        var block = HpackContext.encodeHeaderBlock(responseHeaders, connection.headerBlockPool);
         connection.lock();
         try {
           block.writeFrames(connection.outputStream, connection.frameHeaderScratch, streamId, closeStream,

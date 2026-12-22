@@ -12,7 +12,7 @@ import org.testng.annotations.Test;
 import com.beeico.bixi.api.HttpExchange;
 import com.beeico.bixi.api.ServerBuilder;
 import com.beeico.bixi.api.ServerConfig;
-import com.beeico.bixi.api.ServerRuntime;
+import com.beeico.bixi.api.ServerLifecycle;
 
 /**
  * A websocket handshake is a cross-origin request a browser never blocks: the
@@ -23,7 +23,7 @@ import com.beeico.bixi.api.ServerRuntime;
  */
 public class WebSocketOriginPolicyTest {
 
-  private ServerRuntime server;
+  private ServerLifecycle server;
 
   @AfterMethod
   void tearDown() {
@@ -163,7 +163,7 @@ public class WebSocketOriginPolicyTest {
     props.setProperty("webSocket.originPolicy", "requireMatchOrMissing");
     start(props);
     assertRefused(handshake("https://evil.example"));
-    ServerRuntime restricted = server;
+    ServerLifecycle restricted = server;
     start(null);
     try {
       assertUpgraded(handshake("https://evil.example"));

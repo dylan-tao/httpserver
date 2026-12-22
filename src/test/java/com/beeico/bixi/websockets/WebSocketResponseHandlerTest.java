@@ -10,7 +10,7 @@ import java.io.OutputStream;
 import org.testng.Assert;
 import org.testng.annotations.BeforeMethod;
 import org.testng.annotations.Test;
-import com.beeico.bixi.HttpStatus;
+import com.beeico.bixi.HttpStatusCode;
 import com.beeico.bixi.StubHttpExchange;
 import com.beeico.bixi.api.HeaderMap;
 import com.beeico.bixi.api.HttpExchange;
@@ -170,7 +170,7 @@ public class WebSocketResponseHandlerTest {
 
     handler.handle(exchange);
 
-    assertEquals(HttpStatus.HTTP_BAD_REQUEST, exchange.getResponseCode());
+    assertEquals(HttpStatusCode.HTTP_BAD_REQUEST, exchange.getResponseCode());
   }
 
   @Test
@@ -191,7 +191,7 @@ public class WebSocketResponseHandlerTest {
   public void testWrongWebsocketVersionReturnsErrorResponse() throws IOException {
     this.headers.set("sec-websocket-version", "12");
     handler.handle(exchange);
-    assertEquals(HttpStatus.HTTP_BAD_REQUEST, exchange.getResponseCode());
+    assertEquals(HttpStatusCode.HTTP_BAD_REQUEST, exchange.getResponseCode());
   }
 
   @Test

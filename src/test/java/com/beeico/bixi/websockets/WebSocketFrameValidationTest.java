@@ -138,7 +138,7 @@ public class WebSocketFrameValidationTest {
    */
   @Test
   public void testApplicationCloseCodeSurfaces() throws Exception {
-    var client = WebSocketClientUtil.createWSC(server.getAddress().getPort(), "/ws", s -> {}, null);
+    var client = TestWebSocketClient.of(server.getAddress().getPort(), "/ws", s -> {}, null);
     client.sendClose(4000, "session expired").join();
     Assert.assertTrue(closeLatch.await(5, TimeUnit.SECONDS), "onClose must fire");
     Assert.assertEquals(closeInfo.get(), "code=null, reason=session expired, remote=true",

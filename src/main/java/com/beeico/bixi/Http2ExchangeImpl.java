@@ -18,10 +18,10 @@ import com.beeico.bixi.api.HttpPrincipal;
 import com.beeico.bixi.api.HttpsExchange;
 import com.beeico.bixi.api.RequestBody;
 import com.beeico.bixi.api.RequestTarget;
-import com.beeico.bixi.api.Response;
+import com.beeico.bixi.api.ResponseDescriptor;
 import com.beeico.bixi.api.ResponseBody;
 import com.beeico.bixi.http2.internal.Http2Stream;
-import com.beeico.bixi.internal.ExchangeState;
+import com.beeico.bixi.internal.ExchangeBundle;
 
 class Http2ExchangeImpl implements HttpsExchange {
 
@@ -35,7 +35,7 @@ class Http2ExchangeImpl implements HttpsExchange {
 
   private RequestBody requestBody;
 
-  private final ExchangeState state;
+  private final ExchangeBundle state;
 
   private final String method;
 
@@ -56,7 +56,7 @@ class Http2ExchangeImpl implements HttpsExchange {
     this.stream = stream;
     this.in = in;
     this.out = out;
-    this.state = new ExchangeState(target, request, response);
+    this.state = new ExchangeBundle(target, request, response);
     this.method = method;
     this.ctx = ctx;
   }
@@ -163,10 +163,10 @@ class Http2ExchangeImpl implements HttpsExchange {
       // garbage on a wedged connection. reset the stream instead
       throw new java.io.IOException("HTTP/2 does not support 101 Switching Protocols (use RFC 8441 extended CONNECT)");
     }
-    Response responseDescriptor = Response.of(rCode, responseLength, getRequestMethod(), getProtocol());
+    ResponseDescriptor responseDescriptor = ResponseDescriptor.of(rCode, responseLength, getRequestMethod(), getProtocol());
     // RFC 9113 8.1: h2 responses must not carry hop-by-hop headers, and a
     // handler-set Connection header names further fields that must go too
-    // (the inbound HeaderFieldList prohibition does not cover the outbound
+    // (the inbound HeaderFieldValidator prohibition does not cover the outbound
     // commit path)
     stripHopByHopHeaders(response);
     // interim response (100/102/103...): h1 supports the documented
@@ -182,7 +182,7 @@ class Http2ExchangeImpl implements HttpsExchange {
       throw new IOException("headers already sent");
     }
     if (rCode >= 100 && rCode < 200) {
-      response.setNormalized(":status", Http1ResponseHead.statusCodeString(rCode));
+      response.setNormalized(":status", ResponseHeadCache.statusCodeString(rCode));
       stream.writeInterimResponseHeaders();
       return;
     }
@@ -201,15 +201,15 @@ class Http2ExchangeImpl implements HttpsExchange {
       response.removeNormalized("Transfer-encoding");
     }
     if (responseDescriptor.bodyMode() == BodyMode.FIXED_LENGTH && !responseDescriptor.suppressesContentLength()) {
-      response.setNormalized("Content-length", Http1ResponseHead.contentLengthString(responseLength));
+      response.setNormalized("Content-length", ResponseHeadCache.contentLengthString(responseLength));
     }
     // 0: no body, no chunked encoding in h2; -1: no data will be sent,
     // END_STREAM is set via closeStream below
-    response.setNormalized(":status", Http1ResponseHead.statusCodeString(rCode));
+    response.setNormalized(":status", ResponseHeadCache.statusCodeString(rCode));
     // h1/h2 parity: h1 sends Date for every non-1xx response (RFC 9110
     // 6.5.1 SHOULD) and skips informational ones - match that here.
     // HPACK has 'date' in its static table so encoding is cheap
-    response.setNormalized("Date", CachedClock.dateAndTime());
+    response.setNormalized("Date", DateHeaderCache.dateAndTime());
     responseCode = rCode;
     finalHeadersSent = true;
     // HEAD/204/304 parity: h1 discards the body and forces no

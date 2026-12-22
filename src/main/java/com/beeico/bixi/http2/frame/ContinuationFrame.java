@@ -14,7 +14,7 @@ public class ContinuationFrame extends BaseFrame {
   }
 
   /**
-   * dead code, kept to satisfy the abstract base: outbound header blocks are written by HPackContext.encodeHeaderFrames (CONTINUATION splitting included); this parse-only frame would drop the
+   * dead code, kept to satisfy the abstract base: outbound header blocks are written by HpackContext.encodeHeaderFrames (CONTINUATION splitting included); this parse-only frame would drop the
    * header block
    */
   @Override

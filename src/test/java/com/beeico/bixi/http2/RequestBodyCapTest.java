@@ -16,7 +16,7 @@ import com.beeico.bixi.api.HttpServer;
  * (beeico.bixi.request.maxBodySize, set to 1MB for the test JVM):
  * 1. h1 + declared Content-Length -> 413 response (RequestRejectedException)
  * 2. h1 + chunked (no declared length) -> the incremental cap in
- * LeftOverInputStream kills the exchange mid-body (5xx/connection
+ * FramedInputStream kills the exchange mid-body (5xx/connection
  * close, NOT a 413 - the framing is already desynced at that point)
  * 3. h2 + declared content-length -> 413 via rejectStream at dispatch
  * 4. h2 + DATA without declared length -> RST_STREAM ENHANCE_YOUR_CALM

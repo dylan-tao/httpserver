@@ -34,8 +34,8 @@ public class BenchServer {
     HttpServer server = com.beeico.bixi.TestServers.createH2c(new InetSocketAddress("127.0.0.1", port), 1024);
     byte[] helloBody = new byte[128];
     Arrays.fill(helloBody, (byte) 'h');
-    server.createPreRendered("/hello",
-        com.beeico.bixi.api.PreRendered.of(200, com.beeico.bixi.api.HeaderMap.of("Content-Type", "text/plain"), helloBody));
+    server.createPreRendered("/hello", com.beeico.bixi.api.PreRenderedResponse.of(200,
+        com.beeico.bixi.api.HeaderMap.of("Content-Type", "text/plain"), helloBody));
     // H2Bench upload contract: "ok {bytes}"
     server.createContext("/echo", ex -> {
       long n = 0;
@@ -98,7 +98,7 @@ public class BenchServer {
     // library sendfile path (extras.Sendfile, new builds only; reflection for baseline builds)
     server.createContext("/sendfile", ex -> {
       try {
-        Class<?> c = Class.forName("com.beeico.bixi.extras.Sendfile");
+        Class<?> c = Class.forName("com.beeico.bixi.extras.StaticFileResponder");
         Method m = c.getMethod("serve", com.beeico.bixi.api.HttpExchange.class, Path.class, String.class);
         m.invoke(null, ex, big, "application/octet-stream");
       } catch (ClassNotFoundException e) {

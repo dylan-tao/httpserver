@@ -28,16 +28,16 @@ import com.beeico.bixi.http2.frame.GoAwayFrame;
 import com.beeico.bixi.http2.frame.HeadersFrame;
 import com.beeico.bixi.http2.frame.PingFrame;
 import com.beeico.bixi.http2.frame.ResetStreamFrame;
-import com.beeico.bixi.http2.frame.SettingIdentifier;
-import com.beeico.bixi.http2.frame.SettingParameter;
+import com.beeico.bixi.http2.frame.SettingId;
+import com.beeico.bixi.http2.frame.SettingEntry;
 import com.beeico.bixi.http2.frame.SettingsFrame;
 import com.beeico.bixi.http2.frame.SettingsMap;
 import com.beeico.bixi.http2.frame.WindowUpdateFrame;
-import com.beeico.bixi.http2.hpack.HPackContext;
-import com.beeico.bixi.http2.hpack.HeaderFieldList;
-import com.beeico.bixi.http2.hpack.Http2HeaderField;
-import com.beeico.bixi.internal.HeaderMapTable;
-import com.beeico.bixi.internal.Http2ConnectionHandle;
+import com.beeico.bixi.http2.hpack.HpackContext;
+import com.beeico.bixi.http2.hpack.HeaderFieldValidator;
+import com.beeico.bixi.http2.hpack.HeaderField;
+import com.beeico.bixi.internal.HeaderEntryTable;
+import com.beeico.bixi.internal.ConnectionStateSource;
 
 public class Http2Connection {
 
@@ -148,26 +148,25 @@ public class Http2Connection {
    * retains this connection's peak response-head shape, so steady-state
    * responses allocate nothing.
    */
-  final com.beeico.bixi.http2.hpack.HPackContext.EncodedHeaderBlock[] headerBlockPool =
-      new com.beeico.bixi.http2.hpack.HPackContext.EncodedHeaderBlock[] {
-          new com.beeico.bixi.http2.hpack.HPackContext.EncodedHeaderBlock(1024),
-          new com.beeico.bixi.http2.hpack.HPackContext.EncodedHeaderBlock(1024),
-          new com.beeico.bixi.http2.hpack.HPackContext.EncodedHeaderBlock(1024),
-          new com.beeico.bixi.http2.hpack.HPackContext.EncodedHeaderBlock(1024)};
+  final com.beeico.bixi.http2.hpack.HpackContext.EncodedHeaderBlock[] headerBlockPool =
+      new com.beeico.bixi.http2.hpack.HpackContext.EncodedHeaderBlock[] {
+          new com.beeico.bixi.http2.hpack.HpackContext.EncodedHeaderBlock(1024),
+          new com.beeico.bixi.http2.hpack.HpackContext.EncodedHeaderBlock(1024),
+          new com.beeico.bixi.http2.hpack.HpackContext.EncodedHeaderBlock(1024),
+          new com.beeico.bixi.http2.hpack.HpackContext.EncodedHeaderBlock(1024)};
 
   /**
    * reader-thread scratch for header-field aggregation: processFrames
    * (the only consumer) runs on this connection's single reader thread,
-   * so the HeaderFieldList and its backing containers are recycled per
+   * so the HeaderFieldValidator and its backing containers are recycled per
    * request like h1's HEADER_TABLE (JFR: 22.9MB/30k in the list chain).
    * carries the decoded-size limit matching the advertised
    * SETTINGS_MAX_HEADER_LIST_SIZE
    */
-  private final com.beeico.bixi.http2.hpack.HeaderFieldList headerFieldScratch;
+  private final com.beeico.bixi.http2.hpack.HeaderFieldValidator headerFieldScratch;
 
   /** reader-thread scratch the decoder appends into before validation */
-  private final java.util.ArrayList<com.beeico.bixi.http2.hpack.Http2HeaderField> rawFieldsScratch =
-      new java.util.ArrayList<>(8);
+  private final java.util.ArrayList<com.beeico.bixi.http2.hpack.HeaderField> rawFieldsScratch = new java.util.ArrayList<>(8);
 
   /** reader-thread scratch for multi-fragment header block assembly */
   private byte[] decodedHeaderBlockScratch;
@@ -285,7 +284,7 @@ public class Http2Connection {
       return;
     }
     try {
-      if (outputStream instanceof com.beeico.bixi.internal.NoSyncBufferedOutputStream nos) {
+      if (outputStream instanceof com.beeico.bixi.internal.UnsyncedBufferedOutputStream nos) {
         // idle h2 connection: release even the small staging buffer
         nos.releaseBuffer();
       }
@@ -307,17 +306,17 @@ public class Http2Connection {
 
   private final StreamHandler handler;
 
-  final Http2ConnectionHandle httpConnection;
+  final ConnectionStateSource httpConnection;
 
   final ServerConfig config;
 
   final Logger logger;
 
-  final HPackContext hpack;
+  final HpackContext hpack;
 
-  final AtomicLong sendWindow = new AtomicLong(SettingParameter.INITIAL_WINDOW_SIZE);
+  final AtomicLong sendWindow = new AtomicLong(SettingEntry.INITIAL_WINDOW_SIZE);
 
-  final AtomicInteger receiveWindow = new AtomicInteger((int) SettingParameter.INITIAL_WINDOW_SIZE);
+  final AtomicInteger receiveWindow = new AtomicInteger((int) SettingEntry.INITIAL_WINDOW_SIZE);
 
   /**
    * accessed from the server core (cleaner/stop busy checks) across
@@ -382,44 +381,44 @@ public class Http2Connection {
    * @param input HTTP2Client passes the ExBufferedInputStream
    * @param output
    */
-  public Http2Connection(Http2ConnectionHandle httpConnection, InputStream input, OutputStream output, StreamHandler handler) {
+  public Http2Connection(ConnectionStateSource httpConnection, InputStream input, OutputStream output, StreamHandler handler) {
     this.httpConnection = httpConnection;
     this.config = httpConnection.config();
     this.inputStream = input;
     this.outputStream = output;
     this.handler = handler;
     this.logger = System.getLogger("com.beeico.bixi.http2");
-    this.hpack = new HPackContext(config.getHttp2HeaderTableSize());
+    this.hpack = new HpackContext(config.getHttp2HeaderTableSize());
     // the decoded-size limit tracks the advertised SETTINGS_MAX_HEADER_LIST_SIZE
-    this.headerFieldScratch = new com.beeico.bixi.http2.hpack.HeaderFieldList(config.getHttp2MaxHeaderListSize());
+    this.headerFieldScratch = new com.beeico.bixi.http2.hpack.HeaderFieldValidator(config.getHttp2MaxHeaderListSize());
     this.autoTuneCap = config.getHttp2AutoTuneMaxWindowSize();
 
     connectionWindowSize = config.getHttp2ConnectionWindowSize();
     windowTarget = connectionWindowSize;
     replenishThreshold = replenishThresholdFor(windowTarget);
 
-    localSettings.set(new SettingParameter(SettingIdentifier.SETTINGS_MAX_FRAME_SIZE, config.getHttp2MaxFrameSize()));
-    localSettings.set(new SettingParameter(SettingIdentifier.SETTINGS_INITIAL_WINDOW_SIZE, config.getHttp2InitialWindowSize()));
-    localSettings.set(new SettingParameter(SettingIdentifier.SETTINGS_HEADER_TABLE_SIZE, config.getHttp2HeaderTableSize()));
+    localSettings.set(new SettingEntry(SettingId.SETTINGS_MAX_FRAME_SIZE, config.getHttp2MaxFrameSize()));
+    localSettings.set(new SettingEntry(SettingId.SETTINGS_INITIAL_WINDOW_SIZE, config.getHttp2InitialWindowSize()));
+    localSettings.set(new SettingEntry(SettingId.SETTINGS_HEADER_TABLE_SIZE, config.getHttp2HeaderTableSize()));
     // -1 means this endpoint imposes no decoded-size limit, which is advertised by
     // sending NO setting (RFC 9113 6.5.2 leaves the value to the peer's default), not
     // by writing the sentinel through the 4-byte field, where it lands on the peer as
     // 4294967295. Outgoing values skip validateValue, so nothing else caught it
     long maxHeaderListSize = config.getHttp2MaxHeaderListSize();
     if (maxHeaderListSize != ServerConfig.UNLIMITED) {
-      localSettings.set(new SettingParameter(SettingIdentifier.SETTINGS_MAX_HEADER_LIST_SIZE, maxHeaderListSize));
+      localSettings.set(new SettingEntry(SettingId.SETTINGS_MAX_HEADER_LIST_SIZE, maxHeaderListSize));
     }
     // this implementation never pushes. RFC 9113 6.9.2: ENABLE_PUSH is the
     // sender's permission for its PEER to push, so advertising 0 is what makes
     // a client-originated PUSH_PROMISE an unambiguous violation
-    localSettings.set(new SettingParameter(SettingIdentifier.SETTINGS_ENABLE_PUSH, 0));
+    localSettings.set(new SettingEntry(SettingId.SETTINGS_ENABLE_PUSH, 0));
 
     // enforce the stream limit from the start: assigning it only once the
     // client's SETTINGS ack arrives lets a client that
     // never acks open unlimited streams
     maxConcurrentStreams = config.getHttp2MaxConcurrentStreamCount();
     if (maxConcurrentStreams != ServerConfig.UNLIMITED) {
-      localSettings.set(new SettingParameter(SettingIdentifier.SETTINGS_MAX_CONCURRENT_STREAMS, maxConcurrentStreams));
+      localSettings.set(new SettingEntry(SettingId.SETTINGS_MAX_CONCURRENT_STREAMS, maxConcurrentStreams));
     }
     logger.log(Level.DEBUG, "opened http2 connection " + httpConnection + ", max concurrent streams " + maxConcurrentStreams);
   }
@@ -547,7 +546,7 @@ public class Http2Connection {
    * simply ignored
    */
   private void completeTrailer(Http2Stream stream, boolean endStream) throws Http2Exception {
-    decodedHeaderBlockScratch = BinaryCodec.concat(headerBlockFragments, decodedHeaderBlockScratch);
+    decodedHeaderBlockScratch = FrameWireBytes.concat(headerBlockFragments, decodedHeaderBlockScratch);
     hpack.decodeInto(decodedHeaderBlockScratch, rawFieldsScratch);
     // the decoded fields are discarded (a trailer has no consumer here), but
     // the list is per-connection scratch: a block packed with tiny fields grows
@@ -1036,12 +1035,12 @@ public class Http2Connection {
           continue;
         }
         peakConcurrentStreams = Math.max(peakConcurrentStreams, currentSize);
-        decodedHeaderBlockScratch = BinaryCodec.concat(headerBlockFragments, decodedHeaderBlockScratch);
+        decodedHeaderBlockScratch = FrameWireBytes.concat(headerBlockFragments, decodedHeaderBlockScratch);
         byte[] headerBlock = decodedHeaderBlockScratch;
         // decode straight into the validated scratch: the sink delegates
         // to addHeaderField, so pseudo-header/duplicate checks still run
         // without the raw-list-plus-copy round trip
-        HeaderFieldList fields = headerFieldScratch;
+        HeaderFieldValidator fields = headerFieldScratch;
         fields.reset();
         hpack.decodeInto(headerBlock, fields);
         // streamID is not present and has to be greater than all
@@ -1069,13 +1068,13 @@ public class Http2Connection {
         // one slot is injected later (ServerImpl adds "Host" from :authority),
         // so size for that too: otherwise a 4-field HEADERS block allocates a
         // capacity-8 table and immediately resizes to 16 on every stream
-        HeaderMap requestHeaders = new HeaderMap((fields.size() + 1) * HeaderMapTable.LOAD_FACTOR_RECIPROCAL);
-        for (Http2HeaderField field : fields) {
+        HeaderMap requestHeaders = new HeaderMap((fields.size() + 1) * HeaderEntryTable.LOAD_FACTOR_RECIPROCAL);
+        for (HeaderField field : fields) {
           if (field.value == null) {
             logger.log(Level.TRACE, () -> "ignoring null header for " + field.getName());
           } else {
             // normalizedName is ALREADY the normalized shape
-            // (Http2HeaderField.normalize), so the redundant
+            // (HeaderField.normalize), so the redundant
             // rescan in add() is skipped - same fast path as
             // the h1 parser
             requestHeaders.addNormalized(field.normalizedName, field.value);
@@ -1167,19 +1166,19 @@ public class Http2Connection {
     // RFC 7540 6.5: duplicate identifiers in one SETTINGS frame MUST be
     // treated as a connection error; applying them blindly (last-wins, no
     // error) can leave the two endpoints with different settings
-    java.util.Set<SettingIdentifier> seen = java.util.EnumSet.noneOf(SettingIdentifier.class);
-    for (SettingParameter parameter : remoteSettingFrame.getSettingParameters()) {
+    java.util.Set<SettingId> seen = java.util.EnumSet.noneOf(SettingId.class);
+    for (SettingEntry parameter : remoteSettingFrame.getSettingParameters()) {
       if (!seen.add(parameter.identifier)) {
         throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, "duplicate SETTINGS identifier " + parameter.identifier);
       }
-      if (parameter.identifier == SettingIdentifier.SETTINGS_INITIAL_WINDOW_SIZE) {
+      if (parameter.identifier == SettingId.SETTINGS_INITIAL_WINDOW_SIZE) {
         if (parameter.value > Integer.MAX_VALUE) {
           throw new Http2Exception(Http2ErrorCode.FLOW_CONTROL_ERROR,
               "Invalid value for SETTINGS_INITIAL_WINDOW_SIZE " + parameter.value);
         }
         logger.log(Level.DEBUG, () -> "received initial window size of " + parameter.value);
-        long oldInitialWindowSize = remoteSettings.getOrDefault(SettingIdentifier.SETTINGS_INITIAL_WINDOW_SIZE,
-            SettingParameter.DEFAULT_INITIAL_WINDOWSIZE).value;
+        long oldInitialWindowSize =
+            remoteSettings.getOrDefault(SettingId.SETTINGS_INITIAL_WINDOW_SIZE, SettingEntry.DEFAULT_INITIAL_WINDOWSIZE).value;
         long delta = parameter.value - oldInitialWindowSize;
         for (var stream : http2Streams.values()) {
           long updated = stream.sendWindow.addAndGet(delta);
@@ -1198,7 +1197,7 @@ public class Http2Connection {
           }
         }
       }
-      if (parameter.identifier == SettingIdentifier.SETTINGS_MAX_FRAME_SIZE) {
+      if (parameter.identifier == SettingId.SETTINGS_MAX_FRAME_SIZE) {
         // RFC 7540 6.5.2: valid range is 16384..16777215 and an
         // out-of-range value is a connection error
         if (parameter.value < 16384 || parameter.value > 16777215) {
@@ -1341,7 +1340,7 @@ public class Http2Connection {
      * serve it inline (no per-stream VT). Implementations that do not support
      * this return null and keep the ordinary executor path.
      */
-    default com.beeico.bixi.api.PreRendered preRenderedFor(String path) {
+    default com.beeico.bixi.api.PreRenderedResponse preRenderedFor(String path) {
       return null;
     }
 
@@ -1355,7 +1354,7 @@ public class Http2Connection {
     // out in one shot. avoids read(byte[],off,len)'s available() probe and
     // per-call virtual dispatch on every 9-byte header / small frame body.
     // falls back to the loop below when buffered data is insufficient.
-    if (inputStream instanceof com.beeico.bixi.internal.NoSyncBufferedInputStream buffered
+    if (inputStream instanceof com.beeico.bixi.internal.UnsyncedBufferedInputStream buffered
         && buffered.readFully(buffer, buffer.length)) {
       return;
     }

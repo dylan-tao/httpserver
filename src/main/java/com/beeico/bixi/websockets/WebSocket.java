@@ -99,7 +99,7 @@ public abstract class WebSocket {
   }
 
   /** package-private: BufferedWebSocket's send guard reads it */
-  volatile WebSocketLifecycle state = WebSocketLifecycle.UNCONNECTED;
+  volatile WebSocketState state = WebSocketState.UNCONNECTED;
 
   /** shared daemon timer for the close-handshake watchdog (RFC 6455 8.1) */
   private static final java.util.Timer CLOSE_WATCHDOG = new java.util.Timer("beeico-bixi-ws-close", true);
@@ -153,13 +153,13 @@ public abstract class WebSocket {
 
     logger.log(INFO, "connecting websocket {0}", uri);
 
-    this.state = WebSocketLifecycle.CONNECTING;
+    this.state = WebSocketState.CONNECTING;
     this.in = exchange.getRequestBody();
     this.out = exchange.getResponseBody();
   }
 
   /** true until the close handshake completes */
-  public boolean isOpen() { return state == WebSocketLifecycle.OPEN; }
+  public boolean isOpen() { return state == WebSocketState.OPEN; }
 
   protected void onOpen() throws WebSocketException {}
 
@@ -174,7 +174,7 @@ public abstract class WebSocket {
   protected void onPong(WebSocketFrame pong) throws WebSocketException {}
 
   protected void onException(IOException exception) {
-    if (state != WebSocketLifecycle.CLOSING && state != WebSocketLifecycle.CLOSED) {
+    if (state != WebSocketState.CLOSING && state != WebSocketState.CLOSED) {
       logger.log(TRACE, "exception on websocket", exception);
     }
   }
@@ -214,13 +214,13 @@ public abstract class WebSocket {
     boolean completeClose;
     lock.lock();
     try {
-      if (this.state == WebSocketLifecycle.CLOSED) {
+      if (this.state == WebSocketState.CLOSED) {
         // already fully closed: overwriting the state to CLOSING
         // below would let the subsequent doClose re-fire onClose
         return;
       }
-      WebSocketLifecycle oldState = this.state;
-      if (oldState == WebSocketLifecycle.CONNECTING) {
+      WebSocketState oldState = this.state;
+      if (oldState == WebSocketState.CONNECTING) {
         // a close requested between the 101 and the read loop (session cap,
         // revoked auth) must not be dropped on the floor: readWebsocket only
         // bails out on state != CONNECTING, so leaving the state in
@@ -229,17 +229,17 @@ public abstract class WebSocket {
         // the close (onClose plus BufferedWebSocket's drain teardown). no Close
         // frame is queued: the handshake failed from the app's point of view,
         // and RFC 6455 7.1.1 permits dropping the connection without one
-        this.state = WebSocketLifecycle.CLOSING;
+        this.state = WebSocketState.CLOSING;
         pendingClose = new CloseInfo(code, reason, initiatedByRemote, true);
         return;
       }
-      if (oldState != WebSocketLifecycle.OPEN) {
+      if (oldState != WebSocketState.OPEN) {
         // only the first close() has an effect. a second call while
         // CLOSING must not force doClose(): the close echo is still in
         // flight and doClose() would drop queued frames + onClose state.
         return;
       }
-      this.state = WebSocketLifecycle.CLOSING;
+      this.state = WebSocketState.CLOSING;
       // record the close info: after the closing handshake completes
       // (or the peer disappears) the read loop exits and must surface
       // this code, not a generic internal error
@@ -304,7 +304,7 @@ public abstract class WebSocket {
         // for the TCP timeout - tryLock so one stuck connection
         // cannot queue every other websocket's watchdog behind it
         try {
-          if (state != WebSocketLifecycle.CLOSING) {
+          if (state != WebSocketState.CLOSING) {
             return;
           }
           // NOTE: the watchdog calls doCloseLocked DIRECTLY - it must
@@ -320,7 +320,7 @@ public abstract class WebSocket {
             return;
           }
           try {
-            if (state == WebSocketLifecycle.CLOSING) {
+            if (state == WebSocketState.CLOSING) {
               doCloseLocked(CloseCode.AbnormalClosure, "close handshake timed out", false);
             }
           } finally {
@@ -348,7 +348,7 @@ public abstract class WebSocket {
    * (the watchdog's tryLock path)
    */
   private void doCloseLocked(CloseCode code, String reason, boolean initiatedByRemote) {
-    if (this.state == WebSocketLifecycle.CLOSED) {
+    if (this.state == WebSocketState.CLOSED) {
       return;
     }
     // subclass hook (BufferedWebSocket's poison pill): the forced-close
@@ -366,7 +366,7 @@ public abstract class WebSocket {
         this.out.close();
       } catch (IOException expected) {}
     }
-    this.state = WebSocketLifecycle.CLOSED;
+    this.state = WebSocketState.CLOSED;
     // subclass hook AFTER the CLOSED store: BufferedWebSocket's drain task
     // is on its way out by now, so frames stranded between sendFrame's
     // CLOSED check and its enqueue have no consumer left - their queue
@@ -414,7 +414,7 @@ public abstract class WebSocket {
     boolean peerAnswering;
     lock.lock();
     try {
-      peerAnswering = this.state == WebSocketLifecycle.CLOSING;
+      peerAnswering = this.state == WebSocketState.CLOSING;
     } finally {
       lock.unlock();
     }
@@ -540,16 +540,16 @@ public abstract class WebSocket {
       // bail out when the websocket was closed in the meantime
       lock.lock();
       try {
-        if (state != WebSocketLifecycle.CONNECTING) {
+        if (state != WebSocketState.CONNECTING) {
           return;
         }
-        state = WebSocketLifecycle.OPEN;
+        state = WebSocketState.OPEN;
       } finally {
         lock.unlock();
       }
       logger.log(DEBUG, "websocket open {0}", uri);
       onOpen();
-      while (this.state == WebSocketLifecycle.OPEN) {
+      while (this.state == WebSocketState.OPEN) {
         WebSocketFrame frame = WebSocketFrame.read(in, config);
         if (!frame.wasClientMasked()) {
           // all client-to-server frames must be masked (RFC 6455 5.1).
@@ -568,7 +568,7 @@ public abstract class WebSocket {
       doClose(CloseCode.InvalidFramePayloadData, e.toString(), false);
     } catch (IOException e) {
       onException(e);
-      if (this.state == WebSocketLifecycle.CLOSING) {
+      if (this.state == WebSocketState.CLOSING) {
         // an refused send against the closing handshake (or a read error
         // after close() began) must NOT force doClose here: that would
         // overwrite the recorded close code with AbnormalClosure. exiting
@@ -579,13 +579,13 @@ public abstract class WebSocket {
         doClose(CloseCode.AbnormalClosure, e.toString(), false);
       }
     } finally {
-      if (this.state == WebSocketLifecycle.CLOSING && pendingClose != null && pendingClose.recorded()) {
+      if (this.state == WebSocketState.CLOSING && pendingClose != null && pendingClose.recorded()) {
         // the closing handshake began (locally or remotely) but did not
         // complete - surface the recorded close code and reason. the code
         // is null for application-defined 3xxx/4xxx codes (no CloseCode
         // mapping), but the reason and initiator are the real ones
         doClose(pendingClose.code(), pendingClose.reason(), pendingClose.initiatedByRemote());
-      } else if (this.state != WebSocketLifecycle.CLOSED) {
+      } else if (this.state != WebSocketState.CLOSED) {
         doClose(CloseCode.InternalServerError, "Handler terminated without closing the connection.", false);
       }
       logger.log(TRACE, "readWebsocket() exiting {0}", uri);
@@ -608,13 +608,13 @@ public abstract class WebSocket {
    * overriding sendFrame must preserve the locking
    */
   public void sendFrame(WebSocketFrame frame) throws IOException {
-    if (state == WebSocketLifecycle.CLOSED) {
+    if (state == WebSocketState.CLOSED) {
       throw new IOException("websocket is closed");
     }
     // RFC 6455 5.5.1: once the closing handshake has begun no further data
     // frame may go out. control frames stay sendable - they ARE the
     // handshake (the close echo at the top of this same lock region, pongs)
-    if (state == WebSocketLifecycle.CLOSING && !frame.getOpCode().isControlFrame()) {
+    if (state == WebSocketState.CLOSING && !frame.getOpCode().isControlFrame()) {
       throw new IOException("websocket is closing");
     }
     writeFrameLocked(frame);

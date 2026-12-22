@@ -31,7 +31,7 @@ public final class TestServers {
   /**
    * h2c properties for a per-server {@link com.beeico.bixi.api.ServerConfig}
    * snapshot. the cleartext-h2 gate is read from the SERVER's config
-   * ({@code Http1ConnectionHandler}), so a test that enables it here does not
+   * ({@code Http1ConnectionRunner}), so a test that enables it here does not
    * depend on a JVM property surviving an overridden surefire argLine
    */
   public static java.util.Properties h2cProperties() {

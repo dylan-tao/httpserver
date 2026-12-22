@@ -161,7 +161,7 @@
                         <java.util.logging.config.file>logging.properties</java.util.logging.config.file>
                         <beeico.bixi.http2.overSslEnabled>true</beeico.bixi.http2.overSslEnabled>
                         <!-- no http2.overPlaintextEnabled here: cleartext h2 is a PER-SERVER
-                             setting (Http1ConnectionHandler reads the server's own
+                             setting (Http1ConnectionRunner reads the server's own
                              config), so the h2c tests enable it themselves through
                              TestServers. A JVM property would let an overridden
                              surefire argLine drop h2c coverage as silent skips -->

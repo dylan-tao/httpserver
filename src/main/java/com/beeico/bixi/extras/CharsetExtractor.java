@@ -1,0 +1,36 @@
+package com.beeico.bixi.extras;
+
+import java.nio.charset.StandardCharsets;
+import com.beeico.bixi.api.HeaderMap;
+
+/** extracts the charset parameter from the Content-Type header. */
+public class CharsetExtractor {
+
+  private static final String DEFAULT_CHARSET = StandardCharsets.ISO_8859_1.name();
+
+  /**
+   * @return the charset parameter of the Content-type header, or the default.
+   *         (the charset is a Content-Type parameter - Content-Encoding
+   *         describes the compression, e.g. gzip, and never carries a charset)
+   */
+  public static String charset(HeaderMap headers) {
+    String value = headers.getFirstNormalized("Content-type");
+    if (value == null) {
+      return DEFAULT_CHARSET;
+    }
+    for (String part : value.split(";")) {
+      String parameter = part.trim();
+      if (parameter.regionMatches(true, 0, "charset=", 0, "charset=".length())) {
+        String charset = parameter.substring("charset=".length()).trim();
+        if (charset.length() >= 2 && charset.startsWith("\"") && charset.endsWith("\"")) {
+          charset = charset.substring(1, charset.length() - 1);
+        }
+        if (!charset.isEmpty()) {
+          return charset;
+        }
+      }
+    }
+    return DEFAULT_CHARSET;
+  }
+
+}

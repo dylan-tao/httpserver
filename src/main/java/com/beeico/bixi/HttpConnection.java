@@ -41,16 +41,16 @@ import javax.net.ssl.SSLSession;
 import javax.net.ssl.SSLSocket;
 import com.beeico.bixi.api.HeaderMap;
 import com.beeico.bixi.api.ServerConfig;
-import com.beeico.bixi.internal.HeaderMapTable;
-import com.beeico.bixi.internal.NoSyncBufferedInputStream;
-import com.beeico.bixi.internal.NoSyncBufferedOutputStream;
+import com.beeico.bixi.internal.HeaderEntryTable;
+import com.beeico.bixi.internal.UnsyncedBufferedInputStream;
+import com.beeico.bixi.internal.UnsyncedBufferedOutputStream;
 
 /**
  * encapsulates all the connection specific state for a HTTP/S connection
  * one of these is hung from the selector attachment and is used to locate
  * everything from that.
  */
-class HttpConnection implements com.beeico.bixi.internal.Http2ConnectionHandle {
+class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
 
   private static final Logger logger = System.getLogger("com.beeico.bixi");
 
@@ -65,7 +65,7 @@ class HttpConnection implements com.beeico.bixi.internal.Http2ConnectionHandle {
   HttpContextImpl context;
 
   /* low level stream that sits directly over channel */
-  NoSyncBufferedInputStream is;
+  UnsyncedBufferedInputStream is;
 
   OutputStream os;
 
@@ -145,7 +145,7 @@ class HttpConnection implements com.beeico.bixi.internal.Http2ConnectionHandle {
    * at 64 entries, single-threaded (the connection's writer thread, same
    * ownership as headerScratch), dies with the connection
    */
-  private com.beeico.bixi.internal.OpenAddressMap<String, byte[]> headerNameBytes;
+  private com.beeico.bixi.internal.OpenAddressingTable<String, byte[]> headerNameBytes;
 
   /**
    * the pre-encoded bytes for a name already written on this
@@ -163,7 +163,7 @@ class HttpConnection implements com.beeico.bixi.internal.Http2ConnectionHandle {
 
   /** called after a response is finished with its final header count */
   void observeResponseHeaderCount(int count) {
-    int needed = Math.min(count * HeaderMapTable.LOAD_FACTOR_RECIPROCAL + 4, RESPONSE_HEADER_HINT_MAX);
+    int needed = Math.min(count * HeaderEntryTable.LOAD_FACTOR_RECIPROCAL + 4, RESPONSE_HEADER_HINT_MAX);
     int want = RESPONSE_HEADER_HINT_MIN;
     while (want < needed && want < RESPONSE_HEADER_HINT_MAX) {
       want <<= 1;
@@ -176,9 +176,9 @@ class HttpConnection implements com.beeico.bixi.internal.Http2ConnectionHandle {
 
   /** called after a request's header table is detached for the exchange */
   void observeRequestHeaderCount(int count) {
-    // HeaderMapTable resizes when used >= capacity/2, so the table needs
+    // HeaderEntryTable resizes when used >= capacity/2, so the table needs
     // ~2x the observed field count to hold the same load without resizing.
-    int needed = Math.min(count * HeaderMapTable.LOAD_FACTOR_RECIPROCAL + 4, REQUEST_HEADER_HINT_MAX);
+    int needed = Math.min(count * HeaderEntryTable.LOAD_FACTOR_RECIPROCAL + 4, REQUEST_HEADER_HINT_MAX);
     int want = REQUEST_HEADER_HINT_MIN;
     while (want < needed && want < REQUEST_HEADER_HINT_MAX) {
       want <<= 1;
@@ -207,7 +207,7 @@ class HttpConnection implements com.beeico.bixi.internal.Http2ConnectionHandle {
     }
     var m = headerNameBytes;
     if (m == null) {
-      m = new com.beeico.bixi.internal.OpenAddressMap<>(32);
+      m = new com.beeico.bixi.internal.OpenAddressingTable<>(32);
       headerNameBytes = m;
     }
     if (m.size() >= 64) {
@@ -326,14 +326,14 @@ class HttpConnection implements com.beeico.bixi.internal.Http2ConnectionHandle {
     this.socket = socket;
     this.server = Objects.requireNonNull(server, "null server");
     this.config = server.config();
-    this.is = new NoSyncBufferedInputStream(new ActivityTrackingInputStream(socket.getInputStream()),
+    this.is = new UnsyncedBufferedInputStream(new ActivityTrackingInputStream(socket.getInputStream()),
         config.getConnectionBufferSize());
     // configured size + 64: a full 16KB h2 DATA frame plus its 9-byte
     // frame header accumulate and flush as ONE write/packet. with a plain
     // 16KB buffer the payload bypasses the buffer and the header is
     // flushed as a separate 9-byte syscall (and, with TCP_NODELAY on, a
     // separate packet) per frame
-    this.os = new NoSyncBufferedOutputStream(new ActivityTrackingOutputStream(socket.getOutputStream()),
+    this.os = new UnsyncedBufferedOutputStream(new ActivityTrackingOutputStream(socket.getOutputStream()),
         (int) Math.min(config.getConnectionBufferSize() + 64L, Integer.MAX_VALUE));
     // writev fast path: on a plain (non-TLS) channel-backed socket, a body
     // chunk that bypasses the buffer coalesces with the pending response
@@ -342,7 +342,7 @@ class HttpConnection implements com.beeico.bixi.internal.Http2ConnectionHandle {
     // than the buffer so the path stays dormant there
     if (!(socket instanceof SSLSocket) && socket.getChannel() != null) {
       // stamp the writev traffic on the activity clock like buffered writes
-      ((NoSyncBufferedOutputStream) this.os).setGatherTarget(com.beeico.bixi.internal.GatheringByteChannelSlice
+      ((UnsyncedBufferedOutputStream) this.os).setGatherTarget(com.beeico.bixi.internal.ActivityTrackingChannel
           .of(socket.getChannel(), () -> lastActivityTime = System.currentTimeMillis()));
     }
     // flush deferred response bytes right before a blocking input read:
@@ -375,7 +375,7 @@ class HttpConnection implements com.beeico.bixi.internal.Http2ConnectionHandle {
   // ---- lifecycle semantics (the encapsulation seam) -------------------------
   // these wrap volatile state that no OTHER class writes directly
   // (ServerImpl: inRequest x6 + http2Connection; ExchangeImpl:
-  // streamsHandedOff/peerDoneSending/headerScratch; LeftOverInputStream:
+  // streamsHandedOff/peerDoneSending/headerScratch; FramedInputStream:
   // drainingAt). the fields stay package-visible for the cleaner's reads
   // (busy checks) but every WRITE goes through a method with a name.
 
@@ -444,18 +444,18 @@ class HttpConnection implements com.beeico.bixi.internal.Http2ConnectionHandle {
 
   /**
    * the h1 parse state (header table + line builders), handed to each
-   * Request. it lives on the connection rather than in a ThreadLocal because a
+   * HttpRequestParser. it lives on the connection rather than in a ThreadLocal because a
    * ThreadLocal dies only with the parked VT, so the
    * idle cleaner could never reclaim it (~430B per idle connection). null while
    * shrunk - re-created on demand at the next request
    */
-  private Request.ParseBuffers parseBuffers;
+  private HttpRequestParser.ParseBuffers parseBuffers;
 
   /** the connection's parse buffers, lazily (re-)created */
-  Request.ParseBuffers parseBuffers() {
+  HttpRequestParser.ParseBuffers parseBuffers() {
     var b = parseBuffers;
     if (b == null) {
-      b = new Request.ParseBuffers(requestHeaderCapacityHint);
+      b = new HttpRequestParser.ParseBuffers(requestHeaderCapacityHint);
       parseBuffers = b;
     }
     return b;
@@ -564,7 +564,7 @@ class HttpConnection implements com.beeico.bixi.internal.Http2ConnectionHandle {
 
   /**
    * the socket's channel for the sendfile fast path
-   * ({@link SendfileResponse}): FileChannel.transferTo writes the body
+   * ({@link SendfileOutputStream}): FileChannel.transferTo writes the body
    * straight to it, bypassing the buffered output. null when the socket is
    * TLS-wrapped (the ciphertext must go through the SSLSocket) or not
    * channel-backed (never, with this server's channel-backed accept)
@@ -774,7 +774,7 @@ class HttpConnection implements com.beeico.bixi.internal.Http2ConnectionHandle {
       // within ~1s; with pings disabled the buffer survives until the
       // 30s idle close)
       is.requestInputShrink();
-    } else if (os instanceof NoSyncBufferedOutputStream nos) {
+    } else if (os instanceof UnsyncedBufferedOutputStream nos) {
       // FULL idle release: drop even the small staging buffer. the
       // request-boundary path keeps 2-8KB buffers so a keep-alive
       // connection does not re-allocate on every response
@@ -807,7 +807,7 @@ class HttpConnection implements com.beeico.bixi.internal.Http2ConnectionHandle {
    * previous response was fully flushed, so count == 0.
    */
   void shrinkOutputBuffer() {
-    if (os instanceof NoSyncBufferedOutputStream nos) {
+    if (os instanceof UnsyncedBufferedOutputStream nos) {
       nos.shrinkBuffers();
     }
   }

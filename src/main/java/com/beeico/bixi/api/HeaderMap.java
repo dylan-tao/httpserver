@@ -6,7 +6,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
-import com.beeico.bixi.internal.HeaderMapTable;
+import com.beeico.bixi.internal.HeaderEntryTable;
 
 /**
  * Case-insensitive, multi-value HTTP header map backed by a specialized
@@ -15,7 +15,7 @@ import com.beeico.bixi.internal.HeaderMapTable;
  */
 public final class HeaderMap {
 
-  private final HeaderMapTable map;
+  private final HeaderEntryTable map;
 
   /** non-null while this instance is a lazy single-key overlay of another map */
   private HeaderMap overlayBase;
@@ -29,7 +29,7 @@ public final class HeaderMap {
   }
 
   public HeaderMap(int capacity) {
-    map = new HeaderMapTable(capacity);
+    map = new HeaderEntryTable(capacity);
   }
 
   public HeaderMap(Map<String, List<String>> source) {

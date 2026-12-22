@@ -121,7 +121,7 @@ public class WebSocketDoubleCloseTest {
   public void testDoubleCloseFlushesQueuedFrames() throws Exception {
     var received = new AtomicInteger();
     var clientDone = new CountDownLatch(1);
-    var client = WebSocketClientUtil.createWSC(port, path, s -> {
+    var client = TestWebSocketClient.of(port, path, s -> {
       received.incrementAndGet();
     }, clientDone::countDown);
 
@@ -133,10 +133,10 @@ public class WebSocketDoubleCloseTest {
     // (a fixed sleep exercised the wrong path - close from OPEN - on
     // slow runs, silently losing the double-close-during-CLOSING coverage)
     long deadline = System.currentTimeMillis() + 5000;
-    while (serverSocket.state == com.beeico.bixi.websockets.WebSocketLifecycle.OPEN && System.currentTimeMillis() < deadline) {
+    while (serverSocket.state == com.beeico.bixi.websockets.WebSocketState.OPEN && System.currentTimeMillis() < deadline) {
       Thread.sleep(10);
     }
-    Assert.assertNotEquals(serverSocket.state, com.beeico.bixi.websockets.WebSocketLifecycle.OPEN,
+    Assert.assertNotEquals(serverSocket.state, com.beeico.bixi.websockets.WebSocketState.OPEN,
         "the client's close must be processed before the second close fires");
     go.countDown();
 

@@ -23,7 +23,7 @@ public final class ServerOptions {
     return new ServerOptions(Duration.ZERO);
   }
 
-  /** Returns the delay used by {@link ServerRuntime#stop()} and {@link ServerRuntime#close()}. */
+  /** Returns the delay used by {@link ServerLifecycle#stop()} and {@link ServerLifecycle#close()}. */
   public Duration gracefulStopDelay() {
     return gracefulStopDelay;
   }
