@@ -20,8 +20,9 @@ import com.beeico.bixi.internal.IdleGcTrigger;
  * it releases is a cache with a rebuild path: a folded header name costs one
  * concat, a swept pooled socket was already past its TTL. Nothing here closes a
  * live connection or disturbs an in-flight exchange.
- * <p>Turning that released memory back to the operating system is opt-in and off
- * by default, because it costs the process a safepoint: {@link IdleGcTrigger}
+ * <p>Turning that released memory back to the operating system is on by default
+ * and can be disabled with {@code idleReclaim.gcEnabled=false}, because it costs
+ * the process a safepoint: {@link IdleGcTrigger}
  * is reached only when {@code idleReclaim.gcEnabled} is true. It runs last so the
  * collection can see everything this pass made unreachable, and quiescence is
  * re-checked at that point rather than carried over from the entry gate.

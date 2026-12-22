@@ -95,6 +95,13 @@ public class IdleReclaimTest {
     return ServerConfig.from(props);
   }
 
+  private static ServerConfig configWithoutGc(String quiet) {
+    Properties props = new Properties();
+    props.setProperty("idleReclaim.quietDuration", quiet);
+    props.setProperty("idleReclaim.gcEnabled", "false");
+    return ServerConfig.from(props);
+  }
+
   /** a deep-idle pass that is allowed to spend a pause buying committed heap back */
   private static ServerConfig budgeted(String quiet, String pause) {
     Properties props = new Properties();
@@ -118,15 +125,16 @@ public class IdleReclaimTest {
   }
 
   /**
-   * runs first: the give-up latch is process-wide, so the assertion that a server without a
-   * budget never collects is only worth anything before another test has measured anything
+   * runs first: the give-up latch is process-wide, so the assertion that a server with the heap
+   * step explicitly switched off never collects is only worth anything before another test has
+   * measured anything
    */
   @Test
   public void quietWindowRunsOnePassThatSweepsReclaimableHandlers() throws Exception {
     strandHeap();
     Pool pool = new Pool();
     Probe probe = new Probe();
-    var server = ServerBuilder.http().port(0).config(config("1s")).listener(probe).context("/", pool).build();
+    var server = ServerBuilder.http().port(0).config(configWithoutGc("1s")).listener(probe).context("/", pool).build();
     server.start();
     try {
       get(server, "/");
@@ -181,14 +189,15 @@ public class IdleReclaimTest {
 
   /**
    * the switch owns the feature, and the configuration layer is where that is settled: a pause
-   * ceiling written behind a gc switch that stays off is refused rather than built and then quietly
-   * never consulted. The runtime half - a default switch never reaches the heap step - is what
-   * {@link #quietWindowRunsOnePassThatSweepsReclaimableHandlers()} asserts.
+   * ceiling written behind a gc switch that is explicitly off is refused rather than built and then
+   * quietly never consulted. The runtime half - a server with that switch off never reaches the heap
+   * step - is what {@link #quietWindowRunsOnePassThatSweepsReclaimableHandlers()} asserts.
    */
   @Test
   public void aCeilingWithoutTheSwitchIsRefused() {
     Properties props = new Properties();
     props.setProperty("idleReclaim.quietDuration", "1s");
+    props.setProperty("idleReclaim.gcEnabled", "false");
     props.setProperty("idleReclaim.gcPauseDuration", "60s");
     List<String> bad = ServerConfig.from(props).violations();
     Assert.assertEquals(bad.size(), 1, "only the gate should be refused: " + bad);

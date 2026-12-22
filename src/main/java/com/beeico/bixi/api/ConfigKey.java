@@ -444,21 +444,21 @@ public final class ConfigKey {
 
   /** quiet period */
   public static final ConfigKey IDLE_RECLAIM_QUIET_DURATION =
-      entry("idleReclaim.quietDuration", Role.AMOUNT, Kind.DURATION).value("300s").gate("idleReclaim.enabled", "false")
+      entry("idleReclaim.quietDuration", Role.AMOUNT, Kind.DURATION).value("360s").gate("idleReclaim.enabled", "false")
           .doc(
               "how long a server must be entirely quiet - nothing in flight, nothing dispatched - before its reclaim pass runs")
           .build();
 
   /** child switch: the reclaim pass may ask for a collection */
-  public static final ConfigKey IDLE_RECLAIM_GC_ENABLED = entry("idleReclaim.gcEnabled", Role.NONE, Kind.SWITCH).value("false")
+  public static final ConfigKey IDLE_RECLAIM_GC_ENABLED = entry("idleReclaim.gcEnabled", Role.NONE, Kind.SWITCH).value("true")
       .gate("idleReclaim.enabled", "false")
       .doc(
-          "allow the deep-idle pass to ask the JVM for one heap-shrinking collection; a library-wide System.gc() stays the application's call")
+          "allow the deep-idle pass to ask the JVM for one heap-shrinking collection; set false to keep System.gc() out of this library")
       .build();
 
   /** pause budget for that collection */
   public static final ConfigKey IDLE_RECLAIM_GC_PAUSE_DURATION =
-      entry("idleReclaim.gcPauseDuration", Role.AMOUNT, Kind.DURATION).value("500ms").gate("idleReclaim.gcEnabled", "false")
+      entry("idleReclaim.gcPauseDuration", Role.AMOUNT, Kind.DURATION).value("6s").gate("idleReclaim.gcEnabled", "false")
           .doc("wall-clock ceiling the reclaim pass may pay for one collection").build();
 
   /** heap growth that has to be at stake before a pause is worth it */

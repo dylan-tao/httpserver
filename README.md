@@ -254,7 +254,7 @@ JDK 自带类型名（如 `SSLContext`、`SSLSession`）与 `com.sun.net.httpser
 | `Size` | 字节 | `b` / `kb` / `mb` / `gb`（1024 进制） | `16kb`、`10mb`、`65535b` |
 | `Timeout` | 时限（等到放弃） | `ms` / `s` / `m` / `h` / `d` | `30s`、`500ms` |
 | `Interval` | 周期（重复执行） | `ms` / `s` / `m` / `h` / `d` | `10s`、`5s` |
-| `Duration` | 时长（条件需保持多久） | `ms` / `s` / `m` / `h` / `d` | `300s`、`500ms` |
+| `Duration` | 时长（条件需保持多久） | `ms` / `s` / `m` / `h` / `d` | `360s`、`6s` |
 | `Count` | 个数 | **裸整数**，带单位反而报错 | `200`、`1000` |
 | `Enabled` | 开关 | **只接受 `true` / `false`** | `true` |
 | `Policy` / 列表 | 枚举 / 集合 | 闭集取值 / 逗号分隔的源；`none` 独占一项，不与源混写、也不接受空项或尾逗号 | `requireMatch` |
@@ -288,9 +288,9 @@ JDK 自带类型名（如 `SSLContext`、`SSLSession`）与 `com.sun.net.httpser
 | `beeico.bixi.connection.maxIdleCount` | Count | `200` | 最大空闲连接数。超过时清理器关闭最旧的空闲连接。`-1` 为不限，`0` 启动报错 |
 | `beeico.bixi.connection.idleDuration` | Duration | `30s` | 连接空闲判定时长。超过此时长无活动且不在请求中的连接被清理器关闭 |
 | `beeico.bixi.idleReclaim.enabled` | boolean | `true` | 深度空闲回收总开关。`false` 时不再排队该次回收（不清 HPACK 缓存、不扫 `Reclaimable`、更不触发 GC） |
-| `beeico.bixi.idleReclaim.quietDuration` | Duration | `300s` | 深度空闲回收窗口。服务器持续无请求分发到达该时长后，一次性释放跨连接的状态：HPACK 首字符大小写缓存，以及实现 `Reclaimable` 的已注册 handler（如 `ProxyHandler` 的上游连接池）。每次进入空闲只执行一次，请求恢复即取消。必须 `> 0`，关闭用 `idleReclaim.enabled=false` |
-| `beeico.bixi.idleReclaim.gcEnabled` | boolean | `false` | 是否允许那次深度空闲回收把堆归还操作系统（显式 `System.gc()`）。默认关闭：成本是进程级 safepoint |
-| `beeico.bixi.idleReclaim.gcPauseDuration` | Duration | `500ms` | `idleReclaim.gcEnabled=true` 时愿意为一次压缩 committed 堆的显式 GC 付出的停顿上限（毫秒）。仅在 G1 上生效，且只有自上次回收后 committed 堆又增长达到 `idleReclaim.minReturnSize` 才发起。发起前会重新确认服务器此刻无在途请求。ZGC/Shenandoah 自行归还、Serial/Parallel 不归还，因此不触发。一旦测到停顿超出预算、或请求被 `-XX:+DisableExplicitGC` 吞掉，整个进程内不再尝试。必须 `> 0`，关闭用 `idleReclaim.gcEnabled=false` |
+| `beeico.bixi.idleReclaim.quietDuration` | Duration | `360s` | 深度空闲回收窗口。服务器持续无请求分发到达该时长后，一次性释放跨连接的状态：HPACK 首字符大小写缓存，以及实现 `Reclaimable` 的已注册 handler（如 `ProxyHandler` 的上游连接池）。每次进入空闲只执行一次，请求恢复即取消。必须 `> 0`，关闭用 `idleReclaim.enabled=false` |
+| `beeico.bixi.idleReclaim.gcEnabled` | boolean | `true` | 是否允许那次深度空闲回收把堆归还操作系统（显式 `System.gc()`）。默认开启：成本是进程级 safepoint，可用 `false` 关闭 |
+| `beeico.bixi.idleReclaim.gcPauseDuration` | Duration | `6s` | `idleReclaim.gcEnabled=true` 时愿意为一次压缩 committed 堆的显式 GC 付出的停顿上限。仅在 G1 上生效，且只有自上次回收后 committed 堆又增长达到 `idleReclaim.minReturnSize` 才发起。发起前会重新确认服务器此刻无在途请求。ZGC/Shenandoah 自行归还、Serial/Parallel 不归还，因此不触发。一旦测到停顿超出预算、或请求被 `-XX:+DisableExplicitGC` 吞掉，整个进程内不再尝试。必须 `> 0`，关闭用 `idleReclaim.gcEnabled=false` |
 | `beeico.bixi.idleReclaim.minReturnSize` | Size | `64mb` | 上面那次显式 GC 的收益门槛：自上次回收以来 committed 堆至少要增长这么多才值得再付一次停顿。衡量的是“这次能拿回多少”，不是空闲空间。`0b` 合法，表示只要不低于上次结算的水位即可发起 |
 | `beeico.bixi.connection.cleanerInterval` | Interval | `10s` | 清理器运行周期 |
 | `beeico.bixi.connection.drainSize` | Size | `64kb` | handler 未读完请求体时，连接复用前最多排空的字节数。超过则关闭连接（防走私）。这是**字节预算**而非缓冲区尺寸：每轮按剩余量裁剪，与 `connection.bufferSize` 没有大小关系要求。`0b` 合法（不排空、直接关闭连接），负值启动报错 |
