@@ -171,6 +171,23 @@ public class H2ProtocolHardeningTest {
   }
 
   /**
+   * RFC 9110 5.6.2 via RFC 9113 8.3.1: :method is a token; whitespace inside
+   * the method would be a routing differential against h1 (which now rejects it)
+   */
+  @Test
+  public void testMethodWithWhitespaceIsStreamError() throws Exception {
+    try (H2Client client = new H2Client(server.getAddress().getPort())) {
+      int stream = client.sendRawRequest(":method", "GE T", ":scheme", "http", ":path", "/echo", ":authority", "127.0.0.1");
+      var response = client.awaitResponse(stream);
+      Assert.assertFalse(response.goaway(), "an invalid :method is stream-scoped");
+      Assert.assertNotNull(response.rstErrorCode(), "stream must be reset");
+      Assert.assertEquals(response.rstErrorCode().intValue(), H2Client.PROTOCOL_ERROR);
+      Assert.assertEquals(client.awaitResponse(client.sendRequest("GET", "/echo", true)).status(), 200,
+          "connection must stay usable");
+    }
+  }
+
+  /**
    * RFC 9113 8.3.1: a field name is a token. a name carrying a non-token
    * byte (a space here, controls and 0x7F+ the same) must end the stream
    * with PROTOCOL_ERROR at decode, not ride into the request HeaderMap and

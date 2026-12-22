@@ -182,7 +182,10 @@ public class WebSocketFrame {
       // connection
       throw new IllegalArgumentException("control frame payload exceeds 125 bytes: " + payload.length);
     }
-    setBinaryPayload(payload == null ? new byte[0] : payload);
+    // defensive copy: send(byte[]) enqueues the frame and BufferedWebSocket
+    // writes it asynchronously, so a caller reusing its buffer after send()
+    // would otherwise mutate bytes already on their way to the wire
+    setBinaryPayload(payload == null ? new byte[0] : payload.clone());
   }
 
   /** a frame with a UTF-8 text payload */

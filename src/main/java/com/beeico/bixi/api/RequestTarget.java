@@ -115,7 +115,12 @@ public final class RequestTarget {
   }
 
   public static RequestTarget ofComponents(String scheme, String authority, String path, String query) {
-    return new RequestTarget(null, scheme, authority, path, query, path, query, null);
+    // honor the same decoded-view contract as from()/ofRaw(): h2 supplies
+    // the raw :path/:query on the wire, so routing must decode them or the
+    // same request routes differently over h1 and h2 (e.g. %2F, %20)
+    String decodedPath = decodePath(path);
+    String decodedQuery = query == null || query.indexOf('%') < 0 ? query : decodeQuery(query);
+    return new RequestTarget(null, scheme, authority, path, query, decodedPath, decodedQuery, null);
   }
 
   private static String decodePath(String rawPath) {

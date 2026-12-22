@@ -92,6 +92,13 @@ public class HeaderFieldValidator implements Iterable<HeaderField> {
       recordViolation(Http2ErrorCode.PROTOCOL_ERROR, "invalid pseudo header " + source.getName());
       return;
     }
+    // RFC 9110 5.6.2 via RFC 9113 8.3.1: :method is a token. h1 enforces
+    // this; without the same check h2 accepts a method carrying spaces or
+    // other non-token bytes, a cross-protocol routing differential.
+    if (":method".equals(source.getName()) && !isTokenValue(source.getValue())) {
+      recordViolation(Http2ErrorCode.PROTOCOL_ERROR, "invalid :method value");
+      return;
+    }
     if (prohibitedHeaderFields.contains(source.getName())) {
       recordViolation(Http2ErrorCode.PROTOCOL_ERROR, "prohibited header field " + source.getName());
       return;
@@ -227,6 +234,19 @@ public class HeaderFieldValidator implements Iterable<HeaderField> {
       return true;
     }
     return "!#$%&'*+-.^_`|~".indexOf(c) >= 0;
+  }
+
+  /** RFC 9110 5.6.2 token: non-empty 1*tchar */
+  private static boolean isTokenValue(String value) {
+    if (value == null || value.isEmpty()) {
+      return false;
+    }
+    for (int i = 0; i < value.length(); i++) {
+      if (!isTokenChar(value.charAt(i))) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /** RFC 9113 8.3.1: field values must not contain CR, LF or NUL */

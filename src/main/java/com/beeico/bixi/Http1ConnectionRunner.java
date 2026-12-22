@@ -110,6 +110,23 @@ class Http1ConnectionRunner implements Runnable {
     return requestLine.substring(0, space);
   }
 
+  /** RFC 9110 5.6.2 method = token (1*tchar) */
+  private static boolean isMethodToken(String method) {
+    if (method.isEmpty()) {
+      return false;
+    }
+    for (int i = 0; i < method.length(); i++) {
+      char c = method.charAt(i);
+      boolean valid = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '!' || c == '#'
+          || c == '$' || c == '%' || c == '&' || c == '\'' || c == '*' || c == '+' || c == '-' || c == '.' || c == '^'
+          || c == '_' || c == '`' || c == '|' || c == '~';
+      if (!valid) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   InputStream rawin;
 
   OutputStream rawout;
@@ -313,9 +330,16 @@ class Http1ConnectionRunner implements Runnable {
       throw new RequestRejectedException(HttpStatusCode.HTTP_BAD_REQUEST, requestLine, "Bad request line");
     }
     String method = commonMethod(requestLine, space);
+    // RFC 9112 3: method = token, single SP separators, non-empty target.
+    // a lenient parse lets a malformed request line through that a strict
+    // front proxy rejects (request-smuggling differential) and can be
+    // forwarded verbatim by ProxyHandler.
+    if (!isMethodToken(method)) {
+      throw new RequestRejectedException(HttpStatusCode.HTTP_BAD_REQUEST, requestLine, "Bad request method");
+    }
     int start = space + 1;
     space = requestLine.indexOf(' ', start);
-    if (space == -1) {
+    if (space == -1 || space == start) {
       throw new RequestRejectedException(HttpStatusCode.HTTP_BAD_REQUEST, requestLine, "Bad request line");
     }
     // reject authority-form ambiguity: "//" can be parsed as an

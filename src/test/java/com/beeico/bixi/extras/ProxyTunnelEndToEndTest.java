@@ -257,6 +257,100 @@ public class ProxyTunnelEndToEndTest {
     }
   }
 
+  /**
+   * the configured upstream host must be verified against the certificate:
+   * an HTTPS upstream reached under a hostname not present in the cert SAN
+   * must fail the handshake instead of silently trusting any CA-signed cert.
+   */
+  @Test
+  public void testHttpsUpstreamHostnameMismatchIsRejected() throws Exception {
+    SSLContext sslContext = new SimpleSSLContext().get();
+    tlsBackend = com.beeico.bixi.TestServers.createHttps(new InetSocketAddress("127.0.0.1", 0), 100);
+    tlsBackend.setHttpsConfigurator(new HttpsConfigurator(sslContext));
+    tlsBackend.createContext("/test", helloOrEcho());
+
+    proxy = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 100);
+    java.util.concurrent.atomic.AtomicBoolean dialed = new java.util.concurrent.atomic.AtomicBoolean();
+    proxy.createContext("/test",
+        new ProxyHandler(new ProxyHandler.HostPort("wrong.example", tlsBackend.getAddress().getPort(), "https")) {
+
+          @Override
+          protected javax.net.SocketFactory sslSocketFactory() {
+            return sslContext.getSocketFactory();
+          }
+
+          @Override
+          protected javax.net.SocketFactory upstreamSocketFactory() {
+            // dial the real backend regardless of the configured host, so
+            // only hostname verification can reject the connection
+            return new javax.net.SocketFactory() {
+
+              @Override
+              public java.net.Socket createSocket() {
+                return new java.net.Socket() {
+
+                  @Override
+                  public void connect(java.net.SocketAddress endpoint, int timeout) throws IOException {
+                    dialed.set(true);
+                    super.connect(new InetSocketAddress("127.0.0.1", ((InetSocketAddress) endpoint).getPort()), timeout);
+                  }
+
+                };
+              }
+
+              @Override
+              public java.net.Socket createSocket(String host, int port) throws IOException {
+                throw new IOException("not used");
+              }
+
+              @Override
+              public java.net.Socket createSocket(String host, int port, java.net.InetAddress localHost, int localPort)
+                  throws IOException {
+                throw new IOException("not used");
+              }
+
+              @Override
+              public java.net.Socket createSocket(java.net.InetAddress host, int port) throws IOException {
+                throw new IOException("not used");
+              }
+
+              @Override
+              public java.net.Socket createSocket(java.net.InetAddress address, int port, java.net.InetAddress localAddress,
+                  int localPort) throws IOException {
+                throw new IOException("not used");
+              }
+
+            };
+          }
+
+        });
+    tlsBackend.start();
+    proxy.start();
+    try (java.net.Socket socket = new java.net.Socket("127.0.0.1", proxy.getAddress().getPort())) {
+      socket.setSoTimeout(5000);
+      socket.getOutputStream().write("GET /test HTTP/1.1\r\nHost: wrong.example\r\nConnection: close\r\n\r\n"
+          .getBytes(java.nio.charset.StandardCharsets.ISO_8859_1));
+      socket.getOutputStream().flush();
+      java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream();
+      byte[] b = new byte[512];
+      int n;
+      try {
+        while ((n = socket.getInputStream().read(b)) != -1) {
+          buf.write(b, 0, n);
+        }
+      } catch (java.net.SocketException resetExpected) {
+        // RST on failure is fine
+      }
+      String response = buf.toString(java.nio.charset.StandardCharsets.ISO_8859_1);
+      org.testng.Assert.assertTrue(dialed.get(), "the TCP dial must have happened (failure is TLS verification, not DNS)");
+      org.testng.Assert.assertFalse(response.startsWith("HTTP/1.1 200"),
+          "hostname mismatch must be rejected, got: " + response);
+    } finally {
+      proxy.stop(0);
+      tlsBackend.stop(0);
+    }
+  }
+
   static class ServerAuthenticator extends BasicAuthenticator {
 
     ServerAuthenticator(String realm) {

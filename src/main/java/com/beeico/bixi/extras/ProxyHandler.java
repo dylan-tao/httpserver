@@ -7,6 +7,9 @@ import com.beeico.bixi.api.Reclaimable;
 import com.beeico.bixi.api.ServerConfig;
 
 import javax.net.SocketFactory;
+import javax.net.ssl.SNIHostName;
+import javax.net.ssl.SSLParameters;
+import javax.net.ssl.SSLSocket;
 import javax.net.ssl.SSLSocketFactory;
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
@@ -685,13 +688,56 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
         closeQuietly(pooled.socket);
       }
     }
-    Socket socket = tls ? sslSocketFactory().createSocket() : upstreamSocketFactory().createSocket();
+    return dial(key, tls, config);
+  }
+
+  /**
+   * open a fresh upstream socket. a TLS upstream is dialed as a plain TCP
+   * socket first, then wrapped with the peer host/port so SNI and hostname
+   * verification have the configured authority (creating an unbound
+   * SSLSocket instead silently skips both), with the handshake bounded by
+   * {@code ssl.handshakeTimeout}.
+   */
+  private Pooled dial(PoolKey key, boolean tls, ServerConfig config) throws IOException {
+    SocketFactory sslFactory = tls ? sslSocketFactory() : null;
+    if (!(sslFactory instanceof SSLSocketFactory sslSocketFactory)) {
+      // plain upstream, or a legacy custom factory that only produces sockets
+      SocketFactory factory = tls ? sslFactory : upstreamSocketFactory();
+      Socket socket = factory.createSocket();
+      try {
+        socket.setTcpNoDelay(config.getProxyTcpNoDelayEnabled());
+        socket.connect(new InetSocketAddress(key.host(), key.port()), (int) config.getProxyConnectTimeout());
+        return new Pooled(socket, config.getConnectionBufferSize());
+      } catch (IOException | RuntimeException e) {
+        closeQuietly(socket);
+        throw e;
+      }
+    }
+    Socket raw = upstreamSocketFactory().createSocket();
     try {
-      socket.setTcpNoDelay(config.getProxyTcpNoDelayEnabled());
-      socket.connect(new InetSocketAddress(key.host(), key.port()), (int) config.getProxyConnectTimeout());
-      return new Pooled(socket, config.getConnectionBufferSize());
+      raw.setTcpNoDelay(config.getProxyTcpNoDelayEnabled());
+      raw.connect(new InetSocketAddress(key.host(), key.port()), (int) config.getProxyConnectTimeout());
+      SSLSocket ssl = (SSLSocket) sslSocketFactory.createSocket(raw, key.host(), key.port(), true);
+      SSLParameters params = ssl.getSSLParameters();
+      // fail the handshake when the certificate does not match the configured
+      // upstream host: without this any certificate chained to a trusted CA
+      // is accepted for any host
+      params.setEndpointIdentificationAlgorithm("HTTPS");
+      try {
+        params.setServerNames(List.of(new SNIHostName(key.host())));
+      } catch (IllegalArgumentException ipLiteral) {
+        // RFC 6066: SNI must not carry an IP literal; hostname verification
+        // still runs through endpoint identification above
+      }
+      ssl.setSSLParameters(params);
+      long timeout = config.getSslHandshakeTimeout();
+      ssl.setSoTimeout((int) Math.min(Math.max(timeout, 1L), Integer.MAX_VALUE));
+      ssl.startHandshake();
+      // a pooled socket waits without a read deadline
+      ssl.setSoTimeout(0);
+      return new Pooled(ssl, config.getConnectionBufferSize());
     } catch (IOException | RuntimeException e) {
-      closeQuietly(socket);
+      closeQuietly(raw);
       throw e;
     }
   }

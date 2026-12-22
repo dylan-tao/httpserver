@@ -201,4 +201,49 @@ public class Http1RegressionTest {
     }
   }
 
+  /** RFC 9110 5.6.2: method is a token; a request line carrying whitespace inside it is malformed */
+  @Test
+  public void testInvalidMethodTokenRejected() throws Exception {
+    server.createContext("/", exchange -> exchange.sendResponseHeaders(200, -1));
+    server.start();
+    try (Socket socket = new Socket("127.0.0.1", server.getAddress().getPort())) {
+      socket.setSoTimeout(8000);
+      socket.getOutputStream()
+          .write("GE\tT / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
+      socket.getOutputStream().flush();
+      String head = readHead(socket.getInputStream());
+      Assert.assertTrue(head.startsWith("HTTP/1.1 400"), "control char in method must be rejected, got: " + head);
+    }
+  }
+
+  /** a double space leaves an empty request-target; that is not a valid request-line */
+  @Test
+  public void testEmptyRequestTargetRejected() throws Exception {
+    server.createContext("/", exchange -> exchange.sendResponseHeaders(200, -1));
+    server.start();
+    try (Socket socket = new Socket("127.0.0.1", server.getAddress().getPort())) {
+      socket.setSoTimeout(8000);
+      socket.getOutputStream()
+          .write("GET  / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
+      socket.getOutputStream().flush();
+      String head = readHead(socket.getInputStream());
+      Assert.assertTrue(head.startsWith("HTTP/1.1 400"), "empty request-target must be rejected, got: " + head);
+    }
+  }
+
+  /** RFC 9110 5.5 field-value excludes NUL and C0 controls other than HTAB */
+  @Test
+  public void testControlCharacterInHeaderValueRejected() throws Exception {
+    server.createContext("/", exchange -> exchange.sendResponseHeaders(200, -1));
+    server.start();
+    try (Socket socket = new Socket("127.0.0.1", server.getAddress().getPort())) {
+      socket.setSoTimeout(8000);
+      socket.getOutputStream().write(
+          "GET / HTTP/1.1\r\nHost: x\r\nX-Bad: a\u0001b\r\nConnection: close\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
+      socket.getOutputStream().flush();
+      String head = readHead(socket.getInputStream());
+      Assert.assertTrue(head.startsWith("HTTP/1.1 400"), "control char in header value must be rejected, got: " + head);
+    }
+  }
+
 }

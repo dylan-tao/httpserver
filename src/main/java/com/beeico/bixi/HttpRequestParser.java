@@ -739,6 +739,16 @@ class HttpRequestParser {
     if (b.count + len > limit) {
       throw new HeaderTooLargeException("header line too long (limit " + limit + " bytes)");
     }
+    // RFC 9110 5.5 field-value: only HTAB, SP, VCHAR and obs-text are
+    // allowed; NUL and other C0 controls (except HTAB) plus DEL are
+    // rejected. h2 already enforces this, and a lenient h1 path is a
+    // request-smuggling differential against a strict front proxy.
+    for (int i = off; i < off + len; i++) {
+      int c = src[i] & 0xFF;
+      if ((c < 0x20 && c != '\t') || c == 0x7F) {
+        throw new IOException("illegal control character in header value");
+      }
+    }
     b.appendBytes(src, off, len);
   }
 

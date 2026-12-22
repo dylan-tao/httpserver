@@ -58,6 +58,7 @@ public final class HeaderMap {
    */
   HeaderMap overlayNormalized(String normalizedKey, List<String> values) {
     Objects.requireNonNull(normalizedKey, "null header name");
+    checkNormalizedName(normalizedKey);
     checkList(values);
     HeaderMap overlay = new HeaderMap(4);
     overlay.overlayBase = this;
@@ -140,6 +141,29 @@ public final class HeaderMap {
     return true;
   }
 
+  /**
+   * the *Normalized writers are public and skip normalize()'s token check;
+   * an unchecked name is written verbatim into the response head (h1 CRLF
+   * injection via a name carrying CR/LF/colon, h2 illegal header). Validate
+   * the same grammar normalize() does: a token, or ':' + token for h2
+   * pseudo-headers (:status, :authority...).
+   */
+  private static void checkNormalizedName(String name) {
+    Objects.requireNonNull(name, "null header name");
+    if (name.isEmpty()) {
+      return; // matches normalize()'s existing pass-through
+    }
+    if (name.charAt(0) == ':') {
+      if (name.length() == 1 || !isToken(name.substring(1))) {
+        throw new IllegalArgumentException("illegal header name: " + name);
+      }
+      return;
+    }
+    if (!isToken(name)) {
+      throw new IllegalArgumentException("illegal header name: " + name);
+    }
+  }
+
   private static void checkList(List<String> values) {
     Objects.requireNonNull(values, "null header value list");
     for (String value : values) {
@@ -210,6 +234,7 @@ public final class HeaderMap {
   /** parser fast path: the key is already normalized */
   public void addNormalized(String normalizedKey, String value) {
     materializeOverlay();
+    checkNormalizedName(normalizedKey);
     checkValue(value);
     checkCRLF(value);
     Object raw = rawValue(normalizedKey);
@@ -232,6 +257,7 @@ public final class HeaderMap {
   /** normalized setter used on the response path */
   public void setNormalized(String normalizedKey, String value) {
     materializeOverlay();
+    checkNormalizedName(normalizedKey);
     checkValue(value);
     checkCRLF(value);
     map.put(normalizedKey, value);
@@ -357,6 +383,7 @@ public final class HeaderMap {
   /** normalized setter: replaces all values under an already-normalized key */
   public List<String> putNormalized(String normalizedKey, List<String> values) {
     materializeOverlay();
+    checkNormalizedName(normalizedKey);
     List<String> previous = listViewNormalized(normalizedKey);
     checkList(values);
     Object stored = values.size() == 1 ? values.getFirst() : new ArrayList<>(values);

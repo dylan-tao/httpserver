@@ -57,6 +57,28 @@ public class ApiSecondBatchTest {
   }
 
   @Test
+  public void testNormalizedHeaderNameValidation() {
+    HeaderMap h = new HeaderMap();
+    assertThrows(IllegalArgumentException.class, () -> h.setNormalized("Bad\r\nName", "x"));
+    assertThrows(IllegalArgumentException.class, () -> h.addNormalized("Bad Name", "x"));
+    assertThrows(IllegalArgumentException.class, () -> h.putNormalized("Bad:Name", java.util.List.of("x")));
+    // valid names still work, including h2 pseudo-headers
+    h.setNormalized(":status", "200");
+    h.setNormalized("X-Test", "ok");
+    assertEquals(h.getFirstNormalized(":status"), "200");
+    assertEquals(h.getFirstNormalized("X-Test"), "ok");
+  }
+
+  @Test
+  public void testOfComponentsDecodesPathAndQuery() {
+    RequestTarget t = RequestTarget.ofComponents("http", "example.com", "/a%2Fb%20c", "q=a%26b");
+    assertEquals(t.rawPath(), "/a%2Fb%20c");
+    assertEquals(t.rawQuery(), "q=a%26b");
+    assertEquals(t.path(), "/a/b c");
+    assertEquals(t.query(), "q=a&b");
+  }
+
+  @Test
   public void testRequestBodyBulk() throws IOException {
     RequestBody body = RequestBody.of(new ByteArrayInputStream("hello-world".getBytes(StandardCharsets.UTF_8)), 11);
     assertEquals(body.contentLength(), 11);

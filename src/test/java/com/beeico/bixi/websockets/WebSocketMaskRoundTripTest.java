@@ -69,4 +69,13 @@ public class WebSocketMaskRoundTripTest {
     return len + 9;
   }
 
+  /** send(byte[]) enqueues the frame for asynchronous write; the caller's buffer must not alias it */
+  @Test
+  public void testBinaryPayloadIsDefensivelyCopied() {
+    byte[] payload = {1, 2, 3};
+    WebSocketFrame frame = new WebSocketFrame(OpCode.Binary, true, payload);
+    payload[0] = 9;
+    Assert.assertEquals(frame.getBinaryPayload()[0], (byte) 1, "caller mutating its buffer must not corrupt the frame");
+  }
+
 }
