@@ -174,6 +174,53 @@ public class H2ProtocolHardeningTest {
   }
 
   /**
+   * RFC 9113 8.3.1: a field value must not contain CR/LF/NUL. Such a value
+   * must be a stream-scoped PROTOCOL_ERROR; letting HeaderMap's CRLF guard
+   * throw IllegalArgumentException would escape as a connection GOAWAY
+   * and kill every other multiplexed stream.
+   */
+  @Test
+  public void testFieldValueWithCRLFIsStreamError() throws Exception {
+    try (H2Client client = new H2Client(server.getAddress().getPort())) {
+      int stream = client.sendRawRequest(":method", "GET", ":scheme", "http", ":path", "/echo", ":authority", "127.0.0.1",
+          "x-bad", "line1\r\nline2");
+      var response = client.awaitResponse(stream);
+      Assert.assertFalse(response.goaway(), "a bad field value must be stream-scoped (goaway " + client.goawayErrorCode + ")");
+      Assert.assertNotNull(response.rstErrorCode(), "stream must be reset");
+      Assert.assertEquals(response.rstErrorCode().intValue(), H2Client.PROTOCOL_ERROR);
+      Assert.assertEquals(client.awaitResponse(client.sendRequest("GET", "/echo", true)).status(), 200,
+          "connection must stay usable");
+    }
+  }
+
+  /**
+   * RFC 9113 5.1: RST_STREAM on an IDLE stream is a stream error (answer
+   * with RST_STREAM PROTOCOL_ERROR), NOT a connection error. Unlike a
+   * DATA/WINDOW_UPDATE on an idle stream (which IS a connection error),
+   * GOAWAYing here would kill every other live stream over one peer frame.
+   */
+  @Test
+  public void testRstOnIdleStreamIsStreamErrorNotGoaway() throws Exception {
+    try (H2Client client = new H2Client(server.getAddress().getPort())) {
+      int live = client.sendRequest("GET", "/echo", true);
+      Assert.assertEquals(client.awaitResponse(live).status(), 200, "baseline stream must succeed");
+
+      // stream 3 was never opened (idle), and 3 > lastSeenStreamId=1
+      client.sendRstStream(3, H2Client.CANCEL);
+      var rst = client.awaitResponse(3);
+      Assert.assertFalse(rst.goaway(),
+          "RST on an idle stream must not GOAWAY the connection (goaway " + client.goawayErrorCode + ")");
+      Assert.assertNotNull(rst.rstErrorCode(), "the idle-stream RST must be answered with a RST");
+      Assert.assertEquals(rst.rstErrorCode().intValue(), H2Client.PROTOCOL_ERROR);
+
+      // the connection must still serve a normal request on a higher id
+      // (stream 3 advanced the high-water mark, so use 5)
+      int after = client.sendRequest(5, "GET", "/echo", true);
+      Assert.assertEquals(client.awaitResponse(after).status(), 200, "connection must survive an idle-stream RST");
+    }
+  }
+
+  /**
    * zero-increment WINDOW_UPDATE on a stream: RFC 9113 6.9 - a STREAM
    * error (RST on that stream only), never a connection GOAWAY
    */

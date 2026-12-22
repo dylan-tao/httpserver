@@ -78,6 +78,16 @@ public class HeaderFieldValidator implements Iterable<HeaderField> {
       recordViolation(Http2ErrorCode.PROTOCOL_ERROR, "illegal field name " + source.getName());
       return;
     }
+    // RFC 9113 8.3.1: a field value must not contain CR, LF or NUL.
+    // HeaderMap.addNormalized() would throw IllegalArgumentException on
+    // CR/LF (not an Http2Exception), which escapes the stream-scoped
+    // error path and GOAWAYs the whole connection - collateral damage to
+    // every other multiplexed stream. Record it as a stream PROTOCOL_ERROR
+    // here so validate() resets only the offending stream.
+    if (!isValidFieldValue(source.getValue())) {
+      recordViolation(Http2ErrorCode.PROTOCOL_ERROR, "illegal field value");
+      return;
+    }
     if (source.isPseudoHeader() && !pseudoHeadersIn.contains(source.getName())) {
       recordViolation(Http2ErrorCode.PROTOCOL_ERROR, "invalid pseudo header " + source.getName());
       return;
@@ -207,6 +217,20 @@ public class HeaderFieldValidator implements Iterable<HeaderField> {
       return true;
     }
     return "!#$%&'*+-.^_`|~".indexOf(c) >= 0;
+  }
+
+  /** RFC 9113 8.3.1: field values must not contain CR, LF or NUL */
+  private static boolean isValidFieldValue(String v) {
+    if (v == null) {
+      return true; // null values are skipped by the caller
+    }
+    for (int i = 0; i < v.length(); i++) {
+      char c = v.charAt(i);
+      if (c == '\r' || c == '\n' || c == 0) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /** RFC 9110 1*DIGIT: 非空且每个字符都是 ASCII 数字 */

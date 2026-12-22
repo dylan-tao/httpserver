@@ -948,9 +948,16 @@ public class Http2Connection {
           }
           if (http2Streams.get(boxedStreamId) == null) {
             if (streamId <= lastSeenStreamId) {
-              continue;
+              continue; // closed stream: ignore (RFC 9113 5.1)
             }
-            throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, "RST_STREAM frame received on non-existent stream");
+            // RFC 9113 5.1: RST_STREAM on an IDLE stream is a stream
+            // error, not a connection error - GOAWAYing here kills every
+            // other multiplexed stream over one peer frame. Answer with a
+            // stream reset and advance the high-water mark so a repeat is
+            // treated as a closed-stream frame.
+            lastSeenStreamId = streamId;
+            sendResetStream(Http2ErrorCode.PROTOCOL_ERROR, streamId);
+            continue;
           }
           break;
         default:
