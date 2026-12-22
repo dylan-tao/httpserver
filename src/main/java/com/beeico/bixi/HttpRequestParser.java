@@ -285,6 +285,16 @@ class HttpRequestParser {
       }
       byte[] raw = is.lineBuffer();
       int off = is.lineBufferOffset();
+      // RFC 9112 2.2: a line terminator is CRLF. readLine() returns the
+      // byte count BEFORE the LF, so a bare LF leaves no trailing CR and
+      // a bare-LF empty line returns len==0. Accepting either is a
+      // request-smuggling differential: a strict front proxy that only
+      // honors CRLF sees a different message boundary than we do. A
+      // leading empty line (len==0) is allowed ONLY when it was CRLF,
+      // which readLine reports as len==1 with a single CR.
+      if (len == 0 || raw[off + len - 1] != CR) {
+        throw new IOException("bare LF in request line");
+      }
       if (len > 0 && raw[off + len - 1] == CR && (len == 1 || raw[off + len - 2] != CR)) {
         len--;
       }
@@ -625,6 +635,14 @@ class HttpRequestParser {
       // the line may be a zero-copy view into the stream buffer: all
       // indexes below are offset-relative
       int off = is.lineBufferOffset();
+      // RFC 9112 2.2: every header line (including the blank terminator)
+      // ends in CRLF. readLine() returns the byte count before the LF, so
+      // a bare LF leaves no trailing CR (or len==0 for a bare-LF blank
+      // line). Accepting it is a request-smuggling differential against
+      // a strict front proxy that honors only CRLF.
+      if (len == 0 || raw[off + len - 1] != CR) {
+        throw new IOException("bare LF in header line");
+      }
       // header CR rule: ALL trailing CRs are swallowed (one per step, so
       // none survives as content); any CR left inside the line was followed
       // by a non-CR/non-LF byte - a bare CR

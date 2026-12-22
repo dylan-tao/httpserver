@@ -547,6 +547,17 @@ public class Http2Stream {
           replenishThreshold = replenishThresholdFor(streamWindowTarget);
           streamBytesSinceGrowth = 0;
         }
+        // RFC 9113 8.1.2.6: DATA beyond the declared Content-Length is a
+        // stream error, checked on every frame rather than deferred to
+        // END_STREAM. Deferring hands the excess bytes to the handler and
+        // never fires at all when the peer omits END_STREAM - exactly the
+        // length-interpretation differential a front proxy smuggling
+        // attack depends on.
+        long declared = expectedSize;
+        if (declared >= 0 && dataInSize + dataFrame.body.length > declared) {
+          resetAndClose(Http2ErrorCode.PROTOCOL_ERROR);
+          return;
+        }
         dataIn.enqueue(dataFrame.body);
         dataInSize += dataFrame.body.length;
         // opt-in request body cap, enforced incrementally for bodies

@@ -15,7 +15,7 @@ import java.net.Socket;
  * Regression tests for the 2026-09-21 review batch
  * a trailer on an interleaved (older, still open) stream must not be rejected
  * by the out-of-order HEADERS guard, and a bare-LF HTTP/1.1 request line must
- * be accepted as a line terminator.
+ * be rejected (CRLF-only, request-smuggling hardening).
  */
 public class Review3Test {
 
@@ -59,16 +59,18 @@ public class Review3Test {
     }
   }
 
-  /** a bare-LF request line (LF-only client) must be accepted */
+  /** a bare-LF request line must be rejected (request-smuggling hardening) */
   @Test
-  public void testBareLfRequestLine() throws Exception {
+  public void testBareLfRequestLineRejected() throws Exception {
     try (Socket socket = new Socket("127.0.0.1", server.getAddress().getPort())) {
       socket.setSoTimeout(5000);
-      // LF-only request: no CR anywhere
+      // LF-only request: no CR anywhere. RFC 9112 2.2 lets a receiver
+      // MAY accept bare LF, but accepting it is a message-boundary
+      // differential against a strict front proxy - reject instead.
       socket.getOutputStream().write("GET /echo HTTP/1.1\nHost: h\n\n".getBytes());
       socket.getOutputStream().flush();
       String head = readHead(socket);
-      Assert.assertTrue(head.startsWith("HTTP/1.1 200"), "bare-LF request line must be served, got: " + head);
+      Assert.assertTrue(head.startsWith("HTTP/1.1 400"), "bare-LF request line must be rejected, got: " + head);
     }
   }
 

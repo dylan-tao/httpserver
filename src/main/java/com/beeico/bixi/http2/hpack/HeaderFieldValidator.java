@@ -95,9 +95,20 @@ public class HeaderFieldValidator implements Iterable<HeaderField> {
     // to trust, so a second different value is a request-smuggling
     // differential between this server and anything in front of it
     if (source.getName().equals("content-length")) {
+      String cl = source.getValue();
+      // RFC 9112 6.3 / RFC 9113 8.3.1: Content-Length is 1*DIGIT. h1
+      // already rejects non-digits via isDigits(); Long.parseLong in
+      // Http2Stream.parseExpectedSize instead accepts "-1"/"+1", and
+      // -1 is the "not declared" sentinel - a negative value silently
+      // skips the RFC 9113 8.1.2.6 consistency check. h2 must agree with
+      // h1 or the two paths become a request-smuggling differential.
+      if (!isDigits(cl)) {
+        recordViolation(Http2ErrorCode.PROTOCOL_ERROR, "invalid content-length value");
+        return;
+      }
       if (contentLength == null) {
-        contentLength = source.getValue();
-      } else if (!contentLength.equals(source.getValue())) {
+        contentLength = cl;
+      } else if (!contentLength.equals(cl)) {
         recordViolation(Http2ErrorCode.PROTOCOL_ERROR, "conflicting content-length values");
         return;
       }
@@ -196,6 +207,20 @@ public class HeaderFieldValidator implements Iterable<HeaderField> {
       return true;
     }
     return "!#$%&'*+-.^_`|~".indexOf(c) >= 0;
+  }
+
+  /** RFC 9110 1*DIGIT: 非空且每个字符都是 ASCII 数字 */
+  private static boolean isDigits(String s) {
+    if (s == null || s.isEmpty()) {
+      return false;
+    }
+    for (int i = 0; i < s.length(); i++) {
+      char c = s.charAt(i);
+      if (c < '0' || c > '9') {
+        return false;
+      }
+    }
+    return true;
   }
 
   /**

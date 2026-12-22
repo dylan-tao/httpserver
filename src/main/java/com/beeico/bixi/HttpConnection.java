@@ -79,6 +79,14 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
   volatile boolean inRequest;
 
   /**
+   * absolute start of the current request, 0 when none in flight. Unlike
+   * lastActivityTime (refreshed on every read/write) this is a deadline
+   * anchor: a slow-drip client that sends 1 byte per second keeps the
+   * activity clock fresh forever and would otherwise never time out.
+   */
+  volatile long requestStartedAt;
+
+  /**
    * reusable response-head assembly buffer: h1 responses are written on
    * the connection's single VT, so writeHeaders can reuse one scratch
    * across responses instead of allocating per response. retained up to
@@ -383,11 +391,19 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
   /** mark this connection as mid-request (request-parse/handle window). */
   void beginRequest() {
     inRequest = true;
+    requestStartedAt = System.currentTimeMillis();
   }
 
   /** clear the mid-request mark (response sent or connection parking). */
   void endRequest() {
     inRequest = false;
+    requestStartedAt = 0;
+  }
+
+  /** absolute age of the current request in ms, 0 when none in flight. */
+  long requestAgeMillis(long now) {
+    long started = requestStartedAt;
+    return started == 0 ? 0 : now - started;
   }
 
   /**

@@ -95,6 +95,63 @@ public class H2ProtocolHardeningTest {
   }
 
   /**
+   * RFC 9113 8.1.2.6: DATA pushing total body past the declared
+   * Content-Length is a stream error checked on EVERY frame, not deferred
+   * to END_STREAM. Declaring 5 and sending 10 must reset as soon as the
+   * sixth byte arrives - waiting for END_STREAM would hand the excess to
+   * the handler and (with no END_STREAM) never fire at all: a smuggling
+   * differential with a strict front proxy.
+   */
+  @Test
+  public void testDataOverDeclaredContentLengthResetsImmediately() throws Exception {
+    try (H2Client client = new H2Client(server.getAddress().getPort())) {
+      int stream = client.sendRequest("POST", "/sink", false, "content-length", "5");
+      client.sendData(stream, "12345".getBytes(StandardCharsets.US_ASCII), false); // exactly 5, ok
+      client.sendData(stream, "67890".getBytes(StandardCharsets.US_ASCII), false); // 6th..10th -> over
+      var response = client.awaitResponse(stream);
+      Assert.assertFalse(response.goaway(), "over-length DATA must stay stream-scoped");
+      Assert.assertNotNull(response.rstErrorCode(), "the over-length stream must be reset before END_STREAM");
+      Assert.assertEquals(response.rstErrorCode().intValue(), H2Client.PROTOCOL_ERROR);
+
+      int stream2 = client.sendRequest("GET", "/echo", true);
+      Assert.assertEquals(client.awaitResponse(stream2).status(), 200, "connection must stay usable");
+    }
+  }
+
+  /**
+   * RFC 9112 6.3 / RFC 9113 8.3.1: Content-Length is 1*DIGIT. "-1" is the
+   * server's internal sentinel for "not declared"; a client-supplied "-1"
+   * must be a stream error, never silently treated as absent (which would
+   * skip the body consistency check entirely).
+   */
+  @Test
+  public void testNegativeContentLengthIsStreamError() throws Exception {
+    try (H2Client client = new H2Client(server.getAddress().getPort())) {
+      int stream = client.sendRequest("POST", "/echo", true, "content-length", "-1");
+      var response = client.awaitResponse(stream);
+      Assert.assertFalse(response.goaway(), "an invalid content-length is stream-scoped");
+      Assert.assertNotNull(response.rstErrorCode(), "stream must be reset");
+      Assert.assertEquals(response.rstErrorCode().intValue(), H2Client.PROTOCOL_ERROR);
+      Assert.assertEquals(client.awaitResponse(client.sendRequest("GET", "/echo", true)).status(), 200,
+          "connection must stay usable");
+    }
+  }
+
+  /** like the negative case, a plus-prefixed length ("+5") is not 1*DIGIT */
+  @Test
+  public void testPlusPrefixedContentLengthIsStreamError() throws Exception {
+    try (H2Client client = new H2Client(server.getAddress().getPort())) {
+      int stream = client.sendRequest("POST", "/echo", true, "content-length", "+5");
+      var response = client.awaitResponse(stream);
+      Assert.assertFalse(response.goaway());
+      Assert.assertNotNull(response.rstErrorCode());
+      Assert.assertEquals(response.rstErrorCode().intValue(), H2Client.PROTOCOL_ERROR);
+      Assert.assertEquals(client.awaitResponse(client.sendRequest("GET", "/echo", true)).status(), 200,
+          "connection must stay usable");
+    }
+  }
+
+  /**
    * RFC 9113 8.3.1: a field name is a token. a name carrying a non-token
    * byte (a space here, controls and 0x7F+ the same) must end the stream
    * with PROTOCOL_ERROR at decode, not ride into the request HeaderMap and

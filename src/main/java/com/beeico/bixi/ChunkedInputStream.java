@@ -201,7 +201,10 @@ class ChunkedInputStream extends FramedInputStream {
         if (c == CR) {
           sawCR = true;
         } else if (c == LF) {
-          break; /* bare LF accepted as line terminator */
+          // RFC 9112 2.2: CRLF is the line terminator. A bare LF here
+          // lets a strict front proxy see a different chunk boundary
+          // than we do (request smuggling).
+          throw new IOException("bare LF in chunk trailer");
         } else {
           emptyLine = false;
         }

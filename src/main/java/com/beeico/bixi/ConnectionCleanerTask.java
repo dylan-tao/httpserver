@@ -105,55 +105,56 @@ class ConnectionCleanerTask extends TimerTask {
         server.logger().log(java.lang.System.Logger.Level.DEBUG, "closing idle connection");
         server.closeConnection(c, false);
       } else if (requestTimeoutMillis != ServerConfig.UNLIMITED && busy && !c.streamsHandedOff
-          && (now - c.lastActivityTime >= requestTimeoutMillis || oldestStreamAge(c, now) >= requestTimeoutMillis)) {
-            // streamsHandedOff (websocket/CONNECT tunnels) is NOT a
-            // "request": a quiet websocket session is legal (app-level
-            // keepalive), but inRequest=true made it look stalled and
-            // the cleaner killed it at request.timeout
-            server.logger().log(java.lang.System.Logger.Level.WARNING, "closing connection due to request processing time");
-            server.closeConnection(c, false);
-          } else {
-            if (!busy && now - c.lastActivityTime >= idleDurationMillis / 4) {
-              // idle but not yet closeable. h2 releases every buffer directly
-              // under its own lock. h1 output staging shrinks at the
-              // request boundary instead: a parked h1 connection is blocked
-              // in read() and has no safe point here. a shrink flagged at idle
-              // time only lands on the next fill, which never arrives during
-              // the idle window, and swapping the buffer out from under a live
-              // virtual thread races its writes. the h1
-              // reader still shrinks its own input/line buffers at that same
-              // request boundary
-              if (c.http2Connection != null) {
-                c.shrinkBuffers();
+          && (now - c.lastActivityTime >= requestTimeoutMillis || oldestStreamAge(c, now) >= requestTimeoutMillis
+              || c.requestAgeMillis(now) >= requestTimeoutMillis)) {
+                // streamsHandedOff (websocket/CONNECT tunnels) is NOT a
+                // "request": a quiet websocket session is legal (app-level
+                // keepalive), but inRequest=true made it look stalled and
+                // the cleaner killed it at request.timeout
+                server.logger().log(java.lang.System.Logger.Level.WARNING, "closing connection due to request processing time");
+                server.closeConnection(c, false);
+              } else {
+                if (!busy && now - c.lastActivityTime >= idleDurationMillis / 4) {
+                  // idle but not yet closeable. h2 releases every buffer directly
+                  // under its own lock. h1 output staging shrinks at the
+                  // request boundary instead: a parked h1 connection is blocked
+                  // in read() and has no safe point here. a shrink flagged at idle
+                  // time only lands on the next fill, which never arrives during
+                  // the idle window, and swapping the buffer out from under a live
+                  // virtual thread races its writes. the h1
+                  // reader still shrinks its own input/line buffers at that same
+                  // request boundary
+                  if (c.http2Connection != null) {
+                    c.shrinkBuffers();
+                  }
+                }
+                if (maxIdleConnectionCount != ServerConfig.UNLIMITED && (!busy || c.streamsHandedOff)
+                    && now - c.lastActivityTime() >= idleDurationMillis / 2) {
+                  // candidate for the idle-count cap. recency of
+                  // lastActivityTime is the additional signal that an h2
+                  // connection is still serving: without it the cap would
+                  // count - and eventually close - ACTIVE h2 connections.
+                  // the busy check matches the main idle-close branch:
+                  // without it the cap sweep killed quiet-but-busy h2
+                  // streams (a handler mid-DB-query sorted as the "oldest
+                  // idle" and was closed preferentially once the cap was
+                  // exceeded)
+                  //
+                  // handed-off connections (websocket 101 / CONNECT tunnels)
+                  // are ALWAYS busy - inRequest stays true for the tunnel's
+                  // whole lifetime - yet they are deliberately exempt from
+                  // the idle-close above (a quiet websocket session is
+                  // legal). the idle CAP is different: without counting
+                  // quiet tunnels, connection.maxIdleCount was unbounded for
+                  // websockets (N quiet sessions = N retained buffers and
+                  // stacks, forever). their activity clock still runs (WS
+                  // reads/writes flow through the activity-tracking stream
+                  // chain), so a tunnel counts toward the cap only after
+                  // IDLE_INTERVAL/2 with no traffic in either direction -
+                  // an actively-pushing or chattering websocket never counts
+                  offerIdle(c, maxIdleConnectionCount);
+                }
               }
-            }
-            if (maxIdleConnectionCount != ServerConfig.UNLIMITED && (!busy || c.streamsHandedOff)
-                && now - c.lastActivityTime() >= idleDurationMillis / 2) {
-              // candidate for the idle-count cap. recency of
-              // lastActivityTime is the additional signal that an h2
-              // connection is still serving: without it the cap would
-              // count - and eventually close - ACTIVE h2 connections.
-              // the busy check matches the main idle-close branch:
-              // without it the cap sweep killed quiet-but-busy h2
-              // streams (a handler mid-DB-query sorted as the "oldest
-              // idle" and was closed preferentially once the cap was
-              // exceeded)
-              //
-              // handed-off connections (websocket 101 / CONNECT tunnels)
-              // are ALWAYS busy - inRequest stays true for the tunnel's
-              // whole lifetime - yet they are deliberately exempt from
-              // the idle-close above (a quiet websocket session is
-              // legal). the idle CAP is different: without counting
-              // quiet tunnels, connection.maxIdleCount was unbounded for
-              // websockets (N quiet sessions = N retained buffers and
-              // stacks, forever). their activity clock still runs (WS
-              // reads/writes flow through the activity-tracking stream
-              // chain), so a tunnel counts toward the cap only after
-              // IDLE_INTERVAL/2 with no traffic in either direction -
-              // an actively-pushing or chattering websocket never counts
-              offerIdle(c, maxIdleConnectionCount);
-            }
-          }
     }
     // enforce the idle connection count limit: close the OLDEST idle
     // connections beyond MAX_IDLE_CONNECTIONS. the enforcement existed

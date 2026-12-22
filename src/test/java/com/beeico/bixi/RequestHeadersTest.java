@@ -124,13 +124,22 @@ public class RequestHeadersTest {
 
   // ---- bulk line reader rewrite: pin the preserved CR quirks and edges ----
 
-  @Test
-  public void TestBareLfLines() throws IOException {
-    // bare LF terminates both the request line and headers (RFC 9112 2.2)
+  @Test(expectedExceptions = IOException.class)
+  public void TestBareLfRequestLineRejected() throws IOException {
+    // RFC 9112 2.2 lets a receiver MAY accept bare LF, but doing so is a
+    // request-smuggling differential against a strict front proxy that
+    // only honors CRLF. We reject it: the request line must end in CRLF.
     String request = "GET blah\nKEY:VAL\n\n";
+    new HttpRequestParser(new ByteArrayInputStream(request.getBytes()), new ByteArrayOutputStream());
+  }
+
+  @Test(expectedExceptions = IOException.class)
+  public void TestBareLfHeaderLineRejected() throws IOException {
+    // same rule for header lines: a bare LF before the blank terminator
+    // must not be treated as a line boundary (headers parse lazily)
+    String request = "GET blah\r\nKEY:VAL\n\r\n";
     var r = new HttpRequestParser(new ByteArrayInputStream(request.getBytes()), new ByteArrayOutputStream());
-    assertEquals("GET blah", r.requestLine());
-    assertEquals("VAL", r.headers().getFirst("KEY"));
+    r.headers();
   }
 
   @Test
