@@ -152,6 +152,25 @@ public class H2ProtocolHardeningTest {
   }
 
   /**
+   * a Content-Length of 1*DIGIT that overflows long must be rejected at
+   * decode. Otherwise parseExpectedSize returns its -2 sentinel, which
+   * skips the immediate DATA-over-length reset and hands body bytes to
+   * the handler - a boundary differential against a strict front proxy.
+   */
+  @Test
+  public void testOverflowingContentLengthIsStreamError() throws Exception {
+    try (H2Client client = new H2Client(server.getAddress().getPort())) {
+      int stream = client.sendRequest("POST", "/echo", true, "content-length", "99999999999999999999999");
+      var response = client.awaitResponse(stream);
+      Assert.assertFalse(response.goaway(), "an out-of-range CL is stream-scoped");
+      Assert.assertNotNull(response.rstErrorCode(), "stream must be reset");
+      Assert.assertEquals(response.rstErrorCode().intValue(), H2Client.PROTOCOL_ERROR);
+      Assert.assertEquals(client.awaitResponse(client.sendRequest("GET", "/echo", true)).status(), 200,
+          "connection must stay usable");
+    }
+  }
+
+  /**
    * RFC 9113 8.3.1: a field name is a token. a name carrying a non-token
    * byte (a space here, controls and 0x7F+ the same) must end the stream
    * with PROTOCOL_ERROR at decode, not ride into the request HeaderMap and
@@ -194,29 +213,25 @@ public class H2ProtocolHardeningTest {
   }
 
   /**
-   * RFC 9113 5.1: RST_STREAM on an IDLE stream is a stream error (answer
-   * with RST_STREAM PROTOCOL_ERROR), NOT a connection error. Unlike a
-   * DATA/WINDOW_UPDATE on an idle stream (which IS a connection error),
-   * GOAWAYing here would kill every other live stream over one peer frame.
+   * RFC 9113 6.4: "RST_STREAM frames MUST NOT be sent for a stream in the
+   * idle state. If a RST_STREAM frame identifying an idle stream is
+   * received, the recipient MUST treat this as a connection error of type
+   * PROTOCOL_ERROR." This is deliberately a connection error (unlike a
+   * stream-scoped RST on a closed stream), so the whole connection is torn
+   * down and the high-water mark must NOT be advanced by the offending RST.
    */
   @Test
-  public void testRstOnIdleStreamIsStreamErrorNotGoaway() throws Exception {
+  public void testRstOnIdleStreamIsConnectionError() throws Exception {
     try (H2Client client = new H2Client(server.getAddress().getPort())) {
       int live = client.sendRequest("GET", "/echo", true);
       Assert.assertEquals(client.awaitResponse(live).status(), 200, "baseline stream must succeed");
 
       // stream 3 was never opened (idle), and 3 > lastSeenStreamId=1
       client.sendRstStream(3, H2Client.CANCEL);
-      var rst = client.awaitResponse(3);
-      Assert.assertFalse(rst.goaway(),
-          "RST on an idle stream must not GOAWAY the connection (goaway " + client.goawayErrorCode + ")");
-      Assert.assertNotNull(rst.rstErrorCode(), "the idle-stream RST must be answered with a RST");
-      Assert.assertEquals(rst.rstErrorCode().intValue(), H2Client.PROTOCOL_ERROR);
-
-      // the connection must still serve a normal request on a higher id
-      // (stream 3 advanced the high-water mark, so use 5)
-      int after = client.sendRequest(5, "GET", "/echo", true);
-      Assert.assertEquals(client.awaitResponse(after).status(), 200, "connection must survive an idle-stream RST");
+      var response = client.awaitResponse(3);
+      Assert.assertTrue(response.goaway(), "RST on an idle stream must be a connection error (GOAWAY)");
+      Assert.assertEquals(client.goawayErrorCode, H2Client.PROTOCOL_ERROR,
+          "the GOAWAY on an idle-stream RST must carry PROTOCOL_ERROR");
     }
   }
 

@@ -71,4 +71,65 @@ public class SlowDripTimeoutTest {
     }
   }
 
+  /**
+   * A completed keep-alive connection must not be judged against the
+   * PREVIOUS request's start clock. If the request clock is not cleared at
+   * exchange completion, a slow handler's connection is closed at
+   * "request start + timeout" instead of "last activity + timeout" - early
+   * enough to break the next request on that connection.
+   */
+  @Test
+  public void completedKeepAliveConnectionNotKilledByPreviousRequestClock() throws Exception {
+    Properties props = new Properties();
+    props.setProperty("request.timeout", "2s");
+    props.setProperty("connection.cleanerInterval", "100ms");
+    ServerLifecycle server = ServerBuilder.http().port(0).config(ServerConfig.from(props)).context("/slow", exchange -> {
+      // handler takes 1.2s - under request.timeout - then responds
+      try {
+        Thread.sleep(1200);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+      }
+      exchange.sendResponseHeaders(200, -1);
+    }).build();
+    server.start();
+
+    try (Socket socket = new Socket("127.0.0.1", server.address().getPort())) {
+      socket.setSoTimeout(8000);
+      var out = socket.getOutputStream();
+      var in = socket.getInputStream();
+
+      // first request: 1.2s handler, response at t=1.2s
+      out.write("GET /slow HTTP/1.1\r\nHost: x\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
+      out.flush();
+      String head = readHead(in);
+      Assert.assertTrue(head.startsWith("HTTP/1.1 200"), "first request must succeed: " + head);
+
+      // park for 1.5s: now = request-start + 2.7s (> timeout) but only
+      // last-activity + 1.5s. If the clock leaked, the cleaner closed us.
+      Thread.sleep(1500);
+
+      // a fresh request on the same connection must still be served
+      out.write("GET /slow HTTP/1.1\r\nHost: x\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
+      out.flush();
+      String head2 = readHead(in);
+      Assert.assertTrue(head2.startsWith("HTTP/1.1 200"),
+          "a completed keep-alive connection must not be closed by the previous request's clock: " + head2);
+    } finally {
+      server.close();
+    }
+  }
+
+  private static String readHead(InputStream in) throws IOException {
+    StringBuilder sb = new StringBuilder();
+    int c;
+    while ((c = in.read()) != -1) {
+      sb.append((char) c);
+      if (sb.length() >= 4 && sb.substring(sb.length() - 4).equals("\r\n\r\n")) {
+        break;
+      }
+    }
+    return sb.toString();
+  }
+
 }

@@ -478,6 +478,11 @@ class Http1ConnectionRunner implements Runnable {
     tx.getResponseBody();
     Filter.Chain uc = server.buildChain(ctx);
     server.doFilterTracked(uc, tx);
+    // the exchange is complete: stop the absolute request deadline even
+    // though inRequest stays true while the connection parks in read().
+    // without this the cleaner would judge a parked keep-alive connection
+    // at "previous request start + request.timeout" and close it early.
+    connection.endRequestClock();
     if (tx.close) {
       server.closeConnection(connection);
     } else {

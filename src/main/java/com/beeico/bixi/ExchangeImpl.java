@@ -467,7 +467,13 @@ class ExchangeImpl implements HttpsExchange {
     } else if (informational && !connectionUpgraded) {
       // don't want to set the stream for 1xx responses, except 101, the handler must call sendResponseHeaders again with the final code
       flush = true;
-    } else if (connectionUpgraded || isConnectRequest()) {
+    } else if (connectionUpgraded || (isConnectRequest() && rCode >= 200 && rCode < 300)) {
+      // only a successful CONNECT (2xx) actually switches this connection
+      // into a tunnel. A rejected CONNECT (403/502/...) is an ordinary
+      // response whose doFilter finishes promptly; treating it as a
+      // tunnel would exempt its inRequest from noConnectionBusy and
+      // subtract it from the active count in fullyIdle() while the error
+      // body is still being written.
       bindResponseBody(o, ros);
       close = true;
       flush = true;

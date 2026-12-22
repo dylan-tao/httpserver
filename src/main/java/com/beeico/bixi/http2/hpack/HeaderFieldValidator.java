@@ -116,6 +116,16 @@ public class HeaderFieldValidator implements Iterable<HeaderField> {
         recordViolation(Http2ErrorCode.PROTOCOL_ERROR, "invalid content-length value");
         return;
       }
+      // a value that fits 1*DIGIT but overflows long would make
+      // Http2Stream.parseExpectedSize return its -2 sentinel, silently
+      // skipping the immediate DATA-over-length check and handing body
+      // bytes to the handler. Reject at decode as a stream error.
+      try {
+        Long.parseLong(cl);
+      } catch (NumberFormatException overflow) {
+        recordViolation(Http2ErrorCode.PROTOCOL_ERROR, "content-length out of range");
+        return;
+      }
       if (contentLength == null) {
         contentLength = cl;
       } else if (!contentLength.equals(cl)) {

@@ -266,6 +266,9 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
    */
   volatile boolean streamsHandedOff;
 
+  /** guards the one-time activeTunnelExchanges increment for this connection */
+  private final java.util.concurrent.atomic.AtomicBoolean tunnelCounted = new java.util.concurrent.atomic.AtomicBoolean(false);
+
   volatile long drainingAt;
 
   /**
@@ -391,12 +394,35 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
   /** mark this connection as mid-request (request-parse/handle window). */
   void beginRequest() {
     inRequest = true;
-    requestStartedAt = System.currentTimeMillis();
+    beginRequestClock();
   }
 
   /** clear the mid-request mark (response sent or connection parking). */
   void endRequest() {
     inRequest = false;
+    endRequestClock();
+  }
+
+  /**
+   * start the absolute request deadline. Called from beginRequest() (after
+   * the full header block is read) so a slow-drip REQUEST BODY - which
+   * refreshes lastActivityTime on every byte - is still bounded by the
+   * request's absolute start time. The request-line/header read window is
+   * deliberately NOT covered: a parked keep-alive connection and a
+   * slowloris partial line are indistinguishable there, and the project
+   * reclaims those via the idle interval (see hasPartialLine()).
+   */
+  void beginRequestClock() {
+    requestStartedAt = System.currentTimeMillis();
+  }
+
+  /**
+   * stop the absolute deadline when the exchange completes. Distinct from
+   * endRequest(): a keep-alive connection leaves inRequest=true while
+   * parked between requests, but the request CLOCK must be cleared there or
+   * the cleaner would close it at "previous request start + timeout".
+   */
+  void endRequestClock() {
     requestStartedAt = 0;
   }
 
@@ -423,10 +449,11 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
    * flush would race the external writer
    */
   void handOffStreams() {
-    if (!streamsHandedOff) {
-      streamsHandedOff = true;
-      // the exchange's doFilter stays blocked until the tunnel closes;
-      // exclude it from idle accounting so deep-idle can still run
+    streamsHandedOff = true;
+    // the exchange's doFilter stays blocked until the tunnel closes;
+    // exclude it from idle accounting so deep-idle can still run. CAS
+    // guards against concurrent handoff calls double-counting.
+    if (tunnelCounted.compareAndSet(false, true)) {
       server.exchangeEnteredTunnel();
     }
   }

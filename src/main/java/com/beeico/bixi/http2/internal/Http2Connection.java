@@ -950,14 +950,12 @@ public class Http2Connection {
             if (streamId <= lastSeenStreamId) {
               continue; // closed stream: ignore (RFC 9113 5.1)
             }
-            // RFC 9113 5.1: RST_STREAM on an IDLE stream is a stream
-            // error, not a connection error - GOAWAYing here kills every
-            // other multiplexed stream over one peer frame. Answer with a
-            // stream reset and advance the high-water mark so a repeat is
-            // treated as a closed-stream frame.
-            lastSeenStreamId = streamId;
-            sendResetStream(Http2ErrorCode.PROTOCOL_ERROR, streamId);
-            continue;
+            // RFC 9113 6.4: RST_STREAM on an IDLE stream is a connection
+            // error of type PROTOCOL_ERROR (unlike DATA/WINDOW_UPDATE on
+            // idle, the spec calls this out explicitly in 6.4). Do NOT
+            // advance lastSeenStreamId: an idle stream is never opened by
+            // a RST, so the high-water mark must stay put.
+            throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, "RST_STREAM frame received on idle stream");
           }
           break;
         default:

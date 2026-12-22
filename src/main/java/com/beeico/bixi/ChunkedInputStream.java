@@ -122,6 +122,12 @@ class ChunkedInputStream extends FramedInputStream {
           gotCR = true;
         } else if (ch == ';') {
           endOfLen = true;
+        } else if (ch == LF) {
+          // RFC 9112 4.1: a chunk header line ends only with CRLF. A
+          // bare LF inside the extension portion must be rejected too;
+          // silently ignoring it (as the !endOfLen branch used to)
+          // desyncs from a strict front proxy over the same bytes.
+          throw new IOException("bare LF in chunk header");
         } else if (!endOfLen) {
           lenArr[lenSize++] = ch;
         }

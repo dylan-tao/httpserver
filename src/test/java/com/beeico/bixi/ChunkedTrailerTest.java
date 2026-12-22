@@ -169,6 +169,43 @@ public class ChunkedTrailerTest {
     }
   }
 
+  /**
+   * a bare LF inside a chunk-size extension line is a framing error:
+   * RFC 9112 4.1 only allows CRLF as a line terminator. A lenient parse
+   * that swallows the LF in the extension portion would desync from a
+   * strict front proxy over the same bytes.
+   */
+  @Test
+  public void testBareLfInChunkExtensionRejected() throws Exception {
+    server.createContext("/echo", exchange -> {
+      byte[] body = exchange.getRequestBody().readAllBytes();
+      exchange.sendResponseHeaders(200, body.length);
+      try (var os = exchange.getResponseBody()) {
+        os.write(body);
+      }
+    });
+    server.start();
+    try (Socket socket = new Socket("127.0.0.1", server.getAddress().getPort())) {
+      socket.setSoTimeout(8000);
+      var out = socket.getOutputStream();
+      out.write("POST /echo HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
+      // chunk size with an extension containing a bare LF before the CRLF
+      out.write("5;ext\nabc\r\nhello\r\n0\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
+      out.flush();
+
+      String head;
+      try {
+        head = readHeadOrNull(socket.getInputStream());
+      } catch (java.net.SocketException resetExpected) {
+        return;
+      }
+      if (head != null) {
+        Assert.assertFalse(head.startsWith("HTTP/1.1 200"),
+            "a bare LF in a chunk extension must fail the request, got: " + head);
+      }
+    }
+  }
+
   /** read the response head (up to the blank line); null on EOF */
   private static String readHeadOrNull(InputStream in) throws IOException {
     StringBuilder sb = new StringBuilder();
