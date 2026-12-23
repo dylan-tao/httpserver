@@ -467,7 +467,7 @@ HTTP/2 连接级发送窗口（服务端→客户端方向）初始为 65535 字
 
 - 测试套件以 `src/test/resources/testng.xml` 与 CI 为准
 - 额外的代理、WebSocket、HTTP/2 合规测试
-- HTTP/2 通过 [h2spec](https://github.com/summerwind/h2spec) 全部规范测试
+- HTTP/2 通过 [h2spec](https://github.com/summerwind/h2spec) v2.6.0 回归（`src/test/bench/run_h2spec.sh` 已接入 CI）：146 项中 145 项通过；唯一例外是 3.5/2 无效连接前言——本服务器的双协议端口对非 HTTP/2 前言按 HTTP/1.1 返回 400（h2spec 假定纯 h2 端点），其余普通 handler 路径与预渲染 reader 内联路径均通过
 
 ### 已知差异（vs JDK HttpServer）
 

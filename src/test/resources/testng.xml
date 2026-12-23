@@ -46,6 +46,7 @@
       <class name="com.beeico.bixi.websockets.WebSocketIdleCapTest"/>
       <class name="com.beeico.bixi.http2.H2InterimResponseTest"/>
       <class name="com.beeico.bixi.http2.H2SemanticsGapTest"/>
+      <class name="com.beeico.bixi.http2.H2TrailerAndSettingsTest"/>
       <class name="com.beeico.bixi.http2.MultiConnectionH2Test"/>
       <class name="com.beeico.bixi.ChunkedTrailerTest"/>
       <class name="com.beeico.bixi.http2.MultiFrameTrailerTest"/>

@@ -18,6 +18,9 @@ README.md come from these scripts.
 | `run_jfr_h2.sh` | same allocation profile under h2c load using `H2Bench` (`seq`, `mux8`, `upload256k`, `download64k`, `download1m`, or `all`) |
 | `analyze_jfr.py` | aggregates JFR allocation-sample weights by allocation site and by allocated class |
 | `run_ab.sh` | sequential A/B of two build roots using `perf_probe.py` (QPS, p50/p95/p99, RSS, CPU, heap, GC) for `/hello` and `/bulk64k`, writes `target/bench-ab/` |
+| `perf_regression.py` | compares `*-probe.json` outputs against a stored baseline (errors > 0, rps drop, p99 rise) and writes the merged healthy baseline for the nightly `perf-baseline` job |
+| `run_h2spec.sh` | starts `BenchServer`, runs h2spec v2.6.0 against both `/hello` (reader-inline pre-rendered path) and `/large64k` (ordinary handler path), writes JUnit reports to `target/bench-h2spec/`; the dual-stack 3.5/2 invalid-preface case is the only allowed failure |
+| `h2spec_verify.py` | validates an h2spec JUnit report: requires the full 146-test suite and rejects any failure other than the documented 3.5/2 dual-stack case |
 | `run_validation_jfr.sh` | versioned 5-scenario driver (h1small/h1browser/h1massive/tls/mixed) with JFR cpu-alloc recording; writes `target/bench-validation/` |
 | `run_deep_validation.sh` | production-readiness probes: `massive` (high-concurrency JFR + periodic jstack to attribute p99), `h2big` (H2Bench `muxBig` multi-stream 1MB download + jstack), `soak` (long-running RSS/heap/FD/thread trend CSV). a 90-120s soak is a preflight; the hour-long run is the gate |
 | `analyze_jfr_cpu.py` | JFR `ExecutionSample`/`CPUTimeSample`/`GCPhasePause` summary |
@@ -51,6 +54,14 @@ src/test/bench/regressN.sh 60
 # 3. websocket echo verification (any frame size)
 $J -cp target/test-classes:target/classes com.beeico.bixi.bench.WsBench 18080 65536 2000
 
+# 3b. h2spec conformance (requires h2spec v2.6.0 on PATH or H2SPEC=/path/to/h2spec)
+src/test/bench/run_h2spec.sh
+
+# 3c. compare nightly perf probes against a baseline (also run by the CI perf-baseline job)
+python3 src/test/bench/perf_regression.py \
+  --current-dir perf-probes --baseline perf-baseline/baseline.json \
+  --write-baseline perf-baseline/baseline.json
+
 # 4. throughput A/B: sweep against two builds (e.g. a git worktree at the base)
 src/test/bench/final6.sh baseline target/classes 6
 
@@ -64,17 +75,17 @@ src/test/bench/run_jfr_h2.sh profile1 20000 all
 src/test/bench/run_ab.sh base /path/to/base current . 10 16
 ```
 
-`run_jfr.sh`, `run_jfr_h2.sh` and `run_ab.sh` create their own output
-directories under `target/`, stop the server through `/__shutdown`, and
-use the JDK 25 `jcmd`/`jfr` binaries from `$JAVA_HOME`. They never call
-`pkill`.
+`run_jfr.sh`, `run_jfr_h2.sh`, `run_ab.sh`, `run_h2spec.sh` and `final6.sh`
+create their own output directories under `target/` (final6 keeps its logs next
+to the scripts as before), stop the server through `/__shutdown`, and use the
+JDK 25 `jcmd`/`jfr` binaries from `$JAVA_HOME`. They never call `pkill`.
 
 The regression's `/sendfile` checksum expects the deterministic 10MB payload
 the BenchServer generates (SHA-256 `462a12a8…`, freshly generated into `java.io.tmpdir` on first start; delete a stale `benchserver-payload10m.bin` there if the checksum no longer matches); a mismatch is reported as
 `CHECKSUM-FAIL` per round.
 
-Dependencies: `python3`, `curl`, `wrk` on PATH (only for `final6.sh`);
-`jcmd`/`jfr` from `$JAVA_HOME` for the allocation profile; `JAVA_HOME` set
-(JDK 25).
+Dependencies: `python3`, `curl`, `wrk` on PATH (only for `final6.sh`); `h2spec` v2.6.0
+for `run_h2spec.sh`; `jcmd`/`jfr` from `$JAVA_HOME` for the allocation profile;
+`JAVA_HOME` set (JDK 25).
 Nothing here runs under `mvn test` — the harness drives a LIVE server, which
 surefire cannot host; run it per the commands above.

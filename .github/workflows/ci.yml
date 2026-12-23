@@ -37,6 +37,32 @@ jobs:
         # java.base-only jlink image and smoke request
         run: bash src/test/jre25/verify-jre25.sh
 
+  h2spec:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+      - name: Set up Maven 3.9.10
+        run: |
+          curl -sSL -o /tmp/maven.tgz https://archive.apache.org/dist/maven/maven-3/3.9.10/binaries/apache-maven-3.9.10-bin.tar.gz
+          tar xzf /tmp/maven.tgz -C /tmp
+          echo "/tmp/apache-maven-3.9.10/bin" >> $GITHUB_PATH
+      - name: Build test classes
+        run: mvn -B -ntp -DskipTests test-compile
+      - name: Install h2spec v2.6.0
+        run: |
+          curl -sSL -o /tmp/h2spec.tgz https://github.com/summerwind/h2spec/releases/download/v2.6.0/h2spec_linux_amd64.tar.gz
+          tar xzf /tmp/h2spec.tgz -C /tmp
+          chmod +x /tmp/h2spec
+          /tmp/h2spec --version
+      - name: Run h2spec conformance checks
+        run: H2SPEC=/tmp/h2spec bash src/test/bench/run_h2spec.sh
+
   perf-baseline:
     if: github.event_name == 'schedule'
     runs-on: ubuntu-latest
@@ -55,8 +81,16 @@ jobs:
           echo "/tmp/apache-maven-3.9.10/bin" >> $GITHUB_PATH
       - name: Build
         run: mvn -B -ntp -DskipTests package
+      - name: Restore perf baseline
+        uses: actions/cache/restore@v4
+        with:
+          path: perf-baseline
+          key: perf-baseline-${{ github.run_id }}
+          restore-keys: |
+            perf-baseline-
       - name: Run baseline probes
         run: |
+          mkdir -p perf-probes
           nohup "$JAVA_HOME/bin/java" \
             -XX:+UseCompactObjectHeaders -XX:MaxRAMPercentage=50 \
             -Dbeeico.bixi.http2.overPlaintextEnabled=true \
@@ -69,17 +103,31 @@ jobs:
             sleep 1
           done
           python3 src/test/bench/perf_probe.py --url http://127.0.0.1:18081/hello \
-            --seconds 8 --warmup 2 --concurrency 16 --pid "$PID" --label nightly-hello | tee hello-probe.json
+            --seconds 8 --warmup 2 --concurrency 16 --pid "$PID" --label nightly-hello | tee perf-probes/hello-probe.json
           python3 src/test/bench/perf_probe.py --url http://127.0.0.1:18081/bulk64k \
-            --seconds 8 --warmup 2 --concurrency 16 --pid "$PID" --label nightly-bulk64k | tee bulk64k-probe.json
+            --seconds 8 --warmup 2 --concurrency 16 --pid "$PID" --label nightly-bulk64k | tee perf-probes/bulk64k-probe.json
           python3 src/test/bench/perf_probe.py --url http://127.0.0.1:18081/sendfile \
-            --seconds 8 --warmup 2 --concurrency 8 --pid "$PID" --label nightly-sendfile | tee sendfile-probe.json
+            --seconds 8 --warmup 2 --concurrency 8 --pid "$PID" --label nightly-sendfile | tee perf-probes/sendfile-probe.json
           curl -fsS http://127.0.0.1:18081/__shutdown || true
           wait "$PID" || true
+      - name: Compare against perf baseline
+        run: |
+          python3 src/test/bench/perf_regression.py \
+            --current-dir perf-probes \
+            --baseline perf-baseline/baseline.json \
+            --write-baseline perf-baseline/baseline.json
+      - name: Save perf baseline
+        if: success()
+        uses: actions/cache/save@v4
+        with:
+          path: perf-baseline
+          key: perf-baseline-${{ github.run_id }}
       - name: Upload baseline
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: perf-baseline
           path: |
-            *-probe.json
+            perf-probes/*.json
+            perf-baseline/baseline.json
             bench.log

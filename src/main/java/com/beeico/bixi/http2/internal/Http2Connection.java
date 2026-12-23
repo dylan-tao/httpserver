@@ -64,11 +64,70 @@ public class Http2Connection implements DataCreditSource {
    * stream registry. a ConcurrentHashMap (not the custom open-addressing map):
    * the reader thread looks up a stream on EVERY inbound frame, and a lock-free
    * volatile read beats even an uncontended lock acquisition. close() removes
-   * the entry - the removal itself is the guard against a stale-id lookup, no
-   * tombstone needed
+   * the entry; a bounded tombstone ring below remembers the few closed streams
+   * whose late frames need a RFC 9113 response instead of a silent ignore
    */
   final java.util.concurrent.ConcurrentHashMap<Integer, Http2Stream> http2Streams =
       new java.util.concurrent.ConcurrentHashMap<>(16);
+
+  /**
+   * bounded tombstone ring for recently closed streams. frames that arrive
+   * after a stream was unregistered still need its terminal state: DATA after
+   * a fully closed stream is STREAM_CLOSED, a late frame after our own RST must
+   * not draw a second RST, and trailing HEADERS ending the request are legal
+   * while the stream is only half-closed (local). entry = (streamId &lt;&lt; 3)
+   * | flags; slot = (streamId &gt;&gt;&gt; 1) &amp; MASK (client ids are odd and
+   * increase by two, so consecutive streams land in consecutive slots)
+   */
+  private static final int CLOSED_STREAM_RING_SIZE = 256;
+
+  private static final int CLOSED_STREAM_RING_MASK = CLOSED_STREAM_RING_SIZE - 1;
+
+  private static final int CLOSED_SERVER_RST = 1;
+
+  private static final int CLOSED_REMOTE_ENDED = 2;
+
+  private static final int CLOSED_PEER_RST = 4;
+
+  private static final int CLOSED_FLAGS_MASK = 7;
+
+  private final long[] closedStreamRing = new long[CLOSED_STREAM_RING_SIZE];
+
+  private final Object closedStreamRingLock = new Object();
+
+  void recordClosedStream(int streamId, boolean serverRstSent, boolean peerRst, boolean remoteEnded) {
+    long entry = ((long) streamId << 3) | (serverRstSent ? CLOSED_SERVER_RST : 0) | (peerRst ? CLOSED_PEER_RST : 0)
+        | (remoteEnded ? CLOSED_REMOTE_ENDED : 0);
+    synchronized (closedStreamRingLock) {
+      closedStreamRing[(streamId >>> 1) & CLOSED_STREAM_RING_MASK] = entry;
+    }
+  }
+
+  private void markClosedStreamPeerReset(int streamId) {
+    int slot = (streamId >>> 1) & CLOSED_STREAM_RING_MASK;
+    synchronized (closedStreamRingLock) {
+      long entry = closedStreamRing[slot];
+      if ((entry >>> 3) == streamId) {
+        closedStreamRing[slot] = entry | CLOSED_PEER_RST | CLOSED_REMOTE_ENDED;
+      } else {
+        closedStreamRing[slot] = ((long) streamId << 3) | CLOSED_PEER_RST | CLOSED_REMOTE_ENDED;
+      }
+    }
+  }
+
+  /** flags of a recently closed stream, or -1 when the tombstone was evicted/never recorded */
+  private long closedStreamInfo(int streamId) {
+    synchronized (closedStreamRingLock) {
+      long entry = closedStreamRing[(streamId >>> 1) & CLOSED_STREAM_RING_MASK];
+      return ((entry >>> 3) == (long) streamId) ? (entry & CLOSED_FLAGS_MASK) : -1L;
+    }
+  }
+
+  /** send a stream-level RST for an unregistered stream and remember that we did */
+  private void resetClosedStream(Http2ErrorCode errorCode, int streamId) throws IOException {
+    recordClosedStream(streamId, true, false, true);
+    sendResetStream(errorCode, streamId);
+  }
 
   /**
    * small ring of boxed stream ids for registry lookups. CHM needs an
@@ -568,17 +627,34 @@ public class Http2Connection implements DataCreditSource {
   }
 
   /**
-   * a trailer HEADERS block is complete: decode it to keep the HPACK
-   * dynamic table in sync (a trailer field sent with incremental indexing
-   * adds an entry on the client side, and an undecoded block desyncs every
-   * later request on this connection - wrong headers or COMPRESSION_ERROR),
-   * then discard its contents. the stream is null when it was closed and
-   * unregistered while the block was still in flight: the trailer is then
-   * simply ignored
+   * a trailer HEADERS block is complete: decode it to keep the HPACK dynamic
+   * table in sync (a trailer field sent with incremental indexing adds an
+   * entry on the client side, and an undecoded block desyncs every later
+   * request on this connection - wrong headers or COMPRESSION_ERROR), validate
+   * it when {@code validate} is set, then deliver or discard it.
+   * <p>
+   * A trailer must end the stream and must not carry pseudo-header fields
+   * (RFC 9113 8.1.2.6); a violation is a stream error PROTOCOL_ERROR. When
+   * the stream was closed and unregistered while the block was in flight
+   * ({@code stream == null}) the tombstone decides the outcome: our own RST
+   * suppresses any further reset (one RST per stream), a clean trailer on a
+   * half-closed(local) stream is accepted and discarded, and any other closed
+   * stream answers STREAM_CLOSED.
    */
-  private void completeTrailer(Http2Stream stream, boolean endStream) throws Http2Exception {
+  private void completeTrailer(Http2Stream stream, int streamId, boolean endStream, boolean validate)
+      throws Http2Exception, IOException {
     decodedHeaderBlockScratch = FrameWireBytes.concat(headerBlockFragments, decodedHeaderBlockScratch);
     hpack.decodeInto(decodedHeaderBlockScratch, rawFieldsScratch);
+    boolean pseudoHeader = false;
+    if (validate) {
+      for (HeaderField field : rawFieldsScratch) {
+        String name = field.getName();
+        if (name != null && !name.isEmpty() && name.charAt(0) == ':') {
+          pseudoHeader = true;
+          break;
+        }
+      }
+    }
     // the decoded fields are discarded (a trailer has no consumer here), but
     // the list is per-connection scratch: a block packed with tiny fields grows
     // its backing array to tens of thousands of slots, and clear() alone keeps
@@ -588,9 +664,48 @@ public class Http2Connection implements DataCreditSource {
     headerBlockFragments.clear();
     headerBlockBytes = 0;
     pendingTrailerEndStream = false;
-    if (stream != null) {
-      stream.receiveTrailer(endStream);
+    if (!validate) {
+      if (stream != null) {
+        stream.receiveTrailer(endStream);
+      }
+      return;
     }
+    if (stream == null) {
+      long info = closedStreamInfo(streamId);
+      if (info >= 0 && (info & CLOSED_SERVER_RST) != 0) {
+        // we already reset this stream: one RST per stream, just keep HPACK in sync
+        return;
+      }
+      if (info >= 0 && (info & CLOSED_REMOTE_ENDED) == 0) {
+        // half-closed(local): a trailing HEADERS ending the request is legal
+        // and must be well-formed; the handler is already done, so accept
+        // and discard it
+        if (pseudoHeader || !endStream) {
+          resetClosedStream(Http2ErrorCode.PROTOCOL_ERROR, streamId);
+        }
+        return;
+      }
+      if (info >= 0 && (info & CLOSED_PEER_RST) != 0) {
+        // peer reset the stream: any later HEADERS is a stream error
+        // STREAM_CLOSED (RFC 9113 5.1 closed state)
+        resetClosedStream(Http2ErrorCode.STREAM_CLOSED, streamId);
+        return;
+      }
+      if (endStream) {
+        // a HEADERS with END_STREAM after the peer already ended the stream
+        // is a connection error STREAM_CLOSED (RFC 9113 5.1 closed state)
+        throw new Http2Exception(Http2ErrorCode.STREAM_CLOSED, "HEADERS frame received on closed stream " + streamId);
+      }
+      // non-END_STREAM stale block: decoded for HPACK sync, answer at the
+      // stream level so one stale request cannot kill multiplexed streams
+      resetClosedStream(Http2ErrorCode.STREAM_CLOSED, streamId);
+      return;
+    }
+    if (pseudoHeader || !endStream) {
+      stream.resetAndClose(Http2ErrorCode.PROTOCOL_ERROR);
+      return;
+    }
+    stream.receiveTrailer(endStream);
   }
 
   private void processFrames() throws Http2Exception, java.io.IOException {
@@ -864,7 +979,7 @@ public class Http2Connection implements DataCreditSource {
                 openStreamId = streamId;
                 continue;
               }
-              completeTrailer(stream, trailerFrame.getHeader().flags().contains(FrameFlag.END_STREAM));
+              completeTrailer(stream, streamId, trailerFrame.getHeader().flags().contains(FrameFlag.END_STREAM), true);
               continue;
             }
             // HEADERS on a closed or half closed stream is a stream error
@@ -891,7 +1006,7 @@ public class Http2Connection implements DataCreditSource {
               trailerBlockServerReset = true;
               continue;
             }
-            completeTrailer(stream, staleFrame.getHeader().flags().contains(FrameFlag.END_STREAM));
+            completeTrailer(stream, streamId, staleFrame.getHeader().flags().contains(FrameFlag.END_STREAM), false);
             stream.resetAndClose(Http2ErrorCode.STREAM_CLOSED);
             continue;
           }
@@ -901,12 +1016,10 @@ public class Http2Connection implements DataCreditSource {
           }
           if (streamId == lastSeenStreamId) {
             // a HEADERS block for a stream we already closed and
-            // unregistered (reused id, or a trailer arriving after
-            // an early server close): assemble and DECODE it to
-            // keep the HPACK dynamic table in sync, then discard
-            // the contents. RFC 7540 5.1.1 permits a connection
-            // error for a reused id; staying silent (but decoded)
-            // keeps a compliant client's connection usable
+            // unregistered (reused id, or a trailer arriving after an early
+            // server close): assemble and DECODE it to keep the HPACK
+            // dynamic table in sync, then let the tombstone decide the
+            // response (trailer validation vs STREAM_CLOSED)
             HeadersFrame staleFrame = (HeadersFrame) frame;
             addHeaderFragment(staleFrame.getHeaderBlock());
             if (!staleFrame.getHeader().flags().contains(FrameFlag.END_HEADERS)) {
@@ -916,7 +1029,7 @@ public class Http2Connection implements DataCreditSource {
               openStreamId = streamId;
               continue;
             }
-            completeTrailer(null, false);
+            completeTrailer(null, streamId, staleFrame.getHeader().flags().contains(FrameFlag.END_STREAM), true);
             continue;
           }
           HeadersFrame headersFrame = (HeadersFrame) frame;
@@ -958,7 +1071,11 @@ public class Http2Connection implements DataCreditSource {
             Http2Stream trailerStream = http2Streams.get(boxedStreamId);
             boolean staleResetSent = trailerBlockServerReset;
             trailerBlockServerReset = false;
-            completeTrailer(trailerStream, pendingTrailerEndStream);
+            if (staleResetSent) {
+              completeTrailer(trailerStream, boxedStreamId, pendingTrailerEndStream, false);
+            } else {
+              completeTrailer(trailerStream, boxedStreamId, pendingTrailerEndStream, true);
+            }
             if (staleResetSent && trailerStream != null) {
               // the RST went out at detection time; finish the local teardown
               // now that the block (and its HPACK effect) is consumed
@@ -993,7 +1110,11 @@ public class Http2Connection implements DataCreditSource {
           }
           if (http2Streams.get(boxedStreamId) == null) {
             if (streamId <= lastSeenStreamId) {
-              continue; // closed stream: ignore (RFC 9113 5.1)
+              // RST_STREAM on a closed stream does not need a frame back,
+              // but it does close the remote half: later DATA/HEADERS on
+              // that stream must be answered STREAM_CLOSED
+              markClosedStreamPeerReset(streamId);
+              continue;
             }
             // RFC 9113 6.4: RST_STREAM on an IDLE stream is a connection
             // error of type PROTOCOL_ERROR (unlike DATA/WINDOW_UPDATE on
@@ -1050,8 +1171,8 @@ public class Http2Connection implements DataCreditSource {
           // this id: refuse the stream, keep the connection alive
           // for in-flight work (RFC 7540 6.8). the block is decoded
           // (discarded) to keep the HPACK dynamic table in sync
-          sendResetStream(Http2ErrorCode.REFUSED_STREAM, streamId);
-          completeTrailer(null, false);
+          resetClosedStream(Http2ErrorCode.REFUSED_STREAM, streamId);
+          completeTrailer(null, streamId, false, false);
           inHeaders = false;
           // the refused block's END_STREAM belongs to a stream that no
           // longer exists: leaving it set hands a spurious end-of-body to
@@ -1072,8 +1193,8 @@ public class Http2Connection implements DataCreditSource {
           // stream level error: refuse this single stream, not the
           // whole connection (RFC 7540 5.1.2). the block is decoded
           // (discarded) to keep the HPACK dynamic table in sync
-          sendResetStream(Http2ErrorCode.REFUSED_STREAM, streamId);
-          completeTrailer(null, false);
+          resetClosedStream(Http2ErrorCode.REFUSED_STREAM, streamId);
+          completeTrailer(null, streamId, false, false);
           // reset the header block state or the client's legitimate
           // retry (RFC 7540 5.1.2 invites retry after REFUSED_STREAM)
           // hits the inHeaders guard and kills ALL streams with GOAWAY
@@ -1106,7 +1227,7 @@ public class Http2Connection implements DataCreditSource {
           // to its end, so the connection-wide dynamic table stays in sync
           // and only this request dies instead of every multiplexed stream
           logger.log(Level.DEBUG, "http2 rejecting stream " + streamId + " as malformed: " + e.getMessage());
-          sendResetStream(e.getErrorCode(), streamId);
+          resetClosedStream(e.getErrorCode(), streamId);
           headerBlockFragments.clear();
           headerBlockBytes = 0;
           inHeaders = false;
@@ -1139,15 +1260,24 @@ public class Http2Connection implements DataCreditSource {
         lastSeenStreamId = streamId;
       } else {
         if (streamId <= lastSeenStreamId) {
-          // frames arriving for a stream we have already closed
-          // (e.g. DATA in flight when the stream was reset) are
-          // ignored (RFC 7540 5.1, closed state). a HEADERS/
-          // CONTINUATION block with a REUSED stream id also lands
-          // here: reset BOTH halves of the assembly state - the
-          // completing CONTINUATION breaks out of the switch with
-          // inHeaders still set, and leaving it set makes the next
-          // stream-level frame trip a "during headers receive"
-          // error that GOAWAYs every concurrent stream
+          // a frame on an unregistered stream with a processed id. a HEADERS/
+          // CONTINUATION block with a REUSED stream id also lands here: reset
+          // BOTH halves of the assembly state - the completing CONTINUATION
+          // breaks out of the switch with inHeaders still set, and leaving it
+          // set makes the next stream-level frame trip a "during headers
+          // receive" error that GOAWAYs every concurrent stream.
+          // DATA is answered per RFC 9113 5.1 when the stream is fully closed:
+          // STREAM_CLOSED. a stream only half-closed (local) after an early
+          // response still accepts the rest of its request body; discard it.
+          // a stream we already reset gets no second RST.
+          if (frame.getHeader().type() == FrameType.DATA) {
+            long info = closedStreamInfo(streamId);
+            if (info >= 0 && (info & CLOSED_SERVER_RST) != 0) {
+              // already reset by us: ignore in-flight DATA (one RST per stream)
+            } else if (info < 0 || (info & CLOSED_REMOTE_ENDED) != 0) {
+              resetClosedStream(Http2ErrorCode.STREAM_CLOSED, streamId);
+            }
+          }
           headerBlockFragments.clear();
           headerBlockBytes = 0;
           pendingEndStream = false;
@@ -1214,14 +1344,12 @@ public class Http2Connection implements DataCreditSource {
   public void updateRemoteSettings(SettingsFrame remoteSettingFrame) throws Http2Exception {
     logger.log(Level.TRACE, () -> "updating remote settings");
 
-    // RFC 7540 6.5: duplicate identifiers in one SETTINGS frame MUST be
-    // treated as a connection error; applying them blindly (last-wins, no
-    // error) can leave the two endpoints with different settings
-    java.util.Set<SettingId> seen = java.util.EnumSet.noneOf(SettingId.class);
+    // RFC 9113 6.5: each parameter replaces any existing value, and the
+    // parameters of one SETTINGS frame are processed in the order they
+    // appear. A repeated identifier is therefore legal and the last value
+    // wins; each delta is applied against the value the previous occurrence
+    // left in remoteSettings.
     for (SettingEntry parameter : remoteSettingFrame.getSettingParameters()) {
-      if (!seen.add(parameter.identifier)) {
-        throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, "duplicate SETTINGS identifier " + parameter.identifier);
-      }
       if (parameter.identifier == SettingId.SETTINGS_INITIAL_WINDOW_SIZE) {
         if (parameter.value > Integer.MAX_VALUE) {
           throw new Http2Exception(Http2ErrorCode.FLOW_CONTROL_ERROR,

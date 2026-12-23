@@ -1,7 +1,6 @@
 package com.beeico.bixi.http2;
 
 import com.beeico.bixi.api.HttpServer;
-import com.beeico.bixi.api.ServerConfig;
 import org.testng.Assert;
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeMethod;
@@ -48,32 +47,19 @@ public class SlowHandlerWindowGateTest {
   private static final long GATE_PROBE_MS = 4_000;
 
   /**
-   * the flood budget for the gate tests. the watermark gate only becomes
-   * observable after roughly 2x the auto-tune target PLUS the granted
-   * credit (~1.5MB with the 512K auto-tune cap), but the suite's surefire
-   * config sets request.maxBodySize=1mb (for RequestBodyCapTest) - a capped
-   * stream is reset with ENHANCE_YOUR_CALM before the gate can trip, and
-   * the probe cannot tell "credit withheld" from "stream reset". so the
-   * gate observation needs BOTH a flood larger than the gate bound AND no
-   * body cap: only then is the test discriminative. the ceiling is read
-   * through ServerConfig so the unit-bearing spelling resolves: under
-   * `mvn test` standalone it is unset (flood=4MB, full discriminative
-   * power); inside the suite JVM it is 1MB and the gate tests SKIP via the
-   * assumption below (their coverage
-   * comes from the standalone runs - same contract as the skip pattern
-   * every other h2-over-non-SSL test uses)
+   * the gate observation needs a flood larger than the gate bound (~1.5MB
+   * with the 512K auto-tune cap) with no request-body cap interfering: a
+   * capped stream is reset with ENHANCE_YOUR_CALM before the gate trips and
+   * the probe cannot tell "credit withheld" from "stream reset". the body
+   * cap is a per-server setting, so this test's server pins it off instead
+   * of relying on a process default (the default is 1mb, and the suite JVM
+   * sets it explicitly for RequestBodyCapTest)
    */
-  private static final long BODY_CAP = ServerConfig.defaults().getRequestMaxBodySize();
-
-  /** the gate is only observable when no request-body cap interferes */
-  private static boolean gateObservable() {
-    long cap = BODY_CAP;
-    return cap <= 0 || cap > 4 * 1024 * 1024;
-  }
-
   @BeforeMethod
   void setUp() throws IOException {
-    server = com.beeico.bixi.TestServers.createH2c(new InetSocketAddress("127.0.0.1", 0), 0);
+    java.util.Properties props = com.beeico.bixi.TestServers.h2cProperties();
+    props.setProperty("beeico.bixi.request.maxBodySize", "-1");
+    server = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0, props);
     server.createContext("/ok", ex -> {
       okRequests.incrementAndGet();
       ex.sendResponseHeaders(200, -1);
@@ -122,10 +108,6 @@ public class SlowHandlerWindowGateTest {
    */
   @Test
   public void testSlowHandlerBacklogIsBounded() throws Exception {
-    if (!gateObservable()) {
-      throw new org.testng.SkipException(
-          "suite JVM runs with request.maxBodySize=1MB: the cap resets the stream before the gate bound (~1.5MB) - run standalone for the gate coverage");
-    }
     CountDownLatch release = new CountDownLatch(1);
     server.createContext("/slow", ex -> {
       try (InputStream in = ex.getRequestBody()) {
@@ -148,9 +130,6 @@ public class SlowHandlerWindowGateTest {
       long sent = 0;
       byte[] frame = new byte[FRAME];
       boolean gateConfirmed = false;
-      // the flood must stay under the suite's body cap when one is set
-      // (1MB): past it the cap resets the stream, which the probe would
-      // misread as the gate
       long flood = 4 * 1024 * 1024;
       while (sent < flood) {
         if (!topUpWindows(client, streamId, GATE_PROBE_MS)) {
@@ -190,10 +169,6 @@ public class SlowHandlerWindowGateTest {
    */
   @Test
   public void testGatedStreamRecoversAndCompletes() throws Exception {
-    if (!gateObservable()) {
-      throw new org.testng.SkipException(
-          "suite JVM runs with request.maxBodySize=1MB: the cap resets the stream before the gate bound (~1.5MB) - run standalone for the gate coverage");
-    }
     CountDownLatch release = new CountDownLatch(1);
     server.createContext("/slowdrain", ex -> {
       try (InputStream in = ex.getRequestBody()) {
@@ -209,13 +184,8 @@ public class SlowHandlerWindowGateTest {
     try (H2Client client = new H2Client(server.getAddress().getPort())) {
       client.streamSendWindow = INITIAL_WINDOW;
       int streamId = client.sendRequest("POST", "/slowdrain", false);
-      // the flood must stay under the suite's body cap (1MB when set): a
-      // capped stream is reset with ENHANCE_YOUR_CALM, which the probe
-      // would misread as the gate. 768KB crosses the 64K-target gate
-      // (~256K bound) but stays below the 1MB cap
       long total = 2 * 1024 * 1024;
-      Assert.assertTrue(total > 4 * INITIAL_WINDOW,
-          "test needs headroom above the initial window (total=" + total + ", cap=" + BODY_CAP + ")");
+      Assert.assertTrue(total > 4 * INITIAL_WINDOW, "test needs headroom above the initial window (total=" + total + ")");
       long sent = 0;
       byte[] frame = new byte[FRAME];
       boolean gateConfirmed = false;
@@ -267,8 +237,6 @@ public class SlowHandlerWindowGateTest {
       client.streamSendWindow = INITIAL_WINDOW;
       int streamId = client.sendRequest("POST", "/fast", false);
       long sent = 0;
-      // stay under the suite's body cap when one is set (cap-FRAME leaves
-      // the incremental check one frame of margin)
       long total = 1024 * 1024;
       byte[] frame = new byte[FRAME];
       while (sent < total) {

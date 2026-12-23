@@ -117,6 +117,9 @@ public class Http2Stream {
 
   private static final int RESET_RECEIVED = 8;
 
+  /** one-shot close election: the owner tears down runs; a reset can still unblock it */
+  private static final int CLOSE_CLAIMED = 16;
+
   /**
    * explicit stream lifecycle flags (single owner for transitions; readers get one atomic
    * snapshot). OPEN is cleared by close(); remote END_STREAM sets HALF_CLOSED_REMOTE; local
@@ -295,59 +298,87 @@ public class Http2Stream {
     return -1;
   }
 
-  public void close() {
-    clearState(STREAM_OPEN);
+  private boolean claimClose() {
+    for (;;) {
+      int s = state.get();
+      if ((s & CLOSE_CLAIMED) != 0) {
+        return false;
+      }
+      if (state.compareAndSet(s, s | CLOSE_CLAIMED)) {
+        return true;
+      }
+    }
+  }
 
-    // remove() returns the removed stream (null when already removed):
-    // the first closer wins, later closes return - the null from remove()
-    // is what provides that guard
-    if (connection.http2Streams.remove(registryKey) == null) {
+  /**
+   * remove the stream from the connection registry and remember its terminal
+   * state for late frames. recordClosedStream runs before the registry removal
+   * so a reader that misses the map entry still finds the tombstone.
+   */
+  private void unregisterStream() {
+    boolean serverRst = serverRstSent.get();
+    connection.recordClosedStream(streamId, serverRst, !serverRst && isResetReceived(), isHalfClosedRemote());
+    // remove() returns the removed stream (null when already removed)
+    if (connection.http2Streams.remove(registryKey) != null) {
+      // this stream's DataIn backlog just left the connection total: when
+      // the connection window is gated, re-check the recovery condition now
+      // (a closed/reset stream never runs the consumption-side release)
+      onUnregister();
+    }
+  }
+
+  private void releaseResetCountersAndFlush() {
+    if (releaseCounters() && connection.requestsInProgress.get() == 0) {
+      // this release emptied the connection: flush now (the normal path's
+      // lastRequest flush never runs for a stream torn down by RST, so
+      // earlier streams' buffered responses sat in the connection buffer
+      // until the 1s idle ping - or forever with pings disabled)
+      try {
+        connection.lock();
+        try {
+          connection.outputStream.flush();
+        } finally {
+          connection.unlock();
+        }
+      } catch (IOException e) {
+        logger.log(Level.DEBUG, () -> "final flush after RST failed on stream " + streamId);
+      }
+    }
+  }
+
+  public void close() {
+    if (!claimClose()) {
+      // another closer owns the output teardown (typically the handler blocked
+      // in outputStream.close waiting for flow control). a reset must still
+      // tear the stream down promptly and wake that writer: otherwise the
+      // stream stays counted in the registry and the writer stays parked.
+      if (isResetReceived()) {
+        clearState(STREAM_OPEN);
+        unregisterStream();
+        releaseResetCountersAndFlush();
+        wakeupWriter();
+        Thread handler = thread;
+        if (handler != null && handler != Thread.currentThread()) {
+          handler.interrupt();
+        }
+      }
       return;
     }
-    // this stream's DataIn backlog just left the connection total: when
-    // the connection window is gated, re-check the recovery condition now
-    // (a closed/reset stream never runs the consumption-side release)
-    onUnregister();
-
     if (isResetReceived()) {
+      clearState(STREAM_OPEN);
+      unregisterStream();
       // the stream was reset - by the peer or by a server failure path,
       // both set this flag: do NOT flush the stream buffer.
       // flushing would route the buffered bytes through write(), whose
       // rstReceived guard throws - and the catch below escalated that
       // into a whole-connection close. the reset cancelled the exchange:
-      // the bytes are unwanted (RFC 7540 5.1). also do NOT detach/return
-      // the buffer: this branch can run on the reader thread while a
-      // handler thread is mid-write into it (the arraycopy would hit the
-      // swapped EMPTY buffer or a pooled buffer now owned by another
-      // stream). the stream object - buffer included - becomes garbage
-      // when the handler exits.
+      // the bytes are unwanted (RFC 7540 5.1).
       try {
         dataIn.close();
       } catch (IOException e) {
         logger.log(Level.DEBUG, () -> "error closing dataIn on reset stream " + streamId);
       }
-      // release the in-progress counts here: the peer's RST cut the
-      // stream off before the handler reached the output close path,
-      // and the handler's own close() will no-op on the lost remove
-      // race - without this the counts leak and the connection's
-      // final flush never fires again
-      if (releaseCounters() && connection.requestsInProgress.get() == 0) {
-        // this release emptied the connection: flush now (the
-        // normal path's lastRequest flush never runs for a stream
-        // torn down by RST, so earlier streams' buffered responses
-        // sat in the connection buffer until the 1s idle ping - or
-        // forever with pings disabled)
-        try {
-          connection.lock();
-          try {
-            connection.outputStream.flush();
-          } finally {
-            connection.unlock();
-          }
-        } catch (IOException e) {
-          logger.log(Level.DEBUG, () -> "final flush after RST failed on stream " + streamId);
-        }
-      }
+      releaseResetCountersAndFlush();
       if (thread != null && thread != Thread.currentThread()) {
         thread.interrupt();
       }
@@ -360,16 +391,23 @@ public class Http2Stream {
 
     try {
       dataIn.close();
+      // outputStream.close writes any buffered body and the END_STREAM frame.
+      // the stream stays registered while that write blocks on flow control:
+      // SETTINGS/WINDOW_UPDATE must still find it in the registry, and its
+      // slot must count against maxConcurrentStreams until the response is
+      // actually finished.
       outputStream.close();
       if (thread != null && thread != Thread.currentThread())
         thread.interrupt();
     } catch (IOException e) {
-      if (!connection.isClosed()) {
+      if (!connection.isClosed() && !isResetReceived()) {
         connection.close();
         logger.log(connection.httpConnection.requestCount() > 0 ? Level.WARNING : Level.DEBUG,
             "IOException closing http2 stream", e);
       }
     } finally {
+      clearState(STREAM_OPEN);
+      unregisterStream();
       // return the stream buffer to the connection pool: sequential
       // streams on a connection reuse it instead of allocating 16KB
       // per stream (at high h2 RPS this dominates young-gen allocation).
