@@ -57,6 +57,21 @@ public class H2SemanticsGapTest {
       attrValue.set(ex.getAttribute(KEY));
       ex.sendResponseHeaders(200, -1);
     });
+    // handler-set Content-Length must not survive a response whose framing
+    // the framework owns (no body / streaming)
+    server.createContext("/cl-nobody", ex -> {
+      ex.getResponseHeaders().set("Content-Length", "5");
+      ex.sendResponseHeaders(200, -1);
+    });
+    server.createContext("/cl-stream", ex -> {
+      ex.getResponseHeaders().set("Content-Length", "5");
+      ex.sendResponseHeaders(200, 0);
+      try (var os = ex.getResponseBody()) {
+        os.write("hi".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+      }
+    });
+    server.createPreRendered("/pre-empty",
+        com.beeico.bixi.api.PreRenderedResponse.of(200, com.beeico.bixi.api.HeaderMap.of(), ""));
     server.start();
   }
 
@@ -101,6 +116,48 @@ public class H2SemanticsGapTest {
       HttpResponse<String> r = send(client, "/attr", "GET");
       Assert.assertEquals(r.statusCode(), 200);
       Assert.assertNull(attrValue.get(), "setAttribute(key, null) must remove");
+    }
+  }
+
+  /**
+   * h1 answers sendResponseHeaders(200, -1) with Content-Length: 0; h2 must
+   * not let a handler-set Content-Length leak onto a bodyless response
+   */
+  @Test
+  public void testNoBodyResponseOwnsContentLength() throws Exception {
+    try (HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_2).sslContext(ctx)
+        .connectTimeout(Duration.ofSeconds(10)).build()) {
+      HttpResponse<String> r = send(client, "/cl-nobody", "GET");
+      Assert.assertEquals(r.statusCode(), 200);
+      Assert.assertEquals(r.body(), "");
+      Assert.assertEquals(r.headers().firstValue("content-length").orElse(null), "0",
+          "h2 must override a handler-set Content-Length on a bodyless response");
+    }
+  }
+
+  /** streaming (length 0) has no fixed length: a handler-set Content-Length must be dropped */
+  @Test
+  public void testStreamedResponseDropsContentLength() throws Exception {
+    try (HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_2).sslContext(ctx)
+        .connectTimeout(Duration.ofSeconds(10)).build()) {
+      HttpResponse<String> r = send(client, "/cl-stream", "GET");
+      Assert.assertEquals(r.statusCode(), 200);
+      Assert.assertEquals(r.body(), "hi");
+      Assert.assertFalse(r.headers().firstValue("content-length").isPresent(),
+          "streamed h2 response must not carry a Content-Length: " + r.headers().firstValue("content-length"));
+    }
+  }
+
+  /** an empty pre-rendered response uses the -1 length path and must match h1's Content-Length: 0 */
+  @Test
+  public void testPreRenderedEmptyBodyOwnsContentLength() throws Exception {
+    try (HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_2).sslContext(ctx)
+        .connectTimeout(Duration.ofSeconds(10)).build()) {
+      HttpResponse<String> r = send(client, "/pre-empty", "GET");
+      Assert.assertEquals(r.statusCode(), 200);
+      Assert.assertEquals(r.body(), "");
+      Assert.assertEquals(r.headers().firstValue("content-length").orElse(null), "0",
+          "empty pre-rendered h2 response must carry Content-Length: 0");
     }
   }
 

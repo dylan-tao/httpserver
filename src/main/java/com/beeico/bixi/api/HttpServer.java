@@ -64,7 +64,10 @@ public abstract class HttpServer implements ServerLifecycle {
       response.copyHeadersInto(exchange.getResponseHeaders());
       int len = response.bodyLength();
       exchange.sendResponseHeaders(response.status(), len == 0 ? -1 : len);
-      if (len != 0) {
+      // HEAD keeps the header semantics of the response but never carries
+      // the body: writing it would trip the framework's body suppression
+      // (h1 "too many bytes" / h2 write-after-END_STREAM) and fail the exchange
+      if (len != 0 && !"HEAD".equals(exchange.getRequestMethod())) {
         exchange.getResponseBody().write(response.bodyDirect());
       }
       exchange.close();

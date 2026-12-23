@@ -215,9 +215,19 @@ class Http2ExchangeImpl implements HttpsExchange {
       response.removeNormalized("Transfer-encoding");
     } else if (responseDescriptor.bodyMode() == BodyMode.FIXED_LENGTH) {
       response.removeNormalized("Transfer-encoding");
-    }
-    if (responseDescriptor.bodyMode() == BodyMode.FIXED_LENGTH && !responseDescriptor.suppressesContentLength()) {
       response.setNormalized("Content-length", ResponseHeadCache.contentLengthString(responseLength));
+    } else if (!stream.isHeadRequest()) {
+      // no fixed-length body (NO_BODY = explicit -1, STREAMED = 0): the
+      // framework owns framing, so a handler-set Content-Length must not
+      // survive. h1 parity: -1 is answered with Content-Length: 0 and the
+      // streaming (0) form drops the header. HEAD keeps a handler-set
+      // Content-Length, which describes the body a GET would have returned.
+      if (responseDescriptor.bodyMode() == BodyMode.NO_BODY) {
+        response.setNormalized("Content-length", "0");
+      } else {
+        response.removeNormalized("Content-length");
+      }
+      response.removeNormalized("Transfer-encoding");
     }
     // 0: no body, no chunked encoding in h2; -1: no data will be sent,
     // END_STREAM is set via closeStream below

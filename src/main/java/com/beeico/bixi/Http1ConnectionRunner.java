@@ -120,6 +120,37 @@ class Http1ConnectionRunner implements Runnable {
     return true;
   }
 
+  /**
+   * RFC 9112 3.2 request-target forms, kept in step with h2's
+   * HeaderFieldValidator: origin-form, absolute-form, authority-form (CONNECT
+   * only) and asterisk-form ("*" only for OPTIONS). leniently routing any
+   * other token (e.g. "foo" or "GET *") would give h1 a different routing
+   * decision than h2 for the same bytes.
+   */
+  private static void validateTargetForm(String requestLine, String method, int start, int end, RequestTarget target)
+      throws IOException {
+    char first = requestLine.charAt(start);
+    if (first == '/') {
+      return; // origin-form (the "//" ambiguity was rejected above)
+    }
+    if (first == '*') {
+      if (end - start == 1 && "OPTIONS".equals(method)) {
+        return;
+      }
+      throw new RequestRejectedException(HttpStatusCode.HTTP_BAD_REQUEST, requestLine, "Invalid request target");
+    }
+    if ("CONNECT".equals(method)) {
+      return; // authority-form; the CONNECT handler validates the port
+    }
+    // absolute-form: the URI parser found both a scheme and an authority.
+    // a bare "host:port" parses as scheme + scheme-specific part but has no
+    // authority, and is not a valid target for anything but CONNECT
+    if (target.scheme() != null && target.authority() != null && !target.authority().isEmpty()) {
+      return;
+    }
+    throw new RequestRejectedException(HttpStatusCode.HTTP_BAD_REQUEST, requestLine, "Invalid request target");
+  }
+
   InputStream rawin;
 
   OutputStream rawout;
@@ -352,6 +383,7 @@ class Http1ConnectionRunner implements Runnable {
       target = RequestTarget.from(uri);
       rememberTarget(rawTarget, target);
     }
+    validateTargetForm(requestLine, method, start, space, target);
     // req.protocol() already cached the same substring at Request
     // construction (lastIndexOf(' ')+1): substringing it again here
     // allocated a second String + byte[] per request
@@ -419,7 +451,10 @@ class Http1ConnectionRunner implements Runnable {
     // null-check, not Optional.ofNullable: a fresh Optional per request is
     // pure allocation on the dispatch hot path
     String uriPath = target.path();
-    if (uriPath == null) {
+    if (uriPath == null || uriPath.isEmpty()) {
+      // null is authority-form (CONNECT); empty is an absolute-form target
+      // with no path component ("GET http://host HTTP/1.1"), whose effective
+      // path is "/" (RFC 9110 4.2.3)
       uriPath = "/";
     }
     ctx = server.contexts().findContext(protocol, uriPath);

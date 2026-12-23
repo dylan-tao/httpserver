@@ -32,7 +32,7 @@ public class HostHeaderValidationTest {
       try (var os = exchange.getResponseBody()) {
         os.write("ok".getBytes(StandardCharsets.UTF_8));
       }
-    }).build();
+    }).context("/", exchange -> exchange.sendResponseHeaders(200, -1)).build();
     server.start();
   }
 
@@ -101,6 +101,40 @@ public class HostHeaderValidationTest {
   @Test
   public void http10WithoutHostStillWorks() throws IOException {
     Assert.assertEquals(status("GET /echo HTTP/1.0\r\n\r\n"), 200);
+  }
+
+  /** asterisk-form is only valid for OPTIONS (h2 enforces the same rule) */
+  @Test
+  public void nonOptionsAsteriskTargetIsRejected() throws IOException {
+    Assert.assertEquals(status("GET * HTTP/1.1\r\nHost: x\r\n\r\n"), 400);
+    Assert.assertEquals(status("POST * HTTP/1.1\r\nHost: x\r\n\r\n"), 400);
+  }
+
+  /** OPTIONS * is a valid asterisk-form target and must not be rejected as malformed */
+  @Test
+  public void optionsAsteriskIsAcceptedForm() throws IOException {
+    // the root context catches it (same routing as h2's "*")
+    Assert.assertEquals(status("OPTIONS * HTTP/1.1\r\nHost: x\r\n\r\n"), 200);
+  }
+
+  /** absolute-form with no path component has "/" as its effective path */
+  @Test
+  public void absoluteFormEmptyPathRoutesToRoot() throws IOException {
+    int port = server.address().getPort();
+    String host = "127.0.0.1:" + port;
+    Assert.assertEquals(status("GET http://" + host + " HTTP/1.1\r\nHost: " + host + "\r\n\r\n"), 200);
+  }
+
+  /**
+   * non-origin targets that are not absolute-form: h2's validator rejects
+   * anything but origin-form/asterisk-form (:path must start with "/"), so a
+   * bare token or authority-form target on GET must not be routed by h1
+   */
+  @Test
+  public void malformedNonOriginTargetIsRejected() throws IOException {
+    Assert.assertEquals(status("GET foo HTTP/1.1\r\nHost: x\r\n\r\n"), 400);
+    Assert.assertEquals(status("GET example.com:443 HTTP/1.1\r\nHost: x\r\n\r\n"), 400);
+    Assert.assertEquals(status("GET ?q=1 HTTP/1.1\r\nHost: x\r\n\r\n"), 400);
   }
 
 }
