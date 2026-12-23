@@ -442,11 +442,13 @@ public final class ConfigKey {
           + "(an SSE stream wants false)")
       .doc("defer the flush so pipelined responses coalesce").build();
 
-  /** inline pre-rendered bodies */
+  /** inline pre-rendered responses on the h2 connection reader thread */
   public static final ConfigKey HTTP2_PRE_RENDERED_INLINE_ENABLED =
       entry("http2.preRenderedInlineEnabled", Role.NONE, Kind.SWITCH).value("true")
-          .note("false puts the pre-rendered body in its own DATA frame, which is the shape a two-path comparison needs")
-          .doc("send a pre-rendered body inline with its headers instead of in a separate DATA frame").build();
+          .note("false dispatches pre-rendered requests through the ordinary executor path instead of the "
+              + "connection reader thread, which is the shape a two-path comparison needs")
+          .doc("serve pre-rendered HTTP/2 responses on the connection reader thread without a per-stream virtual thread")
+          .build();
 
   // idleReclaim: giving heap back when a server goes quiet
 

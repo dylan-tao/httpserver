@@ -330,7 +330,7 @@ JDK 自带类型名（如 `SSLContext`、`SSLSession`）与 `com.sun.net.httpser
 | `beeico.bixi.http2.headerTableSize` | Size | `4kb` | 本端通告的 SETTINGS_HEADER_TABLE_SIZE（对端 HPACK 动态表大小）。增大可降低头压缩率开销但增加对端内存。`0b` 即对端不使用动态表（纯静态表+字面量编码），该键允许 `0`，裸 `0` 与 `0b` 同义 |
 | `beeico.bixi.http2.maxHeaderListSize` | Size | `64kb` | 本端通告的 SETTINGS_MAX_HEADER_LIST_SIZE（对端允许发送的头列表上限） |
 | `beeico.bixi.http2.flushDelayEnabled` | boolean | `true` | 默认 `true`：推迟 flush 让流水线响应合并成帧写出。设 `false` 则每帧写后立即 flush（低延迟模式）。影响依负载而变：小帧多路复用与单流下载下两者差异约 ±2%，大响应多路复用（如 8 路并发 1MB）下 `false` 吞吐可高 12%~15%；SSE / RPC 低延迟场景建议 `false`。与 `tcpNoDelayEnabled` 存在交互，建议成对压测后选择 |
-| `beeico.bixi.http2.preRenderedInlineEnabled` | boolean | `true` | 默认 `true`：把预渲染响应体与头部内联在同一帧写出。压测 A/B 时设 `false` 走分离 DATA 帧路径 |
+| `beeico.bixi.http2.preRenderedInlineEnabled` | boolean | `true` | 默认 `true`：预渲染响应在 h2 连接 reader 线程内联执行（不提交每流虚拟线程；需无请求体且该 context 无用户 filter/认证器）。`false` 则一律走常规执行器派发路径，供压测 A/B 对比 |
 | `beeico.bixi.http2.pingInterval` | Interval | `5s` | 空闲 h2 连接的 keepalive PING 间隔（同时是死连接探测：PING 失败即关闭连接）。间隔必须带单位，`-1` 即关闭探测（不排 PING 任务，死连接由空闲清理器兜底，行为同 h1）。间隔直接决定空闲唤醒成本与死连接检出时间（约 2× 该值） |
 
 ### 反向代理（extras ProxyHandler）
