@@ -94,7 +94,8 @@ public class Http2Stream {
 
   private final Logger logger;
 
-  private final com.beeico.bixi.internal.UnsyncedBufferedOutputStream outputStream;
+  /** package-private so internal tests can drive the inline-credit paths */
+  final com.beeico.bixi.internal.UnsyncedBufferedOutputStream outputStream;
 
   private final DataIn dataIn;
 
@@ -887,7 +888,7 @@ public class Http2Stream {
    * SETTINGS shrink that lands afterwards only reduces OTHER streams' credit
    * (ours is already deducted). Zero-length bodies need no credit.
    */
-  private boolean tryReserveInline(int bodyLen) {
+  boolean tryReserveInline(int bodyLen) {
     if (isResetReceived() || !isOpenState() || connection.isClosed()) {
       return false;
     }
@@ -919,7 +920,7 @@ public class Http2Stream {
   }
 
   /** Return any prepaid credit the inline handler did not consume. */
-  private void refundInlineCredit() {
+  void refundInlineCredit() {
     long left = inlinePrepaidCredit;
     inlinePrepaidCredit = -1;
     if (left > 0) {
@@ -1192,10 +1193,12 @@ public class Http2Stream {
         if (isResetReceived()) {
           // a reset can land mid-write while the windows are
           // healthy: do not send DATA on a reset stream
-          // (RFC 7540 5.1 closed state)
-          if (inline) {
-            inlinePrepaidCredit += _len;
-          } else {
+          // (RFC 7540 5.1 closed state). only a normal writer already
+          // debited this frame's connection credit above; an inline writer
+          // prepaid its whole body at dispatch and consumes it only on a
+          // successful frame, so adding _len to inlinePrepaidCredit here
+          // would over-refund through refundInlineCredit()
+          if (!inline) {
             connection.sendWindow.addAndGet(_len);
           }
           throw new IOException("stream " + streamId + " was reset (no further frames allowed, RFC 7540 5.1)");
@@ -1217,10 +1220,11 @@ public class Http2Stream {
           // BEFORE the write - it is what keeps two concurrent writers
           // from over-sending the window; only the failure path refunds
           // it (the connection dies with the exception either way - this
-          // is accounting hygiene, not recovery)
-          if (inline) {
-            inlinePrepaidCredit += _len;
-          } else {
+          // is accounting hygiene, not recovery). an inline writer holds
+          // its frame's credit in inlinePrepaidCredit already (never
+          // debited for an unsent frame), so only the normal path restores
+          // connection.sendWindow here
+          if (!inline) {
             connection.sendWindow.addAndGet(_len);
           }
           throw e;
