@@ -173,9 +173,8 @@ public abstract class WebSocket {
    * UTF-8, 1009 for an oversized message) and never echo a reserved/illegal
    * peer code back. {@code initiatedByRemote} is true only when the close
    * handshake was started by the peer's valid Close frame.
-   * <p>{@link #close()} and {@link #close(CloseCode, String)} are idempotent:
-   * a second call after the close started is a no-op and does not fire this
-   * callback again.
+   * <p>{@link #close(CloseCode, String)} is idempotent: a second call after
+   * the close started is a no-op and does not fire this callback again.
    */
   protected abstract void onClose(CloseCode code, String reason, boolean initiatedByRemote);
 
