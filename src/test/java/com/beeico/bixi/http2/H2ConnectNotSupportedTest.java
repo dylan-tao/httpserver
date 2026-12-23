@@ -78,4 +78,26 @@ public class H2ConnectNotSupportedTest {
     }
   }
 
+  @Test(timeOut = 60_000)
+  public void malformedConnectFloodLeavesTheConnectionHealthy() throws Exception {
+    try (H2Client client = new H2Client(server.getAddress().getPort())) {
+      for (int i = 0; i < 60; i++) {
+        int connect = client.sendRawRequest(":method", "CONNECT", ":authority", "example.com:443");
+        var connectResp = client.awaitResponse(connect);
+        Assert.assertEquals(connectResp.status(), 501, "iteration " + i);
+        Assert.assertFalse(connectResp.goaway(), "CONNECT must stay stream scoped");
+
+        int bad = client.sendRequest("GET", "/", true, ":protocol", "websocket");
+        var badResp = client.awaitResponse(bad);
+        Assert.assertNotNull(badResp.rstErrorCode(), ":protocol must be rejected per stream at iteration " + i);
+        Assert.assertFalse(badResp.goaway(), ":protocol rejection must not GOAWAY at iteration " + i);
+
+        int ok = client.sendRequest("GET", "/", true);
+        var okResp = client.awaitResponse(ok);
+        Assert.assertEquals(okResp.status(), 200, "normal stream must survive at iteration " + i);
+        Assert.assertEquals(new String(okResp.data(), StandardCharsets.US_ASCII), "ok");
+      }
+    }
+  }
+
 }

@@ -120,6 +120,7 @@
       <class name="com.beeico.bixi.http2.H2HandlerException500Test"/>
       <class name="com.beeico.bixi.HeaderMapInteropTest"/>
       <class name="com.beeico.bixi.H1HandlerException500Test"/>
+      <class name="com.beeico.bixi.HandlerExceptionStressTest"/>
       <class name="com.beeico.bixi.ConnectionWriteTimeoutTest"/>
       <class name="com.beeico.bixi.ProxyTunnelWriteTimeoutTest"/>
       <class name="com.beeico.bixi.websockets.WebSocketCloseContractTest"/>
