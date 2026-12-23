@@ -213,6 +213,10 @@ class ServerImpl {
 
   private final Logger logger;
 
+  /** monotonic id for the per-instance log prefix (never part of the logger name) */
+  private static final java.util.concurrent.atomic.AtomicInteger SERVER_INSTANCE_SEQ =
+      new java.util.concurrent.atomic.AtomicInteger();
+
   private Thread dispatcherThread;
 
   /**
@@ -284,14 +288,19 @@ class ServerImpl {
     this.idleReclaimEnabled = config.getIdleReclaimEnabled();
     this.lastActivityAt = System.currentTimeMillis();
 
-    // a single shared logger: per-instance logger names (identityHashCode)
+    // a single shared base logger: per-instance logger names (identityHashCode)
     // accumulate in the LogManager forever when servers are created and
-    // stopped repeatedly
-    this.logger = System.getLogger("com.beeico.bixi");
+    // stopped repeatedly. messages still carry the server's protocol/address
+    // and instance id through a prefixing wrapper, without registering new
+    // logger names
+    Logger baseLogger = System.getLogger("com.beeico.bixi");
 
     https = protocol.equalsIgnoreCase("https");
     contexts = new ContextRegistry();
-    socket = openListeningSocket(addr, backlog, logger);
+    socket = openListeningSocket(addr, backlog, baseLogger);
+    int instanceId = SERVER_INSTANCE_SEQ.incrementAndGet();
+    this.logger = new InstanceLogger(baseLogger, () -> "[" + protocol + " "
+        + (socket.isBound() ? socket.getLocalSocketAddress() : "unbound") + " #" + instanceId + "] ");
     if (addr != null) {
       bound = true;
       logger.log(Level.INFO, "server bound to " + socket.getLocalSocketAddress() + " with backlog " + backlog);
@@ -734,6 +743,66 @@ class ServerImpl {
     return (InetSocketAddress) socket.getLocalSocketAddress();
   }
 
+  /**
+   * prefixes every message with the server identity while delegating to the
+   * shared base logger; the logger NAME stays constant so repeated server
+   * creation does not grow the JUL LogManager's logger registry
+   */
+  private static final class InstanceLogger implements Logger {
+
+    private final Logger delegate;
+
+    private final java.util.function.Supplier<String> prefix;
+
+    InstanceLogger(Logger delegate, java.util.function.Supplier<String> prefix) {
+      this.delegate = delegate;
+      this.prefix = prefix;
+    }
+
+    private String withPrefix(Object message) {
+      return message == null ? prefix.get() : prefix.get() + message;
+    }
+
+    @Override
+    public String getName() { return delegate.getName(); }
+
+    @Override
+    public boolean isLoggable(Level level) {
+      return delegate.isLoggable(level);
+    }
+
+    @Override
+    public void log(Level level, String msg) {
+      delegate.log(level, withPrefix(msg));
+    }
+
+    @Override
+    public void log(Level level, java.util.function.Supplier<String> msgSupplier) {
+      delegate.log(level, () -> withPrefix(msgSupplier.get()));
+    }
+
+    @Override
+    public void log(Level level, String msg, Throwable thrown) {
+      delegate.log(level, withPrefix(msg), thrown);
+    }
+
+    @Override
+    public void log(Level level, java.util.function.Supplier<String> msgSupplier, Throwable thrown) {
+      delegate.log(level, () -> withPrefix(msgSupplier.get()), thrown);
+    }
+
+    @Override
+    public void log(Level level, java.util.ResourceBundle bundle, String msg, Object... params) {
+      delegate.log(level, bundle, withPrefix(msg), params);
+    }
+
+    @Override
+    public void log(Level level, java.util.ResourceBundle bundle, String msg, Throwable thrown) {
+      delegate.log(level, bundle, withPrefix(msg), thrown);
+    }
+
+  }
+
   Logger getLogger() { return logger; }
 
   /**
@@ -833,7 +902,15 @@ class ServerImpl {
         // connection rely on the peer alone to notice a dead line
         try {
           long now = System.currentTimeMillis();
+          // an unanswered keepalive probe is reaped after two ping intervals:
+          // the peer is half-open even if its socket still accepts writes
+          long pingAckTimeoutMillis = h2PingIntervalMillis * 2;
           for (var exchange : allHttp2Connections) {
+            if (exchange.http2.keepalivePingTimedOut(pingAckTimeoutMillis)) {
+              logger.log(Level.DEBUG, () -> "closing h2 connection after unanswered keepalive ping");
+              exchange.connection.close(false);
+              continue;
+            }
             if (exchange.connection.lastActivityTime + h2PingIntervalMillis < now) {
               try {
                 // the ping write refreshes lastActivityTime via

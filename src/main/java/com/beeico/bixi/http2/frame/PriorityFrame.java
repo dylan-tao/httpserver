@@ -15,10 +15,14 @@ public class PriorityFrame extends BaseFrame {
     super(header);
   }
 
-  /** dead code, kept to satisfy the abstract base: priority is never emitted by this server; a revival must serialize the full 5-byte payload this stub drops */
+  /**
+   * parse-only: this server never emits PRIORITY frames (priority scheduling
+   * is not implemented). fail loudly instead of silently writing a header-only
+   * frame without the 5-byte dependency/weight payload
+   */
   @Override
   public void writeTo(OutputStream os) throws IOException {
-    getHeader().writeTo(os);
+    throw new UnsupportedOperationException("PRIORITY frames are parse-only (priority scheduling is not implemented)");
   }
 
   static BaseFrame parse(byte[] body, FrameHeader frameHeader) throws Http2Exception, java.io.IOException {

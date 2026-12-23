@@ -42,8 +42,8 @@ public class H2SemanticsGapTest {
     server = com.beeico.bixi.TestServers.createHttps(new InetSocketAddress("127.0.0.1", 0), 0);
     server.setHttpsConfigurator(new HttpsConfigurator(ctx));
     server.createContext("/head", ex -> {
-      // a HEAD request: any body write must be suppressed/thrown,
-      // and Content-Length must not be sent
+      // a HEAD request: any body write is suppressed/discarded, and the
+      // response header carries the Content-Length the GET would have had
       ex.sendResponseHeaders(200, 100);
       try (var os = ex.getResponseBody()) {
         os.write(new byte[100]);

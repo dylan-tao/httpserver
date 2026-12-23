@@ -470,13 +470,12 @@ class ExchangeImpl implements HttpsExchange {
     }
 
     if (isHeadRequest() || rCode == 304) {
-      /*
-       * HEAD requests or 304 responses should not set a content length by passing it
-       * through this API, but should instead manually set the required
-       * headers.
-       */
-      if (contentLen >= 0) {
-        logger.log(Level.WARNING, "sendResponseHeaders: being invoked with a content length for a HEAD request");
+      // a HEAD response headers must describe the body a GET would have
+      // returned: when the handler passed a known length and did not set
+      // Content-length itself, mirror it (the 304 branch stays header-free;
+      // 204/205 are cleared below)
+      if (isHeadRequest() && rCode != 304 && requestedContentLen > 0 && !rspHdrs.containsNormalized("Content-length")) {
+        rspHdrs.setNormalized("Content-length", ResponseHeadCache.contentLengthString(requestedContentLen));
       }
       noContentToSend = true;
       contentLen = 0;

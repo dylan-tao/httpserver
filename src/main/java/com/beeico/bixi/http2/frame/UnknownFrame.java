@@ -10,10 +10,14 @@ class UnknownFrame extends BaseFrame {
     super(header);
   }
 
-  /** dead code, kept to satisfy the abstract base: unknown frames are ignored per RFC 7540 4.1; this stub drops the body it parsed */
+  /**
+   * parse-only: unknown frames are ignored per RFC 7540 4.1 and their body is
+   * not retained. fail loudly instead of silently writing a header-only frame
+   * whose advertised length has no payload
+   */
   @Override
   public void writeTo(OutputStream os) throws IOException {
-    getHeader().writeTo(os);
+    throw new UnsupportedOperationException("unknown frame types are parse-only and never serialized");
   }
 
   static BaseFrame parse(byte[] body, FrameHeader frameHeader) {

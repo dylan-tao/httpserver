@@ -133,6 +133,19 @@ public class Http2Connection {
   private volatile int clientGoawayStreamId = -1;
 
   /**
+   * outstanding keepalive PING payload: 0 means none unanswered. matched
+   * against the payload echoed in the peer's PING ACK so an unrelated ACK
+   * cannot clear a real liveness probe
+   */
+  private volatile long outstandingPingPayload;
+
+  /** wall-clock time the outstanding keepalive PING was written */
+  private volatile long outstandingPingSentAt;
+
+  /** monotonic id for keepalive PING payloads on this connection */
+  private final java.util.concurrent.atomic.AtomicLong pingPayloadSeq = new java.util.concurrent.atomic.AtomicLong();
+
+  /**
    * scratch for DATA frame headers on the send path: reused per frame
    * instead of allocating 9 bytes each. used ONLY while holding the
    * connection lock (both call sites in Http2OutputStream hold it)
@@ -590,6 +603,12 @@ public class Http2Connection {
       // read: a PING ACK must not count as activity (see the PING case)
       long preFrameActivity = httpConnection.lastActivityTime();
       BaseFrame frame = FrameParser.deserialize(inputStream, headerScratch, config, this);
+      // any inbound frame other than a PING ACK proves the peer is still
+      // alive: a busy peer whose keepalive ACK is delayed must not be reaped
+      if (outstandingPingPayload != 0
+          && !(frame.getHeader().type() == FrameType.PING && frame.getHeader().flags().contains(FrameFlag.ACK))) {
+        outstandingPingPayload = 0;
+      }
 
       int streamId = frame.getHeader().streamIdentifier();
       // reuse a boxed id from the reader-owned ring: every registry
@@ -680,6 +699,15 @@ public class Http2Connection {
             // pre-read timestamp, mirroring what the ping task
             // does around its own write
             httpConnection.setLastActivityTime(preFrameActivity);
+            PingFrame ack = (PingFrame) frame;
+            long ackPayload = FrameWireBytes.readLong(ack.body, 0, 8);
+            long outstanding = outstandingPingPayload;
+            if (outstanding != 0 && ackPayload == outstanding) {
+              outstandingPingPayload = 0;
+              logger.log(Level.TRACE, "keepalive ping acknowledged");
+            } else if (outstanding != 0) {
+              logger.log(Level.TRACE, "ignored PING ACK whose payload does not match the outstanding keepalive ping");
+            }
           } else {
             sendPingAck((PingFrame) frame);
           }
@@ -1313,19 +1341,42 @@ public class Http2Connection {
    * @return true if the ping went out, false if the write lock was contended
    */
   public boolean sendKeepalivePing() throws IOException {
+    if (outstandingPingPayload != 0) {
+      logger.log(Level.TRACE, "keepalive ping skipped, previous probe is still unanswered");
+      return false;
+    }
     if (!lock.tryLock()) {
       logger.log(Level.TRACE, "keepalive ping skipped, connection write lock is held");
       return false;
     }
+    long seq = pingPayloadSeq.incrementAndGet();
+    if (seq == 0) {
+      seq = pingPayloadSeq.incrementAndGet();
+    }
+    final long payload = seq;
     try {
-      PingFrame frame = new PingFrame();
+      outstandingPingSentAt = System.currentTimeMillis();
+      outstandingPingPayload = payload;
+      PingFrame frame = new PingFrame(payload);
       outputStream.write(frame.encode());
       outputStream.flush();
+    } catch (IOException | RuntimeException failed) {
+      outstandingPingPayload = 0;
+      throw failed;
     } finally {
       unlock();
     }
-    logger.log(Level.TRACE, "Sent Ping ");
+    logger.log(Level.TRACE, () -> "Sent Ping " + payload);
     return true;
+  }
+
+  /**
+   * true when a keepalive PING is still unanswered after {@code timeoutMillis}:
+   * the connection is half-open and must be closed by the liveness pass
+   */
+  public boolean keepalivePingTimedOut(long timeoutMillis) {
+    long sentAt = outstandingPingSentAt;
+    return outstandingPingPayload != 0 && sentAt != 0 && System.currentTimeMillis() - sentAt >= timeoutMillis;
   }
 
   private void sendPingAck(PingFrame ping) throws IOException {

@@ -228,6 +228,13 @@ class Http2ExchangeImpl implements HttpsExchange {
         response.removeNormalized("Content-length");
       }
       response.removeNormalized("Transfer-encoding");
+    } else {
+      // HEAD: keep a handler-set Content-Length, otherwise mirror the length
+      // the GET response would carry so the two response heads agree
+      response.removeNormalized("Transfer-encoding");
+      if (!response.containsNormalized("Content-length") && responseLength > 0) {
+        response.setNormalized("Content-length", ResponseHeadCache.contentLengthString(responseLength));
+      }
     }
     // 0: no body, no chunked encoding in h2; -1: no data will be sent,
     // END_STREAM is set via closeStream below

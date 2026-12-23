@@ -129,6 +129,19 @@ class Http1ConnectionRunner implements Runnable {
    */
   private static void validateTargetForm(String requestLine, String method, int start, int end, RequestTarget target)
       throws IOException {
+    if ("CONNECT".equals(method)) {
+      // RFC 9112 3.2: CONNECT uses authority-form only (host:port). h2 already
+      // rejects a CONNECT carrying :path/:scheme with a stream PROTOCOL_ERROR;
+      // h1 must enforce the same target grammar here instead of delegating to
+      // whichever CONNECT handler happens to be registered. userinfo is not
+      // part of authority-form, and the numeric port is checked by the handler.
+      // checked on the raw target: RequestTarget.from(URI) parses "host:port"
+      // as an opaque scheme-specific URI with no authority/path
+      if (isAuthorityFormTarget(requestLine, start, end)) {
+        return;
+      }
+      throw new RequestRejectedException(HttpStatusCode.HTTP_BAD_REQUEST, requestLine, "Invalid request target");
+    }
     char first = requestLine.charAt(start);
     if (first == '/') {
       return; // origin-form (the "//" ambiguity was rejected above)
@@ -139,9 +152,6 @@ class Http1ConnectionRunner implements Runnable {
       }
       throw new RequestRejectedException(HttpStatusCode.HTTP_BAD_REQUEST, requestLine, "Invalid request target");
     }
-    if ("CONNECT".equals(method)) {
-      return; // authority-form; the CONNECT handler validates the port
-    }
     // absolute-form: the URI parser found both a scheme and an authority.
     // a bare "host:port" parses as scheme + scheme-specific part but has no
     // authority, and is not a valid target for anything but CONNECT
@@ -149,6 +159,26 @@ class Http1ConnectionRunner implements Runnable {
       return;
     }
     throw new RequestRejectedException(HttpStatusCode.HTTP_BAD_REQUEST, requestLine, "Invalid request target");
+  }
+
+  /** RFC 9112 3.2 authority-form: host ":" port, no userinfo/path/query/fragment */
+  private static boolean isAuthorityFormTarget(String requestLine, int start, int end) {
+    for (int i = start; i < end; i++) {
+      char c = requestLine.charAt(i);
+      if (c == '/' || c == '?' || c == '#' || c == '@') {
+        return false;
+      }
+    }
+    int colon = requestLine.lastIndexOf(':', end - 1);
+    if (colon <= start || colon >= end - 1) {
+      return false;
+    }
+    for (int i = colon + 1; i < end; i++) {
+      if (!Character.isDigit(requestLine.charAt(i))) {
+        return false;
+      }
+    }
+    return true;
   }
 
   InputStream rawin;

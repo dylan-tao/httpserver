@@ -64,6 +64,57 @@ public class H1HardeningTest {
     return buf.toString(StandardCharsets.ISO_8859_1);
   }
 
+  /**
+   * CONNECT targets must use authority-form (host:port) on h1, matching h2's
+   * protocol validation; malformed forms are rejected at the parser boundary
+   * instead of relying on the CONNECT handler's own port check.
+   */
+  @Test
+  public void testConnectTargetFormIsStrict() throws Exception {
+    server.createContext("/", exchange -> exchange.sendResponseHeaders(405, -1));
+    for (String bad : new String[] {"/foo", "*", "example.com", "example.com:abc", "http://example.com:80/"}) {
+      try (Socket socket = new Socket("127.0.0.1", server.getAddress().getPort())) {
+        socket.setSoTimeout(8000);
+        String response = sendAndReadAll(socket, "CONNECT " + bad + " HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+        Assert.assertTrue(response.startsWith("HTTP/1.1 400"),
+            "CONNECT " + bad + " must be a malformed-target 400, got: " + response.split("\r\n")[0]);
+      }
+    }
+    try (Socket socket = new Socket("127.0.0.1", server.getAddress().getPort())) {
+      socket.setSoTimeout(8000);
+      String response = sendAndReadAll(socket, "CONNECT example.com:443 HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+      Assert.assertTrue(response.startsWith("HTTP/1.1 405"),
+          "a valid authority-form CONNECT must reach the handler, got: " + response.split("\r\n")[0]);
+    }
+  }
+
+  /** HEAD response headers must describe the body a GET would have returned */
+  @Test
+  public void testHeadResponseCarriesGetContentLength() throws Exception {
+    server.createContext("/head-cl", exchange -> {
+      byte[] body = "hello".getBytes(StandardCharsets.UTF_8);
+      exchange.sendResponseHeaders(200, body.length);
+      try (var os = exchange.getResponseBody()) {
+        if (!"HEAD".equals(exchange.getRequestMethod())) {
+          os.write(body);
+        }
+      }
+    });
+    try (Socket socket = new Socket("127.0.0.1", server.getAddress().getPort())) {
+      socket.setSoTimeout(8000);
+      String getResponse = sendAndReadAll(socket, "GET /head-cl HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+      Assert.assertTrue(getResponse.toLowerCase().contains("content-length: 5"), getResponse);
+    }
+    try (Socket socket = new Socket("127.0.0.1", server.getAddress().getPort())) {
+      socket.setSoTimeout(8000);
+      String headResponse = sendAndReadAll(socket, "HEAD /head-cl HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+      Assert.assertTrue(headResponse.startsWith("HTTP/1.1 200"), headResponse);
+      Assert.assertTrue(headResponse.toLowerCase().contains("content-length: 5"),
+          "HEAD must carry the GET Content-length: " + headResponse);
+      Assert.assertEquals(headResponse.substring(headResponse.indexOf("\r\n\r\n") + 4), "", "HEAD body must be empty");
+    }
+  }
+
   /** HEAD on a rejected path: truthful Content-length, zero body bytes (RFC 9110 9.3.2) */
   @Test
   public void testHeadRejectHasNoBody() throws Exception {

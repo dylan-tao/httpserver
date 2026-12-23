@@ -23,6 +23,13 @@ public class PingFrame extends BaseFrame {
     body = new byte[8];
   }
 
+  /** keepalive probe carrying a payload the peer must echo back in its ACK */
+  public PingFrame(long payload) {
+    this(new FrameHeader(8, FrameType.PING, FrameFlag.NONE, 0), new byte[8]);
+    FrameWireBytes.writeInt(body, 0, (int) (payload >>> 32), 4);
+    FrameWireBytes.writeInt(body, 4, (int) payload, 4);
+  }
+
   public PingFrame(PingFrame toBeAcked) {
     super(new FrameHeader(toBeAcked.body.length, FrameType.PING, FlagSet.of(FrameFlag.ACK), 0));
     body = toBeAcked.body;

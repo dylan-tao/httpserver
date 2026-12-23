@@ -1069,6 +1069,14 @@ public class Http2Stream {
         writeResponseHeaders(false);
       }
       if (streamOutputClosed) {
+        if (headRequest) {
+          // body suppressed for HEAD: the response already ended on the
+          // HEADERS frame, and h1 discards such writes silently too. throwing
+          // here made the output close flush throw inside Http2Stream.close()
+          // and escalate to a whole-connection close (WARNING), killing every
+          // multiplexed stream over a body the protocol says is absent
+          return;
+        }
         throw new IOException("output stream was closed during headers send");
       }
       while (len > 0) {

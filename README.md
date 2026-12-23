@@ -219,7 +219,7 @@ HttpContext c = server.createContext("/ws", h);
 
 ## 日志
 
-使用 [Java System Logger](https://docs.oracle.com/en/java/javase/19/docs/api/java.base/java/lang/System.Logger.html)。
+使用 [Java System Logger](https://docs.oracle.com/en/java/javase/19/docs/api/java.base/java/lang/System.Logger.html)。底层 logger 名固定为 `com.beeico.bixi`（不在 JUL LogManager 里为每个服务器实例注册新 logger 名，避免反复创建/停止服务器时 logger 对象常驻），每条服务器日志自动带实例前缀 `[http|https <本地地址:端口> #<实例序号>]`，同一 JVM 内的多个服务器实例可直接区分。
 
 ## 命名约定
 
@@ -478,6 +478,8 @@ HTTP/2 连接级发送窗口（服务端→客户端方向）初始为 65535 字
 - **重复的 final `sendResponseHeaders` 抛异常**：h1 与 h2 在第二次发送 final 响应头时都抛 `IOException("headers already sent")`，且被拒绝的发送不会覆盖已提交的 `:status`/Content-Length/Date。1xx interim 响应（如 103 Early Hints）仍可在 final 前后重复发送，不受此约束。
 - **h2 响应同样带 `Date` 头**：与 h1 对齐，两个协议写出的 final 响应头集合在此一致。断言精确头集合的客户端要把它算进去。
 - **h1 流水线响应合并写出**：一个连接上多个流水线请求的响应会推迟 flush、攒成一批写出（`FixedLengthOutputStream.close` 只在没有后续请求待读时立即 flush）。逐响应立即 flush 的写法仍然成立——`UnsyncedBufferedInputStream` 在每次可能阻塞的读之前跑 `preReadFlush`，保证下一批请求被读进来之前上一批字节已经上线。sendfile 旁路是例外：文件字节直接进 socket，不参与合并。
+- **HEAD 响应头与 GET 对齐**：handler 通过 `sendResponseHeaders(code, length)` 传入已知长度且未自行设置 `Content-length` 时，h1/h2 的 HEAD 响应都补上该 `Content-length`（1xx/204/205/304 除外）；`length <= 0` 不补。h2 上普通 handler 对 HEAD 写响应体会被静默丢弃（与 h1 一致），不会抛异常、不会关闭连接、不会产生 WARNING。
+- **h1 CONNECT 目标必须是 authority-form**：`CONNECT host:port` 之外的形式（`/path`、`*`、无端口、非数字端口、absolute-form、带 userinfo）在解析阶段直接返回 400，与 h2 对带 `:path`/`:scheme` 的 CONNECT 做流级 PROTOCOL_ERROR 对齐；端口范围仍由 CONNECT handler 校验。
 
 ### 协议严格性
 
@@ -494,6 +496,22 @@ HTTP/2 连接级发送窗口（服务端→客户端方向）初始为 65535 字
 - **`Expect: 100-continue` 只在 h1 翻译**：h1 在读取请求体前发出 `100 Continue`；h2 能用 `sendResponseHeaders` 发任意 1xx interim 响应，但不会把 h2 的 `Expect` 头翻译成 100，等 100 的客户端要用自己的超时。
 - **`ProxyHandler` 默认拒绝 CONNECT**：未鉴权的 CONNECT 是开放中继，因此 `authorizeConnect(exchange)` 默认回 403；子类覆盖它、按上游白名单放行。
 - **`ProxyHandler` 的 Upgrade/101 策略**：不支持 101 协议切换隧道（见上文“代理”条目）；非 `h2c` 的 `Upgrade` 请求回 `501`，`h2c` 忽略并正常转发，上游返回 `101` 视为协议错误回 `502` 并丢弃上游连接。需要 WebSocket/TLS 透传时用 CONNECT 隧道（`authorizeConnect` 放行）。
+
+### 明确不支持 / 非目标（不会实现）
+
+以下能力经权衡后决定**不实现**，不是缺陷。需要其中某项时应在上层应用/网关解决，或把需求写进 issue 重新评估：
+
+- **h2 流优先级调度**：RFC 9113 已废弃 PRIORITY 帧的优先级语义；本服务器只校验 `PRIORITY` 帧（长度 5、不能依赖自身），解析后忽略，不做加权调度。`PRIORITY`/`CONTINUATION`/`PUSH_PROMISE`/未知帧都是 parse-only 类型，`writeTo` 会抛 `UnsupportedOperationException` 而不是静默写出残缺帧（出站帧全部在发送点直接构造）。
+- **HPACK 发送侧动态表编码**：编码端只用静态表名索引 + Huffman，不建发送动态表。注释记录过权衡：动态表可把出站头字节压缩 2–3×，但收益只在 WAN/计费流量可见，loopback rps 落在噪声内；代价是 HPACK 状态必须按帧序推进、把编码拉回连接锁内（并发流序列化），外加每连接反向索引、`SETTINGS_HEADER_TABLE_SIZE` 协商与 `set-cookie` never-indexed 策略。解码端动态表已完整实现。
+- **HTTP/2 CONNECT 与 RFC 8441 extended CONNECT**：不发 `SETTINGS_ENABLE_CONNECT_PROTOCOL`；合法经典 CONNECT 流级 `501`，带 `:path`/`:scheme` 为流级 `PROTOCOL_ERROR`，`:protocol` 按未知伪头流级 RST。需要隧道时用 h1 CONNECT。
+- **h2c `Upgrade: h2c`（101 切换）**：仅支持 prior-knowledge 模式（RFC 9113 已弃用 upgrade 机制）。
+- **`ProxyHandler` 转发上游响应 trailer**：服务端无响应 trailer 发射 API，缓冲转发会引入内存/延迟成本。
+- **`ProxyHandler` 的 Upgrade/101 隧道**：非 `h2c` 的 `Upgrade` 回 `501`，`h2c` 忽略并正常转发，上游 `101` 视为协议错误回 `502` 并丢弃上游连接；WebSocket/TLS 透传用 CONNECT 隧道（`authorizeConnect` 放行）。
+- **h2 server push**：`SETTINGS_ENABLE_PUSH=0`，`PUSH_PROMISE` 按连接错误处理（跳过其头部块会让 HPACK 动态表错位，只能终止连接）。
+- **h2 的 `Expect: 100-continue` 自动翻译**：仅 h1 自动发 `100 Continue`；h2 可由 handler 自行发 1xx interim，框架不代发，以便 handler 仍可用 417 拒绝期望。
+- **异步迟到读取请求头返回空 `HeaderMap`**：见“已知差异（vs JDK HttpServer）”，属防止跨请求头泄漏的安全取舍。
+- **h1 流水线响应合并 flush**：见“h1/h2 行为一致性”，为降低 syscall 的设计取舍；需要逐响应低延迟时可用 sendfile 旁路或上层分批。
+- **`ProxyHandler` 默认拒绝 CONNECT**：安全默认值为 403，必须由子类覆盖 `authorizeConnect(exchange)` 按白名单放行。
 
 ### 资源上限
 
