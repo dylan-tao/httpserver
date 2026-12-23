@@ -27,7 +27,7 @@ mkdir -p "$OUT"
 export JAVA_HOME="${JAVA_HOME:-$(/usr/libexec/java_home -v 25 2>/dev/null)}"
 J="$JAVA_HOME/bin/java"; [ -x "$J" ] || J=java
 JCMD="$JAVA_HOME/bin/jcmd"; [ -x "$JCMD" ] || JCMD=jcmd
-MVN="${MVN:-/Users/dylan/Program/apache-maven-3.9.10/bin/mvn}"
+MVN="${MVN:-mvn}"
 [ -x "$MVN" ] || MVN=mvn
 CP="$ROOT/target/classes:$ROOT/target/test-classes"
 JFC="$DIR/cpu-alloc.jfc"
@@ -88,6 +88,7 @@ cleanup() {
 trap cleanup EXIT
 
 nohup "$J" "${EXTRA_ARGS[@]}" -Dbeeico.bixi.http2.overPlaintextEnabled=true \
+  -Dbeeico.bixi.http2.overSslEnabled=true \
   -Dbeeico.bixi.request.maxBodySize=1mb \
   -cp "$CP" "$SERVER" "$PORT" > "$LOG" 2>&1 &
 PID=$!

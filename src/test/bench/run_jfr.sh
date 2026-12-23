@@ -22,7 +22,7 @@ mkdir -p "$OUT"
 export JAVA_HOME="${JAVA_HOME:-$(/usr/libexec/java_home -v 25 2>/dev/null)}"
 J="$JAVA_HOME/bin/java"; [ -x "$J" ] || J=java
 JCMD="$JAVA_HOME/bin/jcmd"; [ -x "$JCMD" ] || JCMD=jcmd
-MVN="${MVN:-/Users/dylan/Program/apache-maven-3.9.10/bin/mvn}"
+MVN="${MVN:-mvn}"
 [ -x "$MVN" ] || MVN=mvn
 
 if [ ! -f "$ROOT/target/classes/com/beeico/bixi/ServerImpl.class" ] \

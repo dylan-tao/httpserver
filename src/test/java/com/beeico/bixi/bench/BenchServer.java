@@ -50,14 +50,6 @@ public class BenchServer {
       }
     });
     server.createContext("/large64k", fixed(64 * 1024));
-    // h2 flush/frame probe (counters now collected by external tooling)
-    server.createContext("/h2stats", ex -> {
-      String body = "see /stats via server API or jconsole; this probe removed";
-      ex.sendResponseHeaders(200, body.getBytes().length);
-      try (OutputStream os = ex.getResponseBody()) {
-        os.write(body.getBytes());
-      }
-    });
     // handler that never reads the body: forces the server's drain path
     server.createContext("/drain", ex -> {
       ex.sendResponseHeaders(200, 2);

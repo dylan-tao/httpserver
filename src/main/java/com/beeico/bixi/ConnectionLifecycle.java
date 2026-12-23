@@ -57,8 +57,6 @@ final class ConnectionLifecycle {
     }
   }
 
-  boolean isInRequest() { return inRequest; }
-
   void beginRequest() {
     inRequest = true;
     requestStartedAt = System.currentTimeMillis();
@@ -106,11 +104,6 @@ final class ConnectionLifecycle {
 
   void attachHttp2(Http2Connection connection) {
     this.http2 = connection;
-  }
-
-  boolean isBusy() {
-    Http2Connection h2 = http2;
-    return inRequest || (h2 != null && h2.requestsInProgress.get() > 0);
   }
 
   State state() {

@@ -11,7 +11,8 @@ import java.util.concurrent.Executors;
 /**
  * TLS arm of the bench harness (candidate-2 project check: TLS record
  * coalescing). same endpoint shapes as BenchServer, served over HTTPS
- * with ALPN h2 enabled, so the same scenarios run against the TLS
+ * ({@code -Dbeeico.bixi.http2.overSslEnabled=true} enables ALPN h2; the
+ * validation driver sets it), so the same scenarios run against the TLS
  * write path where writev does not apply and every flush is one TLS
  * record + one socket write.
  * <p>

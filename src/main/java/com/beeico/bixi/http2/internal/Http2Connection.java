@@ -28,7 +28,6 @@ import com.beeico.bixi.http2.hpack.HpackContext;
 import com.beeico.bixi.internal.ConnectionStateSource;
 import com.beeico.bixi.api.internal.HeaderEntryTable;
 
-import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -445,8 +444,10 @@ public class Http2Connection implements DataCreditSource {
 
   /**
    * Constructor to instantiate Http2Connection object
-   * @param input HTTP2Client passes the ExBufferedInputStream
-   * @param output
+   * @param httpConnection owning h1 connection state source
+   * @param input connection input stream positioned after the h2 preface
+   * @param output connection output stream
+   * @param handler callback for stream exchanges
    */
   public Http2Connection(ConnectionStateSource httpConnection, InputStream input, OutputStream output, StreamHandler handler) {
     this.httpConnection = httpConnection;

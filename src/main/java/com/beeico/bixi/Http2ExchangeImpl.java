@@ -10,7 +10,6 @@ import com.beeico.bixi.api.HttpsExchange;
 import com.beeico.bixi.api.RequestBody;
 import com.beeico.bixi.api.RequestTarget;
 import com.beeico.bixi.api.ResponseBody;
-import com.beeico.bixi.api.ResponseDescriptor;
 import com.beeico.bixi.http2.internal.Http2Stream;
 import com.beeico.bixi.internal.ExchangeBundle;
 

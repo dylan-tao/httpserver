@@ -3,7 +3,6 @@ package com.beeico.bixi;
 import com.beeico.bixi.api.Filter;
 import com.beeico.bixi.api.HeaderMap;
 import com.beeico.bixi.api.RequestTarget;
-import com.beeico.bixi.api.ServerConfig;
 import com.beeico.bixi.internal.UnsyncedBufferedInputStream;
 
 import java.io.IOException;

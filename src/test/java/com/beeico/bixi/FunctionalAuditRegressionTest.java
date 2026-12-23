@@ -1,7 +1,6 @@
 package com.beeico.bixi;
 
 import com.beeico.bixi.api.BasicAuthenticator;
-import com.beeico.bixi.api.HttpExchange;
 import com.beeico.bixi.api.HttpServer;
 import com.beeico.bixi.api.RequestTarget;
 import com.beeico.bixi.api.ServerBuilder;
@@ -13,7 +12,6 @@ import org.testng.annotations.Test;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;

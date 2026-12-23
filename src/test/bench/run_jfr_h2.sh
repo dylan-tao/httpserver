@@ -5,7 +5,7 @@
 # download64k / download1m, or "all" for seq + mux8). The server is the
 # normal h1+h2 BenchServer; JFR is attached to the server JVM only.
 #
-# env: JAVA_HOME (JDK 25), BENCH_PORT (default 18082), TOP, CONC unused.
+# env: JAVA_HOME (JDK 25), BENCH_PORT (default 18084), TOP, CONC unused.
 set -o pipefail
 DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$DIR/../../.." && pwd)"
@@ -20,7 +20,7 @@ mkdir -p "$OUT"
 export JAVA_HOME="${JAVA_HOME:-$(/usr/libexec/java_home -v 25 2>/dev/null)}"
 J="$JAVA_HOME/bin/java"; [ -x "$J" ] || J=java
 JCMD="$JAVA_HOME/bin/jcmd"; [ -x "$JCMD" ] || JCMD=jcmd
-MVN="${MVN:-/Users/dylan/Program/apache-maven-3.9.10/bin/mvn}"
+MVN="${MVN:-mvn}"
 [ -x "$MVN" ] || MVN=mvn
 CP="$ROOT/target/classes:$ROOT/target/test-classes"
 

@@ -33,7 +33,7 @@ export JAVA_HOME="${JAVA_HOME:-$(/usr/libexec/java_home -v 25 2>/dev/null)}"
 J="$JAVA_HOME/bin/java"; [ -x "$J" ] || J=java
 JCMD="$JAVA_HOME/bin/jcmd"; [ -x "$JCMD" ] || JCMD=jcmd
 JSTACK="$JAVA_HOME/bin/jstack"; [ -x "$JSTACK" ] || JSTACK=jstack
-MVN="${MVN:-/Users/dylan/Program/apache-maven-3.9.10/bin/mvn}"
+MVN="${MVN:-mvn}"
 [ -x "$MVN" ] || MVN=mvn
 CP="$ROOT/target/classes:$ROOT/target/test-classes"
 JFC="$DIR/cpu-alloc.jfc"

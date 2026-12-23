@@ -9,7 +9,7 @@
 - **WebSocket**：基于 nanohttpd 修改的 RFC 6455 实现
 - **代理**：[ProxyHandler](https://github.com/dylan-tao/httpserver/blob/main/src/main/java/com/beeico/bixi/extras/ProxyHandler.java) 支持 HTTP 转发（含 chunked 请求体）、HTTPS 上游与 CONNECT 隧道；上游响应 trailer 不转发（服务端无 trailer 发射 API，缓冲会引入内存/延迟成本）。**不支持 Upgrade/101 隧道**：非 `h2c` 的 `Upgrade` 请求直接回 `501`；`h2c` 是 RFC 7540 §3.2 的机会型升级提议，按规范忽略并正常转发（JDK `HttpClient` 明文请求默认携带）；`Upgrade` 作为逐跳头剥离后不会透传，上游若仍返回 `101` 视为协议错误，回 `502` 并丢弃上游连接，绝不向客户端先发 `101` 再等最终响应
 - **虚拟线程原生**：默认执行器即虚拟线程；JEP 491 后 monitor 锁不再 pin 虚拟线程，连接/请求热路径以无锁 CAS 与短临界区的 `synchronized` 为主，无阻塞的全局锁
-- **零依赖**：仅 200KB jar，无任何第三方库
+- **零依赖**：仅依赖 JDK 标准库，无任何第三方库（jar 约 430KB）
 
 ## 当前性能特征
 
@@ -120,10 +120,10 @@ public class Test {
 |---|---|
 | `com.beeico.bixi.api` | 自有 API：`HttpServer`、`HttpsServer`、`ServerLifecycle`、`ServerBuilder`、`ServerOptions`、`ServerConfig`、`HeaderMap`、`ResponseDescriptor`、`Filter`、`AuthFilter`、认证与 exchange 类型 |
 | `com.beeico.bixi.extras` | 工具：`StaticFileResponder`（零拷贝）、`FormParser`、`MultipartFormParser`、`QueryParameters`、`CharsetExtractor`、`ProxyHandler` |
-| `com.beeico.bixi.websockets` | RFC 6455：`WebSocketHandler`、`WebSocket`、`BufferedWebSocket`、`WebSocketFrame`、`CloseFrame`、`CloseCode`、`OpCode`、`WebSocketException` |
+| `com.beeico.bixi.websockets` | RFC 6455：`WebSocketHandler`、`WebSocket`、`BufferedWebSocket`、`WebSocketFrame`、`CloseFrame`、`CloseCode`、`OpCode`、`WebSocketHandshake`、`WebSocketState`、`WebSocketException` |
 | `com.beeico.bixi.http2` | h2 类型：`Http2ErrorCode`（错误码枚举）、`Http2Exception` |
 
-`com.beeico.bixi` 与 `com.beeico.bixi.internal` 均为非导出实现包；`HttpConnection`、`Http2ExchangeImpl`、`HttpServerImpl`、`HttpsServerImpl` 等实现类不构成 API。
+`com.beeico.bixi`、`com.beeico.bixi.internal`、`com.beeico.bixi.api.internal`、`com.beeico.bixi.http2.frame`、`com.beeico.bixi.http2.hpack`、`com.beeico.bixi.http2.internal` 均为非导出实现包；`HttpConnection`、`Http2ExchangeImpl`、`HttpServerImpl`、`HttpsServerImpl` 等实现类不构成 API。
 
 ### 认证（AuthFilter）
 
@@ -141,6 +141,9 @@ ServerBuilder.http()
 ### 表单解析（extras）
 
 ```java
+// 请求的 charset（Content-Type 头 + RFC 2046 默认规则）
+String charset = CharsetExtractor.charset(exchange.getRequestHeaders());
+
 // application/x-www-form-urlencoded
 Map<String, List<String>> params = FormParser.parse(charset, exchange.getRequestBody(), exchange.config());
 
@@ -150,18 +153,13 @@ Map<String, List<MultipartFormParser.Part>> parts = MultipartFormParser.parse(ch
 for (var part : parts.get("upload")) {
   // part.contentType() / part.filename() / part.data()（内存）/ part.file()（落盘）
 }
-```
 
-上限取自**该服务器自己的** `ServerConfig` 快照，所以在 handler 里要传 `exchange.config()`。不带 config 的重载读进程级 `ServerConfig.defaults()`，只给“根本没有服务器”的调用（脚本、测试夹具）用。
-
-```java
 // 查询串
 QueryParameters qp = QueryParameters.decode(charset, exchange.getRequestQuery());
 String first = qp.getFirst("q");
-
-// 请求的 charset（Content-Type 头 + RFC 2046 默认规则）
-String cs = CharsetExtractor.charset(exchange.getRequestHeaders());
 ```
+
+上限取自**该服务器自己的** `ServerConfig` 快照，所以在 handler 里要传 `exchange.config()`。不带 config 的重载读进程级 `ServerConfig.defaults()`，只给“根本没有服务器”的调用（脚本、测试夹具）用。
 
 属性上限（防 DoS）：`form.maxSize`（1MB）、`form.maxParamCount`（1000）、`form.maxMultipartFieldSize`（1MB）、`form.maxPartHeaderLineSize`（64KB，单个 part 的一行头部）、`form.maxPartHeaderCount`（100，单个 part 的头部行数）、`form.maxTrackedFileCount`（10000，退出清理登记表记住的上传文件数）见参数表；multipart 的分块与推回缓冲按 `connection.bufferSize`（16KB）取。`SimpleFileServer`（测试源码树 `src/test/extras/`，非发布 API）演示了 FormParser/QueryParameters/CharsetExtractor 的组合用法。
 
@@ -365,8 +363,8 @@ JDK 自带类型名（如 `SSLContext`、`SSLSession`）与 `com.sun.net.httpser
 
 | 属性 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
-| `beeico.bixi.form.maxSize` | Size | `1mb` | url-encoded 表单请求体最大字节数。超过抛 IOException。`-1` 为不限（`0` 启动报错） |
-| `beeico.bixi.form.maxParamCount` | Count | `1000` | url-encoded 表单最大参数个数。超过抛异常（防哈希碰撞 DoS）。`-1` 为不限（`0` 启动报错） |
+| `beeico.bixi.form.maxSize` | Size | `1mb` | url-encoded 表单请求体或 multipart 整包请求体最大字节数。超过抛 IOException。`-1` 为不限（`0` 启动报错） |
+| `beeico.bixi.form.maxParamCount` | Count | `1000` | url-encoded 表单最大参数个数，同时也是 multipart 请求的最大 part 数。超过抛异常（防哈希碰撞/part 洪水 DoS）。`-1` 为不限（`0` 启动报错） |
 | `beeico.bixi.form.maxMultipartFieldSize` | Size | `1mb` | multipart 非文件字段最大字节数。超过抛异常。`-1` 为不限（`0` 启动报错） |
 | `beeico.bixi.form.maxPartHeaderLineSize` | Size | `64kb` | 单个 multipart part 里一行头部的最大字节数，在 part 数据之前解析。防的是无换行的无限长行打爆堆：`form.maxMultipartFieldSize` 只管 part 数据，管不到头部。合法区间 `128b`–`1mb` |
 | `beeico.bixi.form.maxPartHeaderCount` | Count | `100` | 单个 multipart part 允许的最大头部行数。它和 `form.maxPartHeaderLineSize` 是同一个 DoS 的两半：行长上限挡的是不换行的无限长行，本键挡的是海量短行。下限 `1`，写 `0` 或 `-1` 报错 |

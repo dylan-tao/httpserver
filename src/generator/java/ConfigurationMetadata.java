@@ -19,8 +19,8 @@ import com.beeico.bixi.api.ServerConfig;
  * moment a key is renamed it would offer a setting the parser refuses.
  * <p>
  * It also refuses to write a table that is not the table: an empty registry, a key missing from the
- * output, or a policy with no choices fails the build here instead of shipping an editor that
- * suggests nothing.
+ * output, a row without a default or description, or a policy with no choices fails the build here
+ * instead of shipping an editor that suggests nothing or shows stale hover text.
  */
 public class ConfigurationMetadata {
 
@@ -35,11 +35,17 @@ public class ConfigurationMetadata {
     }
     for (ConfigKey key : ConfigKey.values()) {
       String entry = "\"name\": \"" + key.fullName() + "\"";
-      if (json.lines().noneMatch(line -> line.contains(entry))) {
-        throw new IllegalStateException(key.fullName() + " is missing from the metadata");
+      String line = json.lines().filter(candidate -> candidate.contains(entry)).findFirst()
+          .orElseThrow(() -> new IllegalStateException(key.fullName() + " is missing from the metadata"));
+      if (!line.contains("\"defaultValue\": \"" + key.defaultValue + "\"")) {
+        throw new IllegalStateException(key.fullName() + " is missing its default " + key.defaultValue);
       }
-      if (key.kind == ConfigKey.Kind.POLICY
-          && json.lines().filter(line -> line.contains(entry)).noneMatch(line -> line.contains("\"enum\": ["))) {
+      int descriptionAt = line.indexOf("\"description\": \"");
+      int descriptionStart = descriptionAt + "\"description\": \"".length();
+      if (descriptionAt < 0 || descriptionStart >= line.length() || line.charAt(descriptionStart) == '"') {
+        throw new IllegalStateException(key.fullName() + " is missing its description");
+      }
+      if (key.kind == ConfigKey.Kind.POLICY && !line.contains("\"enum\": [")) {
         throw new IllegalStateException(key.fullName() + " is a policy and autocompletes nothing without its choices");
       }
     }

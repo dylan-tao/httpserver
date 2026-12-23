@@ -12,9 +12,10 @@ import java.util.Properties;
 
 /**
  * What a key accepts is decided by its suffix, and a value that does not fit is a startup failure
- * rather than a repair: {@code connection.bufferSize=16} is 16 bytes only because bytes are that
- * kind's base unit, {@code 0} is a plain zero and never the "no ceiling" sentinel (that is
- * {@code -1}), and a key nobody recognized is a recorded violation, not "use the default". Parsing
+ * rather than a repair: {@code connection.bufferSize=16kb} is 16384 bytes because a magnitude carries
+ * its unit (a bare {@code 16} is refused), {@code 0} is a plain zero and never the "no ceiling"
+ * sentinel (that is {@code -1}), and a key nobody recognized is a recorded violation, not "use the
+ * default". Parsing
  * never throws - an uncaught exception inside the static {@code DEFAULT} initializer would surface as
  * {@code ExceptionInInitializerError} and brick the library for the whole JVM - so every refusal
  * is recorded, and one call to {@link ServerConfig#validate()} names all of them with the full

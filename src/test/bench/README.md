@@ -7,11 +7,12 @@ README.md come from these scripts.
 
 | file | what it does |
 |---|---|
-| `../java/com/beeico/bixi/bench/BenchServer.java` | the load-test server: h1+h2c on one port, endpoints `/hello` (128B), `/echo` (upload contract `ok <n>`), `/large64k` `/large1m` (fixed bodies), `/file` (10MB classic streaming), `/sendfile` (library zero-copy path via `extras.StaticFileResponder`), `/bulk64k` `/bulkx16` (single-call big writes — the writev shape), `/drain` (handler never reads the body), `/ws` (websocket echo) |
+| `../java/com/beeico/bixi/bench/BenchServer.java` | the load-test server: h1+h2c on one port, endpoints `/hello` (128B pre-rendered), `/echo` (upload contract `ok <n>`), `/large64k` `/large1m` (fixed bodies), `/file` (10MB classic streaming), `/sendfile` (library zero-copy path via `extras.StaticFileResponder`), `/bulk64k` `/bulkx16` (single-call big writes — the writev shape), `/drain` (handler never reads the body), `/ws` (websocket echo), `/__shutdown` (harness stop) |
+| `../java/com/beeico/bixi/bench/TlsBenchServer.java` | the TLS arm: same endpoint shapes served over HTTPS (ALPN h2 with `-Dbeeico.bixi.http2.overSslEnabled=true`, set by `run_validation_jfr.sh`) |
 | `../java/com/beeico/bixi/bench/WsBench.java` | websocket echo client with byte-exact verification per frame (caught the double-masking bug), flow-control compliant |
 | `../java/com/beeico/bixi/bench/ChurnBench.java` | multi-threaded connection churn (connect→GET→close) — accept/TIME_WAIT ceiling analysis |
 | `../java/com/beeico/bixi/bench/DrainBench.java` | unread-body drain path load |
-| `regress_boundary.py` | 46-case boundary suite (the repo's 38-case `src/test/python/edge_boundary_suite.py` plus the sendfile-specific cases: HEAD, keep-alive reuse, mixed zero-copy/classic, h2 fallback). single-round runner: `BENCH_PORT=18080 python3 regress_boundary.py <round-no>` (round no is the sampling seed) |
+| `regress_boundary.py` | 43-case boundary suite (the repo's 38-case `src/test/python/edge_boundary_suite.py` plus the 5 sendfile-specific cases: HEAD, keep-alive reuse, mixed zero-copy/classic, h2 fallback). single-round runner: `BENCH_PORT=18080 python3 regress_boundary.py <round-no>` (round no is the sampling seed; 5 sendfile cases + 4 sampled boundary cases per round) |
 | `regressN.sh` | N-round boundary regression: per round, 5 sendfile cases + 4 sampled boundary cases + 10 parallel checksum-verified downloads + h2 upload/seq + health gate. exits nonzero on any failure |
 | `final6.sh` | N-round full scenario sweep for A/B comparisons (h1 hello/bulk/file/sendfile + h2 upload/download/seq/mux8), mean±stdev from the N rounds |
 | `run_jfr.sh` | versioned allocation-profile driver: starts `BenchServer`, warms up, records `jdk.ObjectAllocationSample` under h1 keep-alive load, writes `target/bench-jfr/<label>.jfr`, prints the hotspot table |

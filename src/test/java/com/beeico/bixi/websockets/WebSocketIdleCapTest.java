@@ -30,9 +30,10 @@ import java.util.concurrent.atomic.AtomicInteger;
  * exemption for websockets (a quiet session is legal) is untouched - the
  * idle-close branch still requires !busy, which a websocket never is.
  * <p>
- * determinism strategy: the production constants (cap=100, IDLE_INTERVAL
- * =60s) are static-final, so the test does NOT touch them. instead it
- * fills the server with plain h1 keep-alive connections and backdates the
+ * determinism strategy: the production defaults (connection.maxIdleCount=100,
+ * connection.idleDuration=60s) come from the ConfigKey registry, so the test
+ * leaves them untouched and uses the server's own snapshot. instead it fills
+ * the server with plain h1 keep-alive connections and backdates the
  * POPULATIONS' activity clocks (HttpConnection.setLastActivityTime is
  * public; the sweep and counters are reached through the package bridge):
  * fillers aged 40s sit inside the idle-close threshold (60s) but over the
@@ -100,18 +101,6 @@ public class WebSocketIdleCapTest {
       total += n;
     }
     return s;
-  }
-
-  /** wait until the registry count reaches {@code expected} (bounded) */
-  private static void awaitCount(HttpServer server, int expected) throws InterruptedException {
-    long deadline = System.currentTimeMillis() + 10_000;
-    while (com.beeico.bixi.WebSocketIdleCapBridge.connectionCount(server) != expected) {
-      if (System.currentTimeMillis() > deadline) {
-        Assert.fail(
-            "registry stuck at " + com.beeico.bixi.WebSocketIdleCapBridge.connectionCount(server) + ", expected " + expected);
-      }
-      Thread.sleep(50);
-    }
   }
 
   /**

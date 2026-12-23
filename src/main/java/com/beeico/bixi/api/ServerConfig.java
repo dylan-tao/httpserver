@@ -484,8 +484,24 @@ public final class ServerConfig {
    * unit a value has to carry is said where it is actually shown: in the hover text.
    */
   private static String jsonDescription(ConfigKey key) {
-    return key.kind.quantity() ? key.description + " Written as " + key.kind.units() + ", range " + key.rangeText() + "."
-        : key.description;
+    StringBuilder text = new StringBuilder(key.description);
+    if (!key.description.endsWith(".")) {
+      text.append('.');
+    }
+    if (key.kind.quantity()) {
+      text.append(" Written as ").append(key.kind.units()).append(", range ").append(key.rangeText()).append('.');
+    }
+    if (key.gatePath != null) {
+      text.append(" Requires ").append(PREFIX).append('.').append(key.gatePath).append(" = ").append(key.gateOnValue())
+          .append(", not ").append(key.gateOffValue).append('.');
+    }
+    if (key.note != null) {
+      text.append(" Note: ").append(key.note);
+      if (!key.note.endsWith(".")) {
+        text.append('.');
+      }
+    }
+    return text.toString();
   }
 
   private static String quoted(List<String> values) {

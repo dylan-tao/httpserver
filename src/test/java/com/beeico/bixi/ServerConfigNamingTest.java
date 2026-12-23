@@ -43,7 +43,7 @@ public class ServerConfigNamingTest {
 
   /**
    * the registry's row count, spelled here on purpose: adding a key is also a README row, a
-   * role-group list and a changelog line, so the number moves in the same commit as the table or the
+   * role-group list and a metadata row, so the number moves in the same commit as the table or the
    * build says which of those was forgotten
    */
   private static final int KEY_COUNT = 59;
@@ -208,8 +208,9 @@ public class ServerConfigNamingTest {
    * the process-wide view is gone, and this is the assertion that keeps it gone. a static per-key
    * accessor reads whichever server started first, so a per-server setting silently stops being
    * per-server; three shipped defects had a handler ask the JVM for a value its exchange already
-   * carried. the only statics left are the four the migration document names, which is exactly the set
-   * a caller can reach without holding a server
+   * carried. the only statics left are the four public entry points ({@code defaults}, {@code from},
+   * {@code describe}, {@code schema}), which is exactly the set a caller can reach without holding a
+   * server
    */
   @Test
   public void theConfigIsOnlyEverReadFromAServer() {
@@ -493,6 +494,39 @@ public class ServerConfigNamingTest {
       if (key.kind.quantity()) {
         Assert.assertTrue(field(line, "description").contains(key.kind.units()),
             key.fullName() + " is a magnitude but its hover text never says which units");
+      }
+    }
+  }
+
+  /**
+   * the metadata's defaultValue and description are the registry's own, not a second copy: the
+   * default has to match verbatim, the description has to start from the meaning line, and the
+   * trap warning / gate requirement an operator would otherwise only see in a refusal has to make
+   * it into the hover text too.
+   */
+  @Test
+  public void editorMetadataCarriesTheRegistryDefaultsDescriptionsAndNotes() {
+    List<String> lines = ServerConfig.schema().lines().filter(line -> line.contains("\"name\": \"")).toList();
+    for (ConfigKey key : table()) {
+      String line = lines.stream().filter(each -> each.contains(key.fullName())).findFirst()
+          .orElseThrow(() -> new AssertionError(key.fullName() + " is missing from the editor metadata"));
+      Assert.assertEquals(field(line, "defaultValue"), key.defaultValue,
+          key.fullName() + " metadata default drifted from the registry");
+      String description = field(line, "description");
+      Assert.assertTrue(description.contains(key.description),
+          key.fullName() + " metadata description lost its meaning: " + description);
+      if (key.note != null) {
+        Assert.assertTrue(description.contains(key.note),
+            key.fullName() + " metadata description lost its note: " + description);
+      }
+      if (key.gatePath != null) {
+        Assert.assertTrue(description.contains(key.gatePath) && description.contains(key.gateOnValue()),
+            key.fullName() + " metadata description lost its gate requirement: " + description);
+      }
+      if (key.kind == ConfigKey.Kind.POLICY) {
+        for (String choice : key.allowedValues()) {
+          Assert.assertTrue(line.contains("\"" + choice + "\""), key.fullName() + " metadata enum is missing " + choice);
+        }
       }
     }
   }

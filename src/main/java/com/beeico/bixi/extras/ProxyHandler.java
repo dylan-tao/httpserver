@@ -61,7 +61,7 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
   }
 
   /**
-   * forward the exchange to the target selected by the ProxySelector:
+   * forward the exchange to the target selected by proxyTo(exchange):
    * streams request and response bodies through, hop-by-hop headers are
    * not forwarded
    */

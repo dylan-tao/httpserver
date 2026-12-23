@@ -225,15 +225,16 @@ public final class ConfigKey {
       .range("1ms", null).value("10s").doc("how often idle, expired and oversized connections are swept").build();
 
   /**
-   * per-write silence bound: a single socket write that makes no progress for
-   * this long means the peer stopped reading and the connection is closed to
-   * unblock the writer. silent by default: request.timeout already bounds an
-   * ordinary exchange, and this covers tunnels and responses that outlive it
+   * per-write bound: a single socket write call (about one connection.bufferSize
+   * or response slice) taking longer than this means the peer stopped reading
+   * and the connection is closed to unblock the writer. silent by default:
+   * request.timeout already bounds an ordinary exchange, and this covers tunnels
+   * and responses that outlive it
    */
   public static final ConfigKey CONNECTION_WRITE_TIMEOUT =
       entry("connection.writeTimeout", Role.LIMIT, Kind.TIMEOUT).range("1ms", MAX_MILLIS).value("-1")
-          .doc("how long a single socket write may stay blocked with no progress before the cleaner closes the "
-              + "connection; -1 disables the bound")
+          .doc("how long one socket write call may take before the cleaner closes the connection (the whole "
+              + "write call, not byte-level silence); -1 disables the bound")
           .build();
 
   /** socket option, spelled positively */
@@ -279,17 +280,17 @@ public final class ConfigKey {
 
   // form: parser budgets
 
-  /** accumulated form body */
+  /** form body */
   public static final ConfigKey FORM_MAX_SIZE = entry("form.maxSize", Role.LIMIT, Kind.SIZE).value("1mb")
-      .doc("largest urlencoded or multipart body the parsers will accumulate").build();
+      .doc("largest urlencoded or multipart request body the parsers will read").build();
 
   /** form field count */
   public static final ConfigKey FORM_MAX_PARAM_COUNT = entry("form.maxParamCount", Role.LIMIT, Kind.COUNT).range("1", MAX_INT)
-      .value("1000").doc("most parameters one form may carry").build();
+      .value("1000").doc("most parameters an urlencoded form may carry or parts a multipart one may include").build();
 
   /** one multipart field */
   public static final ConfigKey FORM_MAX_MULTIPART_FIELD_SIZE = entry("form.maxMultipartFieldSize", Role.LIMIT, Kind.SIZE)
-      .value("1mb").doc("largest single name or value inside one multipart request").build();
+      .value("1mb").doc("largest non-file field value inside one multipart request").build();
 
   /** part header lines are assembled one line at a time, so a long line is the flood */
   public static final ConfigKey FORM_MAX_PART_HEADER_LINE_SIZE =
@@ -323,7 +324,9 @@ public final class ConfigKey {
 
   /** what a buffering websocket may hold */
   public static final ConfigKey WEBSOCKET_MAX_BUFFERED_SIZE = entry("webSocket.maxBufferedSize", Role.LIMIT, Kind.SIZE)
-      .value("16mb").doc("bytes BufferedWebSocket holds per socket before it drops the connection").build();
+      .value("16mb").doc("bytes BufferedWebSocket queues per socket; a send past the cap is rejected with TryAgainLater (1013) "
+          + "while the session stays open")
+      .build();
 
   /** the queue depth behind that byte bound */
   public static final ConfigKey WEBSOCKET_MAX_PENDING_FRAME_COUNT =
@@ -505,12 +508,11 @@ public final class ConfigKey {
               + "never cut by it")
           .build();
 
-  /** how long a tunneled CONNECT may go quiet before the proxy tears it down */
-  public static final ConfigKey PROXY_TUNNEL_SILENCE_DURATION =
-      entry("proxy.tunnelSilenceDuration", Role.AMOUNT, Kind.DURATION).value("30s")
-          .doc("traffic-free time after which a tunneled connection is closed; the watchdog wakes on this same period, and "
-              + "any read progress restarts it")
-          .build();
+  /** how long a tunneled CONNECT may go quiet after the client half-closes before the proxy tears it down */
+  public static final ConfigKey PROXY_TUNNEL_SILENCE_DURATION = entry("proxy.tunnelSilenceDuration", Role.AMOUNT, Kind.DURATION)
+      .value("30s").doc("traffic-free time after the client half-closes before a tunnel's remaining drain is torn down; "
+          + "the watchdog wakes on this same period, and any read or write progress restarts it")
+      .build();
 
   /** idle upstream sockets remembered per target */
   public static final ConfigKey PROXY_MAX_IDLE_PER_HOST_COUNT =
