@@ -78,6 +78,20 @@ public class MultipartHardeningTest {
     }
   }
 
+  /** a body cut off immediately after a boundary marker must throw, not NPE */
+  @Test
+  public void testTruncatedAfterBoundaryThrows() {
+    String full = "--b\r\n" + field("a", "first") + "\r\n--b"; // EOF right at next boundary, no CRLF / close
+    try {
+      MultipartFormParser.parse("UTF-8", "multipart/form-data; boundary=b",
+          new ByteArrayInputStream(full.getBytes(StandardCharsets.UTF_8)), storage);
+      Assert.fail("a truncated multipart body must throw");
+    } catch (IOException expected) {
+      Assert.assertTrue(expected.getMessage().contains("truncated"),
+          "message should name the truncation: " + expected.getMessage());
+    }
+  }
+
   /**
    * a filename containing ';' inside quotes must be extracted intact
    * (the plain split(";") cut it mid-value)

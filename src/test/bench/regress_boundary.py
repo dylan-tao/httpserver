@@ -76,18 +76,22 @@ def case_many_headers(rnd):
 def case_max_headers(rnd):
     import socket as sk
     s = sk.create_connection((HOST, PORT), timeout=5)
-    req = b"GET /hello HTTP/1.1\r\nHost: x\r\n" + b"".join(f"X-M{i}: v\r\n".encode() for i in range(199)) + b"\r\n"
+    # Host + 180 tiny fields stay under both maxHeaderCount (200) and the
+    # default 8KB header-block budget (request line + raw lines + 32/pair)
+    req = b"GET /hello HTTP/1.1\r\nHost: x\r\n" + b"".join(f"X-M{i}: v\r\n".encode() for i in range(180)) + b"\r\n"
     s.sendall(req)
     resp = s.recv(200); s.close()
     if not resp.startswith(b"HTTP/1.1 200"):
-        FAILURES.append(f"R{rnd} at-limit raw 200: {resp[:20]}")
+        FAILURES.append(f"R{rnd} at-limit raw 181: {resp[:20]}")
 def case_over_max_headers(rnd):
     import socket as sk
     s = sk.create_connection((HOST, PORT), timeout=5)
     req = b"GET /hello HTTP/1.1\r\nHost: x\r\n" + b"".join(f"X-O{i}: v\r\n".encode() for i in range(200)) + b"\r\n"
     s.sendall(req)
     resp = s.recv(200); s.close()
-    if not resp.startswith(b"HTTP/1.1 400"):
+    # 201 fields exceed both maxHeaderCount and the 8KB block budget:
+    # 400 (count) or 431 (block) are both valid rejections
+    if not (resp.startswith(b"HTTP/1.1 400") or resp.startswith(b"HTTP/1.1 431")):
         FAILURES.append(f"R{rnd} 201-headers-over: {resp[:20]}")
 def case_header_reuse(rnd):
     c = http.client.HTTPConnection(HOST, PORT, timeout=10)
@@ -106,7 +110,7 @@ def case_case_mixed(rnd):
 def case_long_header_name(rnd):
     h1("GET", "/hello", {"X-" + "a"*1000: "v"}, desc=f"R{rnd} 1KB header name")
 def case_long_header_val(rnd):
-    h1("GET", "/hello", {"X-Long": "v"*10000}, desc=f"R{rnd} 10KB header value")
+    h1("GET", "/hello", {"X-Long": "v"*10000}, expect=431, desc=f"R{rnd} 10KB header value")
 def case_response_null_hack(rnd):
     # try to make server write a null header value (should 4xx or error, not hang)
     raw(b"GET /hello HTTP/1.1\r\nHost: x\r\nX-Null:\r\n\r\n", f"R{rnd} empty header value", expect_400=False)

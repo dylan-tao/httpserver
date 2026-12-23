@@ -91,6 +91,10 @@ class FixedLengthOutputStream extends FilterOutputStream {
     }
     closed = true;
     if (remaining > 0) {
+      // the declared Content-Length cannot be fulfilled: never let the
+      // connection be reused after a truncated response, even when the
+      // handler swallows the exception
+      t.close = true;
       t.close();
       throw new IOException("insufficient bytes written to stream");
     }
@@ -102,7 +106,12 @@ class FixedLengthOutputStream extends FilterOutputStream {
     // drain case is unaffected: a client trickling its remaining body
     // has nothing buffered, so the flush fires and unblocks it
     if (!t.getConnection().hasBufferedInput()) {
-      flush();
+      try {
+        flush();
+      } catch (IOException e) {
+        t.close = true;
+        throw e;
+      }
     }
 
     t.drainOriginalInputStream();

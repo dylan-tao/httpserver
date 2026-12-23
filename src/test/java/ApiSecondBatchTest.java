@@ -76,6 +76,12 @@ public class ApiSecondBatchTest {
     assertEquals(t.rawQuery(), "q=a%26b");
     assertEquals(t.path(), "/a/b c");
     assertEquals(t.query(), "q=a&b");
+    // the URI/raw view must preserve the wire encoding rather than
+    // re-encoding the decoded path (where %2F would become a separator)
+    assertEquals(t.toURI().toString(), "http://example.com/a%2Fb%20c?q=a%26b");
+    assertEquals(t.rawTarget(), "http://example.com/a%2Fb%20c?q=a%26b");
+    assertEquals(RequestTarget.ofRaw("/public/%2e%2e/admin").path(), "/admin");
+    assertEquals(RequestTarget.ofRaw("/public/%zz/../admin").path(), "/public/admin");
   }
 
   @Test

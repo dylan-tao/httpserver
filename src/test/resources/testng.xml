@@ -124,6 +124,9 @@
       <class name="com.beeico.bixi.ConnectionWriteTimeoutTest"/>
       <class name="com.beeico.bixi.ProxyTunnelWriteTimeoutTest"/>
       <class name="com.beeico.bixi.websockets.WebSocketCloseContractTest"/>
+      <class name="com.beeico.bixi.FunctionalAuditRegressionTest"/>
+      <class name="com.beeico.bixi.extras.FormAuditRegressionTest"/>
+      <class name="com.beeico.bixi.SlowDripTimeoutTest"/>
     </classes>
   </test>
 </suite>

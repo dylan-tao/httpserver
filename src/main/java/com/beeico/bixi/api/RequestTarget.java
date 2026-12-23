@@ -138,8 +138,10 @@ public final class RequestTarget {
         decoded = new URI(rawPath).getPath();
       } catch (URISyntaxException e) {
         // preserve the raw form for API callers; h2 rejects malformed
-        // percent escapes in the request validator before routing
-        return rawPath;
+        // percent escapes in the request validator before routing. still
+        // collapse literal dot segments so a malformed escape cannot smuggle
+        // a traversal past routing.
+        return removeDotSegments(rawPath);
       }
     }
     // RFC 3986 5.2.4: normalise dot segments after percent-decoding so
@@ -266,6 +268,27 @@ public final class RequestTarget {
         URI built;
         if (rawTarget != null) {
           built = new URI(rawTarget);
+        } else if (rawPath != null && rawPath.startsWith("/")) {
+          // ofComponents() carries raw :path/:query on the wire: build the
+          // URI from raw components so percent-encoding survives (the
+          // multi-arg constructor takes decoded values and would turn %2F
+          // into a path separator and %26 into a query separator)
+          StringBuilder raw = new StringBuilder();
+          if (scheme != null) {
+            raw.append(scheme).append(':');
+          }
+          if (authority != null) {
+            raw.append("//").append(authority);
+          }
+          raw.append(rawPath);
+          if (rawQuery != null) {
+            raw.append('?').append(rawQuery);
+          }
+          try {
+            built = new URI(raw.toString());
+          } catch (URISyntaxException invalidRaw) {
+            built = new URI(scheme, authority, path, query, null);
+          }
         } else {
           built = new URI(scheme, authority, path, query, null);
         }

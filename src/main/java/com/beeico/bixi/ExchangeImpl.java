@@ -381,8 +381,14 @@ class ExchangeImpl implements HttpsExchange {
       }
       setSendfilePath(file);
       commit(status(), len);
-      if (claimSendfilePath() != null && !headRequest()) {
-        transferFile(file);
+      try {
+        if (claimSendfilePath() != null && !headRequest()) {
+          transferFile(file);
+        }
+      } catch (IOException | RuntimeException e) {
+        // the body was only partially streamed: never reuse this connection
+        close = true;
+        throw e;
       }
       // sendFile owns the entire body - the kernel transfer itself runs on
       // close - and h1 has no framework-side exchange close, so leaving it

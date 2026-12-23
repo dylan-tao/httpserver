@@ -246,4 +246,55 @@ public class Http1RegressionTest {
     }
   }
 
+  /**
+   * a handler that writes fewer bytes than the declared Content-Length and
+   * swallows the close exception must still force the connection closed: a
+   * keep-alive reuse would splice the next response into the unfinished body
+   */
+  @Test
+  public void testTruncatedFixedLengthResponseClosesConnection() throws Exception {
+    server.createContext("/trunc", exchange -> {
+      exchange.sendResponseHeaders(200, 10);
+      var os = exchange.getResponseBody();
+      try {
+        os.write("1234".getBytes(StandardCharsets.UTF_8));
+        os.close();
+      } catch (IOException ignored) {
+        // a handler may swallow the insufficient-bytes exception
+      }
+    });
+    server.createContext("/ok", exchange -> {
+      exchange.sendResponseHeaders(200, 2);
+      try (var os = exchange.getResponseBody()) {
+        os.write("OK".getBytes(StandardCharsets.UTF_8));
+      }
+    });
+    server.start();
+    try (Socket socket = new Socket("127.0.0.1", server.getAddress().getPort())) {
+      socket.setSoTimeout(3000);
+      var out = socket.getOutputStream();
+      var in = socket.getInputStream();
+      out.write("GET /trunc HTTP/1.1\r\nHost: x\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
+      out.flush();
+      String head = readHead(in);
+      Assert.assertTrue(head.startsWith("HTTP/1.1 200"), head);
+      Assert.assertEquals(readFully(in, 4), "1234");
+      // the connection must close rather than serving the next request
+      out.write("GET /ok HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
+      out.flush();
+      ByteArrayOutputStream rest = new ByteArrayOutputStream();
+      byte[] buf = new byte[256];
+      int n;
+      try {
+        while ((n = in.read(buf)) != -1) {
+          rest.write(buf, 0, n);
+        }
+      } catch (SocketTimeoutException | SocketException ignored) {
+        // closed with RST is acceptable; a served second response is not
+      }
+      Assert.assertFalse(rest.toString(StandardCharsets.ISO_8859_1).contains("HTTP/1.1 200 OK"),
+          "connection must not be reused after a truncated response: " + rest);
+    }
+  }
+
 }

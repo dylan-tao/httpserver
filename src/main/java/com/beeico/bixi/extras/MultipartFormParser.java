@@ -300,6 +300,9 @@ public class MultipartFormParser {
 
       // read to end of line
       s = readLine(StandardCharsets.ISO_8859_1, is, config.getFormMaxPartHeaderLineSize());
+      if (s == null) {
+        throw new IOException("truncated multipart body: EOF after boundary");
+      }
       // RFC 2046 transport padding is allowed before the CRLF of the closing
       // delimiter line, so the same trim-comparison the first boundary uses
       if ("--".equals(s.trim())) {
