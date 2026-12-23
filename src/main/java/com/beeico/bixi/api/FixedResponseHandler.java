@@ -7,6 +7,13 @@ public final class FixedResponseHandler {
 
   private FixedResponseHandler() {}
 
+  /**
+   * Creates a handler that sends a fixed status, headers and body.
+   * @param status response status code
+   * @param headers response headers copied when the handler is created
+   * @param body body text, encoded as UTF-8
+   * @return a reusable handler
+   */
   public static HttpHandler of(int status, HeaderMap headers, String body) {
     byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
     // snapshot: the handler may be invoked concurrently and a live reference

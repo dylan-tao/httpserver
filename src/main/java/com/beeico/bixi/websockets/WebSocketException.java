@@ -43,28 +43,55 @@ public class WebSocketException extends IOException {
 
   private static final long serialVersionUID = 1L;
 
+  /**
+   * The close code the connection should be closed with.
+   */
   private final CloseCode code;
 
+  /**
+   * The human-readable close reason.
+   */
   private final String reason;
 
+  /**
+   * Creates an exception with the given close code and reason.
+   * @param code the close code to send
+   * @param reason the human-readable reason
+   */
   public WebSocketException(CloseCode code, String reason) {
     this(code, reason, null);
   }
 
+  /**
+   * Creates an exception with the given close code, reason and cause.
+   * @param code the close code to send
+   * @param reason the human-readable reason
+   * @param cause the underlying failure, may be {@code null}
+   */
   public WebSocketException(CloseCode code, String reason, Exception cause) {
     super(code + ": " + reason, cause);
     this.code = code;
     this.reason = reason;
   }
 
+  /**
+   * Creates an internal-error exception wrapping the given cause.
+   * @param cause the underlying failure
+   */
   public WebSocketException(Exception cause) {
     this(CloseCode.InternalServerError, cause.toString(), cause);
   }
 
-  /** the close code the connection should be closed with */
+  /**
+   * the close code the connection should be closed with
+   * @return the close code
+   */
   public CloseCode getCode() { return this.code; }
 
-  /** the human-readable close reason */
+  /**
+   * the human-readable close reason
+   * @return the close reason
+   */
   public String getReason() { return this.reason; }
 
 }

@@ -7,9 +7,14 @@ import java.nio.charset.StandardCharsets;
 /** extracts the charset parameter from the Content-Type header. */
 public class CharsetExtractor {
 
+  /** Creates a charset extractor. */
+  public CharsetExtractor() {}
+
   private static final String DEFAULT_CHARSET = StandardCharsets.ISO_8859_1.name();
 
   /**
+   * Returns the charset parameter of the Content-Type header, or ISO-8859-1 when absent or unsupported.
+   * @param headers request headers to inspect
    * @return the charset parameter of the Content-type header, or the default.
    *         (the charset is a Content-Type parameter - Content-Encoding
    *         describes the compression, e.g. gzip, and never carries a charset)

@@ -65,10 +65,8 @@
         <!-- OpenAddressingTable iterators / zero-copy caches: same rationale -->
         <exclude name="MethodReturnsInternalArray"/>
         <!-- public APIs intentionally expose concrete List/Queue/Map types
-             for mutation-friendly results; null-for-absent is the intended
-             contract on optional header lookups -->
+             for mutation-friendly results -->
         <exclude name="LooseCoupling"/>
-        <exclude name="ReturnEmptyCollectionRatherThanNull"/>
         <!-- System.Logger with lambda suppliers / pre-checked isLoggable
              on hot paths -->
         <exclude name="GuardLogStatement"/>

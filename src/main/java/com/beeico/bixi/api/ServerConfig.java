@@ -367,7 +367,10 @@ public final class ServerConfig {
     }
   }
 
-  /** Returns the process-wide snapshot used when no per-server config is supplied. */
+  /**
+   * Returns the process-wide snapshot used when no per-server config is supplied.
+   * @return the default snapshot
+   */
   public static ServerConfig defaults() {
     return DEFAULT;
   }
@@ -379,6 +382,8 @@ public final class ServerConfig {
    * interpret: a caller that hands over an application-wide property bag - the Spring kind, where
    * {@code server.port} sits beside the settings it does mean - gets the unrelated names left alone
    * rather than reported as unread.
+   * @param overrides overrides applied on top of the current system properties, may be {@code null}
+   * @return the immutable snapshot
    */
   public static ServerConfig from(Properties overrides) {
     Properties merged = systemProperties();
@@ -421,7 +426,10 @@ public final class ServerConfig {
         + "every key and its units: ServerConfig.describe()");
   }
 
-  /** The keys this snapshot rejects, empty when the configuration is usable. */
+  /**
+   * The keys this snapshot rejects, empty when the configuration is usable.
+   * @return unmodifiable list of rejection messages
+   */
   public List<String> violations() {
     return violations;
   }
@@ -431,6 +439,7 @@ public final class ServerConfig {
    * what a startup error points at, and what a release notes or an operator checklist is written
    * from - it cannot fall out of date with the code because it is generated from the same table the
    * code reads.
+   * @return the complete generated key table
    */
   public static String describe() {
     StringBuilder text = new StringBuilder(8 * 1024);
@@ -457,6 +466,7 @@ public final class ServerConfig {
    * the output directory, from {@code src/generator/java/ConfigurationMetadata.java} at the
    * {@code process-classes} phase, so it ships inside the jar. it is a build output rather than a
    * checked-in resource, which is the only reason the packaged table cannot disagree with this one.
+   * @return the editor metadata JSON
    */
   public static String schema() {
     StringBuilder text = new StringBuilder(8 * 1024);
@@ -522,122 +532,358 @@ public final class ServerConfig {
   // JVM had a server in reach and ignored it. Each accessor below returns a base unit, which is
   // what the key's kind promises.
 
+  /**
+   * Configured {@link ConfigKey#CONNECTION_BUFFER_SIZE} in bytes.
+   * @return the configured value in bytes
+   */
   public int getConnectionBufferSize() { return connectionBufferSize; }
 
+  /**
+   * Configured {@link ConfigKey#CONNECTION_DRAIN_SIZE} in bytes.
+   * @return the configured value in bytes
+   */
   public long getConnectionDrainSize() { return connectionDrainSize; }
 
+  /**
+   * Configured {@link ConfigKey#CONNECTION_MAX_COUNT} count.
+   * @return the configured value
+   */
   public int getConnectionMaxCount() { return connectionMaxCount; }
 
+  /**
+   * Configured {@link ConfigKey#CONNECTION_MAX_IDLE_COUNT} count.
+   * @return the configured value
+   */
   public int getConnectionMaxIdleCount() { return connectionMaxIdleCount; }
 
+  /**
+   * Configured {@link ConfigKey#CONNECTION_IDLE_DURATION} in milliseconds.
+   * @return the configured value in milliseconds
+   */
   public long getConnectionIdleDuration() { return connectionIdleDuration; }
 
+  /**
+   * Configured {@link ConfigKey#CONNECTION_CLEANER_INTERVAL} in milliseconds.
+   * @return the configured value in milliseconds
+   */
   public long getConnectionCleanerInterval() { return connectionCleanerInterval; }
 
+  /**
+   * Configured {@link ConfigKey#CONNECTION_WRITE_TIMEOUT} in milliseconds.
+   * @return the configured value in milliseconds
+   */
   public long getConnectionWriteTimeout() { return connectionWriteTimeout; }
 
+  /**
+   * Configured {@link ConfigKey#CONNECTION_DRAIN_TIMEOUT} in milliseconds.
+   * @return the configured value in milliseconds
+   */
   public long getConnectionDrainTimeout() { return connectionDrainTimeout; }
 
+  /**
+   * Whether {@link ConfigKey#CONNECTION_TCP_NO_DELAY_ENABLED} is enabled.
+   * @return whether the setting is enabled
+   */
   public boolean getConnectionTcpNoDelayEnabled() { return connectionTcpNoDelayEnabled; }
 
+  /**
+   * Whether {@link ConfigKey#CONNECTION_HEADER_POOLING_ENABLED} is enabled.
+   * @return whether the setting is enabled
+   */
   public boolean getConnectionHeaderPoolingEnabled() { return connectionHeaderPoolingEnabled; }
 
+  /**
+   * Configured {@link ConfigKey#REQUEST_TIMEOUT} in milliseconds.
+   * @return the configured value in milliseconds
+   */
   public long getRequestTimeout() { return requestTimeout; }
 
+  /**
+   * Configured {@link ConfigKey#REQUEST_MAX_BODY_SIZE} in bytes.
+   * @return the configured value in bytes
+   */
   public long getRequestMaxBodySize() { return requestMaxBodySize; }
 
+  /**
+   * Configured {@link ConfigKey#REQUEST_MAX_LINE_SIZE} in bytes.
+   * @return the configured value in bytes
+   */
   public int getRequestMaxLineSize() { return requestMaxLineSize; }
 
+  /**
+   * Configured {@link ConfigKey#REQUEST_MAX_HEADER_COUNT} count.
+   * @return the configured value
+   */
   public int getRequestMaxHeaderCount() { return requestMaxHeaderCount; }
 
+  /**
+   * Configured {@link ConfigKey#REQUEST_MAX_HEADER_BLOCK_SIZE} in bytes.
+   * @return the configured value in bytes
+   */
   public int getRequestMaxHeaderBlockSize() { return requestMaxHeaderBlockSize; }
 
+  /**
+   * Configured {@link ConfigKey#FORM_MAX_SIZE} in bytes.
+   * @return the configured value in bytes
+   */
   public long getFormMaxSize() { return formMaxSize; }
 
+  /**
+   * Configured {@link ConfigKey#FORM_MAX_PARAM_COUNT} count.
+   * @return the configured value
+   */
   public int getFormMaxParamCount() { return formMaxParamCount; }
 
+  /**
+   * Configured {@link ConfigKey#FORM_MAX_MULTIPART_FIELD_SIZE} in bytes.
+   * @return the configured value in bytes
+   */
   public long getFormMaxMultipartFieldSize() { return formMaxMultipartFieldSize; }
 
+  /**
+   * Configured {@link ConfigKey#FORM_MAX_PART_HEADER_LINE_SIZE} in bytes.
+   * @return the configured value in bytes
+   */
   public int getFormMaxPartHeaderLineSize() { return formMaxPartHeaderLineSize; }
 
+  /**
+   * Configured {@link ConfigKey#FORM_MAX_PART_HEADER_COUNT} count.
+   * @return the configured value
+   */
   public int getFormMaxPartHeaderCount() { return formMaxPartHeaderCount; }
 
+  /**
+   * Configured {@link ConfigKey#FORM_MAX_TRACKED_FILE_COUNT} count.
+   * @return the configured value
+   */
   public int getFormMaxTrackedFileCount() { return formMaxTrackedFileCount; }
 
+  /**
+   * Configured {@link ConfigKey#WEBSOCKET_MAX_FRAME_SIZE} in bytes.
+   * @return the configured value in bytes
+   */
   public long getWebSocketMaxFrameSize() { return webSocketMaxFrameSize; }
 
+  /**
+   * Configured {@link ConfigKey#WEBSOCKET_MAX_MESSAGE_SIZE} in bytes.
+   * @return the configured value in bytes
+   */
   public long getWebSocketMaxMessageSize() { return webSocketMaxMessageSize; }
 
+  /**
+   * Configured {@link ConfigKey#WEBSOCKET_MAX_BUFFERED_SIZE} in bytes.
+   * @return the configured value in bytes
+   */
   public long getWebSocketMaxBufferedSize() { return webSocketMaxBufferedSize; }
 
+  /**
+   * Configured {@link ConfigKey#WEBSOCKET_MAX_PENDING_FRAME_COUNT} count.
+   * @return the configured value
+   */
   public int getWebSocketMaxPendingFrameCount() { return webSocketMaxPendingFrameCount; }
 
+  /**
+   * Configured {@link ConfigKey#WEBSOCKET_DRAIN_TIMEOUT} in milliseconds.
+   * @return the configured value in milliseconds
+   */
   public long getWebSocketDrainTimeout() { return webSocketDrainTimeout; }
 
+  /**
+   * Allowed WebSocket origins configured by {@link ConfigKey#WEBSOCKET_ALLOWED_ORIGINS}.
+   * @return the configured allowed origins
+   */
   public List<String> getWebSocketAllowedOrigins() { return webSocketAllowedOrigins; }
 
+  /**
+   * WebSocket origin policy configured by {@link ConfigKey#WEBSOCKET_ORIGIN_POLICY}.
+   * @return the configured policy name
+   */
   public String getWebSocketOriginPolicy() { return webSocketOriginPolicy; }
 
+  /**
+   * Configured {@link ConfigKey#WEBSOCKET_CLOSE_HANDSHAKE_TIMEOUT} in milliseconds.
+   * @return the configured value in milliseconds
+   */
   public long getWebSocketCloseHandshakeTimeout() { return webSocketCloseHandshakeTimeout; }
 
+  /**
+   * Whether {@link ConfigKey#HTTP2_OVER_SSL_ENABLED} is enabled.
+   * @return whether the setting is enabled
+   */
   public boolean getHttp2OverSslEnabled() { return http2OverSslEnabled; }
 
+  /**
+   * Whether {@link ConfigKey#HTTP2_OVER_PLAINTEXT_ENABLED} is enabled.
+   * @return whether the setting is enabled
+   */
   public boolean getHttp2OverPlaintextEnabled() { return http2OverPlaintextEnabled; }
 
+  /**
+   * Configured {@link ConfigKey#HTTP2_MAX_FRAME_SIZE} in bytes.
+   * @return the configured value in bytes
+   */
   public int getHttp2MaxFrameSize() { return http2MaxFrameSize; }
 
+  /**
+   * Configured {@link ConfigKey#HTTP2_INITIAL_WINDOW_SIZE} in bytes.
+   * @return the configured value in bytes
+   */
   public int getHttp2InitialWindowSize() { return http2InitialWindowSize; }
 
+  /**
+   * Configured {@link ConfigKey#HTTP2_CONNECTION_WINDOW_SIZE} in bytes.
+   * @return the configured value in bytes
+   */
   public int getHttp2ConnectionWindowSize() { return http2ConnectionWindowSize; }
 
+  /**
+   * Configured {@link ConfigKey#HTTP2_MAX_CONCURRENT_STREAM_COUNT} count.
+   * @return the configured value
+   */
   public int getHttp2MaxConcurrentStreamCount() { return http2MaxConcurrentStreamCount; }
 
+  /**
+   * Configured {@link ConfigKey#HTTP2_MAX_HEADER_BLOCK_SIZE} in bytes.
+   * @return the configured value in bytes
+   */
   public int getHttp2MaxHeaderBlockSize() { return http2MaxHeaderBlockSize; }
 
+  /**
+   * Configured {@link ConfigKey#HTTP2_MAX_HEADER_LIST_SIZE} in bytes.
+   * @return the configured value in bytes
+   */
   public int getHttp2MaxHeaderListSize() { return http2MaxHeaderListSize; }
 
+  /**
+   * Configured {@link ConfigKey#HTTP2_HEADER_TABLE_SIZE} in bytes.
+   * @return the configured value in bytes
+   */
   public int getHttp2HeaderTableSize() { return http2HeaderTableSize; }
 
+  /**
+   * Configured {@link ConfigKey#HTTP2_AUTO_TUNE_MAX_WINDOW_SIZE} in bytes.
+   * @return the configured value in bytes
+   */
   public int getHttp2AutoTuneMaxWindowSize() { return http2AutoTuneMaxWindowSize; }
 
+  /**
+   * Configured {@link ConfigKey#HTTP2_PING_INTERVAL} in milliseconds.
+   * @return the configured value in milliseconds
+   */
   public long getHttp2PingInterval() { return http2PingInterval; }
 
+  /**
+   * Whether {@link ConfigKey#HTTP2_TCP_NO_DELAY_ENABLED} is enabled.
+   * @return whether the setting is enabled
+   */
   public boolean getHttp2TcpNoDelayEnabled() { return http2TcpNoDelayEnabled; }
 
+  /**
+   * Whether {@link ConfigKey#HTTP2_PLATFORM_READER_ENABLED} is enabled.
+   * @return whether the setting is enabled
+   */
   public boolean getHttp2PlatformReaderEnabled() { return http2PlatformReaderEnabled; }
 
+  /**
+   * Whether {@link ConfigKey#HTTP2_FLUSH_DELAY_ENABLED} is enabled.
+   * @return whether the setting is enabled
+   */
   public boolean getHttp2FlushDelayEnabled() { return http2FlushDelayEnabled; }
 
+  /**
+   * Whether {@link ConfigKey#HTTP2_PRE_RENDERED_INLINE_ENABLED} is enabled.
+   * @return whether the setting is enabled
+   */
   public boolean getHttp2PreRenderedInlineEnabled() { return http2PreRenderedInlineEnabled; }
 
+  /**
+   * Whether {@link ConfigKey#IDLE_RECLAIM_ENABLED} is enabled.
+   * @return whether the setting is enabled
+   */
   public boolean getIdleReclaimEnabled() { return idleReclaimEnabled; }
 
+  /**
+   * Configured {@link ConfigKey#IDLE_RECLAIM_QUIET_DURATION} in milliseconds.
+   * @return the configured value in milliseconds
+   */
   public long getIdleReclaimQuietDuration() { return idleReclaimQuietDuration; }
 
+  /**
+   * Whether {@link ConfigKey#IDLE_RECLAIM_GC_ENABLED} is enabled.
+   * @return whether the setting is enabled
+   */
   public boolean getIdleReclaimGcEnabled() { return idleReclaimGcEnabled; }
 
+  /**
+   * Configured {@link ConfigKey#IDLE_RECLAIM_GC_PAUSE_DURATION} in milliseconds.
+   * @return the configured value in milliseconds
+   */
   public long getIdleReclaimGcPauseDuration() { return idleReclaimGcPauseDuration; }
 
+  /**
+   * Configured {@link ConfigKey#IDLE_RECLAIM_MIN_RETURN_SIZE} in bytes.
+   * @return the configured value in bytes
+   */
   public long getIdleReclaimMinReturnSize() { return idleReclaimMinReturnSize; }
 
+  /**
+   * Configured {@link ConfigKey#PROXY_CONNECT_TIMEOUT} in milliseconds.
+   * @return the configured value in milliseconds
+   */
   public long getProxyConnectTimeout() { return proxyConnectTimeout; }
 
+  /**
+   * Whether {@link ConfigKey#PROXY_TCP_NO_DELAY_ENABLED} is enabled.
+   * @return whether the setting is enabled
+   */
   public boolean getProxyTcpNoDelayEnabled() { return proxyTcpNoDelayEnabled; }
 
+  /**
+   * Configured {@link ConfigKey#PROXY_UPSTREAM_RESPONSE_TIMEOUT} in milliseconds.
+   * @return the configured value in milliseconds
+   */
   public long getProxyUpstreamResponseTimeout() { return proxyUpstreamResponseTimeout; }
 
+  /**
+   * Configured {@link ConfigKey#PROXY_TUNNEL_SILENCE_DURATION} in milliseconds.
+   * @return the configured value in milliseconds
+   */
   public long getProxyTunnelSilenceDuration() { return proxyTunnelSilenceDuration; }
 
+  /**
+   * Configured {@link ConfigKey#PROXY_MAX_IDLE_PER_HOST_COUNT} count.
+   * @return the configured value
+   */
   public int getProxyMaxIdlePerHostCount() { return proxyMaxIdlePerHostCount; }
 
+  /**
+   * Configured {@link ConfigKey#PROXY_MAX_IDLE_HOST_COUNT} count.
+   * @return the configured value
+   */
   public int getProxyMaxIdleHostCount() { return proxyMaxIdleHostCount; }
 
+  /**
+   * Configured {@link ConfigKey#PROXY_IDLE_RETENTION_DURATION} in milliseconds.
+   * @return the configured value in milliseconds
+   */
   public long getProxyIdleRetentionDuration() { return proxyIdleRetentionDuration; }
 
+  /**
+   * Configured {@link ConfigKey#PROXY_MAX_HEADER_BLOCK_SIZE} in bytes.
+   * @return the configured value in bytes
+   */
   public int getProxyMaxHeaderBlockSize() { return proxyMaxHeaderBlockSize; }
 
+  /**
+   * Configured {@link ConfigKey#SSL_HANDSHAKE_TIMEOUT} in milliseconds.
+   * @return the configured value in milliseconds
+   */
   public long getSslHandshakeTimeout() { return sslHandshakeTimeout; }
 
+  /**
+   * Whether {@link ConfigKey#DISPATCH_VIRTUAL_THREAD_ENABLED} is enabled.
+   * @return whether the setting is enabled
+   */
   public boolean getDispatchVirtualThreadEnabled() { return dispatchVirtualThreadEnabled; }
 
   /**
@@ -650,6 +896,8 @@ public final class ServerConfig {
    * paired with {@code requireMatch} it requires an Origin header without restricting which one.
    * Comparison folds the whole token: an authoritative origin (RFC 6454) is case-insensitive in
    * scheme and host, and the rest of a well-formed origin is already lowercase.
+   * @param origin the Origin header value, or {@code null} when absent
+   * @return {@code true} when the handshake may upgrade
    */
   public boolean isWebSocketOriginAllowed(String origin) {
     if (ConfigKey.ORIGIN_IGNORE.equals(webSocketOriginPolicy)) {

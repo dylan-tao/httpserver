@@ -36,6 +36,12 @@ import java.util.Set;
  */
 public class ProxyHandler implements HttpHandler, Reclaimable {
 
+  /**
+   * Upstream proxy target.
+   * @param server upstream host name or address
+   * @param port upstream port
+   * @param scheme upstream URI scheme ({@code http} or {@code https})
+   */
   public record HostPort(String server, int port, String scheme) {}
 
   private final Optional<HostPort> defaultProxy;
@@ -46,12 +52,22 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
    */
   private final Map<PoolKey, ArrayDeque<Pooled>> pool = new HashMap<>();
 
+  /**
+   * Logger shared by proxy handler instances.
+   */
   protected final System.Logger logger = System.getLogger("com.beeico.bixi.ProxyHandler");
 
+  /**
+   * Creates a handler that forwards requests to the target selected by {@link #proxyTo(HttpExchange)}.
+   */
   public ProxyHandler() {
     this(Optional.empty());
   }
 
+  /**
+   * Creates a handler that forwards requests to the given proxy by default.
+   * @param defaultProxy the default upstream proxy target
+   */
   public ProxyHandler(HostPort defaultProxy) {
     this(Optional.of(Objects.requireNonNull(defaultProxy, "null proxy")));
   }
@@ -376,7 +392,10 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
     return any;
   }
 
-  /** Socket factory used when the configured upstream is an HTTPS origin. */
+  /**
+   * Socket factory used when the configured upstream is an HTTPS origin.
+   * @return the socket factory for TLS upstream connections
+   */
   protected SocketFactory sslSocketFactory() {
     return SSLSocketFactory.getDefault();
   }
@@ -387,6 +406,7 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
    * reachable from a subclass: it is where the server's
    * {@code proxy.tcpNoDelayEnabled} lands, and nothing else on the upstream
    * side can observe that option
+   * @return the socket factory for plain upstream connections
    */
   protected SocketFactory upstreamSocketFactory() {
     return SocketFactory.getDefault();
@@ -396,6 +416,7 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
    * override to check authorization headers. if returning false,
    * the implementation must call exchange.sendResponseHeaders() with the appropriate code.
    * @return true if the CONNECT should proceed, else false
+   * @param exchange the CONNECT exchange being authorized
    */
   protected boolean authorizeConnect(HttpExchange exchange) {
     // deny by default: an unauthenticated CONNECT is an open relay
@@ -755,28 +776,32 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
     return dial(key, tls, config);
   }
 
-  /**
-   * open a fresh upstream socket. a TLS upstream is dialed as a plain TCP
-   * socket first, then wrapped with the peer host/port so SNI and hostname
-   * verification have the configured authority (creating an unbound
-   * SSLSocket instead silently skips both), with the handshake bounded by
-   * {@code ssl.handshakeTimeout}.
-   */
+  /** open a fresh upstream socket, delegating TLS upstreams to {@link #dialTls}. */
   private Pooled dial(PoolKey key, boolean tls, ServerConfig config) throws IOException {
     SocketFactory sslFactory = tls ? sslSocketFactory() : null;
-    if (!(sslFactory instanceof SSLSocketFactory sslSocketFactory)) {
-      // plain upstream, or a legacy custom factory that only produces sockets
-      SocketFactory factory = tls ? sslFactory : upstreamSocketFactory();
-      Socket socket = factory.createSocket();
-      try {
-        socket.setTcpNoDelay(config.getProxyTcpNoDelayEnabled());
-        socket.connect(new InetSocketAddress(key.host(), key.port()), (int) config.getProxyConnectTimeout());
-        return new Pooled(socket, config.getConnectionBufferSize());
-      } catch (IOException | RuntimeException e) {
-        closeQuietly(socket);
-        throw e;
-      }
+    if (sslFactory instanceof SSLSocketFactory sslSocketFactory) {
+      return dialTls(key, sslSocketFactory, config);
     }
+    // plain upstream, or a legacy custom factory that only produces sockets
+    SocketFactory factory = tls ? sslFactory : upstreamSocketFactory();
+    Socket socket = factory.createSocket();
+    try {
+      socket.setTcpNoDelay(config.getProxyTcpNoDelayEnabled());
+      socket.connect(new InetSocketAddress(key.host(), key.port()), (int) config.getProxyConnectTimeout());
+      return new Pooled(socket, config.getConnectionBufferSize());
+    } catch (IOException | RuntimeException e) {
+      closeQuietly(socket);
+      throw e;
+    }
+  }
+
+  /**
+   * open a TLS upstream: a plain TCP socket first, then wrapped with the peer
+   * host/port so SNI and hostname verification have the configured authority
+   * (creating an unbound SSLSocket instead silently skips both), with the
+   * handshake bounded by {@code ssl.handshakeTimeout}.
+   */
+  private Pooled dialTls(PoolKey key, SSLSocketFactory sslSocketFactory, ServerConfig config) throws IOException {
     Socket raw = upstreamSocketFactory().createSocket();
     try {
       raw.setTcpNoDelay(config.getProxyTcpNoDelayEnabled());
@@ -997,10 +1022,10 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
       if (raw instanceof String single) {
         copy[n++] = key;
         copy[n++] = single;
-      } else {
-        for (String value : (List<String>) raw) {
+      } else if (raw instanceof List<?> values) {
+        for (Object value : values) {
           copy[n++] = key;
-          copy[n++] = value;
+          copy[n++] = (String) value;
         }
       }
     }
@@ -1071,6 +1096,12 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
     return host;
   }
 
+  /**
+   * Selects the upstream target for a request.
+   * The default forwards to the configured proxy; override to route per request.
+   * @param exchange the request being proxied
+   * @return the upstream target, or empty to handle the request locally
+   */
   protected Optional<HostPort> proxyTo(HttpExchange exchange) {
     return defaultProxy;
   }

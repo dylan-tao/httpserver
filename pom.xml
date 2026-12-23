@@ -336,6 +336,9 @@
                     <minimumPriority>4</minimumPriority>
                     <failOnViolation>true</failOnViolation>
                     <printFailingErrors>true</printFailingErrors>
+                    <!-- no site report is generated here: skip XRef lookup,
+                         which otherwise logs two WARNING lines per run -->
+                    <linkXRef>false</linkXRef>
                 </configuration>
                 <executions>
                     <execution>

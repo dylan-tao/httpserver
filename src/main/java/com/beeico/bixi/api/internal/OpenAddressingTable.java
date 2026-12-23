@@ -13,6 +13,7 @@ import java.util.Arrays;
  * shared by HeaderMap, HeaderFieldValidator and the HPACK context (the
  * map itself never allocates a marker object for a stored null).
  */
+@SuppressWarnings("unchecked") // backing arrays are Object[]; every read/store is type-checked by the callers
 public class OpenAddressingTable<K, V> {
 
   private int capacity;

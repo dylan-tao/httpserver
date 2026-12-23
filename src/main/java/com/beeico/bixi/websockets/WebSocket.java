@@ -52,8 +52,14 @@ import static java.lang.System.Logger.Level.DEBUG;
 import static java.lang.System.Logger.Level.INFO;
 import static java.lang.System.Logger.Level.TRACE;
 
+/**
+ * Server-side WebSocket session: frame read loop, fragment reassembly, ping/pong handling and the close handshake.
+ */
 public abstract class WebSocket {
 
+  /**
+   * Logger shared with subclasses.
+   */
   protected final System.Logger logger = System.getLogger("com.beeico.bixi.websockets");
 
   private final InputStream in;
@@ -146,8 +152,15 @@ public abstract class WebSocket {
 
   private final URI uri;
 
+  /**
+   * Effective configuration of the server that owns this session.
+   */
   protected final com.beeico.bixi.api.ServerConfig config;
 
+  /**
+   * Creates a session over an upgraded exchange.
+   * @param exchange the upgraded exchange
+   */
   protected WebSocket(HttpExchange exchange) {
     this.config = exchange.config();
     this.uri = exchange.target().toURI();
@@ -159,9 +172,16 @@ public abstract class WebSocket {
     this.out = exchange.getResponseBody();
   }
 
-  /** true until the close handshake completes */
+  /**
+   * true until the close handshake completes
+   * @return {@code true} while the session is open
+   */
   public boolean isOpen() { return state == WebSocketState.OPEN; }
 
+  /**
+   * Called once the handshake completed and the read loop starts.
+   * @throws WebSocketException to fail the session before it opens
+   */
   protected void onOpen() throws WebSocketException {}
 
   /**
@@ -175,23 +195,41 @@ public abstract class WebSocket {
    * handshake was started by the peer's valid Close frame.
    * <p>{@link #close(CloseCode, String)} is idempotent: a second call after
    * the close started is a no-op and does not fire this callback again.
+   * @param code the effective close code
+   * @param reason the close reason
+   * @param initiatedByRemote {@code true} when the peer started the close handshake
    */
   protected abstract void onClose(CloseCode code, String reason, boolean initiatedByRemote);
 
+  /**
+   * Called for each complete (possibly reassembled) data message.
+   * @param message the received text or binary frame
+   * @throws WebSocketException to fail the connection with a close code
+   */
   protected abstract void onMessage(WebSocketFrame message) throws WebSocketException;
 
   /**
    * called when a pong frame arrives. rarely needed: the framework
    * answers pings automatically; override only for keepalive monitoring
+   * @param pong the received pong frame
+   * @throws WebSocketException to fail the connection
    */
   protected void onPong(WebSocketFrame pong) throws WebSocketException {}
 
+  /**
+   * Receives I/O failures from the read loop; the default logs at TRACE.
+   * @param exception the failure
+   */
   protected void onException(IOException exception) {
     if (state != WebSocketState.CLOSING && state != WebSocketState.CLOSED) {
       logger.log(TRACE, "exception on websocket", exception);
     }
   }
 
+  /**
+   * Called for every frame read from the wire before dispatch.
+   * @param frame the received frame
+   */
   protected void onFrameReceived(WebSocketFrame frame) {
     if (logger.isLoggable(TRACE)) {
       logger.log(TRACE, "frame received: {0}", frame);
@@ -217,6 +255,9 @@ public abstract class WebSocket {
    * forces it). safe to call more than once - only the first call has an
    * effect. the 3-arg variant is internal: initiatedByRemote is a fact
    * the framework tracks, not a parameter for the caller to guess
+   * @param code the close code to send
+   * @param reason the close reason, may be {@code null}
+   * @throws java.io.IOException if the close frame cannot be sent
    */
   public void close(CloseCode code, String reason) throws IOException {
     close(code, reason, false);
@@ -534,6 +575,8 @@ public abstract class WebSocket {
   /**
    * send a Ping control frame; the peer is expected to answer with a
    * Pong carrying the same payload (delivered to onPong)
+   * @param payload ping payload, at most 125 bytes
+   * @throws java.io.IOException if the frame cannot be sent
    */
   public void ping(byte[] payload) throws IOException {
     sendFrame(new WebSocketFrame(OpCode.Ping, true, payload));
@@ -603,12 +646,20 @@ public abstract class WebSocket {
     }
   }
 
-  /** send a complete binary message (one unfragmented frame) */
+  /**
+   * send a complete binary message (one unfragmented frame)
+   * @param payload binary payload, copied defensively
+   * @throws java.io.IOException if the frame cannot be sent
+   */
   public void send(byte[] payload) throws IOException {
     sendFrame(new WebSocketFrame(OpCode.Binary, true, payload));
   }
 
-  /** send a complete UTF-8 text message (one unfragmented frame) */
+  /**
+   * send a complete UTF-8 text message (one unfragmented frame)
+   * @param payload UTF-8 text payload
+   * @throws java.io.IOException if the frame cannot be sent
+   */
   public void send(String payload) throws IOException {
     sendFrame(new WebSocketFrame(OpCode.Text, true, payload));
   }
@@ -641,6 +692,8 @@ public abstract class WebSocket {
    * write one frame under the connection lock: the only thread-safe
    * send primitive - concurrent senders are serialized here. subclasses
    * overriding sendFrame must preserve the locking
+   * @param frame frame to write
+   * @throws java.io.IOException if the session is closed or writing fails
    */
   public void sendFrame(WebSocketFrame frame) throws IOException {
     lock.lock();

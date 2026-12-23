@@ -9,15 +9,36 @@ import java.util.concurrent.Executor;
 /** HTTP server entry point. */
 public abstract class HttpServer implements ServerLifecycle {
 
+  /** Creates a server for subclassing. */
+  public HttpServer() {}
+
+  /**
+   * Binds the listening socket to the given address with the given backlog.
+   * @param address local address to bind
+   * @param backlog listen backlog size
+   * @throws java.io.IOException if binding fails
+   */
   public abstract void bind(InetSocketAddress address, int backlog) throws IOException;
 
   @Override
   public abstract void start();
 
+  /**
+   * Installs the executor used to dispatch requests.
+   * @param executor request executor
+   */
   public abstract void setExecutor(Executor executor);
 
+  /**
+   * Returns the request executor.
+   * @return the installed executor
+   */
   public abstract Executor getExecutor();
 
+  /**
+   * Stops the server, waiting up to the given number of seconds for in-flight work.
+   * @param delay grace period in seconds, or {@code 0} to stop immediately
+   */
   public abstract void stop(int delay);
 
   @Override
@@ -32,8 +53,19 @@ public abstract class HttpServer implements ServerLifecycle {
   @Override
   public abstract void awaitTermination() throws InterruptedException;
 
+  /**
+   * Creates and registers a context under the given path, served by the given handler.
+   * @param path context path
+   * @param handler handler serving the context
+   * @return the registered context
+   */
   public abstract HttpContext createContext(String path, HttpHandler handler);
 
+  /**
+   * Creates and registers a context under the given path with a default handler.
+   * @param path context path
+   * @return the registered context
+   */
   public abstract HttpContext createContext(String path);
 
   /**
@@ -46,6 +78,9 @@ public abstract class HttpServer implements ServerLifecycle {
    * it through an ordinary {@link HttpHandler}, which is functionally
    * equivalent; implementations capable of the shortcut override this.
    * @throws NullPointerException if {@code path} or {@code response} is null
+   * @param path context path
+   * @param response immutable pre-rendered response
+   * @return the registered context
    */
   public HttpContext createPreRendered(String path, PreRenderedResponse response) {
     Objects.requireNonNull(path, "null path parameter");
@@ -58,6 +93,8 @@ public abstract class HttpServer implements ServerLifecycle {
    * sends the fixed status/length and writes the materialized body. Used by
    * the default registration and by implementations that also index the
    * response for an inline fast path.
+   * @param response immutable pre-rendered response
+   * @return a handler that serves it
    */
   protected static HttpHandler preRenderedHandler(PreRenderedResponse response) {
     return exchange -> {
@@ -74,10 +111,24 @@ public abstract class HttpServer implements ServerLifecycle {
     };
   }
 
+  /**
+   * Removes the context registered under the given path.
+   * @param path context path
+   * @throws java.lang.IllegalArgumentException if no such context exists
+   */
   public abstract void removeContext(String path) throws IllegalArgumentException;
 
+  /**
+   * Removes the given context.
+   * @param context context to remove
+   * @throws java.lang.IllegalArgumentException if the context is not registered
+   */
   public abstract void removeContext(HttpContext context) throws IllegalArgumentException;
 
+  /**
+   * Returns the bound local address, or {@code null} before binding.
+   * @return the local address
+   */
   public abstract InetSocketAddress getAddress();
 
   @Override

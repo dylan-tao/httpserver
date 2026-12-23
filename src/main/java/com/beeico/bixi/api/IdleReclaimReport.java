@@ -26,14 +26,21 @@ public record IdleReclaimReport(long quietMillis, int connectionsQuiet, int cach
    */
   public record Heap(long committedBeforeMb, long committedAfterMb, long pauseMillis) {
 
-    /** heap this collection handed back to the OS */
+    /**
+     * heap this collection handed back to the OS
+     * @return megabytes returned to the operating system
+     */
     public long returnedMb() {
       return committedBeforeMb - committedAfterMb;
     }
 
   }
 
-  /** a pass that ran and found nothing to release */
+  /**
+   * a pass that ran and found nothing to release
+   * @param quietMillis how long the server had been idle
+   * @return a report with every released amount set to zero
+   */
   public static IdleReclaimReport empty(long quietMillis) {
     return new IdleReclaimReport(quietMillis, 0, 0, 0, 0, null);
   }

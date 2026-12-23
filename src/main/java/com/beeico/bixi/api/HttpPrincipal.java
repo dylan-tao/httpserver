@@ -2,7 +2,11 @@ package com.beeico.bixi.api;
 
 import java.security.Principal;
 
-/** Authenticated principal. */
+/**
+ * Authenticated principal.
+ * @param username the authenticated user name
+ * @param realm the authentication realm
+ */
 public record HttpPrincipal(String username, String realm) implements Principal {
 
   @Override

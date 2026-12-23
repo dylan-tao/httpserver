@@ -18,20 +18,30 @@ import java.util.Map;
  */
 public class FormParser {
 
+  /** Creates a form parser. */
+  public FormParser() {}
+
   /**
    * parse a form whose size cap is the JVM-wide default rather than the cap of the server that
    * received it: a caller holding an exchange should hand it over instead
    * @param encoding the content encoding or null for the default encoding
-   * @param is
+   * @param is the request body stream to read
    * @return a map of the provided parameters
-   * @throws IOException
+   * @throws IOException if reading fails or a configured form limit is exceeded
    * @see #parse(String, InputStream, ServerConfig)
    */
   public static Map<String, List<String>> parse(String encoding, InputStream is) throws IOException {
     return parse(encoding, is, ServerConfig.defaults());
   }
 
-  /** parse with the effective per-server configuration */
+  /**
+   * parse with the effective per-server configuration
+   * @param encoding the content encoding, or {@code null} for the platform default
+   * @param is the request body stream to read
+   * @param config server configuration supplying the form limits
+   * @return a map of decoded parameter names to their values
+   * @throws java.io.IOException if reading fails or a configured form limit is exceeded
+   */
   public static Map<String, List<String>> parse(String encoding, InputStream is, ServerConfig config) throws IOException {
     if (encoding == null) {
       encoding = Charset.defaultCharset().name();

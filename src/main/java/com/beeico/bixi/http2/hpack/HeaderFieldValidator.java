@@ -25,7 +25,7 @@ public class HeaderFieldValidator implements Iterable<HeaderField> {
 
   private final List<HeaderField> fields = new ArrayList<>();
 
-  private final OpenAddressingTable pseudoHeaders = new OpenAddressingTable(8);
+  private final OpenAddressingTable<String, HeaderField> pseudoHeaders = new OpenAddressingTable<>(8);
 
   private boolean hasNonPseudoHeader = false;
 
@@ -159,7 +159,7 @@ public class HeaderFieldValidator implements Iterable<HeaderField> {
       }
     }
     if (field.isPseudoHeader()) {
-      Object previous = pseudoHeaders.put(field.getName(), field);
+      HeaderField previous = pseudoHeaders.put(field.getName(), field);
       // RFC 9113 8.3: every request pseudo-header appears at most once. the
       // required trio is caught by validate() either way, but a duplicated
       // :authority is the smuggling differential this must not serve: the
@@ -316,19 +316,20 @@ public class HeaderFieldValidator implements Iterable<HeaderField> {
     // runner refuse an unsupported CONNECT with 501 instead of the malformed
     // request reset a missing :path would produce (and keeps a CONNECT that
     // does carry :path from being routed as an ordinary request)
-    String requestMethod = pseudoHeaders.get(":method") instanceof HeaderField mf ? mf.getValue() : null;
+    HeaderField methodField = pseudoHeaders.get(":method");
+    String requestMethod = methodField == null ? null : methodField.getValue();
     if ("CONNECT".equals(requestMethod)) {
       if (pseudoHeaders.get(":scheme") != null || pseudoHeaders.get(":path") != null) {
         throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, "CONNECT must not carry :scheme or :path");
       }
-      Object authority = pseudoHeaders.get(":authority");
-      if (authority == null || isEmpty(((HeaderField) authority).getValue())) {
+      HeaderField authority = pseudoHeaders.get(":authority");
+      if (authority == null || isEmpty(authority.getValue())) {
         throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, "missing required header field :authority");
       }
     } else {
       for (var fieldName : requiredHeaderFields.values()) {
-        var ph = pseudoHeaders.get(fieldName);
-        if (ph == null || isEmpty(((HeaderField) ph).getValue())) {
+        HeaderField ph = pseudoHeaders.get(fieldName);
+        if (ph == null || isEmpty(ph.getValue())) {
           throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, "missing required header field " + fieldName);
         }
       }
@@ -337,14 +338,14 @@ public class HeaderFieldValidator implements Iterable<HeaderField> {
     // absolute-form (":path: http://host/x") or scheme-relative path is a
     // malformed request, and the one this server routes on is not the one a
     // front entity that re-reads the authority would forward
-    Object pathField = pseudoHeaders.get(":path");
+    HeaderField pathField = pseudoHeaders.get(":path");
     if (pathField != null) {
-      String path = ((HeaderField) pathField).getValue();
+      String path = pathField.getValue();
       int start = 0;
       while (start < path.length() && (path.charAt(start) == ' ' || path.charAt(start) == '\t')) {
         start++;
       }
-      String method = pseudoHeaders.get(":method") instanceof HeaderField mf ? mf.getValue() : null;
+      String method = methodField == null ? null : methodField.getValue();
       boolean asteriskForm =
           start < path.length() && path.charAt(start) == '*' && start + 1 == path.length() && "OPTIONS".equals(method);
       if (!asteriskForm && (start == path.length() || path.charAt(start) != '/')) {

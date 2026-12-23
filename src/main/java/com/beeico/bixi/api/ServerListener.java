@@ -12,19 +12,41 @@ import java.util.function.Consumer;
  */
 public interface ServerListener {
 
-  /** A client connection was accepted. */
+  /**
+   * A client connection was accepted.
+   * @param remote address of the accepted client connection
+   */
   default void connectionOpened(InetSocketAddress remote) {}
 
-  /** A client connection was closed. */
+  /**
+   * A client connection was closed.
+   * @param remote address of the closed client connection
+   */
   default void connectionClosed(InetSocketAddress remote) {}
 
-  /** A request entered the filter chain. */
+  /**
+   * A request entered the filter chain.
+   * @param method HTTP request method
+   * @param path request path
+   * @param protocol request protocol (for example {@code HTTP/1.1} or {@code HTTP/2})
+   */
   default void requestStarted(String method, String path, String protocol) {}
 
-  /** A request finished, with its final status and elapsed time. */
+  /**
+   * A request finished, with its final status and elapsed time.
+   * @param method HTTP request method
+   * @param path request path
+   * @param status final response status
+   * @param elapsedNanos elapsed time in nanoseconds
+   */
   default void requestCompleted(String method, String path, int status, long elapsedNanos) {}
 
-  /** A request failed before producing a final response. */
+  /**
+   * A request failed before producing a final response.
+   * @param method HTTP request method
+   * @param path request path
+   * @param error cause of the failure
+   */
   default void requestFailed(String method, String path, Throwable error) {}
 
   /**
@@ -32,10 +54,14 @@ public interface ServerListener {
    * been silent for its whole {@code idleReclaim.quietDuration} window. Traffic that resumes
    * inside the window voids the pass and queues a new one, so the count of these
    * events tracks how often the server stopped, not how many passes ran.
+   * @param quietMillis configured quiet window in milliseconds
    */
   default void idleQueued(long quietMillis) {}
 
-  /** The idle reclaim pass ran at the end of a quiet window, reporting what it released. */
+  /**
+   * The idle reclaim pass ran at the end of a quiet window, reporting what it released.
+   * @param report what the reclaim pass released
+   */
   default void idleReclaimed(IdleReclaimReport report) {}
 
   /** Fans an event out to every registered listener. */
@@ -45,6 +71,10 @@ public interface ServerListener {
 
     private final ServerListener[] delegates;
 
+    /**
+     * Creates a fan-out over the given listeners.
+     * @param listeners listeners to notify; copied into an immutable array
+     */
     public Multicast(List<ServerListener> listeners) {
       delegates = listeners.toArray(ServerListener[]::new);
     }

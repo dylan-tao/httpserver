@@ -44,6 +44,11 @@ public final class RequestTarget {
     this.uri = uri;
   }
 
+  /**
+   * Creates a request target from an already parsed URI.
+   * @param uri the request URI
+   * @return the immutable target
+   */
   public static RequestTarget from(URI uri) {
     Objects.requireNonNull(uri, "null uri");
     // URI.getPath() already percent-decodes; apply the same dot-segment
@@ -53,6 +58,12 @@ public final class RequestTarget {
         removeDotSegments(uri.getPath()), uri.getQuery(), uri);
   }
 
+  /**
+   * Parses a raw request target in origin, absolute or authority form.
+   * @param rawTarget the unparsed request target
+   * @return the immutable target
+   * @throws java.lang.NullPointerException if {@code rawTarget} is {@code null}
+   */
   public static RequestTarget ofRaw(String rawTarget) {
     Objects.requireNonNull(rawTarget, "null raw target");
     int schemeEnd = rawTarget.indexOf("://");
@@ -117,6 +128,14 @@ public final class RequestTarget {
     return true;
   }
 
+  /**
+   * Creates a target from raw URI components, as carried by HTTP/2 pseudo-headers.
+   * @param scheme raw scheme, or {@code null}
+   * @param authority raw authority, or {@code null}
+   * @param path raw path, or {@code null}
+   * @param query raw query, or {@code null}
+   * @return the immutable target
+   */
   public static RequestTarget ofComponents(String scheme, String authority, String path, String query) {
     // honor the same decoded-view contract as from()/ofRaw(): h2 supplies
     // the raw :path/:query on the wire, so routing must decode them or the
@@ -208,6 +227,10 @@ public final class RequestTarget {
     }
   }
 
+  /**
+   * Returns the raw request target as received.
+   * @return the raw target
+   */
   public String rawTarget() {
     String raw = rawTarget;
     if (raw != null) {
@@ -222,30 +245,59 @@ public final class RequestTarget {
     return view;
   }
 
+  /**
+   * Returns the scheme, if known.
+   * @return the scheme, or {@code null}
+   */
   public String scheme() {
     return scheme;
   }
 
+  /**
+   * Returns the authority, if present.
+   * @return the authority, or {@code null}
+   */
   public String authority() {
     return authority;
   }
 
+  /**
+   * Returns the raw (still percent-encoded) path.
+   * @return the raw path, or {@code null}
+   */
   public String rawPath() {
     return rawPath;
   }
 
+  /**
+   * Returns the raw (still percent-encoded) query.
+   * @return the raw query, or {@code null}
+   */
   public String rawQuery() {
     return rawQuery;
   }
 
+  /**
+   * Returns the decoded path with dot segments removed.
+   * @return the decoded path, or {@code null}
+   */
   public String path() {
     return path;
   }
 
+  /**
+   * Returns the decoded query.
+   * @return the decoded query, or {@code null}
+   */
   public String query() {
     return query;
   }
 
+  /**
+   * Returns the URI form, parsed lazily and cached.
+   * @return the immutable URI
+   * @throws java.lang.IllegalArgumentException if the target cannot be represented as a URI
+   */
   public URI toURI() {
     URI cached = uri;
     if (cached != null) {

@@ -10,28 +10,67 @@ import java.util.Objects;
 /** Structured view of an exchange response body. */
 public interface ResponseBody {
 
-  /** Sets the status for the final response; must be called before commit. */
+  /**
+   * Sets the status for the final response; must be called before commit.
+   * @param status HTTP status code for the final response
+   * @return this body
+   */
   ResponseBody status(int status);
 
-  /** Declares a fixed content length and commits response headers. */
+  /**
+   * Declares a fixed content length and commits response headers.
+   * @param contentLength exact body length in bytes
+   * @return this body
+   * @throws java.io.IOException if committing headers fails
+   */
   ResponseBody length(long contentLength) throws IOException;
 
-  /** Declares a streamed body; h1 may use chunked framing, h2 uses DATA frames. */
+  /**
+   * Declares a streamed body; h1 may use chunked framing, h2 uses DATA frames.
+   * @return this body
+   * @throws java.io.IOException if committing headers fails
+   */
   ResponseBody streamed() throws IOException;
 
-  /** Commits a response with no body. */
+  /**
+   * Commits a response with no body.
+   * @return this body
+   * @throws java.io.IOException if committing headers fails
+   */
   ResponseBody noBody() throws IOException;
 
-  /** Writes buffers in order, advancing each buffer by the bytes consumed. */
+  /**
+   * Writes buffers in order, advancing each buffer by the bytes consumed.
+   * @param buffers buffers to write in order
+   * @throws java.io.IOException if writing fails
+   */
   void write(ByteBuffer[] buffers) throws IOException;
 
-  /** Sends a file as the body and closes it; the handler must not write afterwards. */
+  /**
+   * Sends a file as the body and closes it; the handler must not write afterwards.
+   * @param file file whose bytes become the body
+   * @throws java.io.IOException if the file cannot be sent
+   */
   void sendFile(Path file) throws IOException;
 
+  /**
+   * Returns a stream view of the response body.
+   * @return the body output stream
+   */
   OutputStream asOutputStream();
 
+  /**
+   * Closes the response body and releases its resources.
+   * @throws java.io.IOException if closing fails
+   */
   void close() throws IOException;
 
+  /**
+   * Writes every remaining byte of the buffers to the stream, advancing each buffer.
+   * @param out destination stream
+   * @param buffers buffers to write in order
+   * @throws java.io.IOException if writing fails
+   */
   static void writeBuffers(OutputStream out, ByteBuffer[] buffers) throws IOException {
     Objects.requireNonNull(out, "null output stream");
     Objects.requireNonNull(buffers, "null buffer array");

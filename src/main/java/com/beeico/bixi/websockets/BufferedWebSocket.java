@@ -85,6 +85,7 @@ public abstract class BufferedWebSocket extends WebSocket {
 
   /**
    * a BufferedWebSocket that uses the kernel default buffer sizes
+   * @param exchange the upgraded exchange
    */
   public BufferedWebSocket(HttpExchange exchange) {
     this(exchange, 0);
@@ -94,6 +95,7 @@ public abstract class BufferedWebSocket extends WebSocket {
    * a BufferedWebSocket that allows control over the kernel buffer sizes
    * @param kernelBufferSizeBytes the kernel buffer size in bytes or 0 to use
    *          the default
+   * @param exchange the upgraded exchange
    */
   public BufferedWebSocket(HttpExchange exchange, int kernelBufferSizeBytes) {
     super(exchange);
@@ -422,6 +424,7 @@ public abstract class BufferedWebSocket extends WebSocket {
   /**
    * the number of frames queued but not yet written to the connection:
    * a stalled consumer shows up as a persistently growing value
+   * @return number of frames queued but not yet written
    */
   public int pending() {
     return pending.get();
@@ -431,6 +434,7 @@ public abstract class BufferedWebSocket extends WebSocket {
    * the total bytes of queued (not yet written) frames: the stranded-
    * accounting regression asserts it reaches zero after a close (a
    * leaked value here pins up to the 16MB byte cap of dead ledger)
+   * @return total bytes of frames queued but not yet written
    */
   public long queuedBytesLeft() {
     return queuedBytes.get();

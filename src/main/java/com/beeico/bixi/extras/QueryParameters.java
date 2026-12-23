@@ -6,11 +6,18 @@ import java.util.LinkedHashMap;
 import java.util.LinkedList;
 import java.util.List;
 
+/**
+ * Insertion-ordered, multi-valued URL query parameters.
+ */
 public class QueryParameters extends LinkedHashMap<String, List<String>> {
+
+  /** Creates an empty parameter map. */
+  public QueryParameters() {}
 
   private static final long serialVersionUID = 7690091473620689039L;
 
   /**
+   * Decodes a URL-encoded query string into an insertion-ordered parameter map.
    * @param encoding a valid java character set name
    * @param query the query string
    * @return an insertion-ordered map preserving the parameter order
@@ -43,7 +50,11 @@ public class QueryParameters extends LinkedHashMap<String, List<String>> {
     return qp;
   }
 
-  /** the first value of a query parameter, or null when absent */
+  /**
+   * the first value of a query parameter, or null when absent
+   * @param key parameter name
+   * @return the first value, or {@code null} when absent
+   */
   public String getFirst(String key) {
     List<String> values = get(key);
     return values == null || values.isEmpty() ? null : values.get(0);

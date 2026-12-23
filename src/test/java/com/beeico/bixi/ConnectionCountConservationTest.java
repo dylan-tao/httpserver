@@ -10,7 +10,7 @@ import java.io.IOException;
 import java.net.HttpURLConnection;
 import java.net.InetSocketAddress;
 import java.net.Socket;
-import java.net.URL;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 
 /**
@@ -47,7 +47,7 @@ public class ConnectionCountConservationTest {
     int port = server.getAddress().getPort();
 
     for (int i = 0; i < 6; i++) {
-      HttpURLConnection conn = (HttpURLConnection) new URL("http://127.0.0.1:" + port + "/").openConnection();
+      HttpURLConnection conn = (HttpURLConnection) URI.create("http://127.0.0.1:" + port + "/").toURL().openConnection();
       conn.setRequestProperty("Connection", "close");
       Assert.assertEquals(conn.getResponseCode(), 200);
       conn.getInputStream().readAllBytes();

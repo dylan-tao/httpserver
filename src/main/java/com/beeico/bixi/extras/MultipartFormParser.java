@@ -23,6 +23,9 @@ import java.util.Map;
  */
 public class MultipartFormParser {
 
+  /** Creates a parser. */
+  public MultipartFormParser() {}
+
   static final System.Logger logger = System.getLogger("com.beeico.bixi.MultipartFormParser");
 
   /**
@@ -100,13 +103,27 @@ public class MultipartFormParser {
    * upload: a caller holding an exchange should hand its config over instead
    * @return a map of key to either a String (non-file) or a File
    * @see #parse(String, String, InputStream, Path, ServerConfig)
+   * @param encoding the charset name from the request, or {@code null} for ISO-8859-1
+   * @param contentType the {@code Content-Type} header including the boundary
+   * @param is the request body stream
+   * @param storage directory where uploaded files are written
+   * @throws java.io.IOException if reading fails, the boundary is missing or a limit is exceeded
    */
   public static Map<String, List<Part>> parse(String encoding, String contentType, InputStream is, Path storage)
       throws IOException {
     return parse(encoding, contentType, is, storage, ServerConfig.defaults());
   }
 
-  /** parse with the effective per-server configuration */
+  /**
+   * parse with the effective per-server configuration
+   * @param encoding the charset name from the request, or {@code null} for ISO-8859-1
+   * @param contentType the {@code Content-Type} header including the boundary
+   * @param is the request body stream
+   * @param storage directory where uploaded files are written
+   * @param config server configuration supplying the form limits
+   * @return a map from field name to its parts
+   * @throws java.io.IOException if reading fails, the boundary is missing or a limit is exceeded
+   */
   public static Map<String, List<Part>> parse(String encoding, String contentType, InputStream is, Path storage,
       ServerConfig config) throws IOException {
     // the charset name arrives on the client's Content-Type: an unsupported

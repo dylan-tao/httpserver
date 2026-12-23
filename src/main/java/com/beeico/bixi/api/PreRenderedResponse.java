@@ -33,13 +33,27 @@ public final class PreRenderedResponse {
     this.body = body.clone();
   }
 
-  /** Create a response from a status, a header map and a UTF-8 body string. */
+  /**
+   * Create a response from a status, a header map and a UTF-8 body string.
+   * @param status HTTP status code
+   * @param headers response headers; copied defensively
+   * @param body UTF-8 body text
+   * @return the immutable response
+   * @throws java.lang.IllegalArgumentException if the status or body combination is invalid
+   */
   public static PreRenderedResponse of(int status, HeaderMap headers, String body) {
     Objects.requireNonNull(body, "null body");
     return of(status, headers, body.getBytes(StandardCharsets.UTF_8));
   }
 
-  /** Create a response from a status, a header map and raw body bytes. */
+  /**
+   * Create a response from a status, a header map and raw body bytes.
+   * @param status HTTP status code
+   * @param headers response headers; copied defensively
+   * @param body raw body bytes; copied defensively
+   * @return the immutable response
+   * @throws java.lang.IllegalArgumentException if the status or body combination is invalid
+   */
   public static PreRenderedResponse of(int status, HeaderMap headers, byte[] body) {
     Objects.requireNonNull(headers, "null headers");
     Objects.requireNonNull(body, "null body");
@@ -52,17 +66,26 @@ public final class PreRenderedResponse {
     return new PreRenderedResponse(status, headers, body);
   }
 
-  /** The HTTP status code. */
+  /**
+   * The HTTP status code.
+   * @return the status code
+   */
   public int status() {
     return status;
   }
 
-  /** A defensive copy of the response headers. */
+  /**
+   * A defensive copy of the response headers.
+   * @return a defensive copy of the headers
+   */
   public HeaderMap headers() {
     return headers.snapshot();
   }
 
-  /** A defensive copy of the response body bytes. */
+  /**
+   * A defensive copy of the response body bytes.
+   * @return a defensive copy of the body bytes
+   */
   public byte[] body() {
     return body.clone();
   }
@@ -77,12 +100,18 @@ public final class PreRenderedResponse {
     return body;
   }
 
-  /** The body length in bytes; {@code 0} means no response body. */
+  /**
+   * The body length in bytes; {@code 0} means no response body.
+   * @return the body length in bytes
+   */
   public int bodyLength() {
     return body.length;
   }
 
-  /** Copy this response's headers into {@code target}. */
+  /**
+   * Copy this response's headers into {@code target}.
+   * @param target map to copy the headers into
+   */
   public void copyHeadersInto(HeaderMap target) {
     headers.copyInto(target);
   }

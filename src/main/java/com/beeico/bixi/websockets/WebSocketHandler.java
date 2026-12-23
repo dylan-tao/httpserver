@@ -8,7 +8,13 @@ import com.beeico.bixi.api.HttpHandler;
 import java.io.IOException;
 import java.security.NoSuchAlgorithmException;
 
+/**
+ * Serves a WebSocket endpoint: validates the upgrade handshake and then runs the socket created by {@link #openWebSocket(HttpExchange)}.
+ */
 public abstract class WebSocketHandler implements HttpHandler {
+
+  /** Creates a handler for subclassing. */
+  public WebSocketHandler() {}
 
   @Override
   public void handle(HttpExchange exchange) throws IOException {
@@ -132,6 +138,11 @@ public abstract class WebSocketHandler implements HttpHandler {
     return null;
   }
 
+  /**
+   * Tests whether the headers request a WebSocket upgrade.
+   * @param headers request headers
+   * @return {@code true} when both Connection and Upgrade name the expected tokens
+   */
   public static boolean isWebsocketRequested(HeaderMap headers) {
     // Connection is a comma separated token list (an "X-UpgradeFoo" value must
     // not match an "Upgrade" token) AND it may span several field lines
@@ -145,6 +156,11 @@ public abstract class WebSocketHandler implements HttpHandler {
     return headers.containsTokenNormalized(WebSocketHandshake.HEADER_UPGRADE, WebSocketHandshake.HEADER_UPGRADE_VALUE);
   }
 
+  /**
+   * Creates the WebSocket for an accepted upgrade handshake.
+   * @param exchange the upgraded exchange
+   * @return the socket to run, or {@code null} to close the exchange after the 101
+   */
   protected abstract WebSocket openWebSocket(HttpExchange exchange);
 
 }

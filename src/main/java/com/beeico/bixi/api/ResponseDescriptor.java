@@ -36,6 +36,14 @@ public final class ResponseDescriptor {
     this.bodyMode = bodyMode;
   }
 
+  /**
+   * Classifies a response into its wire framing once.
+   * @param status HTTP status code
+   * @param requestedLength body length passed to {@code sendResponseHeaders}, or {@code -1}
+   * @param method request method used to recognise HEAD and CONNECT
+   * @param protocol request protocol used to recognise HTTP/2
+   * @return the normalized descriptor, possibly a shared instance
+   */
   public static ResponseDescriptor of(int status, long requestedLength, String method, String protocol) {
     boolean head = "HEAD".equalsIgnoreCase(method);
     boolean connect = "CONNECT".equalsIgnoreCase(method);
@@ -69,24 +77,48 @@ public final class ResponseDescriptor {
     return new ResponseDescriptor(status, requestedLength, BodyMode.FIXED_LENGTH);
   }
 
+  /**
+   * Returns the response status code.
+   * @return the HTTP status code
+   */
   public int status() {
     return status;
   }
 
+  /**
+   * Returns the body length passed to {@code sendResponseHeaders}.
+   * @return the requested body length, or {@code -1} when unknown
+   */
   public long contentLength() {
     return contentLength;
   }
 
+  /**
+   * Returns how the response body is framed.
+   * @return the body mode
+   */
   public BodyMode bodyMode() {
     return bodyMode;
   }
 
+  /**
+   * Tests whether the response is interim or protocol-switching.
+   * @return {@code true} for 1xx responses and 101
+   */
   public boolean isInformational() { return bodyMode == BodyMode.INFORMATIONAL || status == 101; }
 
+  /**
+   * Tests whether the response must omit {@code Content-Length}.
+   * @return {@code true} for 1xx, 204, 205 and 304 responses
+   */
   public boolean suppressesContentLength() {
     return status == 101 || (status >= 100 && status < 200) || status == 204 || status == 205 || status == 304;
   }
 
+  /**
+   * Tests whether the response must not carry a body.
+   * @return {@code true} when the body is suppressed
+   */
   public boolean suppressesBody() {
     return bodyMode == BodyMode.NO_BODY || bodyMode == BodyMode.INFORMATIONAL;
   }

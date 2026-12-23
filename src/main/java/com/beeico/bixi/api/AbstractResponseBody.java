@@ -20,21 +20,38 @@ public abstract class AbstractResponseBody implements ResponseBody {
   /** Creates a body with no pending status override. */
   protected AbstractResponseBody() {}
 
-  /** The exchange's response code before any {@link #status(int)} override. */
+  /**
+   * The exchange's response code before any {@link #status(int)} override.
+   * @return the response status set so far
+   */
   protected abstract int currentStatus();
 
-  /** Commits headers for the given status and length, or -1 for no body. */
+  /**
+   * Commits headers for the given status and length, or -1 for no body.
+   * @param status HTTP status code to send
+   * @param contentLength body length in bytes, or {@code -1} for no body
+   * @throws java.io.IOException if writing headers fails
+   */
   protected abstract void commit(int status, long contentLength) throws IOException;
 
-  /** The stream that carries the response body. */
+  /**
+   * The stream that carries the response body.
+   * @return the stream carrying the body
+   */
   protected abstract OutputStream outputStream();
 
-  /** Whether this exchange is a HEAD request; defaults to false. */
+  /**
+   * Whether this exchange is a HEAD request; defaults to false.
+   * @return {@code true} when the exchange is a HEAD request
+   */
   protected boolean headRequest() {
     return false;
   }
 
-  /** Effective status: the pending override, or the current code, or 200. */
+  /**
+   * Effective status: the pending override, or the current code, or 200.
+   * @return the effective status code
+   */
   protected final int status() {
     return pendingStatus >= 100 ? pendingStatus : Math.max(currentStatus(), 200);
   }
@@ -75,7 +92,11 @@ public abstract class AbstractResponseBody implements ResponseBody {
     outputStream().close();
   }
 
-  /** Streams a file into this body without buffering it in memory. */
+  /**
+   * Streams a file into this body without buffering it in memory.
+   * @param file file to stream
+   * @throws java.io.IOException if reading or writing fails
+   */
   protected final void transferFile(Path file) throws IOException {
     try (InputStream in = Files.newInputStream(file)) {
       in.transferTo(outputStream());

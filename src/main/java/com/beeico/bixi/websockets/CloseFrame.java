@@ -93,12 +93,19 @@ public class CloseFrame extends WebSocketFrame {
   /**
    * build a Close frame to send: code and reason are encoded into the
    * payload, the reason truncated to 123 bytes at a UTF-8 boundary
+   * @param code the close code to send
+   * @param closeReason the close reason, may be {@code null}
+   * @throws java.nio.charset.CharacterCodingException if the reason cannot be encoded as UTF-8
    */
   public CloseFrame(CloseCode code, String closeReason) throws CharacterCodingException {
     super(OpCode.Close, true, generatePayload(code, closeReason));
   }
 
-  /** parse a received Close frame: extracts the close code and reason */
+  /**
+   * parse a received Close frame: extracts the close code and reason
+   * @param wrap the received frame to parse
+   * @throws java.nio.charset.CharacterCodingException if the reason is not valid UTF-8
+   */
   public CloseFrame(WebSocketFrame wrap) throws CharacterCodingException {
     super(wrap);
     assert wrap.getOpCode() == OpCode.Close;
@@ -110,15 +117,22 @@ public class CloseFrame extends WebSocketFrame {
     }
   }
 
-  /** the received close code, or null when the payload carried none */
-  public CloseCode getCloseCode() {
-    return this._closeCode;
-  }
+  /**
+   * the received close code, or null when the payload carried none
+   * @return the close code, or {@code null} when the payload carried none
+   */
+  public CloseCode getCloseCode() { return this._closeCode; }
 
-  /** the raw wire close code (unmapped values included), or -1 when none */
+  /**
+   * the raw wire close code (unmapped values included), or -1 when none
+   * @return the raw wire close code, or {@code -1} when none was present
+   */
   public int getRawCode() { return this.rawCode; }
 
-  /** the received close reason, or null */
+  /**
+   * the received close reason, or null
+   * @return the close reason, or {@code null}
+   */
   public String getCloseReason() { return this._closeReason; }
 
 }

@@ -47,6 +47,7 @@ public class AuthFilter extends Filter {
   /**
    * create the filter around the given authenticator; it may be
    * replaced later via {@link #setAuthenticator}
+   * @param authenticator the authenticator to consult, may be {@code null}
    */
   public AuthFilter(Authenticator authenticator) {
     this.authenticator = authenticator;
@@ -58,10 +59,11 @@ public class AuthFilter extends Filter {
     return "Authentication filter";
   }
 
-  /** replace the authenticator (takes effect for subsequent requests) */
-  public void setAuthenticator(Authenticator a) {
-    authenticator = a;
-  }
+  /**
+   * replace the authenticator (takes effect for subsequent requests)
+   * @param a the replacement authenticator, may be {@code null}
+   */
+  public void setAuthenticator(Authenticator a) { authenticator = a; }
 
   /**
    * The filter's implementation, which is invoked by the server

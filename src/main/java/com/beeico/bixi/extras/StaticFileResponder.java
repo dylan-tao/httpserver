@@ -25,6 +25,7 @@ public final class StaticFileResponder {
    * @param ex the exchange
    * @param file the file to send; its size becomes the content length
    * @param contentType the Content-Type to set, or null to leave unset
+   * @throws java.io.IOException if writing the response fails
    */
   public static void serve(HttpExchange ex, Path file, String contentType) throws IOException {
     if (file == null || !Files.exists(file)) {

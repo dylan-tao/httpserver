@@ -54,6 +54,9 @@ import java.util.List;
  */
 public class WebSocketFrame {
 
+  /**
+   * Charset used for WebSocket text frames (UTF-8).
+   */
   public static final Charset TEXT_CHARSET = StandardCharsets.UTF_8;
 
   /**
@@ -68,11 +71,22 @@ public class WebSocketFrame {
   /**
    * decode a text payload strictly: malformed UTF-8 throws (and maps to
    * close code 1007) instead of being silently replaced with U+FFFD
+   * @param payload UTF-8 encoded text bytes
+   * @return the decoded text
+   * @throws java.nio.charset.CharacterCodingException if the bytes are not valid UTF-8
    */
   public static String binary2Text(byte[] payload) throws CharacterCodingException {
     return binary2Text(payload, 0, payload.length);
   }
 
+  /**
+   * Decodes a region of text payload bytes as strict UTF-8.
+   * @param payload byte array containing the text
+   * @param offset start offset in the array
+   * @param length number of bytes to decode
+   * @return the decoded text
+   * @throws java.nio.charset.CharacterCodingException if the bytes are not valid UTF-8
+   */
   public static String binary2Text(byte[] payload, int offset, int length) throws CharacterCodingException {
     // String(byte[], UTF_8) silently replaces malformed sequences with
     // U+FFFD and never throws - a strict decoder rejects invalid UTF-8
@@ -101,12 +115,21 @@ public class WebSocketFrame {
    * settings would accept what the stricter one refuses. use the
    * {@link #read(InputStream, ServerConfig)} overload with
    * {@code exchange.config()} whenever a server is at hand.
+   * @param in stream positioned at the next frame
+   * @return the parsed frame
+   * @throws java.io.IOException if reading fails or the frame is invalid
    */
   public static WebSocketFrame read(InputStream in) throws IOException {
     return read(in, ServerConfig.defaults());
   }
 
-  /** read a frame using the effective per-server configuration */
+  /**
+   * read a frame using the effective per-server configuration
+   * @param in stream positioned at the next frame
+   * @param config server configuration supplying the frame size limit
+   * @return the parsed frame
+   * @throws java.io.IOException if reading fails or the frame is invalid
+   */
   public static WebSocketFrame read(InputStream in, ServerConfig config) throws IOException {
     byte head = (byte) checkedRead(in.read());
     boolean fin = (head & 0x80) != 0;
@@ -137,7 +160,12 @@ public class WebSocketFrame {
     }
   }
 
-  /** encode a text payload as UTF-8 bytes */
+  /**
+   * encode a text payload as UTF-8 bytes
+   * @param payload text to encode
+   * @return the UTF-8 bytes
+   * @throws java.nio.charset.CharacterCodingException if encoding fails
+   */
   public static byte[] text2Binary(String payload) throws CharacterCodingException {
     return payload.getBytes(WebSocketFrame.TEXT_CHARSET);
   }
@@ -173,6 +201,9 @@ public class WebSocketFrame {
   /**
    * a frame with a binary payload; control frame payloads above the
    * 125-byte protocol cap are rejected up front
+   * @param opCode frame opcode
+   * @param fin whether this frame terminates the message
+   * @param payload payload bytes; copied defensively
    */
   public WebSocketFrame(OpCode opCode, boolean fin, byte[] payload) {
     this(opCode, fin);
@@ -188,7 +219,13 @@ public class WebSocketFrame {
     setBinaryPayload(payload == null ? new byte[0] : payload.clone());
   }
 
-  /** a frame with a UTF-8 text payload */
+  /**
+   * a frame with a UTF-8 text payload
+   * @param opCode frame opcode
+   * @param fin whether this frame terminates the message
+   * @param payload UTF-8 text payload
+   * @throws java.nio.charset.CharacterCodingException if the text cannot be encoded
+   */
   public WebSocketFrame(OpCode opCode, boolean fin, String payload) throws CharacterCodingException {
     this(opCode, fin);
     setTextPayload(payload);
@@ -197,6 +234,9 @@ public class WebSocketFrame {
   /**
    * reassemble a fragmented message from its continuation frames; the
    * aggregate size is bounded by the int payload length
+   * @param opCode opcode of the reassembled message
+   * @param fragments fragments in order
+   * @throws WebSocketException if the aggregate payload exceeds the maximum frame length
    */
   public WebSocketFrame(OpCode opCode, List<WebSocketFrame> fragments) throws WebSocketException {
     setOpCode(opCode);
@@ -219,6 +259,10 @@ public class WebSocketFrame {
     setBinaryPayload(payload);
   }
 
+  /**
+   * Creates a copy of another frame.
+   * @param clone frame to copy
+   */
   public WebSocketFrame(WebSocketFrame clone) {
     setOpCode(clone.getOpCode());
     setFin(clone.isFin());
@@ -230,13 +274,22 @@ public class WebSocketFrame {
     this.clientMasked = clone.wasClientMasked();
   }
 
-  /** the (unmasked) payload bytes; null for a frame without payload */
+  /**
+   * the (unmasked) payload bytes; null for a frame without payload
+   * @return the unmasked payload bytes, or {@code null} when the frame carries none
+   */
   public byte[] getBinaryPayload() { return this.payload; }
 
-  /** the 4-byte masking key, or null for an unmasked frame */
+  /**
+   * the 4-byte masking key, or null for an unmasked frame
+   * @return the 4-byte masking key, or {@code null} for an unmasked frame
+   */
   public byte[] getMaskingKey() { return this.maskingKey; }
 
-  /** this frame's opcode */
+  /**
+   * this frame's opcode
+   * @return the frame opcode
+   */
   public OpCode getOpCode() { return this.opCode; }
 
   // --------------------------------SERIALIZATION---------------------------
@@ -244,6 +297,7 @@ public class WebSocketFrame {
   /**
    * the payload decoded as strict UTF-8; only meaningful for text
    * frames (other opcodes decode their bytes verbatim)
+   * @return the payload decoded as strict UTF-8
    */
   public String getTextPayload() {
     if (this._payloadString == null) {
@@ -256,15 +310,22 @@ public class WebSocketFrame {
     return this._payloadString;
   }
 
-  /** true when this frame terminates a message (not a continuation) */
+  /**
+   * true when this frame terminates a message (not a continuation)
+   * @return {@code true} when this frame terminates a message
+   */
   public boolean isFin() { return this.fin; }
 
-  /** true when the frame carries a 4-byte masking key */
-  public boolean isMasked() {
-    return this.maskingKey != null && this.maskingKey.length == 4;
-  }
+  /**
+   * true when the frame carries a 4-byte masking key
+   * @return {@code true} when a 4-byte masking key is present
+   */
+  public boolean isMasked() { return this.maskingKey != null && this.maskingKey.length == 4; }
 
-  /** whether the frame arrived masked on the wire (read-side fact) */
+  /**
+   * whether the frame arrived masked on the wire (read-side fact)
+   * @return {@code true} when the frame arrived masked on the wire
+   */
   public boolean wasClientMasked() {
     return this.clientMasked;
   }
@@ -395,17 +456,26 @@ public class WebSocketFrame {
     }
   }
 
-  /** replace the payload bytes (invalidates the cached text form) */
+  /**
+   * replace the payload bytes (invalidates the cached text form)
+   * @param payload new payload bytes, used as supplied
+   */
   public void setBinaryPayload(byte[] payload) {
     this.payload = payload;
     this._payloadLength = payload.length;
     this._payloadString = null;
   }
 
-  /** set whether this frame terminates a message */
+  /**
+   * set whether this frame terminates a message
+   * @param fin whether this frame terminates the message
+   */
   public void setFin(boolean fin) { this.fin = fin; }
 
-  /** set the masking key (exactly 4 bytes, or null to unmask) */
+  /**
+   * set the masking key (exactly 4 bytes, or null to unmask)
+   * @param maskingKey 4-byte masking key, or {@code null} to clear it
+   */
   public void setMaskingKey(byte[] maskingKey) {
     if (maskingKey != null && maskingKey.length != 4) {
       throw new IllegalArgumentException("MaskingKey " + Arrays.toString(maskingKey) + " hasn't length 4");
@@ -413,10 +483,17 @@ public class WebSocketFrame {
     this.maskingKey = maskingKey;
   }
 
-  /** change this frame's opcode */
+  /**
+   * change this frame's opcode
+   * @param opcode the new opcode
+   */
   public void setOpCode(OpCode opcode) { this.opCode = opcode; }
 
-  /** replace the payload with the UTF-8 encoding of the given text */
+  /**
+   * replace the payload with the UTF-8 encoding of the given text
+   * @param payload text to encode as the payload
+   * @throws java.nio.charset.CharacterCodingException if encoding fails
+   */
   public void setTextPayload(String payload) throws CharacterCodingException {
     this.payload = text2Binary(payload);
     // the wire length is the UTF-8 byte count, not the String's UTF-16 length:
@@ -441,6 +518,8 @@ public class WebSocketFrame {
    * flush the stream. the fixed part is emitted as ONE array write: the
    * old per-byte writes cost a call and a bounds check each, which
    * dominated small/control frames (ping/close/short text)
+   * @param out destination stream
+   * @throws java.io.IOException if writing fails
    */
   public void write(OutputStream out) throws IOException {
     byte header = 0;

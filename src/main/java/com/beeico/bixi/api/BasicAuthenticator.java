@@ -8,14 +8,26 @@ import java.util.Objects;
 /** HTTP Basic authentication contract. */
 public abstract class BasicAuthenticator extends Authenticator {
 
+  /**
+   * Realm sent in the {@code WWW-Authenticate} challenge.
+   */
   protected final String realm;
 
   private final Charset charset;
 
+  /**
+   * Creates an authenticator for the given realm using UTF-8 credentials.
+   * @param realm non-empty realm without unescaped quotes
+   */
   public BasicAuthenticator(String realm) {
     this(realm, StandardCharsets.UTF_8);
   }
 
+  /**
+   * Creates an authenticator for the given realm and credential charset.
+   * @param realm non-empty realm without unescaped quotes
+   * @param charset charset used to decode the Base64 credentials
+   */
   public BasicAuthenticator(String realm, Charset charset) {
     Objects.requireNonNull(realm, "null realm");
     Objects.requireNonNull(charset, "null charset");
@@ -31,8 +43,18 @@ public abstract class BasicAuthenticator extends Authenticator {
     this.charset = charset;
   }
 
+  /**
+   * Returns the authentication realm.
+   * @return the realm
+   */
   public String getRealm() { return realm; }
 
+  /**
+   * Verifies the decoded username and password.
+   * @param username user name from the credential
+   * @param password password from the credential
+   * @return {@code true} when the credentials are accepted
+   */
   public abstract boolean checkCredentials(String username, String password);
 
   @Override

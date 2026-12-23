@@ -50,24 +50,67 @@ package com.beeico.bixi.websockets;
  */
 public enum CloseCode {
 
+  /**
+   * Normal closure (1000).
+   */
   NormalClosure(1000),
+  /**
+   * Endpoint going away (1001).
+   */
   GoingAway(1001),
+  /**
+   * Protocol error (1002).
+   */
   ProtocolError(1002),
+  /**
+   * Unsupported data type (1003).
+   */
   UnsupportedData(1003),
+  /**
+   * No status received (1005); must not be sent on the wire.
+   */
   NoStatusRcvd(1005),
+  /**
+   * Abnormal closure (1006); must not be sent on the wire.
+   */
   AbnormalClosure(1006),
+  /**
+   * Invalid frame payload data, for example non-UTF-8 text (1007).
+   */
   InvalidFramePayloadData(1007),
+  /**
+   * Policy violation (1008).
+   */
   PolicyViolation(1008),
+  /**
+   * Message too big (1009).
+   */
   MessageTooBig(1009),
+  /**
+   * Mandatory extension missing (1010).
+   */
   MandatoryExt(1010),
+  /**
+   * Internal server error (1011).
+   */
   InternalServerError(1011),
+  /**
+   * Try again later (1013); local queue-resource rejection, never sent as a close.
+   */
   TryAgainLater(1013),
+  /**
+   * TLS handshake failure (1015); must not be sent on the wire.
+   */
   TLSHandshake(1015);
 
   // cached: values() clones the array on every call
   private static final CloseCode[] _values = CloseCode.values();
 
-  /** the close code for a wire value, or null for unknown values */
+  /**
+   * the close code for a wire value, or null for unknown values
+   * @param value the wire close code
+   * @return the matching constant, or {@code null} when unknown
+   */
   public static CloseCode find(int value) {
     for (CloseCode code : _values) {
       if (code.getValue() == value) {
@@ -83,7 +126,10 @@ public enum CloseCode {
     this.code = code;
   }
 
-  /** the 2-byte wire value of this close code */
+  /**
+   * the 2-byte wire value of this close code
+   * @return the 2-byte wire value
+   */
   public int getValue() { return this.code; }
 
 }

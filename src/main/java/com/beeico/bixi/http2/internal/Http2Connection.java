@@ -2,17 +2,18 @@ package com.beeico.bixi.http2.internal;
 
 import com.beeico.bixi.api.HeaderMap;
 import com.beeico.bixi.api.ServerConfig;
+import com.beeico.bixi.api.internal.HeaderEntryTable;
 import com.beeico.bixi.http2.Http2ErrorCode;
 import com.beeico.bixi.http2.Http2Exception;
 import com.beeico.bixi.http2.frame.BaseFrame;
 import com.beeico.bixi.http2.frame.ContinuationFrame;
 import com.beeico.bixi.http2.frame.DataCreditSource;
-import com.beeico.bixi.http2.frame.FrameWireBytes;
 import com.beeico.bixi.http2.frame.FrameFlag;
 import com.beeico.bixi.http2.frame.FrameFlag.FlagSet;
 import com.beeico.bixi.http2.frame.FrameHeader;
 import com.beeico.bixi.http2.frame.FrameParser;
 import com.beeico.bixi.http2.frame.FrameType;
+import com.beeico.bixi.http2.frame.FrameWireBytes;
 import com.beeico.bixi.http2.frame.GoAwayFrame;
 import com.beeico.bixi.http2.frame.HeadersFrame;
 import com.beeico.bixi.http2.frame.PingFrame;
@@ -26,7 +27,6 @@ import com.beeico.bixi.http2.hpack.HeaderField;
 import com.beeico.bixi.http2.hpack.HeaderFieldValidator;
 import com.beeico.bixi.http2.hpack.HpackContext;
 import com.beeico.bixi.internal.ConnectionStateSource;
-import com.beeico.bixi.api.internal.HeaderEntryTable;
 
 import java.io.IOException;
 import java.io.InputStream;

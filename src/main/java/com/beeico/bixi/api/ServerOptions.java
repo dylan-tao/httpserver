@@ -18,17 +18,27 @@ public final class ServerOptions {
     this.gracefulStopDelay = gracefulStopDelay;
   }
 
-  /** Returns the default options with a zero graceful stop delay. */
+  /**
+   * Returns the default options with a zero graceful stop delay.
+   * @return the default options
+   */
   public static ServerOptions defaults() {
     return new ServerOptions(Duration.ZERO);
   }
 
-  /** Returns the delay used by {@link ServerLifecycle#stop()} and {@link ServerLifecycle#close()}. */
+  /**
+   * Returns the delay used by {@link ServerLifecycle#stop()} and {@link ServerLifecycle#close()}.
+   * @return the graceful stop delay
+   */
   public Duration gracefulStopDelay() {
     return gracefulStopDelay;
   }
 
-  /** Returns a copy with a different graceful stop delay. */
+  /**
+   * Returns a copy with a different graceful stop delay.
+   * @param delay new non-negative delay
+   * @return a copy with the given delay
+   */
   public ServerOptions withGracefulStopDelay(Duration delay) {
     Objects.requireNonNull(delay, "null delay");
     if (delay.isNegative()) {

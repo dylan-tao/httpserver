@@ -33,10 +33,28 @@ package com.beeico.bixi.websockets;
  * #L%
  */
 
+/**
+ * Lifecycle state of a WebSocket connection.
+ */
 public enum WebSocketState {
+  /**
+   * No connection has been established yet.
+   */
   UNCONNECTED,
+  /**
+   * The opening handshake is in progress.
+   */
   CONNECTING,
+  /**
+   * The handshake completed and frames may be exchanged.
+   */
   OPEN,
+  /**
+   * A close handshake has been initiated.
+   */
   CLOSING,
+  /**
+   * The connection is fully closed.
+   */
   CLOSED
 }

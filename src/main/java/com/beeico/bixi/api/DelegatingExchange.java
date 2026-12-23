@@ -15,12 +15,23 @@ import java.util.function.UnaryOperator;
  */
 public abstract class DelegatingExchange implements HttpExchange {
 
+  /**
+   * The wrapped exchange.
+   */
   protected final HttpExchange delegate;
 
+  /**
+   * Creates a decorator around the given exchange.
+   * @param delegate exchange to forward to; must not be {@code null}
+   */
   protected DelegatingExchange(HttpExchange delegate) {
     this.delegate = Objects.requireNonNull(delegate, "null delegate");
   }
 
+  /**
+   * Returns the wrapped exchange.
+   * @return the delegate passed to the constructor
+   */
   public final HttpExchange delegate() {
     return delegate;
   }

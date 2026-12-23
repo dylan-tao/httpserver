@@ -39,17 +39,39 @@ package com.beeico.bixi.websockets;
  */
 public enum OpCode {
 
+  /**
+   * Continuation of a fragmented message (0x0).
+   */
   Continuation(0),
+  /**
+   * UTF-8 text frame (0x1).
+   */
   Text(1),
+  /**
+   * Binary frame (0x2).
+   */
   Binary(2),
+  /**
+   * Connection close control frame (0x8).
+   */
   Close(8),
+  /**
+   * Ping control frame (0x9).
+   */
   Ping(9),
+  /**
+   * Pong control frame (0xA).
+   */
   Pong(10);
 
   // cached: values() clones the array, and find() runs per received frame
   private static final OpCode[] _values = OpCode.values();
 
-  /** the opcode for a wire value, or null for reserved/unknown values */
+  /**
+   * the opcode for a wire value, or null for reserved/unknown values
+   * @param value the wire opcode value
+   * @return the matching opcode, or {@code null} for reserved values
+   */
   public static OpCode find(byte value) {
     for (OpCode opcode : _values) {
       if (opcode.getValue() == value) {
@@ -65,12 +87,16 @@ public enum OpCode {
     this.code = (byte) code;
   }
 
-  /** the 4-bit wire value of this opcode */
+  /**
+   * the 4-bit wire value of this opcode
+   * @return the 4-bit wire value
+   */
   public byte getValue() { return this.code; }
 
   /**
    * true for Close/Ping/Pong: control frames must not be fragmented and
    * their payload is capped at 125 bytes (RFC 6455 5.5)
+   * @return {@code true} for Close, Ping and Pong
    */
   public boolean isControlFrame() { return this == Close || this == Ping || this == Pong; }
 

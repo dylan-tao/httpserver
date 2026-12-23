@@ -8,12 +8,24 @@ public class HttpsConfigurator {
 
   private final SSLContext context;
 
+  /**
+   * Creates a configurator backed by the given TLS context.
+   * @param context the SSL context used for handshakes
+   */
   public HttpsConfigurator(SSLContext context) {
     this.context = Objects.requireNonNull(context, "null SSLContext");
   }
 
+  /**
+   * Returns the TLS context.
+   * @return the configured SSL context
+   */
   public SSLContext getSSLContext() { return context; }
 
+  /**
+   * Optional hook invoked before a TLS handshake; the default does nothing.
+   * @param parameters handshake parameters that may be adjusted
+   */
   public void configure(HttpsParameters parameters) {}
 
 }

@@ -82,22 +82,34 @@ public final class ConfigKey {
       this.quantity = quantity;
     }
 
-    /** the spelling the last path segment must end in */
+    /**
+     * the spelling the last path segment must end in
+     * @return the required suffix
+     */
     public String suffix() {
       return suffix;
     }
 
-    /** how to say what units are supported, for errors and generated docs */
+    /**
+     * how to say what units are supported, for errors and generated docs
+     * @return the accepted unit spellings
+     */
     public String units() {
       return units;
     }
 
-    /** whether values are parsed as a magnitude with a unit */
+    /**
+     * whether values are parsed as a magnitude with a unit
+     * @return {@code true} when values carry a unit
+     */
     public boolean quantity() {
       return quantity;
     }
 
-    /** what a value normalizes to: bytes, millis, or the count itself */
+    /**
+     * what a value normalizes to: bytes, millis, or the count itself
+     * @return the base unit name
+     */
     public String baseUnit() {
       return switch (this) {
         case SIZE -> "bytes";
@@ -109,6 +121,7 @@ public final class ConfigKey {
     /**
      * the same unit as a value can be written in, which is not its prose name: {@code 0bytes} is
      * something a reader is shown, {@code 0b} is something a reader can copy back
+     * @return the base unit symbol
      */
     public String baseSymbol() {
       return switch (this) {
@@ -141,12 +154,18 @@ public final class ConfigKey {
       this.zero = zero;
     }
 
-    /** whether {@code -1} may be written */
+    /**
+     * whether {@code -1} may be written
+     * @return {@code true} when {@code -1} is legal
+     */
     public boolean allowsUnlimited() {
       return unlimited;
     }
 
-    /** whether {@code 0} may be written */
+    /**
+     * whether {@code 0} may be written
+     * @return {@code true} when {@code 0} is legal
+     */
     public boolean allowsZero() {
       return zero;
     }
@@ -702,7 +721,10 @@ public final class ConfigKey {
     return !probe.isEmpty();
   }
 
-  /** every key, in table order */
+  /**
+   * every key, in table order
+   * @return all declared keys in declaration order
+   */
   public static List<ConfigKey> values() {
     return List.copyOf(TABLE);
   }
@@ -804,23 +826,35 @@ public final class ConfigKey {
     return previous[b.length()];
   }
 
-  /** the closed set of a policy key, empty for every other kind */
+  /**
+   * the closed set of a policy key, empty for every other kind
+   * @return the closed set of values, or an empty list
+   */
   public List<String> allowedValues() {
     return allowed;
   }
 
-  /** the full property name, prefix included, which is what every message must print */
+  /**
+   * the full property name, prefix included, which is what every message must print
+   * @return the fully qualified property name
+   */
   public String fullName() {
     return fullName(path);
   }
 
-  /** the last path segment */
+  /**
+   * the last path segment
+   * @return the last path segment
+   */
   public String leaf() {
     int dot = path.lastIndexOf('.');
     return dot < 0 ? path : path.substring(dot + 1);
   }
 
-  /** how the accessor for this key must be named: the path with the dots folded away */
+  /**
+   * how the accessor for this key must be named: the path with the dots folded away
+   * @return the ServerConfig getter name for this key
+   */
   public String accessor() {
     StringBuilder text = new StringBuilder();
     for (String segment : path.split("\\.")) {
@@ -829,7 +863,11 @@ public final class ConfigKey {
     return text.toString();
   }
 
-  /** what this key resolves to as written text: the configured value when there is one, else the default */
+  /**
+   * what this key resolves to as written text: the configured value when there is one, else the default
+   * @param source properties to inspect
+   * @return the raw value actually in effect
+   */
   public String effective(Properties source) {
     String raw = source.getProperty(fullName());
     return raw == null ? defaultValue : raw.trim();
@@ -844,6 +882,7 @@ public final class ConfigKey {
    * the gate spelling that lets this key take effect. a refusal has to name one: "set it to
    * something other than {@code ignore}" leaves the operator guessing, and a reader checking that
    * every default survives its own grammar needs the same answer
+   * @return the value that switches the gate on
    */
   public String gateOnValue() {
     if (gatePath == null) {
@@ -889,7 +928,12 @@ public final class ConfigKey {
     }
   }
 
-  /** the boolean a {@link Kind#SWITCH} key holds */
+  /**
+   * the boolean a {@link Kind#SWITCH} key holds
+   * @param source properties to read from
+   * @param bad collector for rejected values
+   * @return the parsed boolean, or the default when rejected or absent
+   */
   public boolean readBoolean(Properties source, List<String> bad) {
     String raw = source.getProperty(fullName());
     if (raw == null) {
@@ -906,7 +950,12 @@ public final class ConfigKey {
     return Boolean.parseBoolean(defaultValue);
   }
 
-  /** the name a {@link Kind#POLICY} key holds, from its closed set */
+  /**
+   * the name a {@link Kind#POLICY} key holds, from its closed set
+   * @param source properties to read from
+   * @param bad collector for rejected values
+   * @return the parsed policy name, or the default when rejected or absent
+   */
   public String readPolicy(Properties source, List<String> bad) {
     String raw = source.getProperty(fullName());
     if (raw == null) {
@@ -922,7 +971,12 @@ public final class ConfigKey {
     return defaultValue;
   }
 
-  /** the entries a {@link Kind#LIST} key holds, folded because an origin compares case-insensitively */
+  /**
+   * the entries a {@link Kind#LIST} key holds, folded because an origin compares case-insensitively
+   * @param source properties to read from
+   * @param bad collector for rejected values
+   * @return the parsed list, or the default when rejected or absent
+   */
   public List<String> readList(Properties source, List<String> bad) {
     String raw = source.getProperty(fullName());
     if (raw == null) {
@@ -1015,6 +1069,7 @@ public final class ConfigKey {
   /**
    * what a key accepts, in the same shape a refusal prints, so {@link ServerConfig#describe()} and
    * a startup error never state the rule two different ways
+   * @return the multi-line usage text
    */
   public String usage() {
     List<String> lines = new ArrayList<>(6);
@@ -1031,7 +1086,10 @@ public final class ConfigKey {
     return String.join("\n", lines);
   }
 
-  /** how the range reads in an error: sentinels first, then the declared bounds */
+  /**
+   * how the range reads in an error: sentinels first, then the declared bounds
+   * @return the human-readable range
+   */
   public String rangeText() {
     if (kind == Kind.SWITCH) {
       return "true | false";

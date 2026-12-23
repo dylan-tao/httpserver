@@ -25,18 +25,37 @@ public final class HeaderMap {
 
   private Object overlayValue;
 
+  /**
+   * Creates an empty map with a small initial capacity.
+   */
+
   public HeaderMap() {
     this(16);
   }
+
+  /**
+   * Creates an empty map sized for at least the given number of entries.
+   * @param capacity expected number of distinct header names
+   */
 
   public HeaderMap(int capacity) {
     map = new HeaderEntryTable(capacity);
   }
 
+  /**
+   * Creates a map populated from a name-to-values map, normalizing every key.
+   * @param source header names and their values; neither map nor lists are retained
+   */
+
   public HeaderMap(Map<String, List<String>> source) {
     this(Math.max(16, source.size() * 2));
     putAll(source);
   }
+
+  /**
+   * Creates an independent copy of another header map.
+   * @param source map to copy; later mutations on either side do not affect the other
+   */
 
   public HeaderMap(HeaderMap source) {
     this(Math.max(16, source.size() * 2));
@@ -46,6 +65,7 @@ public final class HeaderMap {
   /**
    * Independent copy for callers that must retain headers past exchange close.
    * The returned map is mutable; mutating it does not affect this instance.
+   * @return an independent mutable copy
    */
   public HeaderMap snapshot() {
     return new HeaderMap(this);
@@ -75,6 +95,8 @@ public final class HeaderMap {
    * field name, and accepting it lets a handler write an unparseable
    * response head. h2 pseudo-header names (:status, :authority...) are
    * exempt: they are valid names in h2's grammar and live in the same map.
+   * @param key the header name to normalize
+   * @return the canonical-case header name
    */
   public static String normalize(String key) {
     Objects.requireNonNull(key, "null header name");
@@ -236,6 +258,13 @@ public final class HeaderMap {
     overlayValue = null;
   }
 
+  /**
+   * Creates a map from alternating name/value arguments.
+   * @param nameValuePairs alternating header names and values
+   * @return the populated map
+   * @throws IllegalArgumentException if an odd number of arguments is supplied
+   */
+
   public static HeaderMap of(String... nameValuePairs) {
     Objects.requireNonNull(nameValuePairs, "null name/value pairs");
     if ((nameValuePairs.length & 1) != 0) {
@@ -248,11 +277,21 @@ public final class HeaderMap {
     return headers;
   }
 
+  /**
+   * Creates a map populated from a name-to-values map.
+   * @param source header names and their values
+   * @return the populated map
+   */
+
   public static HeaderMap of(Map<String, List<String>> source) {
     return new HeaderMap(source);
   }
 
-  /** parser fast path: the key is already normalized */
+  /**
+   * parser fast path: the key is already normalized
+   * @param normalizedKey already-normalized header name
+   * @param value header value to append
+   */
   public void addNormalized(String normalizedKey, String value) {
     materializeOverlay();
     checkNormalizedName(normalizedKey);
@@ -267,15 +306,25 @@ public final class HeaderMap {
       values.add(value);
       map.put(normalizedKey, values);
     } else {
-      ((List<String>) raw).add(value);
+      stringValues(raw).add(value);
     }
   }
+
+  /**
+   * Appends a value under the given header name, normalizing the name.
+   * @param key header name (case-insensitive)
+   * @param value header value to append
+   */
 
   public void add(String key, String value) {
     addNormalized(normalize(key), value);
   }
 
-  /** normalized setter used on the response path */
+  /**
+   * normalized setter used on the response path
+   * @param normalizedKey already-normalized header name
+   * @param value the new single value
+   */
   public void setNormalized(String normalizedKey, String value) {
     materializeOverlay();
     checkNormalizedName(normalizedKey);
@@ -284,15 +333,31 @@ public final class HeaderMap {
     map.put(normalizedKey, value);
   }
 
+  /**
+   * Replaces all values of the given header name with a single value.
+   * @param key header name (case-insensitive)
+   * @param value the new single value
+   */
+
   public void set(String key, String value) {
     setNormalized(normalize(key), value);
   }
+
+  /**
+   * Returns the first value of the given header name.
+   * @param key header name (case-insensitive)
+   * @return the first value, or {@code null} when absent
+   */
 
   public String getFirst(String key) {
     return getFirstNormalized(normalize(key));
   }
 
-  /** no normalize, no List view: the hot lookup */
+  /**
+   * no normalize, no List view: the hot lookup
+   * @param normalizedKey already-normalized header name
+   * @return the first value, or {@code null} when absent
+   */
   public String getFirstNormalized(String normalizedKey) {
     Object raw = rawValue(normalizedKey);
     if (raw instanceof String single) {
@@ -304,7 +369,12 @@ public final class HeaderMap {
     return null;
   }
 
-  /** case-insensitive comma-token test with no split/trim allocation. */
+  /**
+   * case-insensitive comma-token test with no split/trim allocation.
+   * @param normalizedKey already-normalized header name
+   * @param token comma-separated token to look for
+   * @return {@code true} when the token appears
+   */
   public boolean containsTokenNormalized(String normalizedKey, String token) {
     Object raw = rawValue(normalizedKey);
     if (raw instanceof String single) {
@@ -350,7 +420,11 @@ public final class HeaderMap {
     return c == ' ' || c == '\t';
   }
 
-  /** visits every raw value under an already-normalized key without building a List view. */
+  /**
+   * visits every raw value under an already-normalized key without building a List view.
+   * @param normalizedKey already-normalized header name
+   * @param action receives each raw value in order
+   */
   public void forEachRawValue(String normalizedKey, Consumer<String> action) {
     Object raw = rawValue(normalizedKey);
     if (raw instanceof String single) {
@@ -362,11 +436,21 @@ public final class HeaderMap {
     }
   }
 
+  /**
+   * Tests whether a key has at least one value.
+   * @param normalizedKey already-normalized header name
+   * @return {@code true} when the key is present
+   */
+
   public boolean containsNormalized(String normalizedKey) {
     return rawValue(normalizedKey) != null;
   }
 
-  /** number of values stored under an already-normalized key */
+  /**
+   * number of values stored under an already-normalized key
+   * @param normalizedKey already-normalized header name
+   * @return the number of values, zero when absent
+   */
   public int countNormalized(String normalizedKey) {
     Object raw = rawValue(normalizedKey);
     if (raw == null) {
@@ -375,15 +459,25 @@ public final class HeaderMap {
     return raw instanceof List<?> values ? values.size() : 1;
   }
 
+  /**
+   * Removes all values under an already-normalized key.
+   * @param normalizedKey already-normalized header name
+   */
+
   public void removeNormalized(String normalizedKey) {
     materializeOverlay();
     map.put(normalizedKey, null);
   }
 
+  @SuppressWarnings("unchecked")
+  private static List<String> stringValues(Object raw) {
+    return (List<String>) raw;
+  }
+
   private List<String> listViewNormalized(String normalizedKey) {
     Object raw = rawValue(normalizedKey);
     if (raw instanceof List<?> values) {
-      return (List<String>) values;
+      return stringValues(values);
     }
     if (raw instanceof String single) {
       List<String> values = new ArrayList<>(1);
@@ -393,7 +487,11 @@ public final class HeaderMap {
     return null;
   }
 
-  /** convenience List view; single values are wrapped in a fresh mutable list */
+  /**
+   * convenience List view; single values are wrapped in a fresh mutable list
+   * @param key header name
+   * @return a list view, or {@code null} when absent
+   */
   public List<String> get(Object key) {
     if (key == null) {
       throw new NullPointerException("null header name");
@@ -401,7 +499,12 @@ public final class HeaderMap {
     return key instanceof String name ? listViewNormalized(normalize(name)) : null;
   }
 
-  /** normalized setter: replaces all values under an already-normalized key */
+  /**
+   * normalized setter: replaces all values under an already-normalized key
+   * @param normalizedKey already-normalized header name
+   * @param values complete replacement values
+   * @return the previous values, or {@code null} when absent
+   */
   public List<String> putNormalized(String normalizedKey, List<String> values) {
     materializeOverlay();
     checkNormalizedName(normalizedKey);
@@ -412,10 +515,20 @@ public final class HeaderMap {
     return previous;
   }
 
-  /** convenience setter: replaces all values for a key */
+  /**
+   * convenience setter: replaces all values for a key
+   * @param key header name
+   * @param values complete replacement values
+   * @return the previous values, or {@code null} when absent
+   */
   public List<String> put(String key, List<String> values) {
     return putNormalized(normalize(key), values);
   }
+
+  /**
+   * Adds or replaces every entry of the given map.
+   * @param source header names and their complete value lists
+   */
 
   public void putAll(Map<? extends String, ? extends List<String>> source) {
     Objects.requireNonNull(source);
@@ -423,6 +536,12 @@ public final class HeaderMap {
       put(entry.getKey(), entry.getValue());
     }
   }
+
+  /**
+   * Removes a header name and returns its previous values.
+   * @param key header name; must not be {@code null}
+   * @return the previous values, or {@code null} when absent
+   */
 
   public List<String> remove(Object key) {
     if (key == null) {
@@ -436,12 +555,24 @@ public final class HeaderMap {
     return previous;
   }
 
+  /**
+   * Tests whether a header name is present.
+   * @param key header name; must not be {@code null}
+   * @return {@code true} when the key is present
+   */
+
   public boolean containsKey(Object key) {
     if (key == null) {
       throw new NullPointerException("null header name");
     }
     return key instanceof String name && containsNormalized(normalize(name));
   }
+
+  /**
+   * Tests whether any single value or value list equals the given value.
+   * @param value single value or list to look for; must not be {@code null}
+   * @return {@code true} when a matching value exists
+   */
 
   public boolean containsValue(Object value) {
     if (value == null) {
@@ -463,6 +594,11 @@ public final class HeaderMap {
     return false;
   }
 
+  /**
+   * Returns the number of distinct header names.
+   * @return the number of keys
+   */
+
   public int size() {
     if (overlayBase == null) {
       return map.size();
@@ -476,28 +612,58 @@ public final class HeaderMap {
     return had ? baseSize - 1 : baseSize;
   }
 
+  /**
+   * Tests whether the map holds no header names.
+   * @return {@code true} when {@link #size()} is zero
+   */
+
   public boolean isEmpty() { return size() == 0; }
+
+  /**
+   * Removes all entries.
+   */
 
   public void clear() {
     materializeOverlay();
     map.clear();
   }
 
-  /** allocation-free raw slot access for response-head assembly */
+  /**
+   * allocation-free raw slot access for response-head assembly
+   * @param from starting slot, typically {@code 0} or the previous result {@code + 1}
+   * @return the next slot index, or {@code -1} when exhausted
+   */
   public int nextEntry(int from) {
     materializeOverlay();
     return map.nextEntry(from);
   }
+
+  /**
+   * Returns the key of an entry previously obtained from {@link #nextEntry(int)}.
+   * @param slot slot index returned by {@link #nextEntry(int)}
+   * @return the normalized header name
+   */
 
   public String keyAt(int slot) {
     materializeOverlay();
     return map.keyAt(slot);
   }
 
+  /**
+   * Returns the raw stored value of an entry previously obtained from {@link #nextEntry(int)}.
+   * @param slot slot index returned by {@link #nextEntry(int)}
+   * @return the stored value ({@code String} or {@code List<String>})
+   */
+
   public Object rawValueAt(int slot) {
     materializeOverlay();
     return map.valueAt(slot);
   }
+
+  /**
+   * Invokes the action for every entry with its raw stored value.
+   * @param action receives the normalized key and the stored {@code String} or {@code List<String>}
+   */
 
   public void forEachRaw(BiConsumer<String, Object> action) {
     materializeOverlay();
@@ -514,6 +680,7 @@ public final class HeaderMap {
    * does not implement {@code Map} itself: its case-insensitive, multi-value
    * and normalized-key contract does not fit the {@code Map} equals/entrySet
    * semantics.
+   * @return an independent map of normalized names to unmodifiable value lists
    */
   public Map<String, List<String>> toMap() {
     materializeOverlay();
@@ -522,9 +689,7 @@ public final class HeaderMap {
       Object raw = map.valueAt(slot);
       List<String> values;
       if (raw instanceof List<?> stored) {
-        @SuppressWarnings("unchecked")
-        List<String> list = (List<String>) stored;
-        values = List.copyOf(list);
+        values = List.copyOf(stringValues(stored));
       } else {
         values = List.of((String) raw);
       }
@@ -532,6 +697,11 @@ public final class HeaderMap {
     }
     return copy;
   }
+
+  /**
+   * Copies every entry into another map, replacing existing entries there.
+   * @param target destination map
+   */
 
   public void copyInto(HeaderMap target) {
     materializeOverlay();
@@ -541,7 +711,7 @@ public final class HeaderMap {
       if (raw instanceof String single) {
         target.setNormalized(key, single);
       } else {
-        target.putNormalized(key, (List<String>) raw);
+        target.putNormalized(key, stringValues(raw));
       }
     }
   }

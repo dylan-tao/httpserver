@@ -9,23 +9,48 @@ import java.util.Objects;
 /** Bulk-oriented view of an exchange request body. */
 public interface RequestBody {
 
-  /** Declared body length, or -1 when unknown/chunked. */
+  /**
+   * Declared body length, or -1 when unknown/chunked.
+   * @return declared content length, or {@code -1} when unknown
+   */
   long contentLength();
 
-  /** Single read into {@code dst}; returns bytes read, 0 if dst is full, or -1 at EOF. */
+  /**
+   * Single read into {@code dst}; returns bytes read, 0 if dst is full, or -1 at EOF.
+   * @param dst destination buffer
+   * @return number of bytes read, {@code 0} if {@code dst} is full, or {@code -1} at EOF
+   * @throws java.io.IOException if reading fails
+   */
   int read(ByteBuffer dst) throws IOException;
 
-  /** Copies the remaining body to {@code out} and returns the byte count. */
+  /**
+   * Copies the remaining body to {@code out} and returns the byte count.
+   * @param out destination stream
+   * @return number of bytes copied
+   * @throws java.io.IOException if reading or writing fails
+   */
   long transferTo(OutputStream out) throws IOException;
 
-  /** Reads the remaining body to EOF without surfacing the bytes. */
+  /**
+   * Reads the remaining body to EOF without surfacing the bytes.
+   * @throws java.io.IOException if reading fails
+   */
   void discard() throws IOException;
 
+  /**
+   * Creates a bulk request body view over a stream.
+   * @param in stream to read from
+   * @param contentLength declared content length, or {@code -1} when unknown
+   * @return the request body view
+   */
   static RequestBody of(InputStream in, long contentLength) {
     Objects.requireNonNull(in, "null request body stream");
     return new DefaultRequestBody(in, contentLength);
   }
 
+  /**
+   * Default {@link RequestBody} implementation backed by an input stream.
+   */
   final class DefaultRequestBody implements RequestBody {
 
     private final InputStream in;
