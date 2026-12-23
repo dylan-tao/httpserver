@@ -15,16 +15,12 @@
 
     <licenses>
         <license>
-            <name>gnu v2.0 with classpath exception</name>
-            <url>https://www.gnu.org/software/classpath/license.html</url>
+            <name>Mozilla Public License Version 2.0</name>
+            <url>https://www.mozilla.org/en-US/MPL/2.0</url>
         </license>
         <license>
             <name>nanohttpd</name>
             <url>https://github.com/NanoHttpd/nanohttpd/blob/efb2ebf85a2b06f7c508aba9eaad5377e3a01e81/LICENSE.md</url>
-        </license>
-        <license>
-            <name>MIT License</name>
-            <url>https://opensource.org/licenses/MIT</url>
         </license>
     </licenses>
 

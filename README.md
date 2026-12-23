@@ -521,4 +521,4 @@ HTTP/2 连接级发送窗口（服务端→客户端方向）初始为 65535 字
 
 ## 法律声明
 
-第三方来源与许可见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)；`websockets` 包衍生 nanohttpd 的 BSD 3-Clause 许可见 [src/main/java/com/beeico/bixi/websockets/LICENSE.md](src/main/java/com/beeico/bixi/websockets/LICENSE.md)。
+`websockets` 包衍生 nanohttpd 的 BSD 3-Clause 许可见 [src/main/java/com/beeico/bixi/websockets/LICENSE.md](src/main/java/com/beeico/bixi/websockets/LICENSE.md)。
