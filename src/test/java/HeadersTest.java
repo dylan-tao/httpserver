@@ -380,7 +380,7 @@ public class HeadersTest {
     return new Object[][] {{null, List.of("Bar")}, {"Foo", null}, {"Foo", listWithNull}};
   }
 
-  /** Confirms sendResponseHeaders throws NPE for a null key or value. */
+  /** Confirms sendResponseHeaders throws NPE for a null key or value; h1 answers the failed exchange with 500. */
   @Test(dataProvider = "responseHeaders")
   public void testNullResponseHeaders(String headerKey, List<String> headerVal) throws Exception {
     var handler = new Handler(headerKey, headerVal);
@@ -390,7 +390,8 @@ public class HeadersTest {
     try {
       var client = HttpClient.newBuilder().proxy(NO_PROXY).build();
       var request = HttpRequest.newBuilder(uri(server, "")).build();
-      assertThrows(IOE, () -> client.send(request, HttpResponse.BodyHandlers.ofString()));
+      HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+      assertEquals(response.statusCode(), 500, "handler exception before commit must answer 500");
       assertEquals(throwable.get().getClass(), NPE);
       assertTrue(Arrays.stream(throwable.get().getStackTrace()).anyMatch(e -> e.getClassName().startsWith("com.beeico.bixi")));
     } finally {

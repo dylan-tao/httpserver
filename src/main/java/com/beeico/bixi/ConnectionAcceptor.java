@@ -34,10 +34,10 @@ class ConnectionAcceptor implements Runnable {
     if (protocols.contains("http/1.1")) {
       return "http/1.1";
     }
-    // RFC 7301: never answer with a protocol the client did not offer.
-    // "" (NOT null) omits the ALPN extension; null answers with a fatal
-    // no_application_protocol alert for h2-only clients.
-    return "";
+    // RFC 7301 3.2: no acceptable protocol must abort the handshake with a
+    // fatal no_application_protocol alert. Returning "" silently omits the
+    // ALPN extension and lets an h2-only client proceed with no protocol.
+    return null;
   }
 
   private final ServerImpl server;

@@ -46,19 +46,19 @@ public class H2ConnectionLevelRegressionTest {
   }
 
   /**
-   * a handler that dies before sendResponseHeaders must only reset ITS
-   * stream: the connection stays usable for other streams. a connection-
-   * scoped failure would leave it zombie - later responses without
-   * END_STREAM would hang the client
+   * a handler that dies before sendResponseHeaders is answered with a
+   * stream-level 500 (h1 parity): the connection stays usable for other
+   * streams. a connection-scoped failure would leave it zombie - later
+   * responses without END_STREAM would hang the client
    */
   @Test
   public void testHandlerDeathStaysStreamScoped() throws Exception {
     try (H2Client client = new H2Client(server.getAddress().getPort())) {
       int bad = client.sendRequest("GET", "/boom", true);
       var r = client.awaitResponse(bad);
-      // the stream must fail (RST INTERNAL_ERROR), not hang
-      Assert.assertNotNull(r.rstErrorCode(), "broken handler must reset its stream");
-      Assert.assertEquals(r.rstErrorCode().intValue(), 0x2, "INTERNAL_ERROR");
+      // the stream must fail with a definite 500, not hang
+      Assert.assertNull(r.rstErrorCode(), "uncommitted handler failure is answered with 500, not a reset");
+      Assert.assertEquals(r.status(), 500, "handler death before commit must answer 500");
       Assert.assertFalse(r.goaway(), "a broken handler must not kill the connection");
       // the connection must still serve
       int ok = client.sendRequest("GET", "/ok", true);

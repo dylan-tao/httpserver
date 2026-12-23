@@ -127,10 +127,31 @@ final class ResponseHeadCache {
    * splitting); refuse rather than write it through
    */
   private static int checkedLineLen(String key, String val) throws IOException {
-    if (val == null || val.indexOf('\r') >= 0 || val.indexOf('\n') >= 0) {
+    if (key == null || key.isEmpty() || !isToken(key)) {
+      throw new IOException("illegal response header name: " + key);
+    }
+    if (val == null) {
       throw new IOException("illegal response header value for " + key);
     }
+    for (int i = 0; i < val.length(); i++) {
+      char c = val.charAt(i);
+      if (c == '\r' || c == '\n' || c == 0x7f || (c < 0x20 && c != '\t')) {
+        throw new IOException("illegal response header value for " + key);
+      }
+    }
     return key.length() + 2 + val.length() + 2;
+  }
+
+  private static boolean isToken(String name) {
+    for (int i = 0; i < name.length(); i++) {
+      char c = name.charAt(i);
+      boolean ok =
+          (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || "!#$%&'*+-.^_`|~".indexOf(c) >= 0;
+      if (!ok) {
+        return false;
+      }
+    }
+    return true;
   }
 
 }

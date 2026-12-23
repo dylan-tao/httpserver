@@ -114,6 +114,13 @@ public interface ResponseBody {
     public void sendFile(Path file) throws IOException {
       Objects.requireNonNull(file, "null file");
       long len = Files.size(file);
+      if (len == 0) {
+        // known zero length: explicit Content-length: 0 rather than the
+        // contentLen==0 chunked convention
+        exchange.getResponseHeaders().setNormalized("Content-length", "0");
+        exchange.sendResponseHeaders(status(), -1);
+        return;
+      }
       exchange.sendResponseHeaders(status(), len);
       if (!headRequest()) {
         transferFile(file);

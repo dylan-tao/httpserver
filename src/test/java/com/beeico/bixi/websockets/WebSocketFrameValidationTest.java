@@ -105,11 +105,30 @@ public class WebSocketFrameValidationTest {
     }
   }
 
+  /** protocol errors must put a Close frame (1002) on the wire before EOF */
+  @Test
+  public void testUnmaskedFrameSendsCloseFrame() throws Exception {
+    try (RawWsClient client = new RawWsClient(server.getAddress().getPort())) {
+      awaitServerWebSocket();
+      client.sendUnmaskedFrame(0x1, "x".getBytes(StandardCharsets.UTF_8));
+      Assert.assertEquals(client.awaitCloseCode(), 1002, "RFC 6455 5.5.1 close frame must precede EOF");
+    }
+  }
+
+  /** invalid UTF-8 must close with 1007 on the wire, not a bare EOF */
+  @Test
+  public void testInvalidUtf8SendsCloseFrame() throws Exception {
+    try (RawWsClient client = new RawWsClient(server.getAddress().getPort())) {
+      awaitServerWebSocket();
+      client.sendFrame(0x1, true, new byte[] {(byte) 0xFF});
+      Assert.assertEquals(client.awaitCloseCode(), 1007);
+    }
+  }
+
   /**
    * invalid UTF-8 delivered in continuation frames must be detected -
    * validating only the first frame would let it through - and close the
-   * websocket with 1007. the server closes the socket without a wire-level
-   * close frame on error paths, so the code is asserted via onClose
+   * websocket with 1007
    */
   @Test
   public void testInvalidUtf8InContinuationRejected() throws Exception {
@@ -119,6 +138,7 @@ public class WebSocketFrameValidationTest {
       Assert.assertTrue(closeLatch.await(5, TimeUnit.SECONDS), "onClose must fire");
       Assert.assertTrue(closeInfo.get().contains("code=InvalidFramePayloadData"),
           "invalid UTF-8 must close with 1007, got: " + closeInfo.get());
+      Assert.assertEquals(client.awaitCloseCode(), 1007, "close frame must carry 1007 on the wire");
     }
   }
 
@@ -207,6 +227,16 @@ public class WebSocketFrameValidationTest {
       for (int i = 0; i < payload.length; i++) {
         buf.write(payload[i] ^ mask[i & 3]);
       }
+      out.write(buf.toByteArray());
+      out.flush();
+    }
+
+    /** send an unmasked client frame (protocol violation: client frames must be masked) */
+    void sendUnmaskedFrame(int opcode, byte[] payload) throws IOException {
+      ByteArrayOutputStream buf = new ByteArrayOutputStream();
+      buf.write(0x80 | opcode);
+      buf.write(payload.length);
+      buf.write(payload);
       out.write(buf.toByteArray());
       out.flush();
     }

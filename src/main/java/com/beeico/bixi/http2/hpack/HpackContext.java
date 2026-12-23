@@ -51,6 +51,14 @@ public class HpackContext {
    */
   private static final int DECODED_VALUE_SLOTS = 256;
 
+  /**
+   * largest literal value worth caching: an attacker can send a single
+   * 64KB header value per slot, so uncapped slots pin up to 16MB per
+   * connection even when the header never repeats. Names/values that
+   * actually repeat are short; larger values simply skip the memo.
+   */
+  private static final int DECODED_VALUE_MAX_BYTES = 128;
+
   private final DecodedValue[] decodedValues = new DecodedValue[DECODED_VALUE_SLOTS];
 
   private record DecodedValue(boolean huffman, byte[] raw, String value) {
@@ -59,16 +67,20 @@ public class HpackContext {
 
   /** decode a string literal from {@code buffer}, reusing a cached decode on a byte-exact hit. */
   private String decodeString(byte[] buffer, int index, int length, boolean huffman) throws Http2Exception {
-    int slot = hashBytes(buffer, index, length, huffman) & (DECODED_VALUE_SLOTS - 1);
-    DecodedValue cached = decodedValues[slot];
-    if (cached != null && cached.huffman == huffman && cached.raw.length == length
-        && Arrays.equals(cached.raw, 0, cached.raw.length, buffer, index, index + length)) {
-      return cached.value;
+    if (length <= DECODED_VALUE_MAX_BYTES) {
+      int slot = hashBytes(buffer, index, length, huffman) & (DECODED_VALUE_SLOTS - 1);
+      DecodedValue cached = decodedValues[slot];
+      if (cached != null && cached.huffman == huffman && cached.raw.length == length
+          && Arrays.equals(cached.raw, 0, cached.raw.length, buffer, index, index + length)) {
+        return cached.value;
+      }
+      String decoded = huffman ? HuffmanCodec.decode(buffer, index, length)
+          : new String(buffer, index, length, java.nio.charset.StandardCharsets.UTF_8);
+      decodedValues[slot] = new DecodedValue(huffman, Arrays.copyOfRange(buffer, index, index + length), decoded);
+      return decoded;
     }
-    String decoded = huffman ? HuffmanCodec.decode(buffer, index, length)
+    return huffman ? HuffmanCodec.decode(buffer, index, length)
         : new String(buffer, index, length, java.nio.charset.StandardCharsets.UTF_8);
-    decodedValues[slot] = new DecodedValue(huffman, Arrays.copyOfRange(buffer, index, index + length), decoded);
-    return decoded;
   }
 
   /** FNV-1a over the slice + huffman bit: cheap, no allocation, good spread for short values. */
@@ -564,13 +576,43 @@ public class HpackContext {
       if (name.charAt(0) == ':') {
         continue;
       }
+      validateOutboundName(name);
       Object v = headers.rawValueAt(slot);
       if (v instanceof String single) {
+        validateOutboundValue(name, single);
         fields.appendField(name, single);
       } else if (v instanceof List<?> values) {
         for (int vi = 0; vi < values.size(); vi++) {
-          fields.appendField(name, (String) values.get(vi));
+          String value = (String) values.get(vi);
+          validateOutboundValue(name, value);
+          fields.appendField(name, value);
         }
+      }
+    }
+  }
+
+  private static void validateOutboundName(String name) throws IOException {
+    if (name == null || name.isEmpty()) {
+      throw new IOException("empty response header name");
+    }
+    for (int i = 0; i < name.length(); i++) {
+      char c = name.charAt(i);
+      boolean ok =
+          (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || "!#$%&'*+-.^_`|~".indexOf(c) >= 0;
+      if (!ok) {
+        throw new IOException("illegal h2 response header name: " + name);
+      }
+    }
+  }
+
+  private static void validateOutboundValue(String name, String value) throws IOException {
+    if (value == null) {
+      throw new IOException("illegal h2 response header value for " + name);
+    }
+    for (int i = 0; i < value.length(); i++) {
+      char c = value.charAt(i);
+      if (c == '\r' || c == '\n' || c == 0x7f || (c < 0x20 && c != '\t')) {
+        throw new IOException("illegal h2 response header value for " + name);
       }
     }
   }

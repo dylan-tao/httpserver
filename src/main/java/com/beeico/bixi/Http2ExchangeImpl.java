@@ -47,6 +47,13 @@ class Http2ExchangeImpl implements HttpsExchange {
 
   private int responseCode;
 
+  /**
+   * true once the FINAL response headers were sent to the wire; an interim 1xx
+   * response does not commit the exchange, so a failure after it can still be
+   * answered with 500
+   */
+  boolean isResponseCommitted() { return finalHeadersSent; }
+
   /** one-shot guard for the FINAL response; 1xx interim frames stay repeatable */
   private boolean finalHeadersSent;
 
@@ -119,6 +126,13 @@ class Http2ExchangeImpl implements HttpsExchange {
     @Override
     public void sendFile(Path file) throws IOException {
       long len = Files.size(file);
+      if (len == 0) {
+        // known zero length: Content-length: 0 with END_STREAM on the HEADERS
+        // frame, matching the h1 sendFile empty-file answer
+        response.setNormalized("Content-length", "0");
+        commit(status(), -1);
+        return;
+      }
       commit(status(), len);
       transferFile(file);
       // END_STREAM must ride on the file body: h2's stream close is normally
@@ -182,6 +196,8 @@ class Http2ExchangeImpl implements HttpsExchange {
       throw new IOException("headers already sent");
     }
     if (rCode >= 100 && rCode < 200) {
+      response.removeNormalized("Content-length");
+      response.removeNormalized("Transfer-encoding");
       response.setNormalized(":status", ResponseHeadCache.statusCodeString(rCode));
       stream.writeInterimResponseHeaders();
       return;

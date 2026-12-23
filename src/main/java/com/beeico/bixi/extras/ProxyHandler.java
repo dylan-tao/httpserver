@@ -119,9 +119,40 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
       // finished tunnel to the proxy-forwarding code and error it there
       return;
     }
+    // upgrade tunnels (101 Switching Protocols) are not forwarded: Upgrade is
+    // hop-by-hop and stripped on the way upstream, so a client upgrade request
+    // cannot be honoured. h2c is exempt: RFC 7540 3.2 treats it as an
+    // opportunistic offer a non-upgrading server simply ignores (the JDK
+    // HttpClient advertises it on every plain h1 request). any other upgrade
+    // is refused explicitly instead of silently downgraded while the client
+    // still expects a protocol switch
+    String upgrade = exchange.getRequestHeaders().getFirstNormalized("Upgrade");
+    if (upgrade != null && !isIgnorableUpgrade(upgrade)) {
+      logger.log(System.Logger.Level.DEBUG, "rejecting Upgrade request on proxy path: " + upgrade);
+      exchange.sendResponseHeaders(501, -1);
+      return;
+    }
     var proxy =
         proxyTo(exchange).orElseThrow(() -> new IOException("proxy not configured for " + exchange.target().rawTarget()));
     var uri = exchange.target().toURI();
+    if (uri.isAbsolute()) {
+      // reverse-proxy mode pins the upstream to the configured HostPort:
+      // an absolute-form request whose authority/scheme differs must not
+      // steer the forwarded request (Host header + absolute target) to a
+      // different host through an upstream HTTP proxy (open forward proxy /
+      // SSRF). origin-form requests are rebuilt from raw components below.
+      String scheme = uri.getScheme();
+      String host = uri.getHost();
+      int port = uri.getPort() > 0 ? uri.getPort()
+          : ("https".equalsIgnoreCase(scheme) ? 443 : "http".equalsIgnoreCase(scheme) ? 80 : -1);
+      boolean matches = proxy != null && scheme != null && host != null && proxy.scheme().equalsIgnoreCase(scheme)
+          && stripBrackets(proxy.server()).equalsIgnoreCase(stripBrackets(host)) && proxy.port() == port;
+      if (!matches) {
+        logger.log(System.Logger.Level.WARNING, "rejecting absolute proxy target on " + exchange.target().rawTarget());
+        exchange.sendResponseHeaders(403, -1);
+        return;
+      }
+    }
     if (uri.getScheme() == null) {
       try {
         // rebuild from RAW components: getPath()/getQuery() return
@@ -220,16 +251,33 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
           // interim responses are forwarded as interim; only the final
           // status line decides how the body is framed
           boolean interimOnly;
+          HeaderMap responseHeaders = exchange.getResponseHeaders();
+          HeaderMap preserved = responseHeaders.snapshot();
           do {
             status = readStatus(in, config.getProxyMaxHeaderBlockSize());
+            if (status == 101) {
+              // an upstream answered with a protocol switch the proxy never
+              // forwarded (Upgrade is stripped): 101 is NOT an interim
+              // response - forwarding it as one would tell the client the
+              // protocol switched and then wait for a final response that
+              // never arrives. drop the upstream and fail as a bad gateway.
+              logger.log(System.Logger.Level.WARNING, "upstream sent 101 Switching Protocols for a non-upgrade request");
+              exchange.getResponseHeaders().setNormalized("Connection", "close");
+              exchange.sendResponseHeaders(502, -1);
+              return;
+            }
             interimOnly = status < 200;
             if (interimOnly) {
               HeaderMap interim = readResponseHeaders(in, config);
               for (String h : hopByHopUnion(interim)) {
                 interim.remove(h);
               }
-              interim.copyInto(exchange.getResponseHeaders());
+              interim.copyInto(responseHeaders);
               exchange.sendResponseHeaders(status, -1);
+              // interim-only headers must not leak into the final response;
+              // restore any pre-existing (filter-set) response headers
+              responseHeaders.clear();
+              preserved.copyInto(responseHeaders);
             }
           } while (interimOnly);
         } catch (EOFException stale) {
@@ -310,6 +358,22 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
         discard(upstream);
       }
     }
+  }
+
+  /** true when every token of an Upgrade header is the opportunistic h2c offer */
+  private static boolean isIgnorableUpgrade(String upgrade) {
+    boolean any = false;
+    for (String token : upgrade.split(",")) {
+      String trimmed = token.trim();
+      if (trimmed.isEmpty()) {
+        continue;
+      }
+      if (!"h2c".equalsIgnoreCase(trimmed)) {
+        return false;
+      }
+      any = true;
+    }
+    return any;
   }
 
   /** Socket factory used when the configured upstream is an HTTPS origin. */
@@ -757,8 +821,27 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
     pooled.lastUsed = System.currentTimeMillis();
     pooled.fromPool = true;
     synchronized (pool) {
-      if (pool.size() >= config.getProxyMaxIdleHostCount()) {
-        closeAllIdle();
+      if (!pool.containsKey(key) && pool.size() >= config.getProxyMaxIdleHostCount()) {
+        // evict only the least-recently-used target instead of dropping the
+        // whole pool (which flushed every live keep-alive socket)
+        PoolKey oldestKey = null;
+        long oldest = Long.MAX_VALUE;
+        for (var entry : pool.entrySet()) {
+          ArrayDeque<Pooled> q = entry.getValue();
+          long t = q.isEmpty() ? 0 : q.peekFirst().lastUsed;
+          if (oldestKey == null || t < oldest) {
+            oldest = t;
+            oldestKey = entry.getKey();
+          }
+        }
+        if (oldestKey != null) {
+          ArrayDeque<Pooled> removed = pool.remove(oldestKey);
+          if (removed != null) {
+            while (!removed.isEmpty()) {
+              closeQuietly(removed.pollFirst().socket);
+            }
+          }
+        }
       }
       ArrayDeque<Pooled> queue = pool.computeIfAbsent(key, k -> new ArrayDeque<>());
       while (queue.size() >= config.getProxyMaxIdlePerHostCount()) {
@@ -772,15 +855,6 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
     if (pooled != null) {
       closeQuietly(pooled.socket);
     }
-  }
-
-  private void closeAllIdle() {
-    for (ArrayDeque<Pooled> queue : pool.values()) {
-      while (!queue.isEmpty()) {
-        closeQuietly(queue.pollFirst().socket);
-      }
-    }
-    pool.clear();
   }
 
   @Override
@@ -840,8 +914,8 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
 
   /**
    * how many target keys the pool still carries. empty keys are not free: the
-   * {@code proxy.maxIdleHostCount} budget is counted in keys, so a stale one displaces a
-   * live target and triggers the full {@link #closeAllIdle()} drop early
+   * {@code proxy.maxIdleHostCount} budget is counted in keys, so a stale one
+   * displaces the least-recently-used target on the next release
    */
   int idleTargetKeys() {
     synchronized (pool) {
@@ -895,7 +969,7 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
    * produce two conflicting length declarations
    */
   private static final Set<String> HOP_BY_HOP_HEADERS = Set.of("Connection", "Content-length", "Keep-alive",
-      "Proxy-authenticate", "Proxy-authorization", "Te", "Trailer", "Transfer-encoding", "Upgrade");
+      "Proxy-authenticate", "Proxy-authorization", "Proxy-connection", "Te", "Trailer", "Transfer-encoding", "Upgrade");
 
   private static final Set<String> restrictedHeaders =
       Set.of("Connection", "Host", "Upgrade", "Transfer-encoding", "Te", "Trailer", "Keep-alive", "Proxy-authorization",
@@ -988,6 +1062,13 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
         i++;
       }
     }
+  }
+
+  private static String stripBrackets(String host) {
+    if (host != null && host.length() >= 2 && host.charAt(0) == '[' && host.charAt(host.length() - 1) == ']') {
+      return host.substring(1, host.length() - 1);
+    }
+    return host;
   }
 
   protected Optional<HostPort> proxyTo(HttpExchange exchange) {

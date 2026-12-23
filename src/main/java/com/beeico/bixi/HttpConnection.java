@@ -87,6 +87,14 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
   volatile long requestStartedAt;
 
   /**
+   * start time of the socket write currently blocked in the kernel, 0 when no
+   * write is in flight. a blocking socket write has no OS timeout, so the
+   * cleaner reads this to enforce connection.writeTimeout by closing a
+   * connection whose single write made no progress for too long.
+   */
+  private final AtomicLong writeStartedAt = new AtomicLong();
+
+  /**
    * reusable response-head assembly buffer: h1 responses are written on
    * the connection's single VT, so writeHeaders can reuse one scratch
    * across responses instead of allocating per response. retained up to
@@ -272,14 +280,6 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
   volatile long drainingAt;
 
   /**
-   * set when the peer declared it will send nothing more (h1
-   * "Connection: close" exchange, fatal parse error): the RST-prevention
-   * drain in close() only exists to empty bytes the peer may STILL send,
-   * so for these connections it is pure latency on a doomed exchange
-   */
-  volatile boolean peerDoneSending;
-
-  /**
    * the h2 protocol handler for h2c/h2 connections, set when the
    * connection is upgraded; null for plain h1. lets the idle cleaner
    * reach the h2 stream buffer pool for shrinking
@@ -353,9 +353,15 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
     // must keep flowing through the SSLSocket; h2 frames are never larger
     // than the buffer so the path stays dormant there
     if (!(socket instanceof SSLSocket) && socket.getChannel() != null) {
-      // stamp the writev traffic on the activity clock like buffered writes
-      ((UnsyncedBufferedOutputStream) this.os).setGatherTarget(com.beeico.bixi.internal.ActivityTrackingChannel
-          .of(socket.getChannel(), () -> lastActivityTime = System.currentTimeMillis()));
+      // stamp the writev traffic on the activity clock like buffered writes,
+      // and bracket the actual channel write so a stalled gather write is
+      // covered by connection.writeTimeout exactly like a buffered write
+      ((UnsyncedBufferedOutputStream) this.os)
+          .setGatherTarget(com.beeico.bixi.internal.ActivityTrackingChannel.of(socket.getChannel(),
+              () -> lastActivityTime = System.currentTimeMillis(), () -> writeStartedAt.set(System.currentTimeMillis()), () -> {
+                writeStartedAt.set(0L);
+                lastActivityTime = System.currentTimeMillis();
+              }));
     }
     // flush deferred response bytes right before a blocking input read:
     // a response deferred because pipelined requests were waiting can
@@ -387,7 +393,7 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
   // ---- lifecycle semantics (the encapsulation seam) -------------------------
   // these wrap volatile state that no OTHER class writes directly
   // (ServerImpl: inRequest x6 + http2Connection; ExchangeImpl:
-  // streamsHandedOff/peerDoneSending/headerScratch; FramedInputStream:
+  // streamsHandedOff/headerScratch; FramedInputStream:
   // drainingAt). the fields stay package-visible for the cleaner's reads
   // (busy checks) but every WRITE goes through a method with a name.
 
@@ -456,14 +462,6 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
     if (tunnelCounted.compareAndSet(false, true)) {
       server.exchangeEnteredTunnel();
     }
-  }
-
-  /**
-   * the peer declared it will send nothing more: the RST-prevention drain
-   * in close() is pure latency for this connection
-   */
-  void peerIsDoneSending() {
-    peerDoneSending = true;
   }
 
   /**
@@ -727,13 +725,13 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
       try {
         boolean ssl = socket instanceof javax.net.ssl.SSLSocket;
         boolean owningThread = flushResponse;
-        // peerDoneSending: the peer's request carried h1
-        // "Connection: close" (or was fatally malformed and answered
-        // with 400+close) - it promised to send nothing further, so
-        // there is nothing the drain protects. skipping avoids the
-        // up-to-250ms wait on every close-mode connection (bench and
-        // health-check churn), including the SSL always-drain branch
-        if (owningThread && !peerDoneSending) {
+        if (owningThread) {
+          // a close indication is only a statement about the NEXT request /
+          // the declared body: bytes can still sit in the receive queue
+          // (trailing pipelined bytes, unread body, TLS close_notify).
+          // Skipping the drain over queued data makes TCP send RST, which
+          // erases the response the client has not read yet. A plain socket
+          // with nothing available still skips without waiting.
           int pending = ssl ? 8192 : socket.getInputStream().available();
           if (ssl || pending > 0) {
             long drainDeadline = System.currentTimeMillis() + 250;
@@ -908,22 +906,43 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
 
     @Override
     public void write(int b) throws IOException {
+      long token = beginWrite();
       try {
         out.write(b);
       } finally {
-        lastActivityTime = System.currentTimeMillis();
+        endWrite(token);
       }
     }
 
     @Override
     public void write(byte[] b, int off, int len) throws IOException {
+      long token = beginWrite();
       try {
         out.write(b, off, len);
       } finally {
-        lastActivityTime = System.currentTimeMillis();
+        endWrite(token);
       }
     }
 
+  }
+
+  /** mark a socket write as started; returns the token endWrite matches */
+  private long beginWrite() {
+    long now = System.currentTimeMillis();
+    writeStartedAt.set(now);
+    return now;
+  }
+
+  /** clear the write marker (compareAndSet: a concurrent writer keeps its own) and refresh activity */
+  private void endWrite(long token) {
+    writeStartedAt.compareAndSet(token, 0L);
+    lastActivityTime = System.currentTimeMillis();
+  }
+
+  /** absolute age of the socket write in flight in ms, 0 when none is in progress */
+  long writeAgeMillis(long now) {
+    long started = writeStartedAt.get();
+    return started == 0 ? 0 : now - started;
   }
 
 }

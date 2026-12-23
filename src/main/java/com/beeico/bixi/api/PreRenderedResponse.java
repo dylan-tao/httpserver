@@ -43,6 +43,12 @@ public final class PreRenderedResponse {
   public static PreRenderedResponse of(int status, HeaderMap headers, byte[] body) {
     Objects.requireNonNull(headers, "null headers");
     Objects.requireNonNull(body, "null body");
+    if (status < 100 || status > 599) {
+      throw new IllegalArgumentException("invalid HTTP status: " + status);
+    }
+    if (body.length > 0 && (status < 200 || status == 204 || status == 205 || status == 304)) {
+      throw new IllegalArgumentException("status " + status + " must not carry a response body");
+    }
     return new PreRenderedResponse(status, headers, body);
   }
 

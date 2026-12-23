@@ -146,12 +146,27 @@ class Http2ConnectionRunner implements Runnable, Http2Connection.StreamHandler {
     String authority = request.getFirstNormalized(":authority");
     String path = request.getFirstNormalized(":path");
     String query = request.getFirstNormalized(":query");
+    String method = request.getFirstNormalized(":method");
 
     if (logger.isLoggable(Level.TRACE)) {
       // gate: the TRACE supplier captures the per-request `stream`
       // local, so the lambda instance allocates even with TRACE off
       // (R1 JFR: the top remaining per-request allocation)
       logger.log(Level.TRACE, "http2 stream started " + stream);
+    }
+
+    if (method == null) {
+      throw new IOException("Invalid HTTP/2 headers: missing :method");
+    }
+    // RFC 9113 8.5: classic h2 CONNECT carries :method and :authority only.
+    // this server implements neither classic h2 CONNECT nor RFC 8441
+    // extended CONNECT, so a valid CONNECT stream is refused with 501 rather
+    // than misread as a malformed request (missing :path) or routed as an
+    // ordinary request to a handler
+    if ("CONNECT".equals(method)) {
+      logger.log(Level.DEBUG, "http2 CONNECT is not supported, rejecting stream with 501");
+      server.rejectStream(stream, out, "501");
+      return;
     }
 
     // RFC 9113 8.3.1: a request lacking a required pseudo-header is
@@ -179,11 +194,6 @@ class Http2ConnectionRunner implements Runnable, Http2Connection.StreamHandler {
     request.setNormalized("Host", authority);
 
     RequestTarget target = internTarget(scheme, authority, path, query);
-
-    String method = request.getFirstNormalized(":method");
-    if (method == null) {
-      throw new IOException("Invalid HTTP/2 headers: missing :method");
-    }
 
     // Validate Transfer-Encoding headers for HTTP/2: it is a
     // connection-specific header in h2 (RFC 9113 8.1.2.1 - the framing
@@ -241,18 +251,39 @@ class Http2ConnectionRunner implements Runnable, Http2Connection.StreamHandler {
       logger.log(Level.TRACE, "http2 request on " + connection + " " + method + " for " + target.rawTarget());
     }
 
+    Http2ExchangeImpl exchange = new Http2ExchangeImpl(stream, target, method, ctx, request, response, in, out);
     try {
       // doFilterTracked is the SINGLE counting site for the
       // in-flight exchange counter (h1 counts there too) - an outer
       // increment/finally here would double-count every h2 request
-      server.doFilterTracked(server.buildChain(ctx),
-          new Http2ExchangeImpl(stream, target, method, ctx, request, response, in, out));
+      server.doFilterTracked(server.buildChain(ctx), exchange);
     } catch (IOException e) {
       // common with clients breaking connections; the stream is
-      // closed by the performRequest finally block
-      logger.log(Level.DEBUG, "io exception on stream " + stream, e);
+      // closed by the performRequest finally block. when the failure is
+      // the handler's and nothing has been committed yet, answer 500 like h1
+      failExchange(stream, exchange, out, e, Level.DEBUG);
     } catch (Exception e) {
       logger.log(Level.WARNING, "Dispatcher Exception on " + stream, e);
+      failExchange(stream, exchange, out, e, Level.WARNING);
+    }
+  }
+
+  /**
+   * handler failure on a stream: answer 500 at stream level when the final
+   * response was not committed yet (h1 parity), otherwise leave the committed
+   * response untouched and only log. an interim 1xx does not commit the
+   * exchange, so a 500 after it is still legal
+   */
+  private void failExchange(Http2Stream stream, Http2ExchangeImpl exchange, OutputStream out, Exception failure,
+      Level logLevel) {
+    if (exchange.isResponseCommitted() || !stream.isOpen()) {
+      return;
+    }
+    server.logger().log(logLevel, "handler failed before response commit on " + stream + ", answering 500", failure);
+    try {
+      server.rejectStream(stream, out, "500");
+    } catch (IOException e) {
+      server.logger().log(Level.DEBUG, "failed to write h2 500 for " + stream, e);
     }
   }
 

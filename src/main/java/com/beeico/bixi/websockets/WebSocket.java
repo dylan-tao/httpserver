@@ -142,7 +142,7 @@ public abstract class WebSocket {
    * ReentrantLock, NOT a synchronized monitor: close does blocking IO while
    * holding it, which would pin a virtual thread's carrier (JEP 444)
    */
-  private final Lock lock = new ReentrantLock();
+  final Lock lock = new ReentrantLock();
 
   private final URI uri;
 
@@ -164,6 +164,19 @@ public abstract class WebSocket {
 
   protected void onOpen() throws WebSocketException {}
 
+  /**
+   * Terminal callback, invoked exactly once when the session closes.
+   * <p>{@code code}/{@code reason} report the effective closure: a locally
+   * initiated close keeps its own code and reason; a peer-initiated close
+   * reports the validated peer code; protocol failures report the sanitized
+   * code (1002 for an illegal close code or frame format, 1007 for invalid
+   * UTF-8, 1009 for an oversized message) and never echo a reserved/illegal
+   * peer code back. {@code initiatedByRemote} is true only when the close
+   * handshake was started by the peer's valid Close frame.
+   * <p>{@link #close()} and {@link #close(CloseCode, String)} are idempotent:
+   * a second call after the close started is a no-op and does not fire this
+   * callback again.
+   */
   protected abstract void onClose(CloseCode code, String reason, boolean initiatedByRemote);
 
   protected abstract void onMessage(WebSocketFrame message) throws WebSocketException;
@@ -212,7 +225,7 @@ public abstract class WebSocket {
 
   void close(CloseCode code, String reason, boolean initiatedByRemote) throws IOException {
     logger.log(INFO, "closing websocket {0}", uri);
-    boolean completeClose;
+    CloseFrame closeFrame;
     lock.lock();
     try {
       if (this.state == WebSocketState.CLOSED) {
@@ -245,35 +258,26 @@ public abstract class WebSocket {
       // (or the peer disappears) the read loop exits and must surface
       // this code, not a generic internal error
       pendingClose = new CloseInfo(code, reason, initiatedByRemote, true);
-      try {
-        // a code that MUST NOT be sent (RFC 6455 7.4.1: 1005/1006/
-        // 1015 and the unassigned 1016-2999) is answered with a
-        // codeless close instead of being echoed onto the wire
-        CloseCode sendable = sanitizeCloseCode(code);
-        sendFrame(sendable == null ? new CloseFrame(null, null) : new CloseFrame(sendable, reason));
-      } catch (IOException sendFailure) {
-        // the close frame could not be queued; the read loop still needs
-        // a bound on how long it waits for an echo that may never come
-        scheduleCloseWatchdog(config.getWebSocketCloseHandshakeTimeout());
-        throw sendFailure;
-      }
-      completeClose = false;
-      // the read loop blocks waiting for the peer's close echo
-      // with no timeout of its own: a peer that withholds it would pin the
-      // read loop, the virtual thread and the socket forever. RFC 6455
-      // 8.1: the endpoint SHOULD close the connection after a
-      // timeout - schedule that here
-      scheduleCloseWatchdog(config.getWebSocketCloseHandshakeTimeout());
+      // a code that MUST NOT be sent (RFC 6455 7.4.1: 1005/1006/
+      // 1015 and the unassigned 1016-2999) is answered with a
+      // codeless close instead of being echoed onto the wire
+      CloseCode sendable = sanitizeCloseCode(code);
+      closeFrame = sendable == null ? new CloseFrame(null, null) : new CloseFrame(sendable, reason);
     } finally {
       lock.unlock();
     }
-    if (completeClose) {
-      // outside the lock: BufferedWebSocket.doClose waits for the drain
-      // task, whose sendFrames flushes under this lock - waiting while
-      // holding it deadlocks for the full future.get timeout and then
-      // cancels the drain, losing every queued frame. doClose takes the
-      // lock itself, so the once-only CLOSED transition stays atomic
-      doClose(code, reason, initiatedByRemote);
+    // schedule BEFORE the send: a buffered queue whose drain is stalled on
+    // a full queue must still be bounded by the close-handshake timeout
+    scheduleCloseWatchdog(config.getWebSocketCloseHandshakeTimeout());
+    try {
+      // outside the lock: BufferedWebSocket's sendFrame may wait for queue
+      // space, while the drain task needs this lock to write each frame.
+      // holding it here deadlocked close() against the drain thread.
+      sendFrame(closeFrame);
+    } catch (IOException sendFailure) {
+      // the close frame could not be queued; the watchdog above still
+      // bounds how long the read loop waits for an echo that may never come
+      throw sendFailure;
     }
   }
 
@@ -391,9 +395,14 @@ public abstract class WebSocket {
     String reason = "";
     int rawCode = -1;
     if (frame instanceof CloseFrame close) {
-      code = close.getCloseCode();
-      reason = close.getCloseReason();
+      CloseCode reported = close.getCloseCode();
       rawCode = close.getRawCode();
+      // an empty close frame carries no status: normalize to 1000. an
+      // unmapped application code (3xxx/4xxx) keeps null so onClose reports
+      // the real raw-code surface instead of fabricating NormalClosure
+      code = reported != null ? reported : (rawCode < 0 ? CloseCode.NormalClosure : null);
+      String reportedReason = close.getCloseReason();
+      reason = reportedReason == null ? "" : reportedReason;
     }
     // a received code that can never legally appear on the wire (RFC 6455
     // 7.4.1: 1005/1006/1015 and the unassigned 1016-2999) is a protocol
@@ -401,8 +410,8 @@ public abstract class WebSocket {
     // value decides - the enum mapping is null for every unmapped value,
     // which cannot distinguish an illegal code from a legal private-use
     // one (3000-4999, which surface codeless by the tested design)
-    if (rawCode >= 0 && (rawCode < 1000 || rawCode > 4999 || rawCode == 1005 || rawCode == 1006 || rawCode == 1015
-        || (rawCode >= 1016 && rawCode < 3000))) {
+    if (rawCode >= 0 && (rawCode < 1000 || rawCode > 4999 || rawCode == 1004 || rawCode == 1005 || rawCode == 1006
+        || rawCode == 1015 || (rawCode >= 1016 && rawCode < 3000))) {
       // -1 is a codeless close (legal); RFC 6455 5.5.1 reserves the whole
       // 1000-4999 range, so anything outside it - 0-999 and 5000+ included -
       // is no status at all and must fail the connection with 1002
@@ -566,7 +575,9 @@ public abstract class WebSocket {
       doClose(CloseCode.AbnormalClosure, e.toString(), false);
     } catch (CharacterCodingException e) {
       onException(e);
-      doClose(CloseCode.InvalidFramePayloadData, e.toString(), false);
+      if (this.state != WebSocketState.CLOSING) {
+        closeAfterProtocolError(CloseCode.InvalidFramePayloadData, e.toString());
+      }
     } catch (IOException e) {
       onException(e);
       if (this.state == WebSocketState.CLOSING) {
@@ -575,7 +586,7 @@ public abstract class WebSocket {
         // overwrite the recorded close code with AbnormalClosure. exiting
         // the loop lets the finally complete the handshake's own close info
       } else if (e instanceof WebSocketException wse) {
-        doClose(wse.getCode(), wse.getReason(), false);
+        closeAfterProtocolError(wse.getCode(), wse.getReason());
       } else {
         doClose(CloseCode.AbnormalClosure, e.toString(), false);
       }
@@ -604,36 +615,60 @@ public abstract class WebSocket {
   }
 
   /**
+   * send a Close frame for a protocol/UTF-8 error before tearing the
+   * connection down: RFC 6455 5.5.1 requires the Close frame to be the
+   * last frame on the wire, so an unmasked/invalid frame must not be
+   * answered with a bare TCP EOF (which the peer can only report as 1006).
+   */
+  private void closeAfterProtocolError(CloseCode code, String reason) {
+    try {
+      close(code, reason, false);
+    } catch (IOException sendFailure) {
+      doClose(code, reason, false);
+      return;
+    }
+    // the read loop already failed: do not wait for a peer echo that may
+    // never arrive. close() recorded the code/reason and queued the Close
+    // frame; flush it by completing the close now.
+    CloseInfo info = pendingClose;
+    if (info != null && info.recorded()) {
+      doClose(info.code(), info.reason(), info.initiatedByRemote());
+    } else {
+      doClose(code, reason, false);
+    }
+  }
+
+  /**
    * write one frame under the connection lock: the only thread-safe
    * send primitive - concurrent senders are serialized here. subclasses
    * overriding sendFrame must preserve the locking
    */
   public void sendFrame(WebSocketFrame frame) throws IOException {
-    if (state == WebSocketState.CLOSED) {
-      throw new IOException("websocket is closed");
+    lock.lock();
+    try {
+      if (state == WebSocketState.CLOSED) {
+        throw new IOException("websocket is closed");
+      }
+      // RFC 6455 5.5.1: once the closing handshake has begun no further data
+      // frame may go out. control frames stay sendable - they ARE the
+      // handshake (the close echo at the top of this lock region, pongs)
+      if (state == WebSocketState.CLOSING && !frame.getOpCode().isControlFrame()) {
+        throw new IOException("websocket is closing");
+      }
+      writeFrameLocked(frame);
+    } finally {
+      lock.unlock();
     }
-    // RFC 6455 5.5.1: once the closing handshake has begun no further data
-    // frame may go out. control frames stay sendable - they ARE the
-    // handshake (the close echo at the top of this same lock region, pongs)
-    if (state == WebSocketState.CLOSING && !frame.getOpCode().isControlFrame()) {
-      throw new IOException("websocket is closing");
-    }
-    writeFrameLocked(frame);
   }
 
   /**
    * the raw under-lock write primitive, without the lifecycle gate: the
    * buffered drain uses it so frames accepted BEFORE close() still flush
-   * while the session already reads CLOSING
+   * while the session already reads CLOSING. callers must hold {@link #lock}.
    */
   void writeFrameLocked(WebSocketFrame frame) throws IOException {
-    lock.lock();
-    try {
-      onFrameSent(frame);
-      frame.write(this.out);
-    } finally {
-      lock.unlock();
-    }
+    onFrameSent(frame);
+    frame.write(this.out);
   }
 
 }

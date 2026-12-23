@@ -180,6 +180,7 @@ public class BufferedWebSocketTest {
 
     };
 
+    ws.state = WebSocketState.OPEN; // the stub never runs readWebsocket
     // 1MB binary frames: the drain task parks on frame 1 (blocked output),
     // the queue accumulates, and the configured byte cap must trip
     byte[] payload = new byte[1024 * 1024];
@@ -189,8 +190,10 @@ public class BufferedWebSocketTest {
       }
       Assert.fail("the " + QUEUED_BYTE_CAP + " cap must trip before 32MB of queued frames");
     } catch (WebSocketException expected) {
-      // MessageTooBig: the retained bytes are bounded
-      Assert.assertEquals(expected.getCode(), CloseCode.MessageTooBig);
+      // queue byte cap is local resource protection: TryAgainLater, session stays open
+      Assert.assertEquals(expected.getCode(), CloseCode.TryAgainLater);
+      Assert.assertTrue(ws.isOpen(), "exceeding the queue byte cap must not close the session");
+      Assert.assertEquals(closed.getCount(), 1L, "no onClose may fire for a rejected enqueue");
     } finally {
       // unblocks the drain task (future.get times out and cancels with
       // interrupt) and runs the close path exactly once

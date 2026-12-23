@@ -20,7 +20,8 @@ public class HeaderCaseCacheTest {
   @Test
   public void memosHoldBothDirectionsAndReportTheirSize() {
     Assert.assertEquals(HeaderField.normalize("content-type"), "Content-type");
-    Assert.assertEquals(HeaderField.lowercase("Content-Type"), "content-Type");
+    // RFC 9113 8.2.1: h2 field names are lowercase in full, not just the first char
+    Assert.assertEquals(HeaderField.lowercase("Content-Type"), "content-type");
     int held = HeaderField.clearCaseCaches();
     Assert.assertTrue(held >= 2, "the two cached names were not counted, held=" + held);
   }

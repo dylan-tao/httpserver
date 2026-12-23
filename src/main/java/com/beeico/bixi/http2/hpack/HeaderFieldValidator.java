@@ -263,6 +263,10 @@ public class HeaderFieldValidator implements Iterable<HeaderField> {
     return true;
   }
 
+  private static boolean isHex(char c) {
+    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+  }
+
   /** RFC 9110 1*DIGIT: 非空且每个字符都是 ASCII 数字 */
   private static boolean isDigits(String s) {
     if (s == null || s.isEmpty()) {
@@ -307,10 +311,26 @@ public class HeaderFieldValidator implements Iterable<HeaderField> {
     if (violation != null) {
       throw violation;
     }
-    for (var fieldName : requiredHeaderFields.values()) {
-      var ph = pseudoHeaders.get(fieldName);
-      if (ph == null || isEmpty(((HeaderField) ph).getValue())) {
-        throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, "missing required header field " + fieldName);
+    // RFC 9113 8.5: a classic CONNECT request carries :method and :authority
+    // only and MUST omit :scheme and :path. classifying it here lets the
+    // runner refuse an unsupported CONNECT with 501 instead of the malformed
+    // request reset a missing :path would produce (and keeps a CONNECT that
+    // does carry :path from being routed as an ordinary request)
+    String requestMethod = pseudoHeaders.get(":method") instanceof HeaderField mf ? mf.getValue() : null;
+    if ("CONNECT".equals(requestMethod)) {
+      if (pseudoHeaders.get(":scheme") != null || pseudoHeaders.get(":path") != null) {
+        throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, "CONNECT must not carry :scheme or :path");
+      }
+      Object authority = pseudoHeaders.get(":authority");
+      if (authority == null || isEmpty(((HeaderField) authority).getValue())) {
+        throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, "missing required header field :authority");
+      }
+    } else {
+      for (var fieldName : requiredHeaderFields.values()) {
+        var ph = pseudoHeaders.get(fieldName);
+        if (ph == null || isEmpty(((HeaderField) ph).getValue())) {
+          throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, "missing required header field " + fieldName);
+        }
       }
     }
     // RFC 9113 8.3.1: an h2 request target is ALWAYS origin-form. an
@@ -324,8 +344,21 @@ public class HeaderFieldValidator implements Iterable<HeaderField> {
       while (start < path.length() && (path.charAt(start) == ' ' || path.charAt(start) == '\t')) {
         start++;
       }
-      if (start == path.length() || path.charAt(start) != '/') {
+      String method = pseudoHeaders.get(":method") instanceof HeaderField mf ? mf.getValue() : null;
+      boolean asteriskForm =
+          start < path.length() && path.charAt(start) == '*' && start + 1 == path.length() && "OPTIONS".equals(method);
+      if (!asteriskForm && (start == path.length() || path.charAt(start) != '/')) {
         throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, ":path must be in origin form");
+      }
+      if (path.indexOf('#') >= 0) {
+        throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, "fragment not allowed in :path");
+      }
+      // invalid percent escapes must not silently fall back to the raw
+      // string and route differently from h1 (which rejects them as 400)
+      for (int i = path.indexOf('%'); i >= 0; i = path.indexOf('%', i + 1)) {
+        if (i + 2 >= path.length() || !isHex(path.charAt(i + 1)) || !isHex(path.charAt(i + 2))) {
+          throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, "invalid percent-encoding in :path");
+        }
       }
     }
   }

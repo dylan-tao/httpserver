@@ -485,6 +485,33 @@ public final class HeaderMap {
     }
   }
 
+  /**
+   * Independent {@code Map} snapshot for callers that must interoperate with
+   * {@code Map}-based APIs. Keys are normalized header names and each value
+   * is an unmodifiable list in wire order; mutating the returned map (or the
+   * source, afterwards) never affects the other side. This class deliberately
+   * does not implement {@code Map} itself: its case-insensitive, multi-value
+   * and normalized-key contract does not fit the {@code Map} equals/entrySet
+   * semantics.
+   */
+  public Map<String, List<String>> toMap() {
+    materializeOverlay();
+    Map<String, List<String>> copy = new java.util.LinkedHashMap<>(Math.max(4, map.size() * 2));
+    for (int slot = map.nextEntry(0); slot >= 0; slot = map.nextEntry(slot + 1)) {
+      Object raw = map.valueAt(slot);
+      List<String> values;
+      if (raw instanceof List<?> stored) {
+        @SuppressWarnings("unchecked")
+        List<String> list = (List<String>) stored;
+        values = List.copyOf(list);
+      } else {
+        values = List.of((String) raw);
+      }
+      copy.put(map.keyAt(slot), values);
+    }
+    return copy;
+  }
+
   public void copyInto(HeaderMap target) {
     materializeOverlay();
     for (int slot = map.nextEntry(0); slot >= 0; slot = map.nextEntry(slot + 1)) {

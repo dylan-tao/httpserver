@@ -37,9 +37,17 @@ public abstract class WebSocketHandler implements HttpHandler {
       return;
     }
 
+    if (headers.countNormalized(WebSocketHandshake.NORM_VERSION) > 1
+        || headers.countNormalized(WebSocketHandshake.NORM_KEY) > 1) {
+      WebSocketHandshake.sendResponseHeaders(exchange, HttpStatusCode.HTTP_BAD_REQUEST, "duplicate websocket handshake header");
+      return;
+    }
+
     if (!WebSocketHandshake.HEADER_WEBSOCKET_VERSION_VALUE
         .equalsIgnoreCase(headers.getFirstNormalized(WebSocketHandshake.NORM_VERSION))) {
-      WebSocketHandshake.sendResponseHeaders(exchange, HttpStatusCode.HTTP_BAD_REQUEST,
+      exchange.getResponseHeaders().setNormalized(WebSocketHandshake.NORM_VERSION,
+          WebSocketHandshake.HEADER_WEBSOCKET_VERSION_VALUE);
+      WebSocketHandshake.sendResponseHeaders(exchange, 426,
           "Invalid Websocket-Version " + headers.getFirstNormalized(WebSocketHandshake.NORM_VERSION));
       return;
     }
@@ -133,9 +141,8 @@ public abstract class WebSocketHandler implements HttpHandler {
     if (!headers.containsTokenNormalized(WebSocketHandshake.HEADER_CONNECTION, WebSocketHandshake.HEADER_CONNECTION_VALUE)) {
       return false;
     }
-    // check for proper upgrade type
-    String upgrade = headers.getFirstNormalized(WebSocketHandshake.HEADER_UPGRADE);
-    return WebSocketHandshake.HEADER_UPGRADE_VALUE.equalsIgnoreCase(upgrade);
+    // check for proper upgrade type (RFC 9110 7.8 allows a comma-separated list)
+    return headers.containsTokenNormalized(WebSocketHandshake.HEADER_UPGRADE, WebSocketHandshake.HEADER_UPGRADE_VALUE);
   }
 
   protected abstract WebSocket openWebSocket(HttpExchange exchange);

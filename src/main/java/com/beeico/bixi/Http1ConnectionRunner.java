@@ -39,13 +39,6 @@ class Http1ConnectionRunner implements Runnable {
 
   private long targetClock;
 
-  /**
-   * the request currently being parsed declared a body (Content-Length or
-   * chunked). a rejection then leaves unread body bytes queued, so the
-   * RST-prevention drain in the connection close still has work to do
-   */
-  private boolean bodyDeclared;
-
   /** release the per-connection request-target memo on a quiet-idle shrink */
   private void clearTargetMemo() {
     for (int i = 0; i < TARGET_MEMO_SIZE; i++) {
@@ -215,25 +208,8 @@ class Http1ConnectionRunner implements Runnable {
         break;
       } catch (Exception e) {
         server.logger().log(Level.WARNING, "h1 connection unexpected exception", e);
-        if (tx == null || !tx.sentHeaders || !tx.closed) {
-          server.closeConnection(connection);
-          break;
-        }
-        // the handler already responded, but its request body may
-        // not have been fully consumed: apply the same EOF guard as
-        // the normal path, otherwise leftover body bytes get parsed
-        // as the next request on this connection (desync/smuggling)
-        FramedInputStream is = tx.getOriginalInputStream();
-        if (is == null || !is.isEOF()) {
-          server.logger().log(Level.DEBUG, "connection not at EOF after exchange exception, closing");
-          server.closeConnection(connection);
-          break;
-        }
-        // the exchange is dead but the connection is reused: drop the
-        // reference (it may hold a materialized request-headers map
-        // and the framing streams), or it lingers until the next
-        // request overwrites the field
-        tx = null;
+        failExchange();
+        break;
       } catch (Throwable t) {
         server.closeConnection(connection);
         server.logger().log(Level.ERROR, "h1 connection critical error", t);
@@ -251,14 +227,27 @@ class Http1ConnectionRunner implements Runnable {
     }
   }
 
+  /**
+   * the handler failed: answer 500 when nothing has been committed yet and
+   * the exchange can still be answered, otherwise just close the connection.
+   * either way the connection is not reused afterwards - an exception leaves
+   * the response state (committed-but-unterminated framing, a half-written
+   * chunked body, unread request body) unfit for keep-alive parsing
+   */
+  private void failExchange() {
+    if (tx != null && !tx.sentHeaders && !tx.closed) {
+      // a fresh status line is safe here because nothing was written yet -
+      // interim 1xx excepted, which may legally precede the final status
+      server.logReply(500, tx.getRequestMethod() + " " + tx.target().rawTarget(), null);
+      String body = "<h1>500" + HttpStatusCode.msg(500) + "</h1>";
+      sendReply(500, true, body, "HEAD".equals(tx.getRequestMethod()));
+    } else {
+      server.closeConnection(connection);
+    }
+  }
+
   private void runPerRequest() throws IOException {
     /* context will be null for new connections */
-    // reset BEFORE the request line is read: a rejection raised while
-    // reading or parsing (414, 400 malformed line) reaches sendReply's
-    // drain decision, and a bodyDeclared left over from the PREVIOUS
-    // keep-alive request would be read as this request's declaration
-    bodyDeclared = false;
-
     server.logger().log(Level.TRACE, "reading request");
 
     connection.endRequest();
@@ -346,6 +335,10 @@ class Http1ConnectionRunner implements Runnable {
     // authority component rather than a path (RFC 9110 ambiguity)
     if (space - start >= 2 && requestLine.charAt(start) == '/' && requestLine.charAt(start + 1) == '/') {
       throw new RequestRejectedException(HttpStatusCode.HTTP_BAD_REQUEST, requestLine, "Bad request URI");
+    }
+    if (requestLine.indexOf('#') >= start && requestLine.indexOf('#') < space) {
+      throw new RequestRejectedException(HttpStatusCode.HTTP_BAD_REQUEST, requestLine,
+          "fragment not allowed in request target");
     }
     RequestTarget target = cachedTarget(requestLine, start, space);
     if (target == null) {
@@ -501,7 +494,16 @@ class Http1ConnectionRunner implements Runnable {
     tx.getRequestBody();
     tx.getResponseBody();
     Filter.Chain uc = server.buildChain(ctx);
-    server.doFilterTracked(uc, tx);
+    try {
+      server.doFilterTracked(uc, tx);
+    } catch (IOException handlerFailure) {
+      // a handler's IOException must not fall through to run()'s
+      // catch(IOException), which treats it as a client socket error and only
+      // closes the connection: answer 500 when uncommitted instead
+      server.logger().log(Level.WARNING, "h1 handler IOException", handlerFailure);
+      failExchange();
+      return;
+    }
     // the exchange is complete: stop the absolute request deadline even
     // though inRequest stays true while the connection parks in read().
     // without this the cleaner would judge a parked keep-alive connection
@@ -547,7 +549,6 @@ class Http1ConnectionRunner implements Runnable {
   private long resolveBodyLength(String requestLine, String version, HeaderMap headers) throws IOException {
     int clCount = headers.countNormalized("Content-length");
     int teCount = headers.countNormalized("Transfer-encoding");
-    bodyDeclared = clCount > 0 || teCount > 0;
     if (clCount > 0 && teCount > 0) {
       throw new RequestRejectedException(HttpStatusCode.HTTP_BAD_REQUEST, requestLine,
           "Conflicting or malformed headers detected");
@@ -695,14 +696,9 @@ class Http1ConnectionRunner implements Runnable {
       }
       rawout.flush();
       if (closeNow) {
-        // a rejected request never has a tx: mark the connection
-        // directly. only valid when the request carried no body -
-        // a length/chunked declaration means the client is still
-        // sending, and those queued bytes are exactly what the
-        // close drain exists to clear (RFC 9112 9.6)
-        if (!bodyDeclared) {
-          connection.peerIsDoneSending();
-        }
+        // the RST-prevention drain in close() owns whatever the peer still
+        // sent (a rejected request's declared body included); nothing to
+        // skip here
         server.closeConnection(connection);
       }
     } catch (IOException e) {

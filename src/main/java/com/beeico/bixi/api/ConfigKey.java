@@ -224,6 +224,18 @@ public final class ConfigKey {
   public static final ConfigKey CONNECTION_CLEANER_INTERVAL = entry("connection.cleanerInterval", Role.AMOUNT, Kind.INTERVAL)
       .range("1ms", null).value("10s").doc("how often idle, expired and oversized connections are swept").build();
 
+  /**
+   * per-write silence bound: a single socket write that makes no progress for
+   * this long means the peer stopped reading and the connection is closed to
+   * unblock the writer. silent by default: request.timeout already bounds an
+   * ordinary exchange, and this covers tunnels and responses that outlive it
+   */
+  public static final ConfigKey CONNECTION_WRITE_TIMEOUT =
+      entry("connection.writeTimeout", Role.LIMIT, Kind.TIMEOUT).range("1ms", MAX_MILLIS).value("-1")
+          .doc("how long a single socket write may stay blocked with no progress before the cleaner closes the "
+              + "connection; -1 disables the bound")
+          .build();
+
   /** socket option, spelled positively */
   public static final ConfigKey CONNECTION_TCP_NO_DELAY_ENABLED = entry("connection.tcpNoDelayEnabled", Role.NONE, Kind.SWITCH)
       .value("true").doc("TCP_NODELAY on accepted sockets: what an h1 connection keeps, and the starting value an h2 "

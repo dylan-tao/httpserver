@@ -115,9 +115,27 @@ public class FormParser {
     // valueless-key rule keeps it as "") would poison encoding with ""
     // and fail the whole parse with UnsupportedEncodingException
     if (charsetParam != null && !charsetParam.isEmpty()) {
-      String declared = charsetParam.get(0);
-      if (!declared.isEmpty()) {
-        encoding = declared;
+      String raw = charsetParam.get(0);
+      if (!raw.isEmpty()) {
+        // _charset_ is a form field, so its value is URL-encoded; decode it
+        // first and only trust it when it names an installed charset. an
+        // invalid/unknown declaration falls back to the caller's encoding
+        // instead of aborting the whole parse
+        String declared = null;
+        try {
+          declared = decode(raw, encoding);
+        } catch (IOException ignored) {
+          // malformed escape in the declaration: ignore the hint
+        }
+        if (declared != null && !declared.isEmpty()) {
+          try {
+            if (Charset.isSupported(declared)) {
+              encoding = declared;
+            }
+          } catch (IllegalArgumentException ignored) {
+            // illegal charset name: fall back to the caller's encoding
+          }
+        }
       }
     }
 

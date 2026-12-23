@@ -27,6 +27,16 @@ public final class StaticFileResponder {
    * @param contentType the Content-Type to set, or null to leave unset
    */
   public static void serve(HttpExchange ex, Path file, String contentType) throws IOException {
+    if (file == null || !Files.exists(file)) {
+      ex.sendResponseHeaders(404, -1);
+      return;
+    }
+    // a directory/device/fifo is not sendable: without this check sendFile
+    // streamed garbage or hung until the idle timeout
+    if (!Files.isRegularFile(file) || !Files.isReadable(file)) {
+      ex.sendResponseHeaders(403, -1);
+      return;
+    }
     if (contentType != null) {
       ex.getResponseHeaders().set("Content-Type", contentType);
     }

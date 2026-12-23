@@ -77,6 +77,7 @@ class ConnectionCleanerTask extends TimerTask {
     int maxIdleConnectionCount = server.config().getConnectionMaxIdleCount();
     long idleDurationMillis = server.config().getConnectionIdleDuration();
     long requestTimeoutMillis = server.config().getRequestTimeout();
+    long writeTimeoutMillis = server.config().getConnectionWriteTimeout();
     idleKeep.clear();
     idleOverflow.clear();
     boolean anyBusy = false;
@@ -97,6 +98,15 @@ class ConnectionCleanerTask extends TimerTask {
       // tick of a fully loaded server. a connection that moved bytes inside
       // the recent-activity window is traffic even between requests
       anyBusy |= !c.streamsHandedOff && (busy || now - c.lastActivityTime() < idleDurationMillis / 4);
+      // a single socket write blocked in the kernel has no OS timeout: a peer
+      // that stopped reading parks the writer until this bound (or
+      // request.timeout for a request exchange) closes the socket underneath it.
+      // closing unblocks the writer; nothing else can
+      if (writeTimeoutMillis != ServerConfig.UNLIMITED && c.writeAgeMillis(now) >= writeTimeoutMillis) {
+        server.logger().log(java.lang.System.Logger.Level.WARNING, "closing connection due to stalled write");
+        server.closeConnection(c, false);
+        continue;
+      }
       if (c.drainingAt != 0 && now - c.drainingAt >= idleDurationMillis / 2) {
         server.closeConnection(c, false);
         continue;

@@ -192,7 +192,9 @@ public class WebSocketResponseHandlerTest {
   public void testWrongWebsocketVersionReturnsErrorResponse() throws IOException {
     this.headers.set("sec-websocket-version", "12");
     handler.handle(exchange);
-    assertEquals(HttpStatusCode.HTTP_BAD_REQUEST, exchange.getResponseCode());
+    // RFC 6455 4.2.2: unsupported version -> 426 Upgrade Required + supported version
+    assertEquals(426, exchange.getResponseCode());
+    testResponseHeader(WebSocketHandshake.HEADER_WEBSOCKET_VERSION, WebSocketHandshake.HEADER_WEBSOCKET_VERSION_VALUE);
   }
 
   @Test

@@ -111,19 +111,19 @@ public class FilterTest {
   public static Object[][] throwingFilters() {
     return new Object[][] {{Filter.beforeHandler("before RE", e -> {
       throw new RuntimeException();
-    }), IOE}, {Filter.beforeHandler("before AE", e -> {
+    }), 500, null}, {Filter.beforeHandler("before AE", e -> {
       throw new AssertionError();
-    }), IOE},
+    }), -1, IOE},
 
         {Filter.afterHandler("after RE", e -> {
           throw new RuntimeException();
-        }), null}, {Filter.afterHandler("after AE", e -> {
+        }), 200, null}, {Filter.afterHandler("after AE", e -> {
           throw new AssertionError();
-        }), null},};
+        }), 200, null},};
   }
 
   @Test(dataProvider = "throwingFilters")
-  public void testException(Filter filter, Class<Exception> exception) throws Exception {
+  public void testException(Filter filter, int expectedStatus, Class<Exception> exception) throws Exception {
     var handler = new EchoHandler();
     var server = com.beeico.bixi.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
     server.createContext("/", handler).addFilter(filter);
@@ -135,8 +135,10 @@ public class FilterTest {
         expectThrows(exception, () -> client.send(request, HttpResponse.BodyHandlers.ofString()));
       } else {
         var response = client.send(request, HttpResponse.BodyHandlers.ofString());
-        assertEquals(response.statusCode(), 200);
-        assertEquals(response.body(), "hello world");
+        assertEquals(response.statusCode(), expectedStatus);
+        if (expectedStatus == 200) {
+          assertEquals(response.body(), "hello world");
+        }
       }
     } finally {
       server.stop(0);

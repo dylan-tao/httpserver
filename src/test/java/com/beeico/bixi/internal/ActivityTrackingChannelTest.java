@@ -195,4 +195,49 @@ public class ActivityTrackingChannelTest {
     Assert.assertEquals(buf.position(), 7, "the slice must not fabricate progress the socket did not report");
   }
 
+  /** write-in-flight callbacks bracket every write call so the watchdog sees it */
+  @Test
+  public void writeBeginAndEndBracketGatheringWrite() throws IOException {
+    FakeChannel channel = new FakeChannel();
+    List<String> events = new ArrayList<>();
+    GatheringByteChannel slice =
+        ActivityTrackingChannel.of(channel, () -> events.add("stamp"), () -> events.add("begin"), () -> events.add("end"));
+    ByteBuffer[] bufs = new ByteBuffer[] {ByteBuffer.allocate(3), ByteBuffer.allocate(4)};
+    slice.write(bufs, 0, bufs.length);
+    Assert.assertEquals(events, List.of("begin", "stamp", "end"));
+  }
+
+  /** the marker must clear even when the socket write fails, or the watchdog fires on dead sockets */
+  @Test
+  public void writeEndRunsWhenTheDelegateThrows() {
+    GatheringByteChannel failing = new GatheringByteChannel() {
+
+      @Override
+      public int write(ByteBuffer src) throws IOException {
+        throw new IOException("broken pipe");
+      }
+
+      @Override
+      public long write(ByteBuffer[] srcs, int offset, int length) throws IOException {
+        throw new IOException("broken pipe");
+      }
+
+      @Override
+      public long write(ByteBuffer[] srcs) throws IOException {
+        throw new IOException("broken pipe");
+      }
+
+      @Override
+      public boolean isOpen() { return true; }
+
+      @Override
+      public void close() {}
+
+    };
+    AtomicInteger ends = new AtomicInteger();
+    GatheringByteChannel slice = ActivityTrackingChannel.of(failing, () -> {}, () -> {}, ends::incrementAndGet);
+    Assert.assertThrows(IOException.class, () -> slice.write(ByteBuffer.allocate(4)));
+    Assert.assertEquals(ends.get(), 1, "writeEnd must run in finally");
+  }
+
 }

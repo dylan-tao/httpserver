@@ -197,10 +197,13 @@ class ExchangeImpl implements HttpsExchange {
         connection.close();
         return;
       }
+      // flush/close the response first: the response stream's close drains
+      // the request body itself, and draining before flushing delayed error
+      // responses until a slow request upload finished or timed out
+      uos.close();
       if (!uisOrig.isClosed()) {
         uisOrig.close();
       }
-      uos.close();
     } catch (IOException e) {
       connection.close();
     } finally {
@@ -368,6 +371,14 @@ class ExchangeImpl implements HttpsExchange {
     @Override
     public void sendFile(Path file) throws IOException {
       long len = Files.size(file);
+      if (len == 0) {
+        // an empty file has a KNOWN length of zero: advertise Content-length: 0
+        // instead of the contentLen==0 chunked convention, so GET and HEAD
+        // answer the same bytes (h1 HEAD needs the header set explicitly)
+        getResponseHeaders().setNormalized("Content-length", "0");
+        commit(status(), -1);
+        return;
+      }
       setSendfilePath(file);
       commit(status(), len);
       if (claimSendfilePath() != null && !headRequest()) {
@@ -523,19 +534,6 @@ class ExchangeImpl implements HttpsExchange {
       logger.log(Level.DEBUG, "Connection: close requested by handler");
       close = true;
     }
-    if (close) {
-      // telling the connection to skip its RST-prevention drain is only
-      // sound when the peer really has nothing queued. "Connection: close"
-      // is a promise about the NEXT request, not about the body of THIS one:
-      // a handler that answers a POST/PUT without consuming the declared
-      // body leaves those bytes unread, and closing over queued data sends
-      // RST, which erases the response the client is still entitled to read
-      // (RFC 9112 9.6). body-less requests keep the fast path
-      if (!requestBodyPending()) {
-        connection.peerIsDoneSending();
-      }
-    }
-
     // body-less responses own their framing: RFC 9110 8.6 forbids
     // Content-Length on 1xx/204/205, and Transfer-encoding is always
     // meaningless there - a handler setting either must not win

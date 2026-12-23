@@ -1,5 +1,7 @@
 package com.beeico.bixi;
 
+import com.beeico.bixi.api.ServerConfig;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -83,6 +85,13 @@ final class SendfileOutputStream extends OutputStream {
         // idle budget (request.timeout cannot help here - the sendfile bypass kept
         // the activity clock stale, which is also stamped below)
         long stallLimit = Math.max(1000, t.config().getConnectionIdleDuration());
+        // an explicit connection.writeTimeout also bounds a stalled sendfile:
+        // the transfer bypasses the stream/writev paths the cleaner watches,
+        // so its own park loop has to honor the tighter bound
+        long writeTimeout = t.config().getConnectionWriteTimeout();
+        if (writeTimeout != ServerConfig.UNLIMITED) {
+          stallLimit = Math.min(stallLimit, writeTimeout);
+        }
         while (pos < length) {
           long n = fc.transferTo(pos, length - pos, channel);
           if (n > 0) {

@@ -59,11 +59,35 @@ public class HeaderField {
   }
 
   /**
-   * lowercase the first character: the HPACK encoder must emit lowercase
-   * header names (RFC 7540 8.1.2)
+   * lowercase every character: the HPACK encoder must emit lowercase header
+   * names (RFC 9113 8.2.1). Lowercasing only the first character produced
+   * mixed-case names such as {@code content-Type}, which is illegal on the
+   * wire and rejected by strict peers.
    */
   static String lowercase(String value) {
-    return cachedCase(value, LOWER_CACHE, false);
+    if (value == null || value.isEmpty()) {
+      return value;
+    }
+    boolean already = true;
+    for (int i = 0; i < value.length(); i++) {
+      char c = value.charAt(i);
+      if (c >= 'A' && c <= 'Z') {
+        already = false;
+        break;
+      }
+    }
+    if (already) {
+      return value;
+    }
+    String cached = LOWER_CACHE.get(value);
+    if (cached != null) {
+      return cached;
+    }
+    String converted = value.toLowerCase(java.util.Locale.ROOT);
+    if (LOWER_CACHE.size() < CASE_CACHE_MAX) {
+      LOWER_CACHE.putIfAbsent(value, converted);
+    }
+    return converted;
   }
 
   private static String cachedCase(String value, java.util.concurrent.ConcurrentHashMap<String, String> cache, boolean upper) {

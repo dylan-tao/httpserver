@@ -112,6 +112,35 @@ public class Http2AlpnTest {
   }
 
   /**
+   * RFC 7301 3.2: when the client offers no protocol the server supports the
+   * handshake must fail with a fatal no_application_protocol alert instead of
+   * silently completing without a negotiated protocol
+   */
+  @Test
+  public void testAlpnNoIntersectionFailsHandshake() throws Exception {
+    SSLContext ctx = new SimpleSSLContext().get();
+    HttpsServer server = com.beeico.bixi.TestServers.createHttps(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.setHttpsConfigurator(new HttpsConfigurator(ctx));
+    server.createContext("/alpn", ex -> ex.sendResponseHeaders(204, -1));
+    server.start();
+    int port = server.getAddress().getPort();
+    try (javax.net.ssl.SSLSocket socket = (javax.net.ssl.SSLSocket) ctx.getSocketFactory().createSocket("127.0.0.1", port)) {
+      socket.setSoTimeout(8000);
+      javax.net.ssl.SSLParameters params = socket.getSSLParameters();
+      params.setApplicationProtocols(new String[] {"unsupported-proto"});
+      socket.setSSLParameters(params);
+      try {
+        socket.startHandshake();
+        org.testng.Assert.fail("handshake must fail when no ALPN protocol matches");
+      } catch (javax.net.ssl.SSLException expected) {
+        // fatal no_application_protocol alert
+      }
+    } finally {
+      server.stop(0);
+    }
+  }
+
+  /**
    * concurrent requests on one ALPN-negotiated connection multiplex as
    * h2 streams: the TLS path must not silently fall back to one-at-a-time
    */

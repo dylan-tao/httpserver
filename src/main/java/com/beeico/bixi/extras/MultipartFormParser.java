@@ -17,8 +17,6 @@ import java.util.HashMap;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * parse multipart form data
@@ -181,8 +179,10 @@ public class MultipartFormParser {
       Map<String, List<Part>> results, java.util.List<Path> created, Path storage, int maxParts, ServerConfig config)
       throws IOException {
     int partCount = 0;
-    // the CRLF is considered part of the boundary
-    byte[] boundaryCheck = ("\r\n--" + boundary).getBytes(charset);
+    // RFC 2046: the delimiter and part headers are ASCII/ISO-8859-1 framing,
+    // independent of the charset used for field values. encoding the marker
+    // with the body charset (UTF-16/UTF-32) made it never match ASCII wire bytes
+    byte[] boundaryCheck = ("\r\n--" + boundary).getBytes(StandardCharsets.ISO_8859_1);
 
     List<String> headers = new LinkedList<>();
 
@@ -206,7 +206,7 @@ public class MultipartFormParser {
           // CRLF, or the closing "--". a line that merely STARTS with the
           // boundary is preamble text - accepting it would misparse the rest
           // of the preamble as part headers
-          String tail = readLine(charset, is, config.getFormMaxPartHeaderLineSize());
+          String tail = readLine(StandardCharsets.ISO_8859_1, is, config.getFormMaxPartHeaderLineSize());
           if (tail == null || "--".equals(tail.trim())) {
             return results;
           }
@@ -243,7 +243,7 @@ public class MultipartFormParser {
       int maxPartHeaders = config.getFormMaxPartHeaderCount();
       int maxPartHeaderLineSize = config.getFormMaxPartHeaderLineSize();
       while (true) {
-        s = readLine(charset, is, maxPartHeaderLineSize);
+        s = readLine(StandardCharsets.ISO_8859_1, is, maxPartHeaderLineSize);
         if (s == null) {
           // EOF mid-part: returning the partial map silently
           // mispresented a cut-off upload as a valid smaller one
@@ -299,7 +299,7 @@ public class MultipartFormParser {
       addToResults.run();
 
       // read to end of line
-      s = readLine(charset, is, config.getFormMaxPartHeaderLineSize());
+      s = readLine(StandardCharsets.ISO_8859_1, is, config.getFormMaxPartHeaderLineSize());
       // RFC 2046 transport padding is allowed before the CRLF of the closing
       // delimiter line, so the same trim-comparison the first boundary uses
       if ("--".equals(s.trim())) {
@@ -405,18 +405,18 @@ public class MultipartFormParser {
    * part count / total data caps: the same properties FormParser uses,
    * closing the split-into-many-parts bypass of the per-field cap
    */
-  // leading \s* (not \s): "form-data;name=\"f\"" (no space after the
-  // semicolon, legal per RFC 6266) must still match
-  private static final Pattern optionPattern = Pattern.compile("\\s*(?<key>[^=\\s\"]+)\\s*=\\s*\"(?<value>.*)\"");
 
-  /** split Content-Disposition options on ';', respecting quoted values */
+  /** split Content-Disposition options on ';', respecting quoted values and backslash escapes */
   private static String[] splitOptions(String s) {
     List<String> out = new LinkedList<>();
     StringBuilder cur = new StringBuilder();
     boolean quoted = false;
-    for (int i = 0; i < s.length(); i++) {
+    int i = 0;
+    while (i < s.length()) {
       char c = s.charAt(i);
-      if (c == '"') {
+      if (quoted && c == '\\' && i + 1 < s.length()) {
+        cur.append(c).append(s.charAt(++i));
+      } else if (c == '"') {
         quoted = !quoted;
         cur.append(c);
       } else if (c == ';' && !quoted) {
@@ -425,6 +425,7 @@ public class MultipartFormParser {
       } else {
         cur.append(c);
       }
+      i++;
     }
     out.add(cur.toString());
     return out.toArray(new String[0]);
@@ -453,7 +454,12 @@ public class MultipartFormParser {
     String base = dot < 0 ? safe : safe.substring(0, dot);
     String ext = dot < 0 ? "" : safe.substring(dot);
     for (int i = 0;; i++) {
-      Path candidate = storage.resolve(i == 0 ? safe : base + "-" + i + ext);
+      Path candidate;
+      try {
+        candidate = storage.resolve(i == 0 ? safe : base + "-" + i + ext);
+      } catch (java.nio.file.InvalidPathException e) {
+        throw new IOException("illegal filename in content-disposition", e);
+      }
       try {
         OutputStream out = new UnsyncedBufferedOutputStream(java.nio.file.Files.newOutputStream(candidate,
             java.nio.file.StandardOpenOption.CREATE_NEW, java.nio.file.StandardOpenOption.WRITE), bufferBytes);
@@ -469,56 +475,103 @@ public class MultipartFormParser {
 
   /**
    * extract the boundary parameter from a Content-Type header value,
-   * handling quoted values and parameters following it
-   * (RFC 2046 section 5.1.1)
+   * handling quoted values (with backslash escapes), parameters containing
+   * quoted semicolons and parameters following it (RFC 2046 5.1.1)
    */
-  private static final java.util.regex.Pattern BOUNDARY_PATTERN = java.util.regex.Pattern.compile("(?i)(?:^|[;\\s])boundary=");
-
   private static String parseBoundary(String contentType) throws IOException {
-    // case-insensitive parameter name with a word boundary: a bare indexOf
-    // matches "xboundary=" (grabbing the wrong value) and misses
-    // "BOUNDARY=" (RFC 2045 parameter names are case-insensitive)
-    java.util.regex.Matcher m = BOUNDARY_PATTERN.matcher(contentType);
-    if (!m.find()) {
-      // a malformed Content-Type is CLIENT input: IOException, the channel
-      // the enclosing parse already declares, not a runtime surprise the
-      // caller's catch (IOException) never sees
-      throw new IOException("content type does not contain boundary");
+    if (contentType == null) {
+      throw new IOException("missing content type");
     }
-    int idx = m.end() - "boundary=".length();
-    if (idx < 0) {
-      throw new IOException("content type does not contain boundary");
+    String ct = contentType.trim();
+    if (ct.regionMatches(true, 0, "content-type:", 0, "content-type:".length())) {
+      // tolerate callers that pass the whole header line instead of its value
+      ct = ct.substring("content-type:".length()).trim();
     }
-    int start = idx + "boundary=".length();
-    boolean quoted = start < contentType.length() && contentType.charAt(start) == '"';
-    if (quoted) {
-      start++;
+    int semi = ct.indexOf(';');
+    String mediaType = (semi < 0 ? ct : ct.substring(0, semi)).trim();
+    if (!mediaType.regionMatches(true, 0, "multipart/", 0, "multipart/".length())
+        || mediaType.length() <= "multipart/".length()) {
+      throw new IOException("content type is not multipart: " + mediaType);
     }
-    int end = start;
-    while (end < contentType.length()) {
-      char c = contentType.charAt(end);
-      if (quoted) {
-        if (c == '"') {
-          break;
+    int i = semi;
+    String boundary = null;
+    while (i >= 0 && i < ct.length()) {
+      i++; // ';'
+      while (i < ct.length() && Character.isWhitespace(ct.charAt(i))) {
+        i++;
+      }
+      int nameStart = i;
+      while (i < ct.length() && ct.charAt(i) != '=' && ct.charAt(i) != ';') {
+        i++;
+      }
+      String name = ct.substring(nameStart, i).trim();
+      if (i >= ct.length() || ct.charAt(i) != '=') {
+        if (i < ct.length() && ct.charAt(i) == ';') {
+          continue;
         }
-      } else if (c == ';' || c == ' ' || c == '\t' || c == '\r' || c == '\n') {
         break;
       }
-      end++;
+      i++; // '='
+      while (i < ct.length() && Character.isWhitespace(ct.charAt(i))) {
+        i++;
+      }
+      String value;
+      if (i < ct.length() && ct.charAt(i) == '"') {
+        i++;
+        StringBuilder sb = new StringBuilder();
+        boolean closed = false;
+        while (i < ct.length()) {
+          char c = ct.charAt(i++);
+          if (c == '\\' && i < ct.length()) {
+            sb.append(ct.charAt(i++));
+          } else if (c == '"') {
+            closed = true;
+            break;
+          } else {
+            sb.append(c);
+          }
+        }
+        if (!closed) {
+          throw new IOException("unterminated quoted boundary parameter");
+        }
+        value = sb.toString();
+        int nextSemi = ct.indexOf(';', i);
+        i = nextSemi;
+      } else {
+        int start = i;
+        while (i < ct.length() && ct.charAt(i) != ';') {
+          i++;
+        }
+        value = ct.substring(start, i).trim();
+      }
+      if (name.equalsIgnoreCase("boundary")) {
+        boundary = value;
+        break;
+      }
+      if (i < 0 || (i < ct.length() && ct.charAt(i) != ';')) {
+        break;
+      }
     }
-    String boundary = contentType.substring(start, end);
+    if (boundary == null) {
+      throw new IOException("content type does not contain boundary");
+    }
     if (boundary.isEmpty()) {
       throw new IOException("empty boundary parameter in content type");
     }
-    // RFC 2046 5.1.1 caps a boundary at 70 characters, and that cap is what the
-    // copy loop relies on: it carries a boundary straddling two reads inside one
-    // read block, which needs the whole "\r\n--" + boundary marker (the prefix is
-    // added by the caller) shorter than connection.bufferSize. Even where the
-    // charset widens each character, 70 of them stay under the key's 512b floor.
-    // An over-long value is not a legal boundary, so refusing it here beats
-    // refusing a byte sequence that filled the block
+    // RFC 2046 5.1.1: at most 70 bchars, no trailing space
     if (boundary.length() > MAX_BOUNDARY_LENGTH) {
       throw new IOException("multipart boundary longer than " + MAX_BOUNDARY_LENGTH + " characters");
+    }
+    for (int k = 0; k < boundary.length(); k++) {
+      char c = boundary.charAt(k);
+      boolean ok =
+          (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || "'()+_,-./:=? ".indexOf(c) >= 0;
+      if (!ok) {
+        throw new IOException("illegal character in multipart boundary");
+      }
+    }
+    if (boundary.charAt(boundary.length() - 1) == ' ') {
+      throw new IOException("multipart boundary must not end with a space");
     }
     return boundary;
   }
@@ -545,6 +598,25 @@ public class MultipartFormParser {
       // RuntimeException would log it as ours and answer 500)
       throw new IOException("illegal filename in content-disposition");
     }
+    if (name.length() > 255) {
+      throw new IOException("filename too long in content-disposition");
+    }
+    for (int i = 0; i < name.length(); i++) {
+      char c = name.charAt(i);
+      if (c < 0x20 || c == 0x7f || c == ':') {
+        throw new IOException("illegal character in filename");
+      }
+    }
+    String base = name;
+    int dot = name.indexOf('.');
+    if (dot >= 0) {
+      base = name.substring(0, dot);
+    }
+    base = base.trim().toUpperCase(java.util.Locale.ROOT);
+    if (base.equals("CON") || base.equals("PRN") || base.equals("AUX") || base.equals("NUL") || (base.length() == 4
+        && (base.startsWith("COM") || base.startsWith("LPT")) && base.charAt(3) >= '1' && base.charAt(3) <= '9')) {
+      throw new IOException("reserved filename in content-disposition");
+    }
     return name;
   }
 
@@ -565,18 +637,27 @@ public class MultipartFormParser {
         // ';' (filename="a;b.txt") mid-value, so the filename was
         // never extracted and the part was misclassified
         String[] options = splitOptions(parts[1]);
+        String filenameStar = null;
         for (var option : options) {
-          Matcher m = optionPattern.matcher(option);
-          if (m.matches()) {
-            String key = m.group("key");
-            String value = m.group("value");
-            if ("name".equals(key)) {
-              name = value;
-            }
-            if ("filename".equals(key)) {
-              filename = value;
-            }
+          int eq = option.indexOf('=');
+          if (eq <= 0) {
+            continue;
           }
+          String key = option.substring(0, eq).trim();
+          String value = parseOptionValue(option.substring(eq + 1).trim());
+          if (value == null) {
+            continue;
+          }
+          if ("name".equalsIgnoreCase(key)) {
+            name = value;
+          } else if ("filename".equalsIgnoreCase(key)) {
+            filename = value;
+          } else if ("filename*".equalsIgnoreCase(key)) {
+            filenameStar = decodeExtendedValue(value);
+          }
+        }
+        if (filenameStar != null) {
+          filename = filenameStar;
         }
 
       } else if ("content-type".equalsIgnoreCase(parts[0])) {
@@ -584,6 +665,70 @@ public class MultipartFormParser {
       }
     }
     return new PartMetadata(contentType, name, filename);
+  }
+
+  /** parse a Content-Disposition parameter value: quoted with escapes, or bare token */
+  private static String parseOptionValue(String raw) {
+    if (raw.isEmpty()) {
+      return "";
+    }
+    if (raw.charAt(0) != '"') {
+      return raw;
+    }
+    StringBuilder sb = new StringBuilder();
+    boolean closed = false;
+    int i = 1;
+    while (i < raw.length()) {
+      char c = raw.charAt(i);
+      if (c == '\\' && i + 1 < raw.length()) {
+        sb.append(raw.charAt(++i));
+      } else if (c == '"') {
+        closed = true;
+        break;
+      } else {
+        sb.append(c);
+      }
+      i++;
+    }
+    return closed ? sb.toString() : null;
+  }
+
+  /** RFC 5987 extended parameter value: charset'lang'percent-encoded */
+  private static String decodeExtendedValue(String value) {
+    int q1 = value.indexOf('\'');
+    int q2 = q1 < 0 ? -1 : value.indexOf('\'', q1 + 1);
+    if (q2 < 0) {
+      return value;
+    }
+    String charsetName = value.substring(0, q1).trim();
+    if (charsetName.isEmpty()) {
+      charsetName = "UTF-8";
+    }
+    java.nio.charset.Charset charset;
+    try {
+      charset = java.nio.charset.Charset.forName(charsetName);
+    } catch (IllegalArgumentException e) {
+      charset = StandardCharsets.UTF_8;
+    }
+    String encoded = value.substring(q2 + 1);
+    java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+    int i = 0;
+    while (i < encoded.length()) {
+      char c = encoded.charAt(i);
+      if (c == '%' && i + 2 < encoded.length()) {
+        int hi = Character.digit(encoded.charAt(i + 1), 16);
+        int lo = Character.digit(encoded.charAt(i + 2), 16);
+        if (hi >= 0 && lo >= 0) {
+          bytes.write((hi << 4) | lo);
+          i += 3;
+          continue;
+        }
+      }
+      byte[] raw = String.valueOf(c).getBytes(charset);
+      bytes.write(raw, 0, raw.length);
+      i++;
+    }
+    return bytes.toString(charset);
   }
 
   /**

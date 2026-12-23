@@ -87,6 +87,9 @@ public final class ServerBuilder {
 
   /** Sets the listen backlog. */
   public ServerBuilder backlog(int backlog) {
+    if (backlog < 0) {
+      throw new IllegalArgumentException("negative backlog: " + backlog);
+    }
     this.backlog = backlog;
     return this;
   }
@@ -150,6 +153,21 @@ public final class ServerBuilder {
    * is not started; call {@link ServerLifecycle#start()} on the result.
    */
   public ServerLifecycle build() throws IOException {
+    if (host != null && host.isBlank()) {
+      throw new IllegalArgumentException("blank bind host");
+    }
+    for (String mwPath : middleware.keySet()) {
+      boolean matched = false;
+      for (ContextSpec spec : contexts) {
+        if (spec.path().equals(mwPath)) {
+          matched = true;
+          break;
+        }
+      }
+      if (!matched) {
+        throw new IllegalArgumentException("middleware registered for unknown context path: " + mwPath);
+      }
+    }
     InetSocketAddress address = resolveAddress();
     // an empty Multicast still allocates a consumer lambda per event on the
     // request path, and every event site already null-checks the listener
@@ -168,11 +186,23 @@ public final class ServerBuilder {
     if (executor != null) {
       server.setExecutor(executor);
     }
-    for (ContextSpec spec : contexts) {
-      var context = server.createContext(spec.path(), spec.handler());
-      for (Filter filter : middleware.getOrDefault(spec.path(), List.of())) {
-        context.addFilter(filter);
+    try {
+      for (ContextSpec spec : contexts) {
+        var context = server.createContext(spec.path(), spec.handler());
+        for (Filter filter : middleware.getOrDefault(spec.path(), List.of())) {
+          context.addFilter(filter);
+        }
       }
+    } catch (RuntimeException | Error e) {
+      // the server is already bound at this point: a context registration
+      // failure (bad path, duplicate path) must not leak the listening
+      // socket/fd because the caller never receives the server handle
+      try {
+        server.stop(0);
+      } catch (RuntimeException ignored) {
+        // preserve the original registration failure
+      }
+      throw e;
     }
     return server;
   }

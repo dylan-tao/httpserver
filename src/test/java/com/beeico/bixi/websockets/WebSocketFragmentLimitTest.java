@@ -147,17 +147,24 @@ public class WebSocketFragmentLimitTest {
     try (Socket socket = tight.connect()) {
       tight.flood(socket, tight.cap() + 1);
 
-      // the connection must END: the error-path close tears the socket
-      // down (clean EOF, or a reset on some platforms)
+      // RFC 6455 5.5.1: the error path must put a Close frame (1009) on the
+      // wire before ending the connection
+      boolean sawClose = false;
       try {
-        WebSocketFrame.read(socket.getInputStream());
-        Assert.fail("the fragment flood must end the connection");
+        WebSocketFrame frame = WebSocketFrame.read(socket.getInputStream());
+        sawClose = frame.getOpCode() == OpCode.Close;
+        if (sawClose) {
+          try {
+            WebSocketFrame.read(socket.getInputStream());
+            Assert.fail("the connection must end after the Close frame");
+          } catch (java.io.EOFException | java.net.SocketException expected) {
+            // the server closed
+          }
+        }
       } catch (java.io.EOFException | java.net.SocketException expected) {
-        // the server closed
+        // no Close frame was sent
       }
-
-      // the code is asserted via onClose (the error-path doClose sends no
-      // Close frame - the same contract WebSocketFrameValidationTest pins)
+      Assert.assertTrue(sawClose, "a protocol error must send a Close frame before closing");
       Assert.assertTrue(tight.closed.await(5, TimeUnit.SECONDS),
           "the fragment flood must close the connection instead of accumulating frames");
       Assert.assertTrue(String.valueOf(tight.closeInfo.get()).contains("code=MessageTooBig"),

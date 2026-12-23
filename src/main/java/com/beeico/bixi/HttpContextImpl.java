@@ -67,7 +67,7 @@ class HttpContextImpl extends HttpContext {
   /* user middleware, set by applications */
   private final List<Filter> ufilters = new ArrayList<>();
 
-  private Authenticator authenticator;
+  private volatile Authenticator authenticator;
 
   private volatile HttpHandler handler;
 
@@ -121,6 +121,16 @@ class HttpContextImpl extends HttpContext {
     }
     ufilters.add(filter);
     invalidatePipeline();
+  }
+
+  /** True when user middleware has been registered on this context. */
+  synchronized boolean hasUserFilters() {
+    return !ufilters.isEmpty();
+  }
+
+  /** True when an authenticator is configured on this context. */
+  boolean hasAuthenticator() {
+    return authenticator != null;
   }
 
   /**

@@ -33,6 +33,21 @@ package com.beeico.bixi.websockets;
  * #L%
  */
 
+/**
+ * WebSocket close codes (RFC 6455 7.4.1 and the IANA registry).
+ * <p>Wire contract: codes that must never be sent (1005, 1006, 1015 and the
+ * unassigned 1016-2999 range) are still recognised by {@link #find(int)} for
+ * reporting, but are sanitized on the send path - a peer never receives them
+ * echoed back. A peer close frame carrying a reserved/illegal code is answered
+ * with {@link #ProtocolError} (1002), invalid UTF-8 payload with
+ * {@link #InvalidFramePayloadData} (1007), a malformed frame with 1002, and an
+ * oversized message/frame with {@link #MessageTooBig} (1009).
+ * <p>{@link #TryAgainLater} (1013) is the local queue-resource rejection code
+ * reported by {@link BufferedWebSocket#sendFrame(WebSocketFrame)}; it is not
+ * sent as a close and does not end the session.
+ * <p>Constants may be added in minor releases: exhaustive switches over this
+ * enum should keep a default branch.
+ */
 public enum CloseCode {
 
   NormalClosure(1000),
@@ -46,6 +61,7 @@ public enum CloseCode {
   MessageTooBig(1009),
   MandatoryExt(1010),
   InternalServerError(1011),
+  TryAgainLater(1013),
   TLSHandshake(1015);
 
   // cached: values() clones the array on every call

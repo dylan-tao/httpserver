@@ -41,27 +41,33 @@ public abstract class BasicAuthenticator extends Authenticator {
     if (!charset.equals(StandardCharsets.ISO_8859_1)) {
       challenge += ", charset=\"" + charset.name() + "\"";
     }
-    exchange.getResponseHeaders().setNormalized("Www-authenticate", challenge);
 
     String authorization = exchange.getRequestHeaders().getFirstNormalized("Authorization");
     if (authorization == null || !authorization.regionMatches(true, 0, "Basic ", 0, 6)) {
-      return new AuthResult.Retry();
+      return retry(exchange, challenge);
     }
     try {
       String decoded = new String(Base64.getDecoder().decode(authorization.substring(6)), charset);
       int colon = decoded.indexOf(':');
       if (colon < 0) {
-        return new AuthResult.Retry();
+        return retry(exchange, challenge);
       }
       String username = decoded.substring(0, colon);
       String password = decoded.substring(colon + 1);
       if (checkCredentials(username, password)) {
         return new AuthResult.Authenticated(new HttpPrincipal(username, realm));
       }
-      return new AuthResult.Retry();
+      return retry(exchange, challenge);
     } catch (IllegalArgumentException e) {
-      return new AuthResult.Retry();
+      return retry(exchange, challenge);
     }
+  }
+
+  private static AuthResult retry(HttpExchange exchange, String challenge) {
+    // RFC 9110 11.6.1: the challenge belongs on the 401 response only; setting
+    // it before the credential check leaked it onto every authenticated 200
+    exchange.getResponseHeaders().setNormalized("Www-authenticate", challenge);
+    return new AuthResult.Retry();
   }
 
 }

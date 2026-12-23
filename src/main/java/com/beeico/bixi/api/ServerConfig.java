@@ -57,6 +57,8 @@ public final class ServerConfig {
 
   private final long connectionCleanerInterval;
 
+  private final long connectionWriteTimeout;
+
   private final boolean connectionTcpNoDelayEnabled;
 
   private final boolean connectionHeaderPoolingEnabled;
@@ -209,6 +211,7 @@ public final class ServerConfig {
     connectionMaxIdleCount = (int) ConfigKey.CONNECTION_MAX_IDLE_COUNT.read(props, bad);
     connectionIdleDuration = ConfigKey.CONNECTION_IDLE_DURATION.read(props, bad);
     connectionCleanerInterval = ConfigKey.CONNECTION_CLEANER_INTERVAL.read(props, bad);
+    connectionWriteTimeout = ConfigKey.CONNECTION_WRITE_TIMEOUT.read(props, bad);
     connectionTcpNoDelayEnabled = ConfigKey.CONNECTION_TCP_NO_DELAY_ENABLED.readBoolean(props, bad);
     connectionHeaderPoolingEnabled = ConfigKey.CONNECTION_HEADER_POOLING_ENABLED.readBoolean(props, bad);
 
@@ -325,20 +328,28 @@ public final class ServerConfig {
    */
   private void checkGates(Properties props, List<String> bad) {
     for (ConfigKey key : ConfigKey.values()) {
-      if (key.gatePath == null || !props.containsKey(key.fullName())) {
+      if (key.gatePath == null || !props.containsKey(key.fullName()) || key.refused(props)) {
         continue;
       }
-      ConfigKey gate = ConfigKey.lookup(PREFIX + "." + key.gatePath);
       String written = props.getProperty(key.fullName());
-      // the gate is consulted as the value it resolves to, not as the text: a spelling it refused
-      // already has its own violation, and blaming this key for it would report one mistake twice.
-      // the same holds for this key's own refusal: a value that was never accepted cannot also be
-      // dead behind the switch, and the second block only teaches the operator to distrust the first
-      if (key.refused(props) || gate.refused(props) || !key.gatedOff(gate.resolved(props))) {
+      ConfigKey current = key;
+      ConfigKey offGate = null;
+      while (current.gatePath != null) {
+        ConfigKey gate = ConfigKey.lookup(PREFIX + "." + current.gatePath);
+        if (gate == null || gate.refused(props)) {
+          break;
+        }
+        if (current.gatedOff(gate.resolved(props))) {
+          offGate = gate;
+          break;
+        }
+        current = gate;
+      }
+      if (offGate == null) {
         continue;
       }
-      bad.add(key.block(written,
-          "has no effect while " + gate.fullName() + " = " + gate.resolved(props) + "; the switch is what turns this off"));
+      bad.add(key.block(written, "has no effect while " + offGate.fullName() + " = " + offGate.resolved(props)
+          + "; the switch is what turns this off"));
     }
   }
 
@@ -506,6 +517,8 @@ public final class ServerConfig {
   public long getConnectionIdleDuration() { return connectionIdleDuration; }
 
   public long getConnectionCleanerInterval() { return connectionCleanerInterval; }
+
+  public long getConnectionWriteTimeout() { return connectionWriteTimeout; }
 
   public long getConnectionDrainTimeout() { return connectionDrainTimeout; }
 

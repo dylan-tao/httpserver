@@ -7,7 +7,7 @@
 - **HTTP/1.1**：完整实现，支持 keep-alive、pipelining、chunked、trailer
 - **HTTP/2**：[RFC 9113](https://www.rfc-editor.org/rfc/rfc9113.html) 合规（h2c + ALPN），含 HPACK Huffman 编解码、流控、多路复用
 - **WebSocket**：基于 nanohttpd 修改的 RFC 6455 实现
-- **代理**：[ProxyHandler](https://github.com/dylan-tao/httpserver/blob/main/src/main/java/com/beeico/bixi/extras/ProxyHandler.java) 支持 HTTP 转发（含 chunked 请求体）、HTTPS 上游与 CONNECT 隧道；上游响应 trailer 不转发（服务端无 trailer 发射 API，缓冲会引入内存/延迟成本）
+- **代理**：[ProxyHandler](https://github.com/dylan-tao/httpserver/blob/main/src/main/java/com/beeico/bixi/extras/ProxyHandler.java) 支持 HTTP 转发（含 chunked 请求体）、HTTPS 上游与 CONNECT 隧道；上游响应 trailer 不转发（服务端无 trailer 发射 API，缓冲会引入内存/延迟成本）。**不支持 Upgrade/101 隧道**：非 `h2c` 的 `Upgrade` 请求直接回 `501`；`h2c` 是 RFC 7540 §3.2 的机会型升级提议，按规范忽略并正常转发（JDK `HttpClient` 明文请求默认携带）；`Upgrade` 作为逐跳头剥离后不会透传，上游若仍返回 `101` 视为协议错误，回 `502` 并丢弃上游连接，绝不向客户端先发 `101` 再等最终响应
 - **虚拟线程原生**：默认执行器即虚拟线程；JEP 491 后 monitor 锁不再 pin 虚拟线程，连接/请求热路径以无锁 CAS 与短临界区的 `synchronized` 为主，无阻塞的全局锁
 - **零依赖**：仅 200KB jar，无任何第三方库
 
@@ -262,7 +262,7 @@ JDK 自带类型名（如 `SSLContext`、`SSLSession`）与 `com.sun.net.httpser
 - **只有 `Count` 允许裸数字**：数量没有量纲可言。其余数值键必须带显式单位，缺失即启动报错。
 - **`-1` 是全项目唯一的“不限”**，且必须**裸写**（`request.timeout=-1`）；它只在语义上存在上限的地方合法，写给一个速率或一份工作预算（`connection.bufferSize=-1`）会被拒绝。带单位的 `-1b`/`-1ms` 同样拒绝：`-1` 是一个词而不是一个量，不会被折算成“不限”。
 - **`0` 在受限的数值键上是受保护值**（零上限读起来像“不设限”，实际是拒绝一切），裸 `0` 与带单位的 `0b`/`0ms` 同样启动报错；错误按这个角色真正能关的方式给指引。按角色分三类：
-  - 有“不限”选项的键（`connection.maxCount`、`connection.maxIdleCount`、`request.maxBodySize`、`request.timeout`、`form.maxSize`、`form.maxParamCount`、`form.maxMultipartFieldSize`、`webSocket.maxBufferedSize`、`http2.maxConcurrentStreamCount`、`http2.pingInterval`、`http2.maxHeaderListSize`）指向裸 `-1`；
+  - 有“不限”选项的键（`connection.maxCount`、`connection.maxIdleCount`、`connection.writeTimeout`、`request.maxBodySize`、`request.timeout`、`form.maxSize`、`form.maxParamCount`、`form.maxMultipartFieldSize`、`webSocket.maxBufferedSize`、`http2.maxConcurrentStreamCount`、`http2.pingInterval`、`http2.maxHeaderListSize`）指向裸 `-1`；
   - 其余数值键只是一份预算，没有“不限”这一选项：有开关的指向 `xxxEnabled = false`，两者都没有的只报自己的下限；
   - `0` 本身有意义的键（`connection.drainSize`、`http2.headerTableSize`、`idleReclaim.minReturnSize`、`http2.autoTuneMaxWindowSize`）不受保护，裸 `0` 与 `0b` 都按字面生效——但若该键挂在一个已关闭的开关后面，写的值仍会因“不可能生效”被拒。
 - **开关一律 boolean**：`0`、`-1`、`yes`、`on` 都不是 `false` 的写法。
@@ -287,6 +287,7 @@ JDK 自带类型名（如 `SSLContext`、`SSLSession`）与 `com.sun.net.httpser
 | `beeico.bixi.connection.maxCount` | Count | `-1`（不限） | 单台服务器的最大并发连接数（每台服务器数自己的，不跨服务器共享）。超过时明文连接先回一个 `503` 再关闭；TLS 连接在握手前无法写响应，只能直接关闭。写 `0` 视为误配，启动报错 |
 | `beeico.bixi.connection.maxIdleCount` | Count | `100` | 最大空闲连接数。超过时清理器关闭最旧的空闲连接。`-1` 为不限，`0` 启动报错 |
 | `beeico.bixi.connection.idleDuration` | Duration | `60s` | 连接空闲判定时长。超过此时长无活动且不在请求中的连接被清理器关闭 |
+| `beeico.bixi.connection.writeTimeout` | Timeout | `-1`（不限） | 单次 socket 写阻塞且无任何进展的容忍时长。覆盖缓冲流写、writev/gather 合并写，以及 sendfile 的停滞检测（取它与既有 idle 基线的较小值）。超过后清理器关闭连接以解除阻塞写（阻塞写没有 OS 超时）。粒度是**单次写调用**（约一个 `connection.bufferSize` 或响应分片）的总耗时，不是字节级静默；慢速但持续推进的客户端若单次写耗时超过该值也会被断开，因此应设为明显大于 `connection.bufferSize`/期望吞吐。默认 `-1` 关闭：普通交换已由 `request.timeout` 约束，此项覆盖隧道与长响应。下限 `1ms` |
 | `beeico.bixi.idleReclaim.enabled` | boolean | `true` | 深度空闲回收总开关。`false` 时不再排队该次回收（不清 HPACK 缓存、不扫 `Reclaimable`、更不触发 GC） |
 | `beeico.bixi.idleReclaim.quietDuration` | Duration | `360s` | 深度空闲回收窗口。服务器持续无请求分发到达该时长后，一次性释放跨连接的状态：HPACK 首字符大小写缓存，以及实现 `Reclaimable` 的已注册 handler（如 `ProxyHandler` 的上游连接池）。每次进入空闲只执行一次，请求恢复即取消。必须 `> 0`，关闭用 `idleReclaim.enabled=false` |
 | `beeico.bixi.idleReclaim.gcEnabled` | boolean | `true` | 是否允许那次深度空闲回收把堆归还操作系统（显式 `System.gc()`）。默认开启：成本是进程级 safepoint，可用 `false` 关闭 |
@@ -353,7 +354,7 @@ JDK 自带类型名（如 `SSLContext`、`SSLSession`）与 `com.sun.net.httpser
 |---|---|---|---|
 | `beeico.bixi.webSocket.maxFrameSize` | Size | `4mb` | 单帧最大字节数。超过时以 1009（MessageTooBig）关闭。必须 `> 0` |
 | `beeico.bixi.webSocket.maxMessageSize` | Size | `4mb` | 分片聚合后的消息最大字节数。超过时以 1009 关闭。必须 `> 0` |
-| `beeico.bixi.webSocket.maxBufferedSize` | Size | `16mb` | BufferedWebSocket 待发送队列的字节上限。消费端停滞时超过此值抛异常。`-1` 为不限（`0` 启动报错） |
+| `beeico.bixi.webSocket.maxBufferedSize` | Size | `16mb` | BufferedWebSocket 待发送队列的字节上限（本地队列资源保护）。超限时抛 `WebSocketException`，关闭码 `1013`（TryAgainLater），**不关闭会话**，调用方可以重试；单条消息/帧超过 `webSocket.maxMessageSize`/`webSocket.maxFrameSize` 才是 `1009`（MessageTooBig）并以 1009 关闭。`-1` 为不限（`0` 启动报错） |
 | `beeico.bixi.webSocket.maxPendingFrameCount` | Count | `1024` | BufferedWebSocket 单个套接字排队的帧数上限。队列写满后发送方在有限窗口内等空位，不是丢帧；`webSocket.maxBufferedSize` 与它各管一面：字节上限界定队列总大小，帧数上限界定一个停滞消费端**持有的对象数**——1 字节分片洪水在字节预算内仍能塞进几千个帧。下限 `1`，写 `0` 报错 |
 | `beeico.bixi.webSocket.drainTimeout` | Timeout | `6s` | `close()` 等待 drain 任务冲刷完队列的上限，超时即取消任务。额度要覆盖背压下的连接而非孤立一次 flush：队列满且连接竞争激烈时，叠加 GC 与 CPU 竞争会跑过 2s。设得比 `webSocket.closeHandshakeTimeout` 长时，看门狗会先在 drain 仍运行时拆掉 socket。下限 `1ms`，写 `0` 报错 |
 | `beeico.bixi.webSocket.closeHandshakeTimeout` | Timeout | `10s` | 发出 Close 帧后等待对端回 Close 的时长，超时即拆掉 socket。RFC 6455 8.1 把这个时限交给端点自己定，因此它属于服务器配置：一个不回 Close 的静默对端能占住 socket 与其后的看门狗槽位 10 秒。下限 `1ms`，写 `0` 报错 |
@@ -392,6 +393,7 @@ JDK 自带类型名（如 `SSLContext`、`SSLSession`）与 `com.sun.net.httpser
 
 - **优先 h2c，不要在服务端 TLS 上抠性能**：配对 A/B（4 连接 × 8 流，20 万请求/轮 × 4 轮）h2c prior-knowledge **107,423 rps** vs h2 over TLS **29,573 rps**，TLS 慢 **3.63×**。该差距含客户端加解密开销，但远大于任何协议栈微优化。内网可信部署直接 h2c；服务网格 mTLS / 跨可用区场景 TLS 成本会重新出现，这是部署选择而非代码优化。
 - **h2c 仅支持 prior-knowledge**：h2c 是**按服务器**开关——`ServerBuilder.http().config(ServerConfig.from(props))` 里设 `http2.overPlaintextEnabled=true`（不设 JVM 属性也能只让这一个服务器启用），或用默认配置时设 `-Dbeeico.bixi.http2.overPlaintextEnabled=true`；客户端首帧直接发 h2 preface，RFC 9113 已弃用 upgrade，不支持 101 切换。
+- **不支持 HTTP/2 CONNECT**：不发 `SETTINGS_ENABLE_CONNECT_PROTOCOL`（RFC 8441 extended CONNECT 不可用）；结构合法的经典 CONNECT（RFC 9113 §8.5：`CONNECT :method` + 非空 `:authority`，且不带 `:scheme`/`:path`）以**流级** `501` 拒绝，不路由到 handler；携带 `:scheme` 或 `:path` 的 CONNECT 视为畸形请求（流级 PROTOCOL_ERROR）；未启用扩展 CONNECT 时收到 `:protocol` 伪头按未知伪头做**流级** RST，不会触发连接级 GOAWAY，同一连接的其他流不受影响。需要 CONNECT 隧道时使用 h1。
 - **客户端必须主动发 connection-level WINDOW_UPDATE**：否则服务端 64KB 发送窗口耗尽后写线程阻塞。配合 `http2.initialWindowSize` / `http2.connectionWindowSize` / `http2.autoTuneMaxWindowSize` 调大，细节见下方“客户端流控窗口指引”。
 - **小消息默认合批，不要盲目开低延迟开关**：默认组合 `http2.tcpNoDelayEnabled=false`、`http2.flushDelayEnabled=true` 适合小帧多路复用与单流下载；大响应多路复用（8 路并发 1MB）下 `flushDelayEnabled=false` 吞吐可高 12%~15%，可按负载切换。仅 RPC P99 硬 SLA 或 SSE 场景才改用完整低延迟组合。两个开关存在交互（`tcpNoDelay=true` 下 `flushDelay=false` 会比 `tcpNoDelay=false` 时更慢），建议成对压测后选择；两个 NODELAY 键也不是独立的：`connection.tcpNoDelayEnabled` 是 accepted socket 的初值，`http2.tcpNoDelayEnabled` 在协议判定为 h2 后覆盖它。
 - **长连接才考虑 `http2.platformReaderEnabled=true`**：短连接 -28.6% rps，长连接 mux8 +9.3%，默认 off。若为每请求新建连接的形态，保持默认值。
@@ -491,6 +493,7 @@ HTTP/2 连接级发送窗口（服务端→客户端方向）初始为 65535 字
 - **请求行与头块按字面解析**：HTTP 版本只接受 `1.0` / `1.1`，其余返回 505；无冒号的头行、冒号前有空白的头名、非法 TCHAR 头名都是 400；obs-fold 折行按 RFC 9112 5.2 折叠成单个空格，且首行之前出现的 obs-fold 直接拒绝；目标以 `//` 开头返回 400；请求行之前的前导空行最多 4 个，再多是占用连接的把戏。
 - **`Expect: 100-continue` 只在 h1 翻译**：h1 在读取请求体前发出 `100 Continue`；h2 能用 `sendResponseHeaders` 发任意 1xx interim 响应，但不会把 h2 的 `Expect` 头翻译成 100，等 100 的客户端要用自己的超时。
 - **`ProxyHandler` 默认拒绝 CONNECT**：未鉴权的 CONNECT 是开放中继，因此 `authorizeConnect(exchange)` 默认回 403；子类覆盖它、按上游白名单放行。
+- **`ProxyHandler` 的 Upgrade/101 策略**：不支持 101 协议切换隧道（见上文“代理”条目）；非 `h2c` 的 `Upgrade` 请求回 `501`，`h2c` 忽略并正常转发，上游返回 `101` 视为协议错误回 `502` 并丢弃上游连接。需要 WebSocket/TLS 透传时用 CONNECT 隧道（`authorizeConnect` 放行）。
 
 ### 资源上限
 

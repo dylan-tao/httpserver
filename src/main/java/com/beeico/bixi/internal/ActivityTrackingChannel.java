@@ -16,34 +16,70 @@ public final class ActivityTrackingChannel implements GatheringByteChannel {
 
   private final Runnable activityStamp;
 
-  private ActivityTrackingChannel(java.nio.channels.WritableByteChannel channel, Runnable activityStamp) {
+  private final Runnable writeBegin;
+
+  private final Runnable writeEnd;
+
+  private ActivityTrackingChannel(java.nio.channels.WritableByteChannel channel, Runnable activityStamp, Runnable writeBegin,
+      Runnable writeEnd) {
     this.channel = channel;
     this.activityStamp = activityStamp;
+    this.writeBegin = writeBegin;
+    this.writeEnd = writeEnd;
   }
 
   /** wrap a socket channel; activityStamp runs after every successful write */
   public static GatheringByteChannel of(java.nio.channels.WritableByteChannel channel, Runnable activityStamp) {
-    return new ActivityTrackingChannel(channel, activityStamp);
+    return new ActivityTrackingChannel(channel, activityStamp, null, null);
+  }
+
+  /**
+   * wrap a socket channel with write-in-flight callbacks: writeBegin runs
+   * before the channel write blocks and writeEnd in a finally afterwards, so
+   * a stalled gathering write is visible to the connection's write-timeout
+   * watchdog just like a stalled buffered write
+   */
+  public static GatheringByteChannel of(java.nio.channels.WritableByteChannel channel, Runnable activityStamp,
+      Runnable writeBegin, Runnable writeEnd) {
+    return new ActivityTrackingChannel(channel, activityStamp, writeBegin, writeEnd);
   }
 
   @Override
   public int write(ByteBuffer src) throws IOException {
-    int n = channel.write(src);
-    if (n > 0 && activityStamp != null) {
-      activityStamp.run();
+    if (writeBegin != null) {
+      writeBegin.run();
     }
-    return n;
+    try {
+      int n = channel.write(src);
+      if (n > 0 && activityStamp != null) {
+        activityStamp.run();
+      }
+      return n;
+    } finally {
+      if (writeEnd != null) {
+        writeEnd.run();
+      }
+    }
   }
 
   @Override
   public long write(ByteBuffer[] srcs, int offset, int length) throws IOException {
-    // the only production caller passes a SocketChannel, which implements
-    // GatheringByteChannel; the generic fallback was unreachable
-    long n = ((GatheringByteChannel) channel).write(srcs, offset, length);
-    if (n > 0 && activityStamp != null) {
-      activityStamp.run();
+    if (writeBegin != null) {
+      writeBegin.run();
     }
-    return n;
+    try {
+      // the only production caller passes a SocketChannel, which implements
+      // GatheringByteChannel; the generic fallback was unreachable
+      long n = ((GatheringByteChannel) channel).write(srcs, offset, length);
+      if (n > 0 && activityStamp != null) {
+        activityStamp.run();
+      }
+      return n;
+    } finally {
+      if (writeEnd != null) {
+        writeEnd.run();
+      }
+    }
   }
 
   @Override

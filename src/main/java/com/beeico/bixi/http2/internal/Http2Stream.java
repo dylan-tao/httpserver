@@ -314,7 +314,7 @@ public class Http2Stream {
           logger.log(Level.DEBUG, () -> "final flush after RST failed on stream " + streamId);
         }
       }
-      if (thread != null) {
+      if (thread != null && thread != Thread.currentThread()) {
         thread.interrupt();
       }
       return;
@@ -327,7 +327,7 @@ public class Http2Stream {
     try {
       dataIn.close();
       outputStream.close();
-      if (thread != null)
+      if (thread != null && thread != Thread.currentThread())
         thread.interrupt();
     } catch (IOException e) {
       if (!connection.isClosed()) {

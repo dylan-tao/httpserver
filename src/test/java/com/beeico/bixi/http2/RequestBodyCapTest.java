@@ -103,14 +103,18 @@ public class RequestBodyCapTest {
         Assert.assertFalse(head.startsWith("HTTP/1.1 200"), "an over-cap chunked body must not be served, got: " + head);
         Assert.assertFalse(head.startsWith("HTTP/1.1 413"), "the incremental h1 path kills the exchange, it cannot answer 413");
       }
-      // the connection must be dead: no smuggled second response
+      // the connection must be dead: drain the error-response body (a 500
+      // before commit is allowed, a 413 is not) and read to EOF with no second
+      // response head on the wire
       socket.setSoTimeout(3000);
+      String rest;
       try {
-        String next = readHeadOrNull(socket.getInputStream());
-        Assert.assertNull(next, "connection must be closed after the incremental cap trips");
-      } catch (java.net.SocketTimeoutException ignored) {
-        // no further bytes: fine
+        rest = new String(socket.getInputStream().readAllBytes(), StandardCharsets.ISO_8859_1);
+      } catch (java.net.SocketException resetExpected) {
+        // RST instead of FIN is the other acceptable kill signal
+        return;
       }
+      Assert.assertFalse(rest.contains("HTTP/1.1 "), "no smuggled second response on the connection: " + rest);
     }
   }
 

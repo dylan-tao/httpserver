@@ -46,8 +46,11 @@ public final class RequestTarget {
 
   public static RequestTarget from(URI uri) {
     Objects.requireNonNull(uri, "null uri");
+    // URI.getPath() already percent-decodes; apply the same dot-segment
+    // normalisation as the other constructors so h1 routing cannot be
+    // bypassed with /public/%2e%2e/admin
     return new RequestTarget(uri.toString(), uri.getScheme(), uri.getAuthority(), uri.getRawPath(), uri.getRawQuery(),
-        uri.getPath(), uri.getQuery(), uri);
+        removeDotSegments(uri.getPath()), uri.getQuery(), uri);
   }
 
   public static RequestTarget ofRaw(String rawTarget) {
@@ -124,13 +127,71 @@ public final class RequestTarget {
   }
 
   private static String decodePath(String rawPath) {
-    if (rawPath == null || rawPath.indexOf('%') < 0) {
+    if (rawPath == null || rawPath.isEmpty()) {
       return rawPath;
     }
-    try {
-      return new URI(rawPath).getPath();
-    } catch (URISyntaxException e) {
-      return rawPath;
+    String decoded;
+    if (rawPath.indexOf('%') < 0) {
+      decoded = rawPath;
+    } else {
+      try {
+        decoded = new URI(rawPath).getPath();
+      } catch (URISyntaxException e) {
+        // preserve the raw form for API callers; h2 rejects malformed
+        // percent escapes in the request validator before routing
+        return rawPath;
+      }
+    }
+    // RFC 3986 5.2.4: normalise dot segments after percent-decoding so
+    // "/public/%2e%2e/admin" cannot match a "/public" context while the
+    // normalised path is "/admin" (path-traversal / routing bypass)
+    return removeDotSegments(decoded);
+  }
+
+  private static String removeDotSegments(String path) {
+    if (path == null || path.indexOf('.') < 0 || path.indexOf('/') < 0) {
+      return path;
+    }
+    String in = path;
+    StringBuilder out = new StringBuilder(path.length());
+    while (!in.isEmpty()) {
+      if (in.startsWith("../")) {
+        in = in.substring(3);
+      } else if (in.startsWith("./")) {
+        in = in.substring(2);
+      } else if (in.startsWith("/./")) {
+        in = in.substring(2);
+      } else if (in.equals("/.")) {
+        in = "/";
+      } else if (in.startsWith("/../")) {
+        in = in.substring(3);
+        removeLastSegment(out);
+      } else if (in.equals("/..")) {
+        in = "/";
+        removeLastSegment(out);
+      } else if (in.equals(".") || in.equals("..")) {
+        in = "";
+      } else {
+        int start = in.charAt(0) == '/' ? 1 : 0;
+        int next = in.indexOf('/', start);
+        if (next < 0) {
+          out.append(in);
+          in = "";
+        } else {
+          out.append(in, 0, next);
+          in = in.substring(next);
+        }
+      }
+    }
+    return out.toString();
+  }
+
+  private static void removeLastSegment(StringBuilder out) {
+    int slash = out.lastIndexOf("/");
+    if (slash >= 0) {
+      out.setLength(slash);
+    } else {
+      out.setLength(0);
     }
   }
 

@@ -690,7 +690,24 @@ class ServerImpl {
 
   /** h2 reader fast path: the immutable response registered for {@code path}, or null. */
   PreRenderedResponse preRenderedFor(String path) {
-    return path == null ? null : preRendered.get(path);
+    if (path == null) {
+      return null;
+    }
+    PreRenderedResponse response = preRendered.get(path);
+    if (response == null) {
+      return null;
+    }
+    // the inline path runs the chain on the connection reader thread: only
+    // safe for the framework pre-rendered handler itself. A user filter or
+    // authenticator on the context must still run on the executor (filters
+    // block, and may rewrite/reject the response with a different length
+    // than the pre-reserved credit); routing must also still resolve to this
+    // exact context (a broader "/" context may shadow it)
+    HttpContextImpl context = contexts.findContext(protocol, path);
+    if (context == null || !context.getPath().equals(path) || context.hasUserFilters() || context.hasAuthenticator()) {
+      return null;
+    }
+    return response;
   }
 
   public void removeContext(String path) throws IllegalArgumentException {

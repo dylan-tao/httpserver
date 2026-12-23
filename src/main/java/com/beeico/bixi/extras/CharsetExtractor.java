@@ -19,16 +19,69 @@ public class CharsetExtractor {
     if (value == null) {
       return DEFAULT_CHARSET;
     }
-    for (String part : value.split(";")) {
-      String parameter = part.trim();
-      if (parameter.regionMatches(true, 0, "charset=", 0, "charset=".length())) {
-        String charset = parameter.substring("charset=".length()).trim();
-        if (charset.length() >= 2 && charset.startsWith("\"") && charset.endsWith("\"")) {
-          charset = charset.substring(1, charset.length() - 1);
+    int i = value.indexOf(';');
+    while (i >= 0 && i < value.length()) {
+      i++;
+      while (i < value.length() && Character.isWhitespace(value.charAt(i))) {
+        i++;
+      }
+      int nameStart = i;
+      while (i < value.length() && value.charAt(i) != '=' && value.charAt(i) != ';') {
+        i++;
+      }
+      String name = value.substring(nameStart, i).trim();
+      if (i >= value.length() || value.charAt(i) != '=') {
+        if (i < value.length() && value.charAt(i) == ';') {
+          continue;
         }
-        if (!charset.isEmpty()) {
-          return charset;
+        break;
+      }
+      i++; // '='
+      while (i < value.length() && Character.isWhitespace(value.charAt(i))) {
+        i++;
+      }
+      String charset;
+      if (i < value.length() && value.charAt(i) == '"') {
+        // quoted-string: ';' inside quotes belongs to the value, so a naive
+        // split could be injected by e.g. profile="a;charset=utf-16"
+        i++;
+        StringBuilder sb = new StringBuilder();
+        boolean closed = false;
+        while (i < value.length()) {
+          char c = value.charAt(i++);
+          if (c == '\\' && i < value.length()) {
+            sb.append(value.charAt(i++));
+          } else if (c == '"') {
+            closed = true;
+            break;
+          } else {
+            sb.append(c);
+          }
         }
+        if (!closed) {
+          return DEFAULT_CHARSET;
+        }
+        charset = sb.toString().trim();
+        int semi = value.indexOf(';', i);
+        i = semi;
+      } else {
+        int start = i;
+        while (i < value.length() && value.charAt(i) != ';') {
+          i++;
+        }
+        charset = value.substring(start, i).trim();
+      }
+      if (name.equalsIgnoreCase("charset") && !charset.isEmpty()) {
+        try {
+          if (java.nio.charset.Charset.isSupported(charset)) {
+            return charset;
+          }
+        } catch (IllegalArgumentException ignored) {
+          // illegal charset-name syntax: keep looking / fall back
+        }
+      }
+      if (i < 0) {
+        break;
       }
     }
     return DEFAULT_CHARSET;

@@ -30,12 +30,12 @@ public abstract class BufferedWebSocket extends WebSocket {
   private static final ConcurrentMap<Boolean, ExecutorService> EXECUTORS = new ConcurrentHashMap<>(2);
 
   /**
-   * one offer round against a full queue: each expiry re-checks the close
+   * retry interval while the queue is full: each retry re-checks the close
    * state, so a producer parked on a full queue notices a concurrent close
    * within one window (the sendFrame comment explains why put() alone
    * parked it forever)
    */
-  private static final long OFFER_WINDOW_MILLIS = 100;
+  private static final long QUEUE_RETRY_NANOS = java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(10);
 
   /** wakes the drain task so it can exit when the connection closes */
   private static final WebSocketFrame POISON_PILL = new WebSocketFrame(OpCode.Close, true, new byte[0]);
@@ -43,6 +43,14 @@ public abstract class BufferedWebSocket extends WebSocket {
   /** webSocket.maxPendingFrameCount bounds the queue so a fast producer cannot exhaust memory */
   private final LinkedBlockingQueue<WebSocketFrame> queue =
       new LinkedBlockingQueue<>(config.getWebSocketMaxPendingFrameCount());
+
+  /**
+   * orders state-gated enqueue against close()'s Close-frame enqueue without
+   * sharing {@link #lock}: the drain holds {@link #lock} during a blocking
+   * socket write and producers must still be able to enqueue (and close must
+   * still enqueue its Close frame) while that write runs.
+   */
+  private final java.util.concurrent.locks.Lock queueLock = new java.util.concurrent.locks.ReentrantLock();
 
   private final AtomicInteger pending = new AtomicInteger();
 
@@ -249,7 +257,12 @@ public abstract class BufferedWebSocket extends WebSocket {
         // not sendFrame: the session may already read CLOSING (close() was
         // called) while these frames were legitimately queued before it, and
         // the lifecycle gate belongs to the accepting entry point only
-        writeFrameLocked(frame);
+        lock.lock();
+        try {
+          writeFrameLocked(frame);
+        } finally {
+          lock.unlock();
+        }
         inFlight = null;
         pending.decrementAndGet();
         var payload = frame.getBinaryPayload();
@@ -308,84 +321,102 @@ public abstract class BufferedWebSocket extends WebSocket {
    * of writing it synchronously: producers never block on a slow
    * consumer. the queue is bounded by both frame count
    * (webSocket.maxPendingFrameCount) and total bytes (webSocket.maxBufferedSize,
-   * exceeding it throws MessageTooBig);
+   * exceeding it throws WebSocketException with TryAgainLater and keeps the
+   * session open);
    * a FULL queue parks the producer only for bounded offer windows, and
    * the park exits as soon as the websocket closes. close() flushes
    * queued frames before the streams are closed
    */
   @Override
   public void sendFrame(WebSocketFrame frame) throws IOException {
-    if (state == WebSocketState.CLOSED) {
-      // after the drain task exited there is no consumer: frames would
-      // be silently lost. fail fast like the unbuffered sendFrame does
-      throw new IOException("websocket is closed");
-    }
-    if (state == WebSocketState.CLOSING && !frame.getOpCode().isControlFrame()) {
-      // the queued Close frame has committed this session's output: a data
-      // frame accepted behind it would reach the wire AFTER the close and
-      // cost a compliant peer a 1002 (RFC 6455 5.5.1). control frames stay
-      // enqueuable - they are the handshake itself
-      throw new IOException("websocket is closing");
-    }
     var payload = frame.getBinaryPayload();
     int frameBytes = payload == null ? 0 : payload.length;
     long cap = config.getWebSocketMaxBufferedSize();
-    // the ledger runs whether or not a cap is configured. Every refund path (the
-    // poison pill's victim, the stranded sweep, a failed offer) decrements
-    // unconditionally, so accumulating only under a cap left
-    // webSocket.maxBufferedSize=-1 counting below zero: what a test then read as
-    // "bytes still queued" was a function of how many frames had been refunded
-    if (cap == ServerConfig.UNLIMITED) {
-      queuedBytes.addAndGet(frameBytes);
-    } else {
-      // bound the retained bytes, not just the frame count: a stalled
-      // consumer with a full queue could otherwise pin one frame-size
-      // per slot. CAS loop, not add-then-rollback:
-      // a concurrent in-cap producer observing an over-cap producer's
-      // transient inflated total was wrongly rejected
-      while (true) {
-        long current = queuedBytes.get();
-        if (current + frameBytes > cap) {
-          throw new WebSocketException(CloseCode.MessageTooBig, "buffered frames exceed the " + cap + " byte queue cap");
-        }
-        if (queuedBytes.compareAndSet(current, current + frameBytes)) {
-          break;
-        }
-      }
-    }
-    pending.incrementAndGet();
-    try {
-      // offer-with-timeout loop, NOT put(): the CLOSED check above and
-      // the enqueue are not atomic - a close completing between them
-      // left the producer in an unbounded put() on a queue whose drain
-      // task is exiting, parking the producer virtual thread forever
-      // (nobody holds the future to interrupt it; the poison pill never
-      // frees a FULL queue). each failed offer re-checks the state and
-      // exits on CLOSED; a healthy consumer drains a slot within the
-      // window and the loop is a plain put() in practice
-      while (!queue.offer(frame, OFFER_WINDOW_MILLIS, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+    while (true) {
+      queueLock.lock();
+      try {
         if (state == WebSocketState.CLOSED) {
-          queuedBytes.addAndGet(-frameBytes);
-          pending.decrementAndGet();
+          // after the drain task exited there is no consumer: frames would
+          // be silently lost. fail fast like the unbuffered sendFrame does
           throw new IOException("websocket is closed");
         }
-      }
-      // the close may have completed between the CLOSED check above and
-      // this successful offer: the frame is now stranded behind a pill
-      // with nobody left to write it. identity
-      // remove - a concurrent sweep of the same CLOSED state must not
-      // take a different, value-equal frame
-      if (state == WebSocketState.CLOSED && queue.remove(frame)) {
+        if (state == WebSocketState.CLOSING && !frame.getOpCode().isControlFrame()) {
+          // the queued Close frame has committed this session's output: a data
+          // frame accepted behind it would reach the wire AFTER the close and
+          // cost a compliant peer a 1002 (RFC 6455 5.5.1). control frames stay
+          // enqueuable - they are the handshake itself
+          throw new IOException("websocket is closing");
+        }
+        if (Thread.currentThread().isInterrupted()) {
+          Thread.interrupted();
+          throw new IOException("interrupted while queueing frame");
+        }
+        // the ledger runs whether or not a cap is configured. Every refund path (the
+        // poison pill's victim, the stranded sweep, a failed offer) decrements
+        // unconditionally, so accumulating only under a cap left
+        // webSocket.maxBufferedSize=-1 counting below zero: what a test then read as
+        // "bytes still queued" was a function of how many frames had been refunded
+        if (cap == ServerConfig.UNLIMITED) {
+          queuedBytes.addAndGet(frameBytes);
+        } else {
+          // bound the retained bytes, not just the frame count: a stalled
+          // consumer with a full queue could otherwise pin one frame-size
+          // per slot. CAS loop, not add-then-rollback:
+          // a concurrent in-cap producer observing an over-cap producer's
+          // transient inflated total was wrongly rejected
+          while (true) {
+            long current = queuedBytes.get();
+            if (current + frameBytes > cap) {
+              // local queue resource protection, NOT a single too-large
+              // message (1009): report TryAgainLater so the application can
+              // retry, and leave the session open instead of killing it
+              throw new WebSocketException(CloseCode.TryAgainLater, "buffered frames exceed the " + cap + " byte queue cap");
+            }
+            if (queuedBytes.compareAndSet(current, current + frameBytes)) {
+              break;
+            }
+          }
+        }
+        pending.incrementAndGet();
+        // the state gate and offer share queueLock, so a data frame accepted
+        // while OPEN can never land in the queue behind close()'s Close frame
+        if (queue.offer(frame)) {
+          if (state == WebSocketState.CLOSED) {
+            // the close may have completed and swept between the CLOSED check
+            // above and this offer: remove identity-wise and refund; the sweep
+            // may already have done it (remove false), so refund only if we won
+            if (queue.remove(frame)) {
+              queuedBytes.addAndGet(-frameBytes);
+              pending.decrementAndGet();
+            }
+            throw new IOException("websocket is closed");
+          }
+          return;
+        }
+        // queue full: roll back and retry outside queueLock so close() and
+        // the drain are never blocked by a parked producer
         queuedBytes.addAndGet(-frameBytes);
         pending.decrementAndGet();
-        throw new IOException("websocket is closed");
+      } finally {
+        queueLock.unlock();
       }
-    } catch (InterruptedException ex) {
-      queuedBytes.addAndGet(-frameBytes);
-      pending.decrementAndGet();
-      Thread.currentThread().interrupt();
-      throw new IOException("interrupted while queueing frame", ex);
+      if (!awaitQueueSpace()) {
+        throw new IOException("interrupted while queueing frame");
+      }
     }
+  }
+
+  private static boolean awaitQueueSpace() {
+    if (Thread.currentThread().isInterrupted()) {
+      Thread.interrupted();
+      return false;
+    }
+    java.util.concurrent.locks.LockSupport.parkNanos(QUEUE_RETRY_NANOS);
+    if (Thread.currentThread().isInterrupted()) {
+      Thread.interrupted();
+      return false;
+    }
+    return true;
   }
 
   /**

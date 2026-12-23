@@ -92,6 +92,58 @@ public class PreRenderedResponseInlineTest {
     }
   }
 
+  /**
+   * a filter on a pre-rendered context must run on the executor (not the
+   * connection reader) and may rewrite the body without colliding with the
+   * pre-reserved inline credit
+   */
+  @Test
+  public void inlinePathBypassedWhenContextHasFilterOrAuthenticator() throws Exception {
+    var filtered = server.createPreRendered("/pref", PreRenderedResponse.of(200, HeaderMap.of(), "PRE"));
+    filtered.addFilter(new com.beeico.bixi.api.Filter() {
+
+      @Override
+      public String description() {
+        return "rewrite filter";
+      }
+
+      @Override
+      public void doFilter(com.beeico.bixi.api.HttpExchange ex, com.beeico.bixi.api.Filter.Chain chain)
+          throws java.io.IOException {
+        if ("1".equals(ex.getRequestHeaders().getFirst("X-Rewrite"))) {
+          byte[] b = "REWRITTEN-BODY-IS-LONGER".getBytes(StandardCharsets.UTF_8);
+          ex.sendResponseHeaders(200, b.length);
+          ex.getResponseBody().write(b);
+          ex.close();
+          return;
+        }
+        chain.doFilter(ex);
+      }
+
+    });
+    var secured = server.createPreRendered("/prea", PreRenderedResponse.of(200, HeaderMap.of(), "SECRET"));
+    secured.setAuthenticator(new com.beeico.bixi.api.Authenticator() {
+
+      @Override
+      public com.beeico.bixi.api.AuthResult authenticate(com.beeico.bixi.api.HttpExchange exchange) {
+        return new com.beeico.bixi.api.AuthResult.Retry();
+      }
+
+    });
+    try (H2Client client = new H2Client(server.getAddress().getPort())) {
+      int plain = client.sendRequest("GET", "/pref", true);
+      assertEqualsBody(client.awaitResponse(plain), "PRE");
+      int rewritten = client.sendRequest("GET", "/pref", true, "x-rewrite", "1");
+      var rr = client.awaitResponse(rewritten);
+      Assert.assertNull(rr.rstErrorCode(), "filter rewrite must not hit the inline credit reservation");
+      Assert.assertEquals(rr.status(), 200);
+      Assert.assertEquals(new String(rr.data(), StandardCharsets.UTF_8), "REWRITTEN-BODY-IS-LONGER");
+      int denied = client.sendRequest("GET", "/prea", true);
+      var dr = client.awaitResponse(denied);
+      Assert.assertEquals(dr.status(), 401, "authenticator must not be bypassed by the inline path");
+    }
+  }
+
   private static void assertEqualsBody(H2Client.ResponseDescriptor r, String expected) {
     Assert.assertNull(r.rstErrorCode(), "unexpected RST");
     Assert.assertEquals(r.status(), 200);
