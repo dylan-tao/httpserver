@@ -158,7 +158,11 @@
                          runs with them so the code is exercised in that mode -->
                     <argLine>-XX:+UseCompactObjectHeaders</argLine>
                     <systemPropertyVariables>
-                        <java.util.logging.config.file>logging.properties</java.util.logging.config.file>
+                        <!-- test-only JUL config; lives in src/test/resources so it
+                             is copied to the test output dir and never packaged in
+                             the artifact. absolute path: surefire forks with the
+                             project as working directory, not the resource dirs -->
+                        <java.util.logging.config.file>${project.build.testOutputDirectory}/logging.properties</java.util.logging.config.file>
                         <beeico.bixi.http2.overSslEnabled>true</beeico.bixi.http2.overSslEnabled>
                         <!-- no http2.overPlaintextEnabled here: cleartext h2 is a PER-SERVER
                              setting (Http1ConnectionRunner reads the server's own
@@ -296,20 +300,26 @@
                 <configuration>
                     <lineEnding>LF</lineEnding>
                     <configFile>${project.basedir}/config/formatter-eclipse.xml</configFile>
+                    <encoding>${project.build.sourceEncoding}</encoding>
+                    <compilerSource>${java.version}</compilerSource>
+                    <compilerCompliance>${maven.compiler.release}</compilerCompliance>
+                    <compilerTargetPlatform>${java.version}</compilerTargetPlatform>
                 </configuration>
                 <executions>
                     <execution>
-                        <id>validate-formatting</id>
-                        <goals><goal>validate</goal></goals>
+                        <id>format-sources</id>
+                        <goals>
+                            <goal>format</goal>
+                        </goals>
                         <phase>process-sources</phase>
                     </execution>
                 </executions>
             </plugin>
 
-            <!-- static analysis + formatting: the quality gates.
-                 pmd/spotbugs run on every verify (P1-P4 gate, ruleset
-                 excludes document the intentional patterns); formatter
-                 is the mechanical codestyle layer so PMD can stay lean -->
+            <!-- static analysis: the quality gates. pmd/spotbugs run on every
+                 verify (P1-P4 gate, ruleset excludes document the intentional
+                 patterns); the formatter above rewrites sources in place at
+                 process-sources so PMD can stay lean on style -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-pmd-plugin</artifactId>

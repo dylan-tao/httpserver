@@ -49,12 +49,14 @@ import java.time.Duration;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import java.util.ResourceBundle;
 import java.util.Set;
 import java.util.Timer;
 import java.util.TimerTask;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
+import java.util.function.Supplier;
 
 /**
  * Provides implementation for both HTTP and HTTPS
@@ -752,16 +754,7 @@ class ServerImpl {
    * shared base logger; the logger NAME stays constant so repeated server
    * creation does not grow the JUL LogManager's logger registry
    */
-  private static final class InstanceLogger implements Logger {
-
-    private final Logger delegate;
-
-    private final java.util.function.Supplier<String> prefix;
-
-    InstanceLogger(Logger delegate, java.util.function.Supplier<String> prefix) {
-      this.delegate = delegate;
-      this.prefix = prefix;
-    }
+  private record InstanceLogger(Logger delegate, Supplier<String> prefix) implements Logger {
 
     private String withPrefix(Object message) {
       return message == null ? prefix.get() : prefix.get() + message;
@@ -781,7 +774,7 @@ class ServerImpl {
     }
 
     @Override
-    public void log(Level level, java.util.function.Supplier<String> msgSupplier) {
+    public void log(Level level, Supplier<String> msgSupplier) {
       delegate.log(level, () -> withPrefix(msgSupplier.get()));
     }
 
@@ -791,17 +784,17 @@ class ServerImpl {
     }
 
     @Override
-    public void log(Level level, java.util.function.Supplier<String> msgSupplier, Throwable thrown) {
+    public void log(Level level, Supplier<String> msgSupplier, Throwable thrown) {
       delegate.log(level, () -> withPrefix(msgSupplier.get()), thrown);
     }
 
     @Override
-    public void log(Level level, java.util.ResourceBundle bundle, String msg, Object... params) {
+    public void log(Level level, ResourceBundle bundle, String msg, Object... params) {
       delegate.log(level, bundle, withPrefix(msg), params);
     }
 
     @Override
-    public void log(Level level, java.util.ResourceBundle bundle, String msg, Throwable thrown) {
+    public void log(Level level, ResourceBundle bundle, String msg, Throwable thrown) {
       delegate.log(level, bundle, withPrefix(msg), thrown);
     }
 

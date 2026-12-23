@@ -1072,11 +1072,7 @@ public class Http2Connection implements DataCreditSource {
             Http2Stream trailerStream = http2Streams.get(boxedStreamId);
             boolean staleResetSent = trailerBlockServerReset;
             trailerBlockServerReset = false;
-            if (staleResetSent) {
-              completeTrailer(trailerStream, boxedStreamId, pendingTrailerEndStream, false);
-            } else {
-              completeTrailer(trailerStream, boxedStreamId, pendingTrailerEndStream, true);
-            }
+            completeTrailer(trailerStream, boxedStreamId, pendingTrailerEndStream, !staleResetSent);
             if (staleResetSent && trailerStream != null) {
               // the RST went out at detection time; finish the local teardown
               // now that the block (and its HPACK effect) is consumed

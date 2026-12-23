@@ -1,9 +1,9 @@
 package com.beeico.bixi.http2.hpack;
 
-import com.beeico.bixi.http2.Http2ErrorCode;
-import com.beeico.bixi.http2.Http2Exception;
 import com.beeico.bixi.api.internal.ExactHeaderNameSet;
 import com.beeico.bixi.api.internal.OpenAddressingTable;
+import com.beeico.bixi.http2.Http2ErrorCode;
+import com.beeico.bixi.http2.Http2Exception;
 
 import java.util.ArrayList;
 import java.util.Iterator;

@@ -145,7 +145,7 @@ public class ProxyHandler implements HttpHandler, Reclaimable {
       String host = uri.getHost();
       int port = uri.getPort() > 0 ? uri.getPort()
           : ("https".equalsIgnoreCase(scheme) ? 443 : "http".equalsIgnoreCase(scheme) ? 80 : -1);
-      boolean matches = proxy != null && scheme != null && host != null && proxy.scheme().equalsIgnoreCase(scheme)
+      boolean matches = proxy != null && host != null && proxy.scheme().equalsIgnoreCase(scheme)
           && stripBrackets(proxy.server()).equalsIgnoreCase(stripBrackets(host)) && proxy.port() == port;
       if (!matches) {
         logger.log(System.Logger.Level.WARNING, "rejecting absolute proxy target on " + exchange.target().rawTarget());

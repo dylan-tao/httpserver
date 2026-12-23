@@ -761,7 +761,7 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
    */
   void prepareHttp2InputBuffer() {
     long needed = (long) config.getHttp2MaxFrameSize() + 9L;
-    int ceiling = (int) Math.min(Math.max(needed, (long) config.getConnectionBufferSize()), Integer.MAX_VALUE);
+    int ceiling = (int) Math.min(Math.max(needed, config.getConnectionBufferSize()), Integer.MAX_VALUE);
     is.ensureBufferCapacity(ceiling);
     is.growBuffer();
   }

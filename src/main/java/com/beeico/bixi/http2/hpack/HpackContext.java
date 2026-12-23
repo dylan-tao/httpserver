@@ -1,13 +1,13 @@
 package com.beeico.bixi.http2.hpack;
 
 import com.beeico.bixi.api.HeaderMap;
+import com.beeico.bixi.api.internal.OpenAddressingTable;
 import com.beeico.bixi.http2.Http2ErrorCode;
 import com.beeico.bixi.http2.Http2Exception;
 import com.beeico.bixi.http2.frame.FrameFlag;
 import com.beeico.bixi.http2.frame.FrameFlag.FlagSet;
 import com.beeico.bixi.http2.frame.FrameHeader;
 import com.beeico.bixi.http2.frame.FrameType;
-import com.beeico.bixi.api.internal.OpenAddressingTable;
 
 import java.io.IOException;
 import java.util.ArrayDeque;

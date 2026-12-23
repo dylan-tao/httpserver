@@ -1,7 +1,6 @@
 package com.beeico.bixi.internal;
 
 import com.beeico.bixi.api.internal.OpenAddressingTable;
-
 import org.testng.Assert;
 import org.testng.annotations.Test;
 
