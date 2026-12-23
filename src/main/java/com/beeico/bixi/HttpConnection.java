@@ -27,7 +27,7 @@ package com.beeico.bixi;
 
 import com.beeico.bixi.api.HeaderMap;
 import com.beeico.bixi.api.ServerConfig;
-import com.beeico.bixi.internal.HeaderEntryTable;
+import com.beeico.bixi.api.internal.HeaderEntryTable;
 import com.beeico.bixi.internal.UnsyncedBufferedInputStream;
 import com.beeico.bixi.internal.UnsyncedBufferedOutputStream;
 
@@ -72,19 +72,10 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
 
   final Socket socket;
 
-  volatile boolean closed = false;
+  /** single owner of closed/inRequest/tunnel/draining/h2 lifecycle flags */
+  final ConnectionLifecycle lifecycle = new ConnectionLifecycle();
 
   volatile long lastActivityTime;
-
-  volatile boolean inRequest;
-
-  /**
-   * absolute start of the current request, 0 when none in flight. Unlike
-   * lastActivityTime (refreshed on every read/write) this is a deadline
-   * anchor: a slow-drip client that sends 1 byte per second keeps the
-   * activity clock fresh forever and would otherwise never time out.
-   */
-  volatile long requestStartedAt;
 
   /**
    * start time of the socket write currently blocked in the kernel, 0 when no
@@ -165,7 +156,7 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
    * at 64 entries, single-threaded (the connection's writer thread, same
    * ownership as headerScratch), dies with the connection
    */
-  private com.beeico.bixi.internal.OpenAddressingTable<String, byte[]> headerNameBytes;
+  private com.beeico.bixi.api.internal.OpenAddressingTable<String, byte[]> headerNameBytes;
 
   /**
    * the pre-encoded bytes for a name already written on this
@@ -222,7 +213,7 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
     }
     var m = headerNameBytes;
     if (m == null) {
-      m = new com.beeico.bixi.internal.OpenAddressingTable<>(32);
+      m = new com.beeico.bixi.api.internal.OpenAddressingTable<>(32);
       headerNameBytes = m;
     }
     if (m.size() >= 64) {
@@ -264,29 +255,8 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
     chunkBuffer = b;
   }
 
-  /**
-   * set when the exchange hands the RAW streams to non-request-loop code
-   * (101 upgrade, CONNECT tunnel): reads and writes then come from
-   * different threads, so the pre-read flush hook must stand down - its
-   * unsynchronized flush would race the external writer on this buffer
-   */
-  volatile boolean streamsHandedOff;
-
   /** guards the one-time activeTunnelExchanges increment for this connection */
   private final java.util.concurrent.atomic.AtomicBoolean tunnelCounted = new java.util.concurrent.atomic.AtomicBoolean(false);
-
-  volatile long drainingAt;
-
-  /**
-   * the h2 protocol handler for h2c/h2 connections, set when the
-   * connection is upgraded; null for plain h1. lets the idle cleaner
-   * reach the h2 stream buffer pool for shrinking
-   */
-  // volatile: written by the connection's VT after registration into
-  // allConnections; the cleaner (Timer thread) reads it to pick the h2
-  // shrink path - a stale null would route it through the UNSYNCHRONIZED
-  // h1 buffer shrink against concurrent h2 frame writes
-  volatile com.beeico.bixi.http2.internal.Http2Connection http2Connection;
 
   /**
    * requests served on this connection. AtomicLong: increments are
@@ -321,7 +291,12 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
   private final String connectionId;
 
   @Override
-  public boolean isClosed() { return closed; }
+  public boolean isClosed() { return lifecycle.isClosed(); }
+
+  @Override
+  public void forceClose() {
+    close(false);
+  }
 
   @Override
   public ServerConfig config() {
@@ -371,7 +346,7 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
     // would race this reader-thread flush on the shared output buffer
     // (h2 flushes under the connection lock instead)
     this.is.setPreReadFlush(() -> {
-      if (http2Connection == null && !streamsHandedOff) {
+      if (lifecycle.http2() == null && !lifecycle.isStreamsHandedOff()) {
         try {
           os.flush();
         } catch (IOException e) {
@@ -383,22 +358,17 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
   }
 
   // ---- lifecycle semantics (the encapsulation seam) -------------------------
-  // these wrap volatile state that no OTHER class writes directly
-  // (ServerImpl: inRequest x6 + http2Connection; ExchangeImpl:
-  // streamsHandedOff/headerScratch; FramedInputStream:
-  // drainingAt). the fields stay package-visible for the cleaner's reads
-  // (busy checks) but every WRITE goes through a method with a name.
+  // all lifecycle state lives in ConnectionLifecycle; these methods keep the
+  // existing call sites named while cleaner/stop use a read-only snapshot
 
   /** mark this connection as mid-request (request-parse/handle window). */
   void beginRequest() {
-    inRequest = true;
-    beginRequestClock();
+    lifecycle.beginRequest();
   }
 
   /** clear the mid-request mark (response sent or connection parking). */
   void endRequest() {
-    inRequest = false;
-    endRequestClock();
+    lifecycle.endRequest();
   }
 
   /**
@@ -411,7 +381,7 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
    * reclaims those via the idle interval (see hasPartialLine()).
    */
   void beginRequestClock() {
-    requestStartedAt = System.currentTimeMillis();
+    lifecycle.beginRequestClock();
   }
 
   /**
@@ -421,24 +391,24 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
    * the cleaner would close it at "previous request start + timeout".
    */
   void endRequestClock() {
-    requestStartedAt = 0;
+    lifecycle.endRequestClock();
   }
 
   /** absolute age of the current request in ms, 0 when none in flight. */
   long requestAgeMillis(long now) {
-    long started = requestStartedAt;
-    return started == 0 ? 0 : now - started;
+    return lifecycle.requestAgeMillis(now);
+  }
+
+  ConnectionLifecycle lifecycle() {
+    return lifecycle;
   }
 
   /**
    * attach the h2 protocol handler at the h2c/ALPN upgrade: the connection
-   * switches from the h1 request loop to h2 frame processing. volatile
-   * publish semantics unchanged (written by the connection VT before
-   * registration into allConnections; the cleaner reads it to pick the h2
-   * shrink path)
+   * switches from the h1 request loop to h2 frame processing.
    */
   void attachHttp2(com.beeico.bixi.http2.internal.Http2Connection http2) {
-    http2Connection = http2;
+    lifecycle.attachHttp2(http2);
   }
 
   /**
@@ -447,7 +417,7 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
    * flush would race the external writer
    */
   void handOffStreams() {
-    streamsHandedOff = true;
+    lifecycle.markStreamsHandedOff();
     // the exchange's doFilter stays blocked until the tunnel closes;
     // exclude it from idle accounting so deep-idle can still run. CAS
     // guards against concurrent handoff calls double-counting.
@@ -502,12 +472,12 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
 
   /** start the close-drain window (peer asked to close). */
   void markDraining() {
-    drainingAt = System.currentTimeMillis();
+    lifecycle.markDraining();
   }
 
   /** clear the close-drain window (drain completed). */
   void clearDraining() {
-    drainingAt = 0;
+    lifecycle.clearDraining();
   }
 
   /**
@@ -602,13 +572,6 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
   }
 
   /**
-   * guards the close transition (flush/close stream + drain). JEP 491
-   * (JDK 24) removed virtual-thread carrier pinning on synchronized, so a
-   * plain monitor is sufficient even though close() does blocking I/O.
-   */
-  private final Object closeLock = new Object();
-
-  /**
    * one-shot latch for the connectionOpened listener event: a concurrent
    * stop()/cleaner close can win the race against the dispatcher's
    * post-registration fire, and the listener must never see closed before
@@ -636,123 +599,156 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
    *          on the shared Timer thread - the response is doomed anyway
    */
   void close(boolean flushResponse) {
-    synchronized (closeLock) {
-      if (closed) {
-        return;
+    final boolean first = lifecycle.tryBeginClose();
+
+    if (!flushResponse) {
+      // management/closer path: fire the lifecycle events once, then force the
+      // socket closed even when the owning thread already won the close race
+      // and is parked in flush/drain. closing the socket unblocks that IO and
+      // is always safe to repeat.
+      if (first) {
+        fireConnectionOpened();
+        server.fireConnectionClosed(getRemoteAddress());
+        logClose();
       }
-      closed = true;
-      fireConnectionOpened();
-      server.fireConnectionClosed(getRemoteAddress());
+      forceCloseSocket();
+      return;
+    }
 
-      if (requestCount.get() == 0) {
-        // a client probing the port (connect + close) lands here - debug,
-        // not a warning, or TCP health checks flood the log
-        if (logger.isLoggable(Level.DEBUG)) {
-          logger.log(Level.DEBUG, () -> "closing connection: remote " + socket.getRemoteSocketAddress() + " with 0 requests");
-        }
-      } else if (logger.isLoggable(Level.TRACE)) {
-        logger.log(Level.TRACE, () -> "closing connection: remote " + socket.getRemoteSocketAddress());
-      }
+    if (!first) {
+      return;
+    }
+    fireConnectionOpened();
+    server.fireConnectionClosed(getRemoteAddress());
+    logClose();
 
-      if (socket.isClosed()) {
-        return;
-      }
+    if (socket.isClosed()) {
+      return;
+    }
 
-      var h2 = http2Connection;
+    var h2 = lifecycle.http2();
 
-      // 1. FLUSH BEFORE is.close(): is.close() closes the socket, so
-      // flushing after it can throw SocketException with the
-      // response still buffered - silently discarded. the fuzzer
-      // and the JDK differential both caught this: a pipelined
-      // request after Connection: close received 0 bytes
-      if (flushResponse) {
-        try {
-          if (h2 == null) {
-            os.flush();
-          } else if (h2.tryLock()) {
-            try {
-              os.flush();
-            } finally {
-              h2.unlock();
-            }
-          } // else: a stalled frame write holds the lock; skip
-        } catch (IOException e) {
-          logger.log(Level.TRACE, "error flushing output stream", e);
-        }
-      }
-
-      // 2. consume whatever the peer already sent so the kernel
-      // receive queue is empty at close: closing with unread data
-      // makes TCP send RST instead of FIN, and the RST purges the
-      // client's receive queue - erasing a response it was
-      // entitled to read (RFC 9112 9.6).
-      // HARD wall-clock deadline (the SoTimeout alone only bounds a
-      // read when NO data arrives - a peer trickling 1 byte per
-      // interval kept the loop returning forever, pinning the
-      // closing thread while it holds closeLock: stop() and the
-      // cleaner parked behind it). short per-read timeout so a
-      // quiet peer costs at most one 50ms wait; plain sockets skip
-      // entirely when nothing is pending.
-      // OWNING THREAD ONLY: for SSL sockets AppInputStream.read takes
-      // an UNTIMED readLock that the connection's own VT holds while
-      // parked on the next keep-alive request - a management-thread
-      // drain blocks on that lock BEFORE any SoTimeout applies and
-      // wedges the single cleaner Timer (or stop()) server-wide.
-      // the JDK's own deplete() uses tryLock for exactly this.
-      // management closes accept the residual RST risk instead
+    // 1. FLUSH BEFORE is.close(): is.close() closes the socket, so
+    // flushing after it can throw SocketException with the
+    // response still buffered - silently discarded. the fuzzer
+    // and the JDK differential both caught this: a pipelined
+    // request after Connection: close received 0 bytes
+    if (flushResponse) {
       try {
-        boolean ssl = socket instanceof javax.net.ssl.SSLSocket;
-        boolean owningThread = flushResponse;
-        if (owningThread) {
-          // a close indication is only a statement about the NEXT request /
-          // the declared body: bytes can still sit in the receive queue
-          // (trailing pipelined bytes, unread body, TLS close_notify).
-          // Skipping the drain over queued data makes TCP send RST, which
-          // erases the response the client has not read yet. A plain socket
-          // with nothing available still skips without waiting.
-          int pending = ssl ? 8192 : socket.getInputStream().available();
-          if (ssl || pending > 0) {
-            long drainDeadline = System.currentTimeMillis() + 250;
-            socket.setSoTimeout(50);
-            var raw = socket.getInputStream();
-            byte[] scratch = drainScratch(pending);
-            try {
-              while (raw.read(scratch) != -1) {
-                if (System.currentTimeMillis() >= drainDeadline) {
-                  break;
-                }
+        if (h2 == null) {
+          os.flush();
+        } else {
+          // wait for queued frames to reach the socket; a management close
+          // can still close the socket concurrently and unblock the writer
+          h2.flushWriterForClose();
+        }
+      } catch (IOException e) {
+        logger.log(Level.TRACE, "error flushing output stream", e);
+      }
+    }
+
+    // 2. consume whatever the peer already sent so the kernel
+    // receive queue is empty at close: closing with unread data
+    // makes TCP send RST instead of FIN, and the RST purges the
+    // client's receive queue - erasing a response it was
+    // entitled to read (RFC 9112 9.6).
+    // HARD wall-clock deadline (the SoTimeout alone only bounds a
+    // read when NO data arrives - a peer trickling 1 byte per
+    // interval kept the loop returning forever, pinning the
+    // closing thread while it holds closeLock: stop() and the
+    // cleaner parked behind it). short per-read timeout so a
+    // quiet peer costs at most one 50ms wait; plain sockets skip
+    // entirely when nothing is pending.
+    // OWNING THREAD ONLY: for SSL sockets AppInputStream.read takes
+    // an UNTIMED readLock that the connection's own VT holds while
+    // parked on the next keep-alive request - a management-thread
+    // drain blocks on that lock BEFORE any SoTimeout applies and
+    // wedges the single cleaner Timer (or stop()) server-wide.
+    // the JDK's own deplete() uses tryLock for exactly this.
+    // management closes accept the residual RST risk instead
+    try {
+      boolean ssl = socket instanceof javax.net.ssl.SSLSocket;
+      boolean owningThread = flushResponse;
+      if (owningThread) {
+        // a close indication is only a statement about the NEXT request /
+        // the declared body: bytes can still sit in the receive queue
+        // (trailing pipelined bytes, unread body, TLS close_notify).
+        // Skipping the drain over queued data makes TCP send RST, which
+        // erases the response the client has not read yet. A plain socket
+        // with nothing available still skips without waiting.
+        int pending = ssl ? 8192 : socket.getInputStream().available();
+        if (ssl || pending > 0) {
+          long drainDeadline = System.currentTimeMillis() + 250;
+          socket.setSoTimeout(50);
+          var raw = socket.getInputStream();
+          byte[] scratch = drainScratch(pending);
+          try {
+            while (raw.read(scratch) != -1) {
+              if (System.currentTimeMillis() >= drainDeadline) {
+                break;
               }
-            } finally {
-              // the connection is closing; do not pin the scratch array
-              drainBuffer = null;
             }
+          } finally {
+            // the connection is closing; do not pin the scratch array
+            drainBuffer = null;
           }
         }
-      } catch (IOException ignored) {}
+      }
+    } catch (IOException ignored) {}
 
-      // 3. close everything
+    // 3. close everything
+    try {
+      is.close();
+    } catch (IOException e) {
+      logger.log(Level.TRACE, "error closing input stream", e);
+    }
+    if (h2 == null && flushResponse) {
+      // h1 only, and only from the owning thread: os.close()
+      // flushes any residue, which can block on a stalled peer -
+      // acceptable on the connection's own thread, never on the
+      // cleaner Timer. h2 skips os.close() entirely: its
+      // flushBuffer without the connection lock tears frames
       try {
-        is.close();
+        os.close();
       } catch (IOException e) {
-        logger.log(Level.TRACE, "error closing input stream", e);
+        logger.log(Level.TRACE, "error closing output stream", e);
       }
-      if (h2 == null && flushResponse) {
-        // h1 only, and only from the owning thread: os.close()
-        // flushes any residue, which can block on a stalled peer -
-        // acceptable on the connection's own thread, never on the
-        // cleaner Timer. h2 skips os.close() entirely: its
-        // flushBuffer without the connection lock tears frames
-        try {
-          os.close();
-        } catch (IOException e) {
-          logger.log(Level.TRACE, "error closing output stream", e);
-        }
+    }
+    try {
+      socket.close();
+    } catch (IOException e) {
+      logger.log(Level.TRACE, "error closing socket", e);
+    }
+  }
+
+  /** lifecycle logging for the one-shot close transition */
+  private void logClose() {
+    if (requestCount.get() == 0) {
+      // a client probing the port (connect + close) lands here - debug,
+      // not a warning, or TCP health checks flood the log
+      if (logger.isLoggable(Level.DEBUG)) {
+        logger.log(Level.DEBUG, () -> "closing connection: remote " + socket.getRemoteSocketAddress() + " with 0 requests");
       }
-      try {
-        socket.close();
-      } catch (IOException e) {
-        logger.log(Level.TRACE, "error closing socket", e);
-      }
+    } else if (logger.isLoggable(Level.TRACE)) {
+      logger.log(Level.TRACE, () -> "closing connection: remote " + socket.getRemoteSocketAddress());
+    }
+  }
+
+  /**
+   * management close: close streams/socket directly, never drain or flush
+   * (either can block on a full peer send buffer). idempotent and safe to race
+   * the owning thread's graceful close.
+   */
+  private void forceCloseSocket() {
+    try {
+      is.close();
+    } catch (IOException e) {
+      logger.log(Level.TRACE, "error closing input stream", e);
+    }
+    try {
+      socket.close();
+    } catch (IOException e) {
+      logger.log(Level.TRACE, "error closing socket", e);
     }
   }
 
@@ -789,16 +785,16 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
     // drop the pooled h1 response table on idle so a connection that once
     // served a 64-field response does not retain it indefinitely
     pooledResponseHeaders = null;
-    if (http2Connection != null) {
-      // h2 frame writes go through this connection's output buffer from
-      // handler threads under the h2 connection lock: shrink it while
-      // holding that lock, or the buf swap races a concurrent write
-      http2Connection.shrinkConnectionOutputBuffer();
-      http2Connection.shrinkBuffers();
+    var h2 = lifecycle.http2();
+    if (h2 != null) {
+      // h2 frame writes go through the async writer: it serializes the
+      // idle shrink with frame writes on its own thread
+      h2.shrinkConnectionOutputBuffer();
+      h2.shrinkBuffers();
       // the response-head encode scratch: this is the only pass that
       // shrinks it, so an idle connection would otherwise keep its peak
       // capacity
-      http2Connection.shrinkHeaderBlockScratch();
+      h2.shrinkHeaderBlockScratch();
       // an h2c connection may have served h1 responses before the
       // upgrade: the head-assembly scratch is only touched by this
       // connection's single VT, so it is releasable on the h2 branch

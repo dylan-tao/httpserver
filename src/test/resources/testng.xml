@@ -131,6 +131,7 @@
       <class name="com.beeico.bixi.ServerLoggerInstanceTest"/>
       <class name="com.beeico.bixi.http2.H2HeadSemanticsTest"/>
       <class name="com.beeico.bixi.http2.frame.FrameStubTest"/>
+      <class name="com.beeico.bixi.http2.internal.Http2OutputWriterTest"/>
     </classes>
   </test>
 </suite>

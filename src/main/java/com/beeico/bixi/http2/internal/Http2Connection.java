@@ -6,6 +6,8 @@ import com.beeico.bixi.http2.Http2ErrorCode;
 import com.beeico.bixi.http2.Http2Exception;
 import com.beeico.bixi.http2.frame.BaseFrame;
 import com.beeico.bixi.http2.frame.ContinuationFrame;
+import com.beeico.bixi.http2.frame.DataCreditSource;
+import com.beeico.bixi.http2.frame.FrameWireBytes;
 import com.beeico.bixi.http2.frame.FrameFlag;
 import com.beeico.bixi.http2.frame.FrameFlag.FlagSet;
 import com.beeico.bixi.http2.frame.FrameHeader;
@@ -24,7 +26,7 @@ import com.beeico.bixi.http2.hpack.HeaderField;
 import com.beeico.bixi.http2.hpack.HeaderFieldValidator;
 import com.beeico.bixi.http2.hpack.HpackContext;
 import com.beeico.bixi.internal.ConnectionStateSource;
-import com.beeico.bixi.internal.HeaderEntryTable;
+import com.beeico.bixi.api.internal.HeaderEntryTable;
 
 import java.io.EOFException;
 import java.io.IOException;
@@ -40,7 +42,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
 
-public class Http2Connection {
+public class Http2Connection implements DataCreditSource {
 
   static final String PREFACE = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
 
@@ -49,6 +51,9 @@ public class Http2Connection {
   final private InputStream inputStream;
 
   final OutputStream outputStream;
+
+  /** asynchronous frame writer owning the socket output stream */
+  final Http2OutputWriter writer;
 
   // volatile: the reader advances it, but the cleaner's sendGoAway (a lower
   // last-stream-id than already processed would make the client re-open
@@ -97,6 +102,7 @@ public class Http2Connection {
    * debit happens. Refusing at the header would answer a stream's misbehaviour by killing the whole
    * connection - every other multiplexed stream with it - on an observation the stream may invalidate.
    */
+  @Override
   public boolean dataFrameFitsConnectionWindow(int length) {
     return receiveWindow.get() >= length;
   }
@@ -289,22 +295,10 @@ public class Http2Connection {
    * (IndexOutOfBoundsException / lost bytes)
    */
   public void shrinkConnectionOutputBuffer() {
-    // tryLock, NOT lock: this runs on the single beeico-bixi-cleaner
-    // Timer thread. a handler blocked in a socket write while holding
-    // the connection lock (stalled peer, full TCP window) would freeze
-    // the cleaner server-wide - exactly what the separate ping timer
-    // was introduced to prevent. skipping one shrink cycle is free
-    if (!lock.tryLock()) {
-      return;
-    }
-    try {
-      if (outputStream instanceof com.beeico.bixi.internal.UnsyncedBufferedOutputStream nos) {
-        // idle h2 connection: release even the small staging buffer
-        nos.releaseBuffer();
-      }
-    } finally {
-      unlock();
-    }
+    // the writer thread is the only thread touching the socket staging buffer;
+    // queue an asynchronous shrink marker so the cleaner never blocks and the
+    // buffer swap is serialized with frame writes
+    writer.requestShrink();
   }
 
   private final SettingsMap remoteSettings = new SettingsMap();
@@ -399,7 +393,8 @@ public class Http2Connection {
     this.httpConnection = httpConnection;
     this.config = httpConnection.config();
     this.inputStream = input;
-    this.outputStream = output;
+    this.writer = new Http2OutputWriter(output, config.getConnectionBufferSize(), this::onWriterFailure);
+    this.outputStream = writer;
     this.handler = handler;
     this.logger = System.getLogger("com.beeico.bixi.http2");
     this.hpack = new HpackContext(config.getHttp2HeaderTableSize());
@@ -466,6 +461,27 @@ public class Http2Connection {
     lock.unlock();
   }
 
+  /** wait for writer queue capacity before reserving/queueing a large DATA frame */
+  void awaitWriteCapacity(long bytes) throws IOException {
+    writer.awaitCapacity(bytes);
+  }
+
+  /** graceful close: flush all previously queued frames before the socket closes */
+  public void flushWriterForClose() throws IOException {
+    writer.flushAndWait();
+  }
+
+  /** bounded flush used by the best-effort graceful GOAWAY path */
+  public boolean awaitFlushBounded(long timeoutMillis) throws IOException {
+    return writer.awaitFlush(timeoutMillis);
+  }
+
+  private void onWriterFailure(IOException error) {
+    logger.log(Level.DEBUG, () -> "http2 frame writer failed: " + error);
+    close();
+    httpConnection.forceClose();
+  }
+
   @Override
   public String toString() {
     return "{" + httpConnection + ", streams=" + http2Streams.size() + ", high " + peakConcurrentStreams + "}";
@@ -473,6 +489,7 @@ public class Http2Connection {
 
   public void close() {
     if (closed.compareAndSet(false, true)) {
+      writer.shutdown();
       for (Http2Stream stream : http2Streams.values()) {
         stream.close();
       }
@@ -519,7 +536,7 @@ public class Http2Connection {
     byte[] preface = new byte[expectedPreface.length()];
     // a single read() may return short when the preface is segmented by
     // the transport; readFully loops until the whole preface arrived
-    readFully(inputStream, preface);
+    FrameWireBytes.readFully(inputStream, preface);
     // byte-exact comparison: the preface is a fixed ASCII constant, so no
     // charset round-trip is needed (and none of the bytes are mutable)
     return java.util.Arrays.equals(preface, expectedPreface.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
@@ -1309,6 +1326,9 @@ public class Http2Connection {
     } finally {
       unlock();
     }
+    // best-effort: stop() allows this helper 500ms; wait just long enough for
+    // the writer to actually send the GOAWAY to a responsive peer
+    awaitFlushBounded(250);
   }
 
   public void sendGoAway(Http2ErrorCode errorCode) throws IOException {
@@ -1401,37 +1421,6 @@ public class Http2Connection {
       return null;
     }
 
-  }
-
-  public static void readFully(InputStream inputStream, byte[] buffer) throws IOException {
-    if (buffer.length == 0) {
-      return;
-    }
-    // fast path: exact fill from the buffered stream without available()
-    // probes. the buffer is sized to hold a whole max-size frame, so the
-    // 9-byte header and the full payload are usually served from one fill.
-    if (inputStream instanceof com.beeico.bixi.internal.UnsyncedBufferedInputStream buffered) {
-      buffered.readFullyExact(buffer, buffer.length);
-      return;
-    }
-
-    int bytesRead = 0;
-    int offset = 0;
-    int length = buffer.length;
-    while (bytesRead != -1 && offset < length) {
-      bytesRead = inputStream.read(buffer, offset, length - offset);
-      if (bytesRead != -1) {
-        offset += bytesRead;
-      }
-    }
-    if (offset == 0) {
-      throw new EOFException("end of stream detected");
-    }
-    if (offset < length) {
-      // the stream ended mid-frame: an EOF condition, not a generic
-      // read failure - lets callers distinguish truncation cleanly
-      throw new EOFException("connection closed mid-frame (read " + offset + " of " + length + " bytes)");
-    }
   }
 
 }

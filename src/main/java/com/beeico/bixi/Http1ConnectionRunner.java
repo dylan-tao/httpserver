@@ -227,7 +227,7 @@ class Http1ConnectionRunner implements Runnable {
     // attachHttp2 has run, that thread owns the socket - this loop must stop
     // reading it. in the synchronous/default mode connection is closed by
     // then, so the added guard is a no-op there.
-    while (!connection.closed && connection.http2Connection == null) {
+    while (!connection.lifecycle().isClosed() && connection.lifecycle().http2() == null) {
       try {
         // between requests: the reader thread owns the input buffer
         // at this point (no fill() in progress), so it is safe to
@@ -280,7 +280,7 @@ class Http1ConnectionRunner implements Runnable {
     // a handler may call exchange.close() without sending response headers;
     // that path calls HttpConnection.close() directly, bypassing the registry
     // and the connection-count decrement. closeConnection is idempotent
-    if (connection.closed) {
+    if (connection.lifecycle().isClosed()) {
       server.closeConnection(connection);
     }
     if (server.logger().isLoggable(Level.TRACE)) {
@@ -296,7 +296,7 @@ class Http1ConnectionRunner implements Runnable {
    * chunked body, unread request body) unfit for keep-alive parsing
    */
   private void failExchange() {
-    if (tx != null && !tx.sentHeaders && !tx.closed) {
+    if (tx != null && !tx.sentHeaders && !tx.isClosed()) {
       // a fresh status line is safe here because nothing was written yet -
       // interim 1xx excepted, which may legally precede the final status
       server.logReply(500, tx.getRequestMethod() + " " + tx.target().rawTarget(), null);
@@ -468,7 +468,7 @@ class Http1ConnectionRunner implements Runnable {
       nis.growBuffer();
     }
     long bodySizeLimit = server.config().getRequestMaxBodySize();
-    if (bodySizeLimit != ServerConfig.UNLIMITED && clen > bodySizeLimit) {
+    if (RequestAdmission.exceedsDeclaredBodyLimit(clen, bodySizeLimit)) {
       // declared Content-Length over the opt-in body cap. chunked
       // bodies without a declared length are bounded incrementally
       // in FramedInputStream
@@ -727,7 +727,7 @@ class Http1ConnectionRunner implements Runnable {
     // would, but MUST NOT carry content. the reject page is built so the
     // Content-length stays truthful; only the body bytes are suppressed.
     boolean head = requestStr != null && requestStr.startsWith("HEAD ");
-    sendReply(code, true, "<h1>" + code + HttpStatusCode.msg(code) + "</h1>" + ErrorHtmlBuilder.escape(message), head);
+    sendReply(code, true, ErrorHtmlBuilder.htmlString(code, message), head);
   }
 
   void sendReply(int code, boolean closeNow, String text) {

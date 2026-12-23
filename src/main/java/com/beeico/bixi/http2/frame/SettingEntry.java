@@ -2,7 +2,7 @@ package com.beeico.bixi.http2.frame;
 
 import com.beeico.bixi.http2.Http2ErrorCode;
 import com.beeico.bixi.http2.Http2Exception;
-import com.beeico.bixi.http2.internal.FrameWireBytes;
+import com.beeico.bixi.http2.frame.FrameWireBytes;
 
 import java.io.IOException;
 import java.io.OutputStream;

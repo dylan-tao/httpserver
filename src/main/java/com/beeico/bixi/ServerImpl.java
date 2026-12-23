@@ -590,10 +590,11 @@ class ServerImpl {
       });
       try {
         for (HttpConnection c : allConnections) {
-          if (c.http2Connection != null) {
+          var h2 = c.lifecycle().http2();
+          if (h2 != null) {
             goawayExecutor.execute(() -> {
               try {
-                c.http2Connection.sendGoAwayIfIdle(Http2ErrorCode.NO_ERROR);
+                h2.sendGoAwayIfIdle(Http2ErrorCode.NO_ERROR);
               } catch (IOException ignored) {}
             });
           }
@@ -827,8 +828,9 @@ class ServerImpl {
       // permanently false: HPACK case caches, Reclaimable.reclaimIdle()
       // (ProxyHandler upstream pool) and the idle GC never run, and the
       // cleaner re-arms a zero-delay task every tick that fails its gate.
-      if ((c.inRequest && !c.streamsHandedOff) || c.hasPartialLine()
-          || (c.http2Connection != null && c.http2Connection.requestsInProgress.get() > 0)) {
+      ConnectionLifecycle.Snapshot state = c.lifecycle().snapshot();
+      if ((state.inRequest() && !state.streamsHandedOff()) || c.hasPartialLine()
+          || (state.hasHttp2() && state.http2().requestsInProgress.get() > 0)) {
         return false;
       }
     }
@@ -1293,7 +1295,7 @@ class ServerImpl {
       // a tunnel exchange (101 WebSocket / CONNECT) incremented the
       // tunnel counter at handoff; its doFilter only unwinds now, when
       // the tunnel closes. drop the exclusion in lockstep.
-      if (exchange instanceof ExchangeImpl ei && ei.connection != null && ei.connection.streamsHandedOff) {
+      if (exchange instanceof TunnelAwareExchange tunnel && tunnel.isTunnelHandedOff()) {
         exchangeLeftTunnel();
       }
     }

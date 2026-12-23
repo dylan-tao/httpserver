@@ -3,7 +3,6 @@ package com.beeico.bixi.http2.frame;
 import com.beeico.bixi.api.ServerConfig;
 import com.beeico.bixi.http2.Http2ErrorCode;
 import com.beeico.bixi.http2.Http2Exception;
-import com.beeico.bixi.http2.internal.Http2Connection;
 
 import java.io.InputStream;
 
@@ -22,10 +21,10 @@ public class FrameParser {
    * than after its payload has been read into a buffer nobody will hand to a handler.
    */
   public static BaseFrame deserialize(InputStream inputStream, byte[] headerScratch, ServerConfig config,
-      Http2Connection connection) throws Http2Exception, java.io.IOException {
+      DataCreditSource connection) throws Http2Exception, java.io.IOException {
     int maxFrameSize = config.getHttp2MaxFrameSize();
 
-    Http2Connection.readFully(inputStream, headerScratch);
+    FrameWireBytes.readFully(inputStream, headerScratch);
     FrameHeader frameHeader = FrameHeader.parse(headerScratch);
 
     if (frameHeader.length() > maxFrameSize) {
@@ -58,7 +57,7 @@ public class FrameParser {
     boolean isUnpaddedData = frameHeader.type() == FrameType.DATA && !frameHeader.flags().contains(FrameFlag.PADDED);
     byte[] body =
         isUnpaddedData ? DataFrameBodyPool.borrow(frameHeader.length(), maxFrameSize) : new byte[frameHeader.length()];
-    Http2Connection.readFully(inputStream, body);
+    FrameWireBytes.readFully(inputStream, body);
 
     return switch (frameHeader.type()) {
       case HEADERS -> HeadersFrame.parse(body, frameHeader);

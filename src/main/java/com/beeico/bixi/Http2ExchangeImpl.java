@@ -177,12 +177,12 @@ class Http2ExchangeImpl implements HttpsExchange {
       // garbage on a wedged connection. reset the stream instead
       throw new java.io.IOException("HTTP/2 does not support 101 Switching Protocols (use RFC 8441 extended CONNECT)");
     }
-    ResponseDescriptor responseDescriptor = ResponseDescriptor.of(rCode, responseLength, getRequestMethod(), getProtocol());
+    ResponseHeadPlan plan = ResponseHeadPlan.of(rCode, responseLength, getRequestMethod(), getProtocol());
     // RFC 9113 8.1: h2 responses must not carry hop-by-hop headers, and a
     // handler-set Connection header names further fields that must go too
     // (the inbound HeaderFieldValidator prohibition does not cover the outbound
     // commit path)
-    stripHopByHopHeaders(response);
+    ResponseHeadPlan.stripHopByHopResponseHeaders(response);
     // interim response (100/102/103...): h1 supports the documented
     // 1xx-then-final pattern (sentHeaders stays false), h2 must too.
     // consuming the one-shot headersSent latch here would leave
@@ -195,9 +195,8 @@ class Http2ExchangeImpl implements HttpsExchange {
     if (finalHeadersSent) {
       throw new IOException("headers already sent");
     }
-    if (rCode >= 100 && rCode < 200) {
-      response.removeNormalized("Content-length");
-      response.removeNormalized("Transfer-encoding");
+    if (plan.informational) {
+      plan.removeBodylessFramingHeaders(response);
       response.setNormalized(":status", ResponseHeadCache.statusCodeString(rCode));
       stream.writeInterimResponseHeaders();
       return;
@@ -210,19 +209,18 @@ class Http2ExchangeImpl implements HttpsExchange {
     // alone was only half the parity). 205 is body-less too, and a
     // handler-set Transfer-encoding must not survive the commit on any
     // framing the framework owns
-    if (responseDescriptor.suppressesContentLength()) {
-      response.removeNormalized("Content-length");
-      response.removeNormalized("Transfer-encoding");
-    } else if (responseDescriptor.bodyMode() == BodyMode.FIXED_LENGTH) {
+    if (plan.suppressContentLength) {
+      plan.removeBodylessFramingHeaders(response);
+    } else if (plan.bodyMode() == BodyMode.FIXED_LENGTH) {
       response.removeNormalized("Transfer-encoding");
       response.setNormalized("Content-length", ResponseHeadCache.contentLengthString(responseLength));
-    } else if (!stream.isHeadRequest()) {
+    } else if (!plan.head) {
       // no fixed-length body (NO_BODY = explicit -1, STREAMED = 0): the
       // framework owns framing, so a handler-set Content-Length must not
       // survive. h1 parity: -1 is answered with Content-Length: 0 and the
       // streaming (0) form drops the header. HEAD keeps a handler-set
       // Content-Length, which describes the body a GET would have returned.
-      if (responseDescriptor.bodyMode() == BodyMode.NO_BODY) {
+      if (plan.bodyMode() == BodyMode.NO_BODY) {
         response.setNormalized("Content-length", "0");
       } else {
         response.removeNormalized("Content-length");
@@ -247,49 +245,11 @@ class Http2ExchangeImpl implements HttpsExchange {
     finalHeadersSent = true;
     // HEAD/204/304 parity: h1 discards the body and forces no
     // content-length for these; h2 sent raw DATA on a HEAD stream
-    boolean noBody = responseDescriptor.suppressesBody() || stream.isHeadRequest();
+    boolean noBody = plan.suppressBody || plan.head;
     if (noBody) {
       responseLength = -1;
     }
     stream.writeResponseHeaders(responseLength == -1 || noBody);
-  }
-
-  /**
-   * remove the connection-specific header fields from a response about to
-   * be committed: the fixed set plus every field named by a handler-set
-   * Connection header. removing via put(null) does not shift slots, so the
-   * scan stays valid while mutating
-   */
-  private static void stripHopByHopHeaders(HeaderMap headers) {
-    String connectionValue = null;
-    for (int slot = headers.nextEntry(0); slot >= 0; slot = headers.nextEntry(slot + 1)) {
-      String name = headers.keyAt(slot);
-      if (name.charAt(0) == ':') {
-        continue;
-      }
-      // capture the Connection value BEFORE removal: Connection itself is
-      // in the hop-by-hop set, and its named fields go with it
-      if (name.equalsIgnoreCase("Connection")) {
-        connectionValue = headers.getFirstNormalized(name);
-      }
-      if (isHopByHop(name)) {
-        headers.removeNormalized(name);
-      }
-    }
-    if (connectionValue != null) {
-      for (String token : connectionValue.split(",")) {
-        String named = token.trim();
-        if (!named.isEmpty() && !named.equalsIgnoreCase("close") && !named.equalsIgnoreCase("keep-alive")) {
-          headers.removeNormalized(HeaderMap.normalize(named));
-        }
-      }
-    }
-  }
-
-  private static boolean isHopByHop(String name) {
-    return name.equalsIgnoreCase("Connection") || name.equalsIgnoreCase("Keep-alive")
-        || name.equalsIgnoreCase("Proxy-connection") || name.equalsIgnoreCase("Transfer-encoding")
-        || name.equalsIgnoreCase("Upgrade");
   }
 
   @Override

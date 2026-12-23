@@ -1,4 +1,4 @@
-package com.beeico.bixi.internal;
+package com.beeico.bixi.api.internal;
 
 /** small set designed for efficient negative contains */
 public class ExactHeaderNameSet {

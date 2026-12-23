@@ -1,4 +1,4 @@
-package com.beeico.bixi.internal;
+package com.beeico.bixi.api.internal;
 
 import java.util.Arrays;
 

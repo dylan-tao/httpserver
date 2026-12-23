@@ -21,6 +21,9 @@ public interface ConnectionStateSource {
   /** true once the underlying socket is closed */
   boolean isClosed();
 
+  /** force-close the underlying socket without flushing (writer failure path) */
+  void forceClose();
+
   /** the negotiated TLS session, or null on a plain connection */
   SSLSession getSSLSession();
 

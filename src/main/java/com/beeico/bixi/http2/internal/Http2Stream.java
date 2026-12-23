@@ -28,6 +28,7 @@ import java.lang.System.Logger.Level;
 import java.net.InetSocketAddress;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
@@ -107,16 +108,48 @@ public class Http2Stream {
 
   private volatile Thread thread;
 
-  private volatile boolean streamOpen = true;
+  private static final int STREAM_OPEN = 1;
 
-  // halfClosed is set when a END_STREAM is received. The streams are bidirectional.
-  private volatile boolean halfClosed = false;
+  private static final int HALF_CLOSED_REMOTE = 2;
 
-  // streamOutputClosed is when the handler, either via close(), or sendResponseHeaders(code,-1) closes the output
-  private volatile boolean streamOutputClosed = false;
+  private static final int OUTPUT_CLOSED = 4;
 
-  // set when the peer sent RST_STREAM: no further frames may be sent for this stream
-  private volatile boolean rstReceived = false;
+  private static final int RESET_RECEIVED = 8;
+
+  /**
+   * explicit stream lifecycle flags (single owner for transitions; readers get one atomic
+   * snapshot). OPEN is cleared by close(); remote END_STREAM sets HALF_CLOSED_REMOTE; local
+   * output close sets OUTPUT_CLOSED; peer/server RST sets RESET_RECEIVED.
+   */
+  private final AtomicInteger state = new AtomicInteger(STREAM_OPEN);
+
+  private boolean hasState(int bit) {
+    return (state.get() & bit) != 0;
+  }
+
+  private void addState(int bit) {
+    state.getAndUpdate(s -> s | bit);
+  }
+
+  private void clearState(int bit) {
+    state.getAndUpdate(s -> s & ~bit);
+  }
+
+  private boolean isOpenState() { return hasState(STREAM_OPEN); }
+
+  private boolean isHalfClosedRemote() { return hasState(HALF_CLOSED_REMOTE); }
+
+  private boolean isOutputClosed() { return hasState(OUTPUT_CLOSED); }
+
+  private boolean isResetReceived() { return hasState(RESET_RECEIVED); }
+
+  private void setHalfClosed(boolean halfClosed) {
+    if (halfClosed) {
+      addState(HALF_CLOSED_REMOTE);
+    } else {
+      clearState(HALF_CLOSED_REMOTE);
+    }
+  }
 
   /**
    * one-shot guard for the reader thread only: performRequest() is called
@@ -212,9 +245,9 @@ public class Http2Stream {
     return connection.httpConnection.toString() + " stream " + streamId;
   }
 
-  public boolean isOpen() { return streamOpen; }
+  public boolean isOpen() { return isOpenState(); }
 
-  public boolean isHalfClosed() { return halfClosed; }
+  public boolean isHalfClosed() { return isHalfClosedRemote(); }
 
   public SSLSession getSSLSession() { return connection.httpConnection.getSSLSession(); }
 
@@ -262,7 +295,7 @@ public class Http2Stream {
   }
 
   public void close() {
-    streamOpen = false;
+    clearState(STREAM_OPEN);
 
     // remove() returns the removed stream (null when already removed):
     // the first closer wins, later closes return - the null from remove()
@@ -275,7 +308,7 @@ public class Http2Stream {
     // (a closed/reset stream never runs the consumption-side release)
     onUnregister();
 
-    if (rstReceived) {
+    if (isResetReceived()) {
       // the stream was reset - by the peer or by a server failure path,
       // both set this flag: do NOT flush the stream buffer.
       // flushing would route the buffered bytes through write(), whose
@@ -371,7 +404,7 @@ public class Http2Stream {
         }
         return;
       }
-      halfClosed = true;
+      addState(HALF_CLOSED_REMOTE);
       dataIn.wakeupReader();
     }
   }
@@ -405,8 +438,8 @@ public class Http2Stream {
    */
   void closedAfterReset() {
     serverRstSent.set(true);
-    rstReceived = true;
-    halfClosed = true;
+    addState(RESET_RECEIVED);
+    addState(HALF_CLOSED_REMOTE);
     close();
   }
 
@@ -480,7 +513,7 @@ public class Http2Stream {
     switch (frame.getHeader().type()) {
       case HEADERS:
       case CONTINUATION:
-        if (halfClosed) {
+        if (isHalfClosedRemote()) {
           // stream error (RFC 7540 5.1): reset the stream, not the
           // connection - and close it locally too. a bare reset left the
           // stream registered: every later frame on it sent another RST
@@ -495,8 +528,9 @@ public class Http2Stream {
         // honoring it truncated the request body to EOF. the legitimate
         // END_STREAM of a split block is preserved via pendingEndStream
         // in the connection's block assembly
-        halfClosed = frame.getHeader().type() == FrameType.HEADERS && frame.getHeader().flags().contains(FrameFlag.END_STREAM);
-        if (halfClosed) {
+        setHalfClosed(
+            frame.getHeader().type() == FrameType.HEADERS && frame.getHeader().flags().contains(FrameFlag.END_STREAM));
+        if (isHalfClosedRemote()) {
           // RFC 7540 8.1.2.6: a HEADERS frame carrying END_STREAM IS the
           // end of the request - a declared Content-length with no DATA
           // frames is a mismatch (request-smuggling differential), same
@@ -514,14 +548,14 @@ public class Http2Stream {
         if (logger.isLoggable(Level.TRACE)) {
           logger.log(Level.TRACE, "received data frame, length " + dataFrame.body.length + " on stream " + streamId);
         }
-        if (halfClosed) {
+        if (isHalfClosedRemote()) {
           // DATA after the request was complete: stream error, reset once
           // and close locally (see the HEADERS branch above for why a bare
           // reset is not enough)
           resetAndClose(Http2ErrorCode.STREAM_CLOSED);
           return;
         }
-        if (!streamOpen) {
+        if (!isOpenState()) {
           sendResetOnce(Http2ErrorCode.PROTOCOL_ERROR);
           return;
         }
@@ -594,7 +628,7 @@ public class Http2Stream {
             resetAndClose(Http2ErrorCode.PROTOCOL_ERROR);
             break;
           }
-          halfClosed = true;
+          addState(HALF_CLOSED_REMOTE);
           dataIn.wakeupReader();
         }
         break;
@@ -603,8 +637,8 @@ public class Http2Stream {
         if (logger.isLoggable(Level.DEBUG)) {
           logger.log(Level.DEBUG, () -> "received reset stream " + resetFrame.errorCode + ", on stream " + streamId);
         }
-        halfClosed = true;
-        rstReceived = true;
+        addState(HALF_CLOSED_REMOTE);
+        addState(RESET_RECEIVED);
         close();
         break;
       case WINDOW_UPDATE:
@@ -806,7 +840,7 @@ public class Http2Stream {
     connection.httpConnection.incrementRequestCount();
     connection.requestsInProgress.incrementAndGet();
 
-    InputStream in = halfClosed ? InputStream.nullInputStream() : dataIn;
+    InputStream in = isHalfClosedRemote() ? InputStream.nullInputStream() : dataIn;
 
     // h2 reader fast path: a small immutable response registered via
     // createPreRendered can be served on THIS thread (no VT submit/park,
@@ -817,8 +851,8 @@ public class Http2Stream {
     // `thread` stays null so close()/RST cannot interrupt the reader. Any
     // reservation failure or a body-less request that still needs the VT
     // semantics falls through to the ordinary executor path unchanged.
-    PreRenderedResponse pre =
-        halfClosed && connection.config.getHttp2PreRenderedInlineEnabled() ? handler.preRenderedFor(requestPath) : null;
+    PreRenderedResponse pre = isHalfClosedRemote() && connection.config.getHttp2PreRenderedInlineEnabled()
+        ? handler.preRenderedFor(requestPath) : null;
     if (pre != null && tryReserveInline(pre.bodyLength())) {
       try {
         runRequest(in, true);
@@ -854,7 +888,7 @@ public class Http2Stream {
    * (ours is already deducted). Zero-length bodies need no credit.
    */
   private boolean tryReserveInline(int bodyLen) {
-    if (rstReceived || !streamOpen || connection.isClosed()) {
+    if (isResetReceived() || !isOpenState() || connection.isClosed()) {
       return false;
     }
     if (bodyLen == 0) {
@@ -867,7 +901,7 @@ public class Http2Stream {
     while (!reserved) {
       long s = sendWindow.get();
       long c = connection.sendWindow.get();
-      if (s < bodyLen || c < bodyLen || rstReceived || !streamOpen || connection.isClosed()) {
+      if (s < bodyLen || c < bodyLen || isResetReceived() || !isOpenState() || connection.isClosed()) {
         return false;
       }
       if (!sendWindow.compareAndSet(s, s - bodyLen)) {
@@ -953,7 +987,7 @@ public class Http2Stream {
           block.writeFrames(connection.outputStream, connection.frameHeaderScratch, streamId, closeStream,
               connection.remoteMaxFrameSize());
           if (closeStream) {
-            streamOutputClosed = true;
+            addState(OUTPUT_CLOSED);
           }
         } finally {
           connection.unlock();
@@ -970,8 +1004,8 @@ public class Http2Stream {
         // attempt a second header block. the teardown itself runs when
         // the caller chains into close(), which sees rstReceived and
         // releases the in-progress count
-        rstReceived = true;
-        streamOutputClosed = true;
+        addState(RESET_RECEIVED);
+        addState(OUTPUT_CLOSED);
         try {
           sendResetOnce(Http2ErrorCode.INTERNAL_ERROR);
         } catch (IOException reset) {
@@ -1052,7 +1086,7 @@ public class Http2Stream {
         // the 50ms bound is pure insurance for unknown races: both park
         // sites are woken by WINDOW_UPDATE (stream-level unparks this
         // writer, connection-level unparks every writer)
-        while (sendWindow.get() <= 0 && !connection.isClosed() && !rstReceived) {
+        while (sendWindow.get() <= 0 && !connection.isClosed() && !isResetReceived()) {
           writerThread = Thread.currentThread();
           if (sendWindow.get() > 0) {
             break;
@@ -1060,7 +1094,7 @@ public class Http2Stream {
           LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(50));
         }
       }
-      if (rstReceived) {
+      if (isResetReceived()) {
         throw new IOException("stream " + streamId + " was reset (no further frames allowed, RFC 7540 5.1)");
       }
       // volatile-read fast path: after the headers are long sent, the
@@ -1068,7 +1102,7 @@ public class Http2Stream {
       if (!headersSent.get()) {
         writeResponseHeaders(false);
       }
-      if (streamOutputClosed) {
+      if (isOutputClosed()) {
         if (headRequest) {
           // body suppressed for HEAD: the response already ended on the
           // HEADERS frame, and h1 discards such writes silently too. throwing
@@ -1099,7 +1133,7 @@ public class Http2Stream {
             // (caught by runRequest -> close) and keep serving the connection.
             throw new IOException("pre-rendered body exceeds its reserved length on stream " + streamId);
           }
-          if (rstReceived) {
+          if (isResetReceived()) {
             // the pre-loop check cannot see a reset that lands
             // mid-write: without this check the interrupt from
             // close() makes the 50ms park return immediately
@@ -1126,7 +1160,7 @@ public class Http2Stream {
             // healthy but whose connection window is exhausted would
             // spin hot - continue recomputes _len to 0 and re-enters
             // this branch without ever parking
-            if (rstReceived) {
+            if (isResetReceived()) {
               throw new IOException("stream " + streamId + " was reset (no further frames allowed, RFC 7540 5.1)");
             }
             if (connection.sendWindow.get() > 0 && sendWindow.get() > 0) {
@@ -1145,14 +1179,17 @@ public class Http2Stream {
           continue;
         }
         if (!inline) {
-          // normal writer: reserve the connection window per frame. an inline
-          // response already debited it in full at dispatch, so skip this.
+          // normal writer: apply writer backpressure OUTSIDE the connection
+          // lock before reserving credit, then reserve the connection window
+          // per frame. an inline response already debited it in full at
+          // dispatch and must never park the reader thread.
+          connection.awaitWriteCapacity(_len + FrameHeader.LENGTH);
           if (connection.sendWindow.addAndGet(-_len) < 0) {
             connection.sendWindow.addAndGet(_len);
             continue;
           }
         }
-        if (rstReceived) {
+        if (isResetReceived()) {
           // a reset can land mid-write while the windows are
           // healthy: do not send DATA on a reset stream
           // (RFC 7540 5.1 closed state)
@@ -1230,7 +1267,7 @@ public class Http2Stream {
           releaseCounters();
           return;
         }
-        if (rstReceived) {
+        if (isResetReceived()) {
           // the stream was reset - by the peer or by a server-side failure
           // path (both land on this flag): no further frames may be sent
           // for it (RFC 7540 5.1, closed state)
@@ -1257,7 +1294,7 @@ public class Http2Stream {
         connection.lock();
         boolean lastRequest = releaseCounters() && connection.requestsInProgress.get() == 0;
         try {
-          if (!streamOutputClosed) {
+          if (!isOutputClosed()) {
             FrameHeader.encodeInto(connection.frameHeaderScratch, 0, FrameType.DATA, END_STREAM, streamId);
             connection.outputStream.write(connection.frameHeaderScratch, 0, FrameHeader.LENGTH);
           }
@@ -1328,7 +1365,7 @@ public class Http2Stream {
      */
     private void releaseBuffer(byte[] data) throws IOException {
       dataInBacklog.addAndGet(-data.length);
-      if (!rstReceived && streamOpen) {
+      if (!isResetReceived() && isOpenState()) {
         // WINDOW_UPDATE is legal on open and half-closed streams, but not
         // on a stream the peer (or we) reset: an RST can land between the
         // peek-consume and this release, and a recovery WU on a closed
@@ -1437,7 +1474,7 @@ public class Http2Stream {
             if (read > 0) {
               return read;
             }
-            if (closed || halfClosed) {
+            if (closed || isHalfClosedRemote()) {
               // the producer enqueues BEFORE setting halfClosed, so
               // data may have arrived together with the flag: re-check
               // the queue or the final body bytes are stranded behind

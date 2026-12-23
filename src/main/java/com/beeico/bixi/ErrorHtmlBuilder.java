@@ -10,12 +10,17 @@ final class ErrorHtmlBuilder {
 
   /** HTML body for a rejected request; status text is appended when known. */
   static byte[] html(int code, String message) {
+    return htmlString(code, message).getBytes(StandardCharsets.UTF_8);
+  }
+
+  /** same error page as a String, for the h1 reply writer that encodes ISO-8859-1 */
+  static String htmlString(int code, String message) {
     StringBuilder body = new StringBuilder(128);
     body.append("<h1>").append(code).append(HttpStatusCode.msg(code)).append("</h1>");
     if (message != null && !message.isEmpty()) {
       body.append(escape(message));
     }
-    return body.toString().getBytes(StandardCharsets.UTF_8);
+    return body.toString();
   }
 
   /** Escapes HTML-significant characters in text that may come from a request. */

@@ -43,6 +43,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.net.InetSocketAddress;
 import java.net.StandardSocketOptions;
 import java.nio.file.Files;
@@ -52,7 +53,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.function.UnaryOperator;
 
-class ExchangeImpl implements HttpsExchange {
+class ExchangeImpl implements HttpsExchange, TunnelAwareExchange {
 
   HeaderMap reqHdrs;
 
@@ -85,7 +86,7 @@ class ExchangeImpl implements HttpsExchange {
    */
   private DateHeaderCache.ClockValue frameworkClock;
 
-  boolean closed;
+  private final AtomicBoolean closed = new AtomicBoolean();
 
   boolean http10 = false;
 
@@ -176,11 +177,15 @@ class ExchangeImpl implements HttpsExchange {
   private boolean isConnectRequest() { return CONNECT.equals(getRequestMethod()); }
 
   @Override
+  public boolean isTunnelHandedOff() { return connection != null && connection.lifecycle().isStreamsHandedOff(); }
+
+  boolean isClosed() { return closed.get(); }
+
+  @Override
   public void close() {
-    if (closed) {
+    if (!closed.compareAndSet(false, true)) {
       return;
     }
-    closed = true;
 
     /*
      * close the underlying connection if,
@@ -385,9 +390,9 @@ class ExchangeImpl implements HttpsExchange {
       throw new IOException("headers already sent");
     }
     long requestedContentLen = contentLen;
-    ResponseDescriptor response = ResponseDescriptor.of(rCode, contentLen, getRequestMethod(), getProtocol());
-    rCode = response.status();
-    contentLen = response.contentLength();
+    ResponseHeadPlan plan = ResponseHeadPlan.of(rCode, contentLen, getRequestMethod(), getProtocol());
+    rCode = plan.status;
+    contentLen = plan.contentLength;
     this.rcode = rCode;
     PlaceholderOutputStream o = getPlaceholderResponseBody();
     // the status line is written as part of writeHeaders' single buffer:
@@ -404,7 +409,7 @@ class ExchangeImpl implements HttpsExchange {
     boolean flush = false;
 
     /* check for response type that is not allowed to send a body */
-    var informational = response.isInformational();
+    boolean informational = plan.informational;
 
     if (informational) {
       if (rCode == 101) {
@@ -417,10 +422,7 @@ class ExchangeImpl implements HttpsExchange {
         connectionUpgraded = true;
       }
       noContentLengthHeader = true; // the Content-length header must not be set for interim responses as they cannot have a body
-    } else if ((rCode == 204) /* no content */
-        || (rCode == 205) /* reset content: MUST NOT carry a body */
-        || (rCode == 304)) /* not modified */
-    {
+    } else if (rCode == 204 || rCode == 205 || rCode == 304) {
       if (requestedContentLen != -1) {
         String msg = "sendResponseHeaders: rCode = " + rCode + ": forcing contentLen = -1";
         logger.log(Level.WARNING, msg);
@@ -441,12 +443,12 @@ class ExchangeImpl implements HttpsExchange {
       rspHdrs.setNormalized("Date", frameworkDate);
     }
 
-    if (isHeadRequest() || rCode == 304) {
+    if (plan.head || rCode == 304) {
       // a HEAD response headers must describe the body a GET would have
       // returned: when the handler passed a known length and did not set
       // Content-length itself, mirror it (the 304 branch stays header-free;
       // 204/205 are cleared below)
-      if (isHeadRequest() && rCode != 304 && requestedContentLen > 0 && !rspHdrs.containsNormalized("Content-length")) {
+      if (plan.head && rCode != 304 && requestedContentLen > 0 && !rspHdrs.containsNormalized("Content-length")) {
         rspHdrs.setNormalized("Content-length", ResponseHeadCache.contentLengthString(requestedContentLen));
       }
       noContentToSend = true;
@@ -455,7 +457,7 @@ class ExchangeImpl implements HttpsExchange {
     } else if (informational && !connectionUpgraded) {
       // don't want to set the stream for 1xx responses, except 101, the handler must call sendResponseHeaders again with the final code
       flush = true;
-    } else if (connectionUpgraded || (isConnectRequest() && rCode >= 200 && rCode < 300)) {
+    } else if (connectionUpgraded || (plan.connect && rCode >= 200 && rCode < 300)) {
       // only a successful CONNECT (2xx) actually switches this connection
       // into a tunnel. A rejected CONNECT (403/502/...) is an ordinary
       // response whose doFilter finishes promptly; treating it as a
@@ -514,9 +516,8 @@ class ExchangeImpl implements HttpsExchange {
     // body-less responses own their framing: RFC 9110 8.6 forbids
     // Content-Length on 1xx/204/205, and Transfer-encoding is always
     // meaningless there - a handler setting either must not win
-    if (informational || rCode == 204 || rCode == 205 || rCode == 304) {
-      rspHdrs.removeNormalized("Content-length");
-      rspHdrs.removeNormalized("Transfer-encoding");
+    if (plan.informational || rCode == 204 || rCode == 205 || rCode == 304) {
+      plan.removeBodylessFramingHeaders(rspHdrs);
     }
 
     writeHeaders(ResponseHeadCache.statusLineBytes(rCode), rspHdrs, ros);

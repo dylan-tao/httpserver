@@ -214,14 +214,10 @@ class Http2ConnectionRunner implements Runnable, Http2Connection.StreamHandler {
       // on every capped-request lookup, unlike the other lookups here
       String contentLength = request.getFirstNormalized("Content-length");
       if (contentLength != null) {
-        try {
-          if (Long.parseLong(contentLength) > bodySizeLimit) {
-            server.rejectStream(stream, out, "413");
-            return;
-          }
-        } catch (NumberFormatException ignored) {
-          // malformed content-length: the stream-level
-          // expectedSize check rejects it on END_STREAM
+        long declared = RequestAdmission.parseDeclaredContentLength(contentLength);
+        if (RequestAdmission.exceedsDeclaredBodyLimit(declared, bodySizeLimit)) {
+          server.rejectStream(stream, out, "413");
+          return;
         }
       }
     }

@@ -31,7 +31,7 @@ public class WebSocketIdleCapBridge {
     long now = System.currentTimeMillis();
     long n = 0;
     for (HttpConnection c : impl(server).allConnections()) {
-      if (c.streamsHandedOff) {
+      if (c.lifecycle().isStreamsHandedOff()) {
         c.setLastActivityTime(now - ageMillis);
         n++;
       }
@@ -48,7 +48,7 @@ public class WebSocketIdleCapBridge {
     long now = System.currentTimeMillis();
     long n = 0;
     for (HttpConnection c : impl(server).allConnections()) {
-      if (!c.streamsHandedOff && c.http2Connection == null) {
+      if (!c.lifecycle().isStreamsHandedOff() && c.lifecycle().http2() == null) {
         c.setLastActivityTime(now - ageMillis);
         n++;
       }

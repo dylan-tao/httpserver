@@ -1,5 +1,7 @@
 package com.beeico.bixi.internal;
 
+import com.beeico.bixi.api.internal.ExactHeaderNameSet;
+
 import org.testng.Assert;
 import org.testng.annotations.Test;
 

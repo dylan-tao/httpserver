@@ -1,6 +1,6 @@
 package com.beeico.bixi.api;
 
-import com.beeico.bixi.internal.HeaderEntryTable;
+import com.beeico.bixi.api.internal.HeaderEntryTable;
 
 import java.util.ArrayList;
 import java.util.List;

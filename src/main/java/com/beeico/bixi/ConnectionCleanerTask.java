@@ -48,8 +48,8 @@ class ConnectionCleanerTask extends TimerTask {
    * stream alive past request.timeout forever. the stream's own age is the only
    * clock a multiplexed request can be judged against
    */
-  private static long oldestStreamAge(HttpConnection c, long now) {
-    return c.http2Connection == null ? 0 : c.http2Connection.oldestStreamAge(now);
+  private static long oldestStreamAge(ConnectionLifecycle.Snapshot state, long now) {
+    return state.http2() == null ? 0 : state.http2().oldestStreamAge(now);
   }
 
   ConnectionCleanerTask(ServerImpl server) {
@@ -83,11 +83,12 @@ class ConnectionCleanerTask extends TimerTask {
     boolean anyBusy = false;
 
     for (HttpConnection c : server.allConnections()) {
+      ConnectionLifecycle.Snapshot state = c.lifecycle().snapshot();
       // an h2c connection's inRequest is only true during the upgrade window
       // (cleared at the Http2ConnectionRunner handoff); ALPN h2 never sets it.
       // busy state is requestsInProgress: streams in progress must not be
       // idle-closed mid-flight
-      boolean busy = c.inRequest || (c.http2Connection != null && c.http2Connection.requestsInProgress.get() > 0);
+      boolean busy = state.busy();
       // a handed-off tunnel (websocket/CONNECT) is busy by flag but not by
       // traffic, and the idle-cap logic already treats it as idle once quiet,
       // so it must not pin the server in a permanently non-idle state
@@ -97,7 +98,7 @@ class ConnectionCleanerTask extends TimerTask {
       // most sampled instants, so the pass was being queued on every cleaner
       // tick of a fully loaded server. a connection that moved bytes inside
       // the recent-activity window is traffic even between requests
-      anyBusy |= !c.streamsHandedOff && (busy || now - c.lastActivityTime() < idleDurationMillis / 4);
+      anyBusy |= !state.streamsHandedOff() && (busy || now - c.lastActivityTime() < idleDurationMillis / 4);
       // a single socket write blocked in the kernel has no OS timeout: a peer
       // that stopped reading parks the writer until this bound (or
       // request.timeout for a request exchange) closes the socket underneath it.
@@ -107,15 +108,15 @@ class ConnectionCleanerTask extends TimerTask {
         server.closeConnection(c, false);
         continue;
       }
-      if (c.drainingAt != 0 && now - c.drainingAt >= idleDurationMillis / 2) {
+      if (state.drainingAt() != 0 && now - state.drainingAt() >= idleDurationMillis / 2) {
         server.closeConnection(c, false);
         continue;
       }
       if (now - c.lastActivityTime >= idleDurationMillis && !busy) {
         server.logger().log(java.lang.System.Logger.Level.DEBUG, "closing idle connection");
         server.closeConnection(c, false);
-      } else if (requestTimeoutMillis != ServerConfig.UNLIMITED && busy && !c.streamsHandedOff
-          && (now - c.lastActivityTime >= requestTimeoutMillis || oldestStreamAge(c, now) >= requestTimeoutMillis
+      } else if (requestTimeoutMillis != ServerConfig.UNLIMITED && busy && !state.streamsHandedOff()
+          && (now - c.lastActivityTime >= requestTimeoutMillis || oldestStreamAge(state, now) >= requestTimeoutMillis
               || c.requestAgeMillis(now) >= requestTimeoutMillis)) {
                 // streamsHandedOff (websocket/CONNECT tunnels) is NOT a
                 // "request": a quiet websocket session is legal (app-level
@@ -134,11 +135,11 @@ class ConnectionCleanerTask extends TimerTask {
                   // virtual thread races its writes. the h1
                   // reader still shrinks its own input/line buffers at that same
                   // request boundary
-                  if (c.http2Connection != null) {
+                  if (state.hasHttp2()) {
                     c.shrinkBuffers();
                   }
                 }
-                if (maxIdleConnectionCount != ServerConfig.UNLIMITED && (!busy || c.streamsHandedOff)
+                if (maxIdleConnectionCount != ServerConfig.UNLIMITED && (!busy || state.streamsHandedOff())
                     && now - c.lastActivityTime() >= idleDurationMillis / 2) {
                   // candidate for the idle-count cap. recency of
                   // lastActivityTime is the additional signal that an h2

@@ -1,6 +1,8 @@
-package com.beeico.bixi.http2.internal;
+package com.beeico.bixi.http2.frame;
 
+import java.io.EOFException;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.List;
 
@@ -13,6 +15,37 @@ import java.util.List;
 public class FrameWireBytes {
 
   private FrameWireBytes() {}
+
+  /**
+   * Read exactly {@code buffer.length} bytes for one frame piece. The
+   * buffered-stream fast path performs exact fills without available() probes;
+   * the generic loop remains for test/other streams.
+   */
+  public static void readFully(InputStream inputStream, byte[] buffer) throws IOException {
+    if (buffer.length == 0) {
+      return;
+    }
+    if (inputStream instanceof com.beeico.bixi.internal.UnsyncedBufferedInputStream buffered) {
+      buffered.readFullyExact(buffer, buffer.length);
+      return;
+    }
+
+    int bytesRead = 0;
+    int offset = 0;
+    int length = buffer.length;
+    while (bytesRead != -1 && offset < length) {
+      bytesRead = inputStream.read(buffer, offset, length - offset);
+      if (bytesRead != -1) {
+        offset += bytesRead;
+      }
+    }
+    if (offset == 0) {
+      throw new EOFException("end of stream detected");
+    }
+    if (offset < length) {
+      throw new EOFException("connection closed mid-frame (read " + offset + " of " + length + " bytes)");
+    }
+  }
 
   /** read a 4-byte big-endian int */
   public static int readInt(byte[] bytes, int off) throws IOException {

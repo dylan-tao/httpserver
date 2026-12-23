@@ -1,6 +1,6 @@
 package com.beeico.bixi.api;
 
-import com.beeico.bixi.ServerFactory;
+import com.beeico.bixi.api.internal.ServerFactoryBootstrap;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -177,11 +177,11 @@ public final class ServerBuilder {
       if (configurator == null) {
         throw new IllegalStateException("HttpsConfigurator required for HTTPS server");
       }
-      HttpsServer https = ServerFactory.createHttpsServer(address, backlog, options, config, listener);
+      HttpsServer https = ServerFactoryBootstrap.createHttpsServer(address, backlog, options, config, listener);
       https.setHttpsConfigurator(configurator);
       server = https;
     } else {
-      server = ServerFactory.createHttpServer(address, backlog, options, config, listener);
+      server = ServerFactoryBootstrap.createHttpServer(address, backlog, options, config, listener);
     }
     if (executor != null) {
       server.setExecutor(executor);
