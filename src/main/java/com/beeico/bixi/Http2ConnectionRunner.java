@@ -48,6 +48,7 @@ class Http2ConnectionRunner implements Runnable, Http2Connection.StreamHandler {
     this.connection = conn;
     this.protocol = protocol;
 
+    conn.prepareHttp2InputBuffer();
     http2 = new Http2Connection(conn, connection.getInputStream(), connection.getOutputStream(), this);
     // let the idle cleaner reach the h2 stream buffer pool for shrinking
     conn.attachHttp2(http2);

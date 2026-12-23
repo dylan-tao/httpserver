@@ -162,7 +162,7 @@ class ConnectionCleanerTask extends TimerTask {
                   // chain), so a tunnel counts toward the cap only after
                   // IDLE_INTERVAL/2 with no traffic in either direction -
                   // an actively-pushing or chattering websocket never counts
-                  offerIdle(c, maxIdleConnectionCount);
+                  offerIdle(idleKeep, idleOverflow, c, maxIdleConnectionCount);
                 }
               }
     }
@@ -185,10 +185,6 @@ class ConnectionCleanerTask extends TimerTask {
     if (!anyBusy) {
       server.armIdleReclaim();
     }
-  }
-
-  private void offerIdle(HttpConnection candidate, int maxIdleConnectionCount) {
-    offerIdle(idleKeep, idleOverflow, candidate, maxIdleConnectionCount);
   }
 
   /**

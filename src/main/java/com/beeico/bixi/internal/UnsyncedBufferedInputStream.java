@@ -1,5 +1,6 @@
 package com.beeico.bixi.internal;
 
+import java.io.EOFException;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -12,7 +13,12 @@ public class UnsyncedBufferedInputStream extends FilterInputStream {
 
   private static final byte[] EMPTY = new byte[0];
 
-  private final int bufferSize;
+  /**
+   * growth ceiling for the read buffer. raised once a connection is handed to
+   * HTTP/2 so a full frame (max frame payload + 9-byte header) fits one fill;
+   * h1 connections keep the configured connection.bufferSize.
+   */
+  private int bufferSize;
 
   /**
    * lazily allocated on first fill (connections that never read - e.g.
@@ -86,6 +92,51 @@ public class UnsyncedBufferedInputStream extends FilterInputStream {
   }
 
   /**
+   * Read exactly {@code len} bytes into {@code b}, blocking as needed. Unlike
+   * the general read path this never probes {@code in.available()}, so the h2
+   * frame reader avoids an ioctl per frame. Large chunks grow the buffer back
+   * to its ceiling first, restoring the full-frame buffer after an idle shrink.
+   */
+  public void readFullyExact(byte[] b, int len) throws IOException {
+    ensureOpen();
+    if (len < 0 || len > b.length) {
+      throw new IndexOutOfBoundsException();
+    }
+    int off = 0;
+    while (off < len) {
+      int avail = count - pos;
+      if (avail <= 0) {
+        if (len - off >= GROW_BODY_THRESHOLD && getBufIfOpen().length < bufferSize) {
+          growBuffer();
+        }
+        fill();
+        avail = count - pos;
+        if (avail <= 0) {
+          if (off == 0) {
+            throw new EOFException("end of stream detected");
+          }
+          throw new EOFException("connection closed mid-frame (read " + off + " of " + len + " bytes)");
+        }
+      }
+      int n = Math.min(avail, len - off);
+      System.arraycopy(getBufIfOpen(), pos, b, off, n);
+      pos += n;
+      off += n;
+    }
+  }
+
+  /**
+   * Raise the growth ceiling for this stream. Called when a connection is
+   * handed to HTTP/2: its frame payload plus the 9-byte header must fit in
+   * one fill for the fast path to see a whole frame.
+   */
+  public void ensureBufferCapacity(int size) {
+    if (size > bufferSize) {
+      bufferSize = size;
+    }
+  }
+
+  /**
    * Check to make sure that underlying input stream has not been
    * nulled out due to close; if not return it;
    */
@@ -145,28 +196,10 @@ public class UnsyncedBufferedInputStream extends FilterInputStream {
    */
   private volatile boolean shrinkRequested;
 
-  /**
-   * the idle cleaner's OUTPUT-side shrink request, consumed by
-   * this stream's owning connection at the fill() safe point below - the
-   * h1 request boundary never reached a parked idle connection, and letting
-   * the flag bypass the boundary's QUIET threshold churned every
-   * low-frequency poller. volatile: written by the cleaner thread, consumed
-   * on the reader thread before the blocking read
-   */
-  private volatile boolean outputShrinkRequested;
-
   /** cleaner thread: request the fill() safe-point shrink (see above) */
   public void requestInputShrink() {
     shrinkRequested = true;
   }
-
-  /** cleaner thread: request the owning connection's output shrink at the fill() safe point */
-  public void requestOutputShrink() {
-    outputShrinkRequested = true;
-  }
-
-  /** the connection's output-shrink hook, executed at the fill() safe point; null = no connection attached */
-  public Runnable outputShrinkHook;
 
   /**
    * true while the reader is parked mid-line: bytes of an unterminated
@@ -227,20 +260,6 @@ public class UnsyncedBufferedInputStream extends FilterInputStream {
       // the read below may block: push any deferred response bytes
       // out first (a no-op when the output buffer is empty)
       flushHook.run();
-    }
-    // the cleaner's output-shrink request lands here: fill
-    // is the same reader-thread safe point as the input shrink above -
-    // no request processing is in flight (pos >= count), so the h1
-    // output buffers are the VT's alone. one-shot; the parked-idle case
-    // consumes it on the next fill (a keep-alive ping or real data
-    // wakes the reader), and a truly silent connection dies at the idle
-    // close which releases everything anyway
-    if (outputShrinkRequested) {
-      outputShrinkRequested = false;
-      Runnable hook = outputShrinkHook;
-      if (hook != null) {
-        hook.run();
-      }
     }
     int n = getInIfOpen().read(buffer);
     if (n > 0)

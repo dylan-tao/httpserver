@@ -94,6 +94,9 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
    */
   private final AtomicLong writeStartedAt = new AtomicLong();
 
+  /** true only when connection.writeTimeout is configured: skips per-write tracking otherwise */
+  private final boolean writeTimeoutTrackingEnabled;
+
   /**
    * reusable response-head assembly buffer: h1 responses are written on
    * the connection's single VT, so writeHeaders can reuse one scratch
@@ -171,11 +174,6 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
   byte[] cachedHeaderNameBytes(String name) {
     var m = headerNameBytes;
     return m == null ? null : m.get(name);
-  }
-
-  /** initial capacity for a response header table on this connection */
-  int nextResponseHeaderCapacity() {
-    return responseHeaderCapacityHint;
   }
 
   /** called after a response is finished with its final header count */
@@ -338,6 +336,7 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
     this.socket = socket;
     this.server = Objects.requireNonNull(server, "null server");
     this.config = server.config();
+    this.writeTimeoutTrackingEnabled = config.getConnectionWriteTimeout() != ServerConfig.UNLIMITED;
     this.is = new UnsyncedBufferedInputStream(new ActivityTrackingInputStream(socket.getInputStream()),
         config.getConnectionBufferSize());
     // configured size + 64: a full 16KB h2 DATA frame plus its 9-byte
@@ -356,12 +355,14 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
       // stamp the writev traffic on the activity clock like buffered writes,
       // and bracket the actual channel write so a stalled gather write is
       // covered by connection.writeTimeout exactly like a buffered write
-      ((UnsyncedBufferedOutputStream) this.os)
-          .setGatherTarget(com.beeico.bixi.internal.ActivityTrackingChannel.of(socket.getChannel(),
-              () -> lastActivityTime = System.currentTimeMillis(), () -> writeStartedAt.set(System.currentTimeMillis()), () -> {
-                writeStartedAt.set(0L);
-                lastActivityTime = System.currentTimeMillis();
-              }));
+      ((UnsyncedBufferedOutputStream) this.os).setGatherTarget(com.beeico.bixi.internal.ActivityTrackingChannel.of(
+          socket.getChannel(), () -> lastActivityTime = System.currentTimeMillis(),
+          writeTimeoutTrackingEnabled ? () -> writeStartedAt.set(System.currentTimeMillis()) : null, () -> {
+            if (writeTimeoutTrackingEnabled) {
+              writeStartedAt.set(0L);
+            }
+            lastActivityTime = System.currentTimeMillis();
+          }));
     }
     // flush deferred response bytes right before a blocking input read:
     // a response deferred because pipelined requests were waiting can
@@ -378,15 +379,6 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
         }
       }
     });
-    // the cleaner's output-shrink request executes here:
-    // fill()'s pre-read safe point runs on this connection's own VT (the
-    // guard mirrors the cleaner's h1 branch - h2 shrinks directly under
-    // its own locks). see requestOutputShrink
-    this.is.outputShrinkHook = () -> {
-      if (http2Connection == null && !streamsHandedOff) {
-        shrinkBuffers();
-      }
-    };
     connectionId = "[" + socket.getLocalPort() + "." + socket.getPort() + "]";
   }
 
@@ -511,20 +503,6 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
   /** start the close-drain window (peer asked to close). */
   void markDraining() {
     drainingAt = System.currentTimeMillis();
-  }
-
-  /**
-   * the idle cleaner's h1 shrink request: rides the input
-   * stream's shrink-request flag - fill() consumes it at its pre-read safe
-   * point (the M2 requestInputShrink mechanism) together with the input
-   * shrink. the connection's own VT executes the output-side shrink there
-   * (an unlocked buf/count swap from the cleaner would race the VT's
-   * writes, and a request-boundary flag never reaches a parked idle
-   * connection without churning every low-frequency poller past the QUIET
-   * threshold)
-   */
-  void requestOutputShrink() {
-    is.requestOutputShrink();
   }
 
   /** clear the close-drain window (drain completed). */
@@ -780,6 +758,18 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
 
   InputStream getInputStream() { return is; }
 
+  /**
+   * Prepare the shared input stream for HTTP/2: raise its growth ceiling so a
+   * full max-size frame plus the 9-byte header fits one fill and grow it to
+   * that size immediately (h1-only connections keep connection.bufferSize).
+   */
+  void prepareHttp2InputBuffer() {
+    long needed = (long) config.getHttp2MaxFrameSize() + 9L;
+    int ceiling = (int) Math.min(Math.max(needed, (long) config.getConnectionBufferSize()), Integer.MAX_VALUE);
+    is.ensureBufferCapacity(ceiling);
+    is.growBuffer();
+  }
+
   OutputStream getOutputStream() { return os; }
 
   /**
@@ -928,6 +918,9 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
 
   /** mark a socket write as started; returns the token endWrite matches */
   private long beginWrite() {
+    if (!writeTimeoutTrackingEnabled) {
+      return 0L;
+    }
     long now = System.currentTimeMillis();
     writeStartedAt.set(now);
     return now;
@@ -935,7 +928,9 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
 
   /** clear the write marker (compareAndSet: a concurrent writer keeps its own) and refresh activity */
   private void endWrite(long token) {
-    writeStartedAt.compareAndSet(token, 0L);
+    if (writeTimeoutTrackingEnabled) {
+      writeStartedAt.compareAndSet(token, 0L);
+    }
     lastActivityTime = System.currentTimeMillis();
   }
 

@@ -122,12 +122,13 @@ final class ResponseHeadCache {
   }
 
   /**
-   * validated "Key: value CRLF" line length: a null or a CR/LF in a
-   * response header value would split the response (response
-   * splitting); refuse rather than write it through
+   * validated "Key: value CRLF" line length. HeaderMap already enforces a
+   * token/':'-token name and rejects CR/LF on every mutation, so only the
+   * remaining C0/DEL characters need checking here; this keeps the response
+   * splitting guard without re-running the full name grammar per line.
    */
   private static int checkedLineLen(String key, String val) throws IOException {
-    if (key == null || key.isEmpty() || !isToken(key)) {
+    if (key == null || key.isEmpty()) {
       throw new IOException("illegal response header name: " + key);
     }
     if (val == null) {
@@ -135,23 +136,11 @@ final class ResponseHeadCache {
     }
     for (int i = 0; i < val.length(); i++) {
       char c = val.charAt(i);
-      if (c == '\r' || c == '\n' || c == 0x7f || (c < 0x20 && c != '\t')) {
+      if (c == 0x7f || (c < 0x20 && c != '\t')) {
         throw new IOException("illegal response header value for " + key);
       }
     }
     return key.length() + 2 + val.length() + 2;
-  }
-
-  private static boolean isToken(String name) {
-    for (int i = 0; i < name.length(); i++) {
-      char c = name.charAt(i);
-      boolean ok =
-          (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || "!#$%&'*+-.^_`|~".indexOf(c) >= 0;
-      if (!ok) {
-        return false;
-      }
-    }
-    return true;
   }
 
 }

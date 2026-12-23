@@ -9,8 +9,6 @@ import java.io.OutputStream;
 
 public class PriorityFrame extends BaseFrame {
 
-  private int streamDependency;
-
   public PriorityFrame(FrameHeader header) {
     super(header);
   }
@@ -30,11 +28,10 @@ public class PriorityFrame extends BaseFrame {
     if (body.length != 5) {
       throw new Http2Exception(Http2ErrorCode.FRAME_SIZE_ERROR);
     }
-    var tmp = FrameWireBytes.readInt(body, 0, 4);
+    int streamDependency = FrameWireBytes.readInt(body, 0, 4) & 0x7FFFFFFF;
     // the exclusive bit (0x80000000) and the weight byte below are consumed
     // per RFC 7540 6.3 but nothing downstream uses them
-    frame.streamDependency = tmp & 0x7FFFFFFF;
-    if (frame.streamDependency == frameHeader.streamIdentifier()) {
+    if (streamDependency == frameHeader.streamIdentifier()) {
       throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR);
     }
     return frame;

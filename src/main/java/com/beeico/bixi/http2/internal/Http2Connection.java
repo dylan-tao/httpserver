@@ -1407,12 +1407,11 @@ public class Http2Connection {
     if (buffer.length == 0) {
       return;
     }
-    // fast path: when the whole frame piece is already buffered, copy it
-    // out in one shot. avoids read(byte[],off,len)'s available() probe and
-    // per-call virtual dispatch on every 9-byte header / small frame body.
-    // falls back to the loop below when buffered data is insufficient.
-    if (inputStream instanceof com.beeico.bixi.internal.UnsyncedBufferedInputStream buffered
-        && buffered.readFully(buffer, buffer.length)) {
+    // fast path: exact fill from the buffered stream without available()
+    // probes. the buffer is sized to hold a whole max-size frame, so the
+    // 9-byte header and the full payload are usually served from one fill.
+    if (inputStream instanceof com.beeico.bixi.internal.UnsyncedBufferedInputStream buffered) {
+      buffered.readFullyExact(buffer, buffer.length);
       return;
     }
 

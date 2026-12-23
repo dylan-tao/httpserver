@@ -67,6 +67,9 @@ class HttpContextImpl extends HttpContext {
   /* user middleware, set by applications */
   private final List<Filter> ufilters = new ArrayList<>();
 
+  /** volatile cache of !ufilters.isEmpty() so the hot path avoids the monitor */
+  private volatile boolean hasUserFilters;
+
   private volatile Authenticator authenticator;
 
   private volatile HttpHandler handler;
@@ -120,12 +123,13 @@ class HttpContextImpl extends HttpContext {
       throw new NullPointerException("null filter");
     }
     ufilters.add(filter);
+    hasUserFilters = true;
     invalidatePipeline();
   }
 
   /** True when user middleware has been registered on this context. */
-  synchronized boolean hasUserFilters() {
-    return !ufilters.isEmpty();
+  boolean hasUserFilters() {
+    return hasUserFilters;
   }
 
   /** True when an authenticator is configured on this context. */

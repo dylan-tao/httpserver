@@ -262,34 +262,6 @@ class ExchangeImpl implements HttpsExchange {
   FramedInputStream getOriginalInputStream() { return uisOrig; }
 
   /**
-   * true when the client may still be sending bytes for this request: the
-   * framing stream exists, has not reached EOF, and the request declared a
-   * positive Content-Length or a chunked Transfer-Encoding. an unread
-   * zero-length body is not pending, so a plain GET keeps the fast close
-   */
-  boolean requestBodyPending() {
-    FramedInputStream is = getOriginalInputStream();
-    if (is == null || is.isEOF()) {
-      return false;
-    }
-    HeaderMap hdrs = getRequestHeaders();
-    if (hdrs.countNormalized("Transfer-encoding") > 0) {
-      return true;
-    }
-    String cl = hdrs.getFirstNormalized("Content-length");
-    if (cl == null) {
-      return false;
-    }
-    try {
-      return Long.parseLong(cl.trim()) > 0;
-    } catch (NumberFormatException e) {
-      // a malformed length was already rejected by the request parser;
-      // treat it as nothing pending rather than as a drain trigger
-      return false;
-    }
-  }
-
-  /**
    * drain and close the request stream so the connection can be reused.
    * the original stream is null for upgrade/CONNECT requests (the request
    * body is the raw stream): nothing to drain, and dereferencing it would

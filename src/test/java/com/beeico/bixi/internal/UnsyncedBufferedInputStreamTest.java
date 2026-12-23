@@ -5,6 +5,7 @@ import org.testng.Assert;
 import org.testng.annotations.Test;
 
 import java.io.ByteArrayOutputStream;
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -321,6 +322,33 @@ public class UnsyncedBufferedInputStreamTest {
   }
 
   @Test
+  public void readFullyExactSpansChunksAndReportsEof() throws IOException {
+    Scripted scripted = new Scripted().feed("123").feed("456789");
+    UnsyncedBufferedInputStream stream = new UnsyncedBufferedInputStream(scripted, 16409);
+    byte[] nine = new byte[9];
+    stream.readFullyExact(nine, 9);
+    Assert.assertEquals(new String(nine, StandardCharsets.UTF_8), "123456789");
+
+    EOFException clean = Assert.expectThrows(EOFException.class, () -> stream.readFullyExact(new byte[1], 1));
+    Assert.assertEquals(clean.getMessage(), "end of stream detected");
+
+    UnsyncedBufferedInputStream partial = new UnsyncedBufferedInputStream(new Scripted().feed("abc"), 16409);
+    EOFException mid = Assert.expectThrows(EOFException.class, () -> partial.readFullyExact(new byte[5], 5));
+    Assert.assertEquals(mid.getMessage(), "connection closed mid-frame (read 3 of 5 bytes)");
+  }
+
+  @Test
+  public void ensureBufferCapacityRaisesTheGrowthCeilingWithoutShrinkingIt() throws IOException {
+    UnsyncedBufferedInputStream stream = new UnsyncedBufferedInputStream(new Scripted(), 16384);
+    stream.ensureBufferCapacity(16409);
+    stream.growBuffer();
+    Assert.assertEquals(stream.buf.length, 16409, "h2 frame header + payload must fit one fill");
+    stream.ensureBufferCapacity(8192);
+    stream.growBuffer();
+    Assert.assertEquals(stream.buf.length, 16409, "lowering the ceiling is not allowed");
+  }
+
+  @Test
   public void growPreservesUnconsumedBytesAndClampsToTheConfiguredSize() throws IOException {
     UnsyncedBufferedInputStream stream = new UnsyncedBufferedInputStream(new Scripted().feed("ABCD"), 16384);
     Assert.assertEquals(stream.read(), 'A');
@@ -388,21 +416,6 @@ public class UnsyncedBufferedInputStreamTest {
     stream.growBufferTo(16384);
     stream.readLine(10);
     Assert.assertEquals(stream.buf.length, 16384, "the request is one-shot");
-  }
-
-  @Test
-  public void outputShrinkHookRunsOnceAtTheSameSafePoint() throws IOException {
-    Scripted scripted = new Scripted().feed("A\n").feed("B\n").feed("C\n");
-    UnsyncedBufferedInputStream stream = new UnsyncedBufferedInputStream(scripted, 16384);
-    int[] hookRuns = new int[1];
-    stream.outputShrinkHook = () -> hookRuns[0]++;
-    stream.readLine(10);
-    Assert.assertEquals(hookRuns[0], 0, "no request means no hook run");
-    stream.requestOutputShrink();
-    stream.readLine(10);
-    Assert.assertEquals(hookRuns[0], 1);
-    stream.readLine(10);
-    Assert.assertEquals(hookRuns[0], 1, "the output shrink request is one-shot like the input one");
   }
 
   /**

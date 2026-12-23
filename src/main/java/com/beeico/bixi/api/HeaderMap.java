@@ -121,20 +121,41 @@ public final class HeaderMap {
     Objects.requireNonNull(value, "null header value");
   }
 
+  private static final boolean[] TOKEN_CHARS = new boolean[128];
+
+  static {
+    for (char c = 'a'; c <= 'z'; c++) {
+      TOKEN_CHARS[c] = true;
+    }
+    for (char c = 'A'; c <= 'Z'; c++) {
+      TOKEN_CHARS[c] = true;
+    }
+    for (char c = '0'; c <= '9'; c++) {
+      TOKEN_CHARS[c] = true;
+    }
+    for (char c : "!#$%&'*+-.^_`|~".toCharArray()) {
+      TOKEN_CHARS[c] = true;
+    }
+  }
+
   private static void checkCRLF(String value) {
-    if (value.indexOf('\r') >= 0 || value.indexOf('\n') >= 0) {
-      throw new IllegalArgumentException("illegal header value");
+    for (int i = 0; i < value.length(); i++) {
+      char c = value.charAt(i);
+      if (c == '\r' || c == '\n') {
+        throw new IllegalArgumentException("illegal header value");
+      }
     }
   }
 
   /** RFC 9110 5.1 field-token test over the tchar set */
   private static boolean isToken(String key) {
-    for (int i = 0; i < key.length(); i++) {
+    return isToken(key, 0, key.length());
+  }
+
+  private static boolean isToken(String key, int from, int to) {
+    for (int i = from; i < to; i++) {
       char c = key.charAt(i);
-      boolean valid = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '!' || c == '#'
-          || c == '$' || c == '%' || c == '&' || c == '\'' || c == '*' || c == '+' || c == '-' || c == '.' || c == '^'
-          || c == '_' || c == '`' || c == '|' || c == '~';
-      if (!valid) {
+      if (c >= TOKEN_CHARS.length || !TOKEN_CHARS[c]) {
         return false;
       }
     }
@@ -154,7 +175,7 @@ public final class HeaderMap {
       return; // matches normalize()'s existing pass-through
     }
     if (name.charAt(0) == ':') {
-      if (name.length() == 1 || !isToken(name.substring(1))) {
+      if (name.length() == 1 || !isToken(name, 1, name.length())) {
         throw new IllegalArgumentException("illegal header name: " + name);
       }
       return;

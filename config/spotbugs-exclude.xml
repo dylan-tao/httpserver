@@ -46,6 +46,12 @@
     <Match><Bug pattern="RV_RETURN_VALUE_IGNORED_BAD_PRACTICE"/>
         <Class name="com.beeico.bixi.http2.frame.DataFrameBodyPool"/>
     </Match>
+    <!-- getExecutor() is intentionally a lock-free volatile read on the
+         per-stream dispatch hot path; setExecutor() only keeps the monitor
+         to serialize its check-then-act with start() -->
+    <Match><Bug pattern="UG_SYNC_SET_UNSYNC_GET"/>
+        <Class name="com.beeico.bixi.ServerImpl"/>
+    </Match>
     <!-- the deep-idle heap step is an explicit collection by design: off
          unless a pause budget is configured, G1 only, and it switches itself
          off for the process the first time the request is swallowed or the

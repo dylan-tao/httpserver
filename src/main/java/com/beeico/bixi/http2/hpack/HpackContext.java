@@ -746,6 +746,11 @@ public class HpackContext {
 
     private final java.util.HashMap<String, byte[]> encodeValues = new java.util.HashMap<>(32);
 
+    /** FIFO ring of keys in encodeValues; once full, new values evict the oldest */
+    private final String[] encodeValueRing = new String[ENCODE_VALUE_CAP];
+
+    private int encodeValueRingPos;
+
     private byte[] encodedValue(String value) {
       byte[] cached = encodeValues.get(value);
       if (cached != null) {
@@ -764,9 +769,15 @@ public class HpackContext {
       int size = stringEncodedSize(bytes, len, huffLenScratch);
       byte[] encoded = new byte[size];
       encodeStringInto(encoded, 0, bytes, len, huffLenScratch[0]);
-      if (encodeValues.size() < ENCODE_VALUE_CAP) {
-        encodeValues.put(value, encoded);
+      if (encodeValues.size() >= ENCODE_VALUE_CAP) {
+        String evicted = encodeValueRing[encodeValueRingPos];
+        if (evicted != null) {
+          encodeValues.remove(evicted);
+        }
       }
+      encodeValues.put(value, encoded);
+      encodeValueRing[encodeValueRingPos] = value;
+      encodeValueRingPos = (encodeValueRingPos + 1) % ENCODE_VALUE_CAP;
       return encoded;
     }
 

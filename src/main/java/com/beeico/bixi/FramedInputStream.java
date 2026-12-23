@@ -80,7 +80,7 @@ abstract class FramedInputStream extends FilterInputStream {
       }
       closed = true;
       if (!eof) {
-        eof = drain(server.config().getConnectionDrainSize());
+        eof = atEof() || drain(server.config().getConnectionDrainSize());
       }
     }
   }
@@ -225,6 +225,10 @@ abstract class FramedInputStream extends FilterInputStream {
    * sending a small body.
    */
   public boolean drain(long l) throws IOException {
+    if (atEof()) {
+      eof = true;
+      return true;
+    }
     long waitMillis = server.config().getConnectionDrainTimeout();
     final long deadline = System.currentTimeMillis() + waitMillis;
     var socket = t.connection.getSocket();

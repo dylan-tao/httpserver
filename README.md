@@ -471,7 +471,7 @@ HTTP/2 连接级发送窗口（服务端→客户端方向）初始为 65535 字
 
 ### 已知差异（vs JDK HttpServer）
 
-- **异步迟到读取请求头返回空表**：handler 从未调用 `getRequestHeaders()` 的交换，其请求头视图按需惰性物化；若应用代码在**响应完成且连接已服务下一请求之后**才首次读取该视图，得到的是空 `HeaderMap`（而非过期快照）。任何时点在 handler 内正常读取（含异步 handler 在 doFilter 返回前获取引用）行为与 JDK 完全一致。此差异杜绝了跨请求头泄漏，是安全性取舍。
+- **请求头在每个交换分发前已解析，且默认按连接复用表**：handler 在交换处理期间调用 `getRequestHeaders()` 得到当前请求的 `HeaderMap`；默认 `connection.headerPoolingEnabled=true` 时，该表在交换结束、连接服务下一请求后会被清空复用，因此不应在交换生命周期之外保留引用；需要长期保留时请先调用 `HeaderMap.snapshot()`。
 
 ### h1/h2 行为一致性
 
@@ -490,7 +490,7 @@ HTTP/2 连接级发送窗口（服务端→客户端方向）初始为 65535 字
 - **h2 畸形请求只影响单条流**：连接级首部字段、伪头部顺序错误、重复的必需伪头部或第二个 `:authority`、非 origin-form 的 `:path`、`TE` 非 `trailers`、冲突的 `Content-Length`，都只 RST 该流，不影响同一连接上的其它复用流。
 - **h2 完全禁用推送**：服务端通告 `SETTINGS_ENABLE_PUSH=0`；客户端 `ENABLE_PUSH=1` 或 `PUSH_PROMISE` 帧按连接错误处理。跳过 `PUSH_PROMISE` 而不解码其头部块会让后续每个请求的 HPACK 动态表错位，所以只能终止连接。
 - **WebSocket 握手法更严**：升级必须是 HTTP/1.1 GET；跨多行 `Connection` 的 `upgrade` token 被接受；越界关闭码以 1002 回应而非写回线上（RFC 6455 4.2.1、7.4.1）。
-- **`Authenticator` 返回 `null` 合法**：`AuthFilter` 继续走链，不会出现零字节响应且连接仍被标记可复用。
+- **`Authenticator` 返回 `null` 的处理**：`AuthFilter` 将其视为拒绝请求，返回 `401` 且不调用后续 handler/链，不会产生零字节响应，连接仍可复用。
 - **h2 的 `request.timeout` 同时按流计**：连接活动时钟每帧都会刷新，只凭它，一个持续发帧却把某条流停在 handler 里的对端就能无限占住工作线程；因此超时限同时检查该流自身年龄，到点的流被回收并关闭连接。
 - **请求行与头块按字面解析**：HTTP 版本只接受 `1.0` / `1.1`，其余返回 505；无冒号的头行、冒号前有空白的头名、非法 TCHAR 头名都是 400；obs-fold 折行按 RFC 9112 5.2 折叠成单个空格，且首行之前出现的 obs-fold 直接拒绝；目标以 `//` 开头返回 400；请求行之前的前导空行最多 4 个，再多是占用连接的把戏。
 - **`Expect: 100-continue` 只在 h1 翻译**：h1 在读取请求体前发出 `100 Continue`；h2 能用 `sendResponseHeaders` 发任意 1xx interim 响应，但不会把 h2 的 `Expect` 头翻译成 100，等 100 的客户端要用自己的超时。
@@ -509,7 +509,6 @@ HTTP/2 连接级发送窗口（服务端→客户端方向）初始为 65535 字
 - **`ProxyHandler` 的 Upgrade/101 隧道**：非 `h2c` 的 `Upgrade` 回 `501`，`h2c` 忽略并正常转发，上游 `101` 视为协议错误回 `502` 并丢弃上游连接；WebSocket/TLS 透传用 CONNECT 隧道（`authorizeConnect` 放行）。
 - **h2 server push**：`SETTINGS_ENABLE_PUSH=0`，`PUSH_PROMISE` 按连接错误处理（跳过其头部块会让 HPACK 动态表错位，只能终止连接）。
 - **h2 的 `Expect: 100-continue` 自动翻译**：仅 h1 自动发 `100 Continue`；h2 可由 handler 自行发 1xx interim，框架不代发，以便 handler 仍可用 417 拒绝期望。
-- **异步迟到读取请求头返回空 `HeaderMap`**：见“已知差异（vs JDK HttpServer）”，属防止跨请求头泄漏的安全取舍。
 - **h1 流水线响应合并 flush**：见“h1/h2 行为一致性”，为降低 syscall 的设计取舍；需要逐响应低延迟时可用 sendfile 旁路或上层分批。
 - **`ProxyHandler` 默认拒绝 CONNECT**：安全默认值为 403，必须由子类覆盖 `authorizeConnect(exchange)` 按白名单放行。
 

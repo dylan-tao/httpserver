@@ -426,16 +426,19 @@ class ServerImpl {
     dispatcherThread.start();
   }
 
-  public synchronized void setExecutor(Executor executor) {
-    if (started) {
-      throw new IllegalStateException("server already started");
+  public void setExecutor(Executor executor) {
+    synchronized (this) {
+      if (started) {
+        throw new IllegalStateException("server already started");
+      }
+      this.executor = executor;
     }
-    this.executor = executor;
   }
 
-  // synchronized to match setExecutor's monitor (SpotBugs UG_SYNC_SET_UNSYNC_GET);
-  // the lock is contended only during the once-per-server bind/start window
-  public synchronized Executor getExecutor() { return executor; }
+  // volatile read on the per-stream dispatch hot path; writes happen once
+  // before start() under the setter's lock and the field is volatile, so the
+  // publication edge does not need a monitor here
+  public Executor getExecutor() { return executor; }
 
   ServerConfig config() {
     return config;
