@@ -126,9 +126,13 @@ class Http2ConnectionRunner implements Runnable, Http2Connection.StreamHandler {
       try {
         logger.log(Level.DEBUG, "closing HTTP2 connection and streams " + http2);
         server.closeConnection(connection);
-        http2.close();
       } catch (Throwable t) {
         logger.log(Level.WARNING, "error closing http2 connection " + http2, t);
+      }
+      try {
+        http2.close();
+      } catch (Throwable t) {
+        logger.log(Level.WARNING, "error closing http2 streams " + http2, t);
       }
       server.allHttp2Connections().remove(this);
       server.h2ConnectionClosed();

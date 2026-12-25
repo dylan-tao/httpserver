@@ -108,12 +108,21 @@ public class ServerListenerRejectionTest {
     server.start();
     try {
       int port = server.address().getPort();
-      try (Socket hold = new Socket("127.0.0.1", port); Socket rejected = new Socket("127.0.0.1", port)) {
-        rejected.setSoTimeout(2000);
-        byte[] head = new byte[64];
-        int n = rejected.getInputStream().read(head);
-        assertTrue(n > 0 && new String(head, 0, n, java.nio.charset.StandardCharsets.ISO_8859_1).startsWith("HTTP/1.1 503"),
-            "the over-limit connection must be answered with 503");
+      try (Socket hold = new Socket("127.0.0.1", port)) {
+        // accept + connectionCount().incrementAndGet() run on virtual threads,
+        // so the two sockets can race to be counted. wait until hold is the
+        // admitted connection before opening the one that must be rejected.
+        assertTrue(
+            com.beeico.bixi.testutil.Await.until(5000,
+                () -> ((com.beeico.bixi.HttpServerImpl) server).server.connectionCount().get() == 1),
+            "the first connection was never admitted");
+        try (Socket rejected = new Socket("127.0.0.1", port)) {
+          rejected.setSoTimeout(2000);
+          byte[] head = new byte[64];
+          int n = rejected.getInputStream().read(head);
+          assertTrue(n > 0 && new String(head, 0, n, java.nio.charset.StandardCharsets.ISO_8859_1).startsWith("HTTP/1.1 503"),
+              "the over-limit connection must be answered with 503");
+        }
       }
       assertEquals(recorder.started, List.of(new Started("-", "-", "-")), "started events");
       assertEquals(recorder.completed, List.of(new Completed("-", "-", 503)), "completed events");

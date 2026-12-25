@@ -76,12 +76,14 @@ final class DateHeaderCache {
    * pair two different seconds into the very first snapshot
    */
   private static ClockValue initialClockValue() {
-    final String s = formatDate();
-    return new ClockValue(System.currentTimeMillis(), s, s.getBytes(java.nio.charset.StandardCharsets.ISO_8859_1));
+    final long now = System.currentTimeMillis();
+    final String s = formatDate(now);
+    return new ClockValue(now, s, s.getBytes(java.nio.charset.StandardCharsets.ISO_8859_1));
   }
 
-  private static String formatDate() {
-    return Instant.now().atOffset(ZoneOffset.UTC).format(HTTP_DATE);
+  /** format from a single sampled instant so now and dateAndTime can never straddle a second */
+  private static String formatDate(final long now) {
+    return Instant.ofEpochMilli(now).atOffset(ZoneOffset.UTC).format(HTTP_DATE);
   }
 
   /**
@@ -111,7 +113,7 @@ final class DateHeaderCache {
         // another thread refreshed while we waited for the lock
         return c;
       }
-      final String fresh = formatDate();
+      final String fresh = formatDate(now);
       c = new ClockValue(now, fresh, fresh.getBytes(java.nio.charset.StandardCharsets.ISO_8859_1));
       current = c;
       return c;

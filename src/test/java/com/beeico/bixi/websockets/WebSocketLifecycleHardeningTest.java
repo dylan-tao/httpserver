@@ -92,7 +92,15 @@ public class WebSocketLifecycleHardeningTest {
     } catch (IOException expected) {
       Assertions.assertTrue(expected.getMessage().contains("clos"), expected.getMessage());
     }
-    client.sendClose(1000, "done").join();
+    try {
+      client.sendClose(1000, "done").join();
+    } catch (java.util.concurrent.CompletionException e) {
+      // the JDK client auto-replies to the server's Close (RFC 6455 5.5.1) and
+      // may have already closed its output by the time this explicit sendClose runs;
+      // only that race is benign, any other failure must still surface
+      Assertions.assertTrue(e.getCause() instanceof IOException && e.getCause().getMessage().contains("Output closed"),
+          String.valueOf(e.getCause()));
+    }
     Assertions.assertTrue(closeLatch.await(5, TimeUnit.SECONDS), "the close handshake must still complete");
   }
 

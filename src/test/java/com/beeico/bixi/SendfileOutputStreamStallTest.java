@@ -266,14 +266,16 @@ public class SendfileOutputStreamStallTest {
 
   /**
    * a slow reader is not a stalled one: every successful transfer resets the
-   * stall clock and re-stamps connection activity. with a 1s budget the whole
+   * stall clock and re-stamps connection activity. with a 2s budget the whole
    * transfer spans seconds, so a guard that measured total request time (or
-   * stopped stamping activity) would kill this client mid-body
+   * stopped stamping activity) would kill this client mid-body. the 20x gap
+   * between the 100ms client pace and the 2s budget keeps a single scheduling
+   * pause under full-suite load from being mistaken for a stalled client
    */
   @Test
   @Timeout(value = 60_000, unit = TimeUnit.MILLISECONDS)
   public void slowReaderSurvivesItsOwnPace() throws Exception {
-    start(1);
+    start(2);
     try (Socket socket = request("GET", "/serve")) {
       String head = readHead(socket.getInputStream());
       Assertions.assertTrue(head.startsWith("HTTP/1.1 200"), "expected a 200 head, got: " + head);
@@ -293,8 +295,8 @@ public class SendfileOutputStreamStallTest {
       }
       long elapsed = System.currentTimeMillis() - began;
       Assertions.assertEquals(received, BODY_BYTES, "a continuously reading client must receive the whole body");
-      Assertions.assertTrue(elapsed > 1_000,
-          "the transfer must outlive the 1s stall budget to prove anything, took " + elapsed + "ms");
+      Assertions.assertTrue(elapsed > 2_000,
+          "the transfer must outlive the 2s stall budget to prove anything, took " + elapsed + "ms");
     }
   }
 
