@@ -193,7 +193,7 @@ public class Http2Stream {
   /**
    * the request's declared Content-Length, snapshotted ONCE at construction: a
    * per-call read races the handler
-   * thread's {@code request.set("Host", authority)} (ServerImpl.handleStream)
+   * thread's {@code request.setNormalized("Host", authority)} (Http2ConnectionRunner.handleStream)
    * - the two touch the same HeaderMap/OpenAddressingTable from two
    * threads with no synchronization, so the END_STREAM check could see a
    * torn resize (an error tearing down the connection) or miss the entry

@@ -7,7 +7,7 @@ import java.util.Objects;
  * Immutable per-server lifecycle options.
  * <p>Transport and protocol tuning comes from {@link ServerConfig}: unless a
  * server is built with {@code ServerBuilder.config(...)}, it uses the
- * process-wide snapshot of the {@code com.beeico.bixi.*} system
+ * process-wide snapshot of the {@code beeico.bixi.*} system
  * properties taken at class initialization.</p>
  */
 public final class ServerOptions {

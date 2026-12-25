@@ -33,7 +33,7 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 
 /** HTTPS facade: all server behavior is inherited from the shared implementation. */
-class HttpsServerImpl extends HttpServerImpl {
+class HttpsServerImpl extends ServerFacadeImpl {
 
   HttpsServerImpl(final InetSocketAddress addr, final int backlog) throws IOException {
     this(addr, backlog, ServerOptions.defaults());

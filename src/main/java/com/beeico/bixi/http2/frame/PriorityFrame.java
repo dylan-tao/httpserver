@@ -29,7 +29,7 @@ public class PriorityFrame extends AbstractBaseFrame {
     if (body.length != 5) {
       throw new Http2Exception(Http2ErrorCode.FRAME_SIZE_ERROR);
     }
-    final int streamDependency = FrameWireBytes.readInt(body, 0, 4) & 0x7FFFFFFF;
+    final int streamDependency = FrameWireCodec.readInt(body, 0, 4) & 0x7FFFFFFF;
     // the exclusive bit (0x80000000) and the weight byte below are consumed
     // per RFC 7540 6.3 but nothing downstream uses them
     if (streamDependency == frameHeader.streamIdentifier()) {

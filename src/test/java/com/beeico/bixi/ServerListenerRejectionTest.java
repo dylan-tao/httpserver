@@ -114,7 +114,7 @@ public class ServerListenerRejectionTest {
         // admitted connection before opening the one that must be rejected.
         assertTrue(
             com.beeico.bixi.testutil.Await.until(5000,
-                () -> ((com.beeico.bixi.HttpServerImpl) server).server.connectionCount().get() == 1),
+                () -> ((com.beeico.bixi.ServerFacadeImpl) server).server.connectionCount().get() == 1),
             "the first connection was never admitted");
         try (Socket rejected = new Socket("127.0.0.1", port)) {
           rejected.setSoTimeout(2000);

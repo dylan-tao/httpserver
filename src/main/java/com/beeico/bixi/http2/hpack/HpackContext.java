@@ -83,7 +83,7 @@ public class HpackContext {
   private final HeaderField decodeScratch = new HeaderField();
 
   /** fieldListSinkTarget. */
-  private HeaderFieldValidator fieldListSinkTarget;
+  private HeaderFieldBlock fieldListSinkTarget;
 
   /** HeaderSink. */
   private final HeaderSink fieldListSink = new HeaderSink() {
@@ -180,7 +180,7 @@ public class HpackContext {
    * 7540 8.1.2) and return its canonical + normalized forms from the
    * connection cache. validation is skipped on a hit because String.equals
    * on the key guarantees identical chars were validated on first sight.
-   * the token-charset rule (RFC 9113 8.3.1) lives in HeaderFieldValidator.add,
+   * the token-charset rule (RFC 9113 8.3.1) lives in HeaderFieldBlock.add,
    * where an illegal name becomes a stream-scoped violation instead of
    * aborting the block mid-decode and desyncing the dynamic table
    */
@@ -291,10 +291,10 @@ public class HpackContext {
   }
 
   /**
-   * Decodes directly into a validated {@link HeaderFieldValidator}. The caller must
+   * Decodes directly into a validated {@link HeaderFieldBlock}. The caller must
    * {@code reset()} it first; this avoids the raw-list-plus-copy shape.
    */
-  public void decodeInto(final byte[] buffer, final HeaderFieldValidator headers) throws Http2Exception {
+  public void decodeInto(final byte[] buffer, final HeaderFieldBlock headers) throws Http2Exception {
     fieldListSinkTarget = headers;
     try {
       decodeInto(buffer, fieldListSink);
@@ -884,9 +884,7 @@ public class HpackContext {
      * stream this block as complete HEADERS/CONTINUATION frames into
      * the connection output stream: per frame the 9-byte header goes
      * through the caller's scratch and the fragment is a direct slice.
-     * the frame-split and flag logic is byte-identical to the old
-     * encodeHeaderBlockFrames. returns the frame count for the caller.
-     * MUST run under the connection lock
+     * returns the frame count for the caller. MUST run under the connection lock
      */
     public int writeFrames(final java.io.OutputStream os, final byte[] frameHeaderScratch, final int streamId,
         final boolean endStream, final int maxFrameSize) throws IOException {

@@ -34,7 +34,7 @@ public class WindowUpdateFrame extends AbstractBaseFrame {
 
     final WindowUpdateFrame frame = new WindowUpdateFrame(header);
     try {
-      frame.windowSizeIncrement = FrameWireBytes.readInt(frameBody, 0);
+      frame.windowSizeIncrement = FrameWireCodec.readInt(frameBody, 0);
     } catch (IOException e) {
       throw new Http2Exception(Http2ErrorCode.INTERNAL_ERROR, e);
     }
@@ -52,14 +52,14 @@ public class WindowUpdateFrame extends AbstractBaseFrame {
   @Override
   public void writeTo(final OutputStream os) throws IOException {
     getHeader().writeTo(os);
-    FrameWireBytes.writeInt(os, windowSizeIncrement);
+    FrameWireCodec.writeInt(os, windowSizeIncrement);
   }
 
   @Override
   public byte[] encode() {
     final byte[] buffer = new byte[9 + 4];
     getHeader().encode(buffer);
-    FrameWireBytes.writeInt(buffer, 9, windowSizeIncrement, 4);
+    FrameWireCodec.writeInt(buffer, 9, windowSizeIncrement, 4);
     return buffer;
   }
 

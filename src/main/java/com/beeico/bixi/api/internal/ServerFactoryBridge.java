@@ -16,7 +16,7 @@ import java.net.InetSocketAddress;
  * the root implementation factory, so the bridge is resolved once reflectively (server creation is
  * a control-plane operation, not a hot path).
  */
-public final class ServerFactoryBootstrap {
+public final class ServerFactoryBridge {
 
   /** CREATE_HTTP. */
   private static final Method CREATE_HTTP;
@@ -36,7 +36,7 @@ public final class ServerFactoryBootstrap {
     }
   }
 
-  private ServerFactoryBootstrap() {}
+  private ServerFactoryBridge() {}
 
   /** createHttpServer. */
   public static AbstractHttpServer createHttpServer(final InetSocketAddress address, final int backlog,

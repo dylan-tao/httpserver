@@ -199,7 +199,7 @@ class Http2ExchangeImpl implements HttpsExchange {
     final ResponseHeadPlan plan = ResponseHeadPlan.of(rCode, responseLength, getRequestMethod(), getProtocol());
     // RFC 9113 8.1: h2 responses must not carry hop-by-hop headers, and a
     // handler-set Connection header names further fields that must go too
-    // (the inbound HeaderFieldValidator prohibition does not cover the outbound
+    // (the inbound HeaderFieldBlock prohibition does not cover the outbound
     // commit path)
     ResponseHeadPlan.stripHopByHopResponseHeaders(response);
     // interim response (100/102/103...): h1 supports the documented

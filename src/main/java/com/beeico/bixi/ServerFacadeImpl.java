@@ -39,37 +39,37 @@ import java.time.Duration;
 import java.util.concurrent.Executor;
 
 /** Shared implementation for both server facades; {@link HttpsServerImpl} only picks the protocol. */
-class HttpServerImpl extends AbstractHttpsServer {
+class ServerFacadeImpl extends AbstractHttpsServer {
 
   /** server. */
   final ServerImpl server;
 
-  HttpServerImpl(final InetSocketAddress addr, final int backlog) throws IOException {
+  ServerFacadeImpl(final InetSocketAddress addr, final int backlog) throws IOException {
     this(addr, backlog, ServerOptions.defaults());
   }
 
-  HttpServerImpl(final InetSocketAddress addr, final int backlog, final ServerOptions options) throws IOException {
+  ServerFacadeImpl(final InetSocketAddress addr, final int backlog, final ServerOptions options) throws IOException {
     this(addr, backlog, options, ServerConfig.defaults(), "http");
   }
 
-  HttpServerImpl(final InetSocketAddress addr, final int backlog, final ServerOptions options, final ServerConfig config)
+  ServerFacadeImpl(final InetSocketAddress addr, final int backlog, final ServerOptions options, final ServerConfig config)
       throws IOException {
     this(addr, backlog, options, config, null, "http");
   }
 
-  HttpServerImpl(final InetSocketAddress addr, final int backlog, final ServerOptions options, final ServerConfig config,
+  ServerFacadeImpl(final InetSocketAddress addr, final int backlog, final ServerOptions options, final ServerConfig config,
       final ServerListener listener) throws IOException {
     this(addr, backlog, options, config, listener, "http");
   }
 
-  /** HttpServerImpl. */
-  protected HttpServerImpl(final InetSocketAddress addr, final int backlog, final ServerOptions options,
+  /** ServerFacadeImpl. */
+  protected ServerFacadeImpl(final InetSocketAddress addr, final int backlog, final ServerOptions options,
       final ServerConfig config, final String protocol) throws IOException {
     this(addr, backlog, options, config, null, protocol);
   }
 
-  /** HttpServerImpl. */
-  protected HttpServerImpl(final InetSocketAddress addr, final int backlog, final ServerOptions options,
+  /** ServerFacadeImpl. */
+  protected ServerFacadeImpl(final InetSocketAddress addr, final int backlog, final ServerOptions options,
       final ServerConfig config, final ServerListener listener, final String protocol) throws IOException {
     super();
     server = new ServerImpl(this, protocol, addr, backlog, options, config, listener);

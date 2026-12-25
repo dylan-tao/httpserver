@@ -44,11 +44,11 @@ public class SettingEntry {
         throw new Http2Exception(Http2ErrorCode.FRAME_SIZE_ERROR);
       }
       final SettingEntry result = new SettingEntry();
-      result.identifier = SettingId.getEnum(FrameWireBytes.readInt(param, 0, 2));
+      result.identifier = SettingId.getEnum(FrameWireCodec.readInt(param, 0, 2));
       if (result.identifier == SettingId.SETTINGS_NONE) {
         return null;
       }
-      result.value = FrameWireBytes.readLong(param, 2, 4);
+      result.value = FrameWireCodec.readLong(param, 2, 4);
       if (!result.identifier.validateValue(result.value)) {
         throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR,
             "Invalid value for setting " + result.identifier + " " + result.value);
@@ -61,8 +61,8 @@ public class SettingEntry {
 
   /** writeTo. */
   public void writeTo(final OutputStream os) throws IOException {
-    FrameWireBytes.writeInt(os, identifier.getValue(), 2);
-    FrameWireBytes.writeInt(os, (int) value, 4);
+    FrameWireCodec.writeInt(os, identifier.getValue(), 2);
+    FrameWireCodec.writeInt(os, (int) value, 4);
   }
 
 }

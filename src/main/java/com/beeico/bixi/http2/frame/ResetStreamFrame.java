@@ -7,7 +7,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.util.List;
 
-import static com.beeico.bixi.http2.frame.FrameWireBytes.readInt;
+import static com.beeico.bixi.http2.frame.FrameWireCodec.readInt;
 
 /** ResetStreamFrame. */
 public class ResetStreamFrame extends AbstractBaseFrame {
@@ -30,7 +30,7 @@ public class ResetStreamFrame extends AbstractBaseFrame {
   @Override
   public void writeTo(final OutputStream os) throws IOException {
     getHeader().writeTo(os);
-    FrameWireBytes.writeInt(os, errorCode.getValue(), 4);
+    FrameWireCodec.writeInt(os, errorCode.getValue(), 4);
     os.flush();
   }
 
@@ -44,8 +44,8 @@ public class ResetStreamFrame extends AbstractBaseFrame {
   @Override
   public byte[] encode() {
     final byte[] buffer = new byte[4];
-    FrameWireBytes.writeInt(buffer, 0, errorCode.getValue(), 4);
-    return FrameWireBytes.concat(List.of(getHeader().encode(), buffer));
+    FrameWireCodec.writeInt(buffer, 0, errorCode.getValue(), 4);
+    return FrameWireCodec.concat(List.of(getHeader().encode(), buffer));
   }
 
 }

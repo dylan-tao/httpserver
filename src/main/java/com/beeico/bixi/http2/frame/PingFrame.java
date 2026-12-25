@@ -29,8 +29,8 @@ public class PingFrame extends AbstractBaseFrame {
   /** keepalive probe carrying a payload the peer must echo back in its ACK */
   public PingFrame(final long payload) {
     this(new FrameHeader(8, FrameType.PING, FrameFlag.NONE, 0), new byte[8]);
-    FrameWireBytes.writeInt(body, 0, (int) (payload >>> 32), 4);
-    FrameWireBytes.writeInt(body, 4, (int) payload, 4);
+    FrameWireCodec.writeInt(body, 0, (int) (payload >>> 32), 4);
+    FrameWireCodec.writeInt(body, 4, (int) payload, 4);
   }
 
   /** PingFrame. */
@@ -60,7 +60,7 @@ public class PingFrame extends AbstractBaseFrame {
 
   @Override
   public byte[] encode() {
-    return FrameWireBytes.concat(List.of(getHeader().encode(), body));
+    return FrameWireCodec.concat(List.of(getHeader().encode(), body));
   }
 
 }

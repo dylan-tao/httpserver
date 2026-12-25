@@ -534,7 +534,7 @@ public final class ServerConfig {
    * and its unit autocomplete in an application.properties file.
    * <p>
    * the build writes exactly this text to {@code META-INF/spring-configuration-metadata.json} under
-   * the output directory, from {@code src/generator/java/ConfigurationMetadata.java} at the
+   * the output directory, from {@code src/generator/java/ConfigurationMetadataGenerator.java} at the
    * {@code process-classes} phase, so it ships inside the jar. it is a build output rather than a
    * checked-in resource, which is the only reason the packaged table cannot disagree with this one.
    * @return the editor metadata JSON

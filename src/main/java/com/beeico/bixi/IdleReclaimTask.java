@@ -16,8 +16,9 @@ import java.util.TimerTask;
  * What it cannot do is touch state that outlives the connections - the shared
  * hpack case memos, or a handler's own idle pool - because those are keyed by
  * name and target, not by a connection that eventually closes.
- * <p>The pass runs at most once per idle entry and never on a timer, so a server
- * that stays dormant for a week does nothing after that single pass. Everything
+ * <p>The pass runs at most once per idle entry as a one-shot {@code TimerTask}
+ * on the cleaner timer (never periodic), so a server that stays dormant for a
+ * week does nothing after that single pass. Everything
  * it releases is a cache with a rebuild path: a folded header name costs one
  * concat, a swept pooled socket was already past its TTL. Nothing here closes a
  * live connection or disturbs an in-flight exchange.

@@ -12,12 +12,12 @@ import java.util.List;
  * (RFC 7540 16.1), so every method here reads or writes most-significant
  * byte first
  */
-public final class FrameWireBytes {
+public final class FrameWireCodec {
 
   /** EMPTY. */
   private static final byte[] EMPTY = new byte[0];
 
-  private FrameWireBytes() {}
+  private FrameWireCodec() {}
 
   /**
    * Read exactly {@code buffer.length} bytes for one frame piece. The

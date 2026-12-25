@@ -13,7 +13,7 @@ import com.beeico.bixi.http2.frame.FrameFlag.FlagSet;
 import com.beeico.bixi.http2.frame.FrameHeader;
 import com.beeico.bixi.http2.frame.FrameParser;
 import com.beeico.bixi.http2.frame.FrameType;
-import com.beeico.bixi.http2.frame.FrameWireBytes;
+import com.beeico.bixi.http2.frame.FrameWireCodec;
 import com.beeico.bixi.http2.frame.GoAwayFrame;
 import com.beeico.bixi.http2.frame.HeadersFrame;
 import com.beeico.bixi.http2.frame.PingFrame;
@@ -24,7 +24,7 @@ import com.beeico.bixi.http2.frame.SettingsFrame;
 import com.beeico.bixi.http2.frame.SettingsMap;
 import com.beeico.bixi.http2.frame.WindowUpdateFrame;
 import com.beeico.bixi.http2.hpack.HeaderField;
-import com.beeico.bixi.http2.hpack.HeaderFieldValidator;
+import com.beeico.bixi.http2.hpack.HeaderFieldBlock;
 import com.beeico.bixi.http2.hpack.HpackContext;
 import com.beeico.bixi.internal.ConnectionStateSource;
 
@@ -189,12 +189,12 @@ public class Http2Connection implements DataCreditSource {
   /**
    * reader-thread scratch for header-field aggregation: processFrames
    * (the only consumer) runs on this connection's single reader thread,
-   * so the HeaderFieldValidator and its backing containers are recycled per
+   * so the HeaderFieldBlock and its backing containers are recycled per
    * request like h1's HEADER_TABLE (JFR: 22.9MB/30k in the list chain).
    * carries the decoded-size limit matching the advertised
    * SETTINGS_MAX_HEADER_LIST_SIZE
    */
-  private final com.beeico.bixi.http2.hpack.HeaderFieldValidator headerFieldScratch;
+  private final com.beeico.bixi.http2.hpack.HeaderFieldBlock headerFieldScratch;
 
   /** reader-thread scratch the decoder appends into before validation */
   private final java.util.ArrayList<com.beeico.bixi.http2.hpack.HeaderField> rawFieldsScratch = new java.util.ArrayList<>(8);
@@ -501,7 +501,7 @@ public class Http2Connection implements DataCreditSource {
     this.logger = System.getLogger("com.beeico.bixi.http2");
     this.hpack = new HpackContext(config.getHttp2HeaderTableSize());
     // the decoded-size limit tracks the advertised SETTINGS_MAX_HEADER_LIST_SIZE
-    this.headerFieldScratch = new com.beeico.bixi.http2.hpack.HeaderFieldValidator(config.getHttp2MaxHeaderListSize());
+    this.headerFieldScratch = new com.beeico.bixi.http2.hpack.HeaderFieldBlock(config.getHttp2MaxHeaderListSize());
     this.autoTuneCap = config.getHttp2AutoTuneMaxWindowSize();
 
     connectionWindowSize = config.getHttp2ConnectionWindowSize();
@@ -641,7 +641,7 @@ public class Http2Connection implements DataCreditSource {
     final byte[] preface = new byte[expectedPreface.length()];
     // a single read() may return short when the preface is segmented by
     // the transport; readFully loops until the whole preface arrived
-    FrameWireBytes.readFully(inputStream, preface);
+    FrameWireCodec.readFully(inputStream, preface);
     // byte-exact comparison: the preface is a fixed ASCII constant, so no
     // charset round-trip is needed (and none of the bytes are mutable)
     return java.util.Arrays.equals(preface, expectedPreface.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
@@ -690,7 +690,7 @@ public class Http2Connection implements DataCreditSource {
    */
   private void completeTrailer(final Http2Stream stream, final int streamId, final boolean endStream, final boolean validate)
       throws Http2Exception, IOException {
-    decodedHeaderBlockScratch = FrameWireBytes.concat(headerBlockFragments, decodedHeaderBlockScratch);
+    decodedHeaderBlockScratch = FrameWireCodec.concat(headerBlockFragments, decodedHeaderBlockScratch);
     hpack.decodeInto(decodedHeaderBlockScratch, rawFieldsScratch);
     final boolean pseudoHeader = validate && hasPseudoHeader();
     // the decoded fields are discarded (a trailer has no consumer here), but
@@ -884,7 +884,7 @@ public class Http2Connection implements DataCreditSource {
             // does around its own write
             httpConnection.setLastActivityTime(preFrameActivity);
             final PingFrame ack = (PingFrame) frame;
-            final long ackPayload = FrameWireBytes.readLong(ack.body, 0, 8);
+            final long ackPayload = FrameWireCodec.readLong(ack.body, 0, 8);
             final long outstanding = outstandingPingPayload;
             if (outstanding != 0 && ackPayload == outstanding) {
               outstandingPingPayload = 0;
@@ -1255,12 +1255,12 @@ public class Http2Connection implements DataCreditSource {
           continue;
         }
         peakConcurrentStreams = Math.max(peakConcurrentStreams, currentSize);
-        decodedHeaderBlockScratch = FrameWireBytes.concat(headerBlockFragments, decodedHeaderBlockScratch);
+        decodedHeaderBlockScratch = FrameWireCodec.concat(headerBlockFragments, decodedHeaderBlockScratch);
         final byte[] headerBlock = decodedHeaderBlockScratch;
         // decode straight into the validated scratch: the sink delegates
         // to addHeaderField, so pseudo-header/duplicate checks still run
         // without the raw-list-plus-copy round trip
-        final HeaderFieldValidator fields = headerFieldScratch;
+        final HeaderFieldBlock fields = headerFieldScratch;
         fields.reset();
         hpack.decodeInto(headerBlock, fields);
         // streamID is not present and has to be greater than all

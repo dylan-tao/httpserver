@@ -60,7 +60,7 @@ public final class ConfigKey {
    * an operator types is the name a developer imports with {@code com.} dropped. The brand segments
    * carry the uniqueness that keeps a JVM-wide property table unambiguous, and the domain segment
    * carries ownership of each key - the product word lives in the artifact name instead of in all
-   * 58 keys
+   * 59 keys
    */
   public static final String PREFIX = "beeico.bixi";
 
@@ -250,7 +250,7 @@ public final class ConfigKey {
   /** what a buffering websocket may hold */
   public static final ConfigKey WEBSOCKET_MAX_BUFFERED_SIZE =
       entry("webSocket.maxBufferedSize", Role.LIMIT, Kind.SIZE).value("16mb")
-          .doc("bytes BufferedWebSocket queues per socket; a send past the cap is rejected with TRY_AGAIN_LATER (1013) "
+          .doc("bytes AbstractBufferedWebSocket queues per socket; a send past the cap is rejected with TRY_AGAIN_LATER (1013) "
               + "while the session stays open")
           .build();
 
@@ -259,19 +259,19 @@ public final class ConfigKey {
       entry("webSocket.maxPendingFrameCount", Role.AMOUNT, Kind.COUNT).range("1", MAX_INT).value("1024")
           .note("a frame-count bound alongside webSocket.maxBufferedSize: the byte cap alone still let a "
               + "stalled consumer hold one retained frame object per queue slot")
-          .doc("most frames BufferedWebSocket queues for one socket before a send waits for room").build();
+          .doc("most frames AbstractBufferedWebSocket queues for one socket before a send waits for room").build();
 
   /** close() waits this long for the drain task to flush what is queued */
   public static final ConfigKey WEBSOCKET_DRAIN_TIMEOUT =
       entry("webSocket.drainTimeout", Role.AMOUNT, Kind.TIMEOUT).range(MIN_TIMEOUT, MAX_MILLIS).value("6s")
           .note("the bound has to cover a backpressured socket under load, not an isolated flush: a full queue "
               + "through a contended connection runs past 2s once GC and CPU contention join in")
-          .doc("how long closing a BufferedWebSocket waits for its drain task before cancelling it").build();
+          .doc("how long closing an AbstractBufferedWebSocket waits for its drain task before cancelling it").build();
 
   /** RFC 6455 8.1 leaves the close-handshake timeout to the endpoint, so it belongs to the server */
   public static final ConfigKey WEBSOCKET_CLOSE_HANDSHAKE_TIMEOUT =
       entry("webSocket.closeHandshakeTimeout", Role.AMOUNT, Kind.TIMEOUT).range(MIN_TIMEOUT, MAX_MILLIS).value("10s")
-          .note("a close waiting on a BufferedWebSocket drain task is bounded by webSocket.drainTimeout, so a "
+          .note("a close waiting on an AbstractBufferedWebSocket drain task is bounded by webSocket.drainTimeout, so a "
               + "value below that lets this watchdog end the socket while the drain is still running")
           .doc("how long the peer is given to echo a close frame before the socket is torn down").build();
 

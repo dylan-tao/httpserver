@@ -47,9 +47,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * encapsulates all the connection specific state for a HTTP/S connection
- * one of these is hung from the selector attachment and is used to locate
- * everything from that.
+ * encapsulates all the connection specific state for a HTTP/S connection,
+ * tracked in the server's connection registry for the lifetime of the socket.
  */
 class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
 

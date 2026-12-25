@@ -10,7 +10,7 @@ import java.util.Arrays;
  * single threaded or externally synchronized use.
  * slot states: {@code keys[i] == null} - empty; {@code keys[i] != null &&
  * values[i] == null} - tombstone, the put-null-as-remove convention
- * shared by HeaderMap, HeaderFieldValidator and the HPACK context (the
+ * shared by HeaderMap, HeaderFieldBlock and the HPACK context (the
  * map itself never allocates a marker object for a stored null).
  */
 public class OpenAddressingTable<K, V> {

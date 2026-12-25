@@ -257,7 +257,7 @@
     <rule ref="category/java/bestpractices.xml/PreserveStackTrace">
         <properties>
             <!-- Reflective/exception unwrapping rethrows the original cause, preserving its stack -->
-            <property name="violationSuppressXPath" value="ancestor::MethodDeclaration[(ancestor::ClassDeclaration[@SimpleName='ServerFactoryBootstrap'] and @Name='invoke') or (ancestor::ClassDeclaration[@SimpleName='Http2OutputWriter'] and (@Name='flushAndWait' or @Name='awaitFlush'))]" />
+            <property name="violationSuppressXPath" value="ancestor::MethodDeclaration[(ancestor::ClassDeclaration[@SimpleName='ServerFactoryBridge'] and @Name='invoke') or (ancestor::ClassDeclaration[@SimpleName='Http2OutputWriter'] and (@Name='flushAndWait' or @Name='awaitFlush'))]" />
         </properties>
     </rule>
     <!-- Sonar way: S1158(A) [FWD] -->

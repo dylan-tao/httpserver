@@ -235,7 +235,7 @@ public class IdleReclaimTest {
 
     final CountDownLatch release = new CountDownLatch(1);
 
-    volatile HttpServerImpl impl;
+    volatile ServerFacadeImpl impl;
 
     volatile int port;
 
@@ -315,8 +315,8 @@ public class IdleReclaimTest {
     strandHeap();
     BusySweep busy = new BusySweep();
     Probe probe = new Probe();
-    HttpServerImpl server =
-        new HttpServerImpl(new InetSocketAddress("127.0.0.1", 0), 0, ServerOptions.defaults(), floorless("1s", "60s"), probe);
+    ServerFacadeImpl server =
+        new ServerFacadeImpl(new InetSocketAddress("127.0.0.1", 0), 0, ServerOptions.defaults(), floorless("1s", "60s"), probe);
     server.createContext("/", busy);
     server.createContext("/slow", busy::slow);
     server.start();
@@ -457,8 +457,8 @@ public class IdleReclaimTest {
   public void stoppingDropsThePendingPass() throws Exception {
     Pool pool = new Pool();
     Probe probe = new Probe();
-    HttpServerImpl server =
-        new HttpServerImpl(new InetSocketAddress("127.0.0.1", 0), 0, ServerOptions.defaults(), config("30s"), probe);
+    ServerFacadeImpl server =
+        new ServerFacadeImpl(new InetSocketAddress("127.0.0.1", 0), 0, ServerOptions.defaults(), config("30s"), probe);
     server.createContext("/", pool);
     server.start();
     int port = server.getAddress().getPort();
@@ -488,7 +488,7 @@ public class IdleReclaimTest {
   @Test
   public void aGateSkippedPassReleasesTheArmedLatch() throws Exception {
     Pool pool = new Pool();
-    HttpServerImpl server = new HttpServerImpl(new InetSocketAddress("127.0.0.1", 0), 0, ServerOptions.defaults(),
+    ServerFacadeImpl server = new ServerFacadeImpl(new InetSocketAddress("127.0.0.1", 0), 0, ServerOptions.defaults(),
         config("30s"), (ServerListener) null);
     server.createContext("/", pool);
     server.start();
@@ -523,7 +523,7 @@ public class IdleReclaimTest {
    */
   @Test
   public void quietWebSocketTunnelDoesNotBlockDeepIdle() throws Exception {
-    HttpServerImpl server = new HttpServerImpl(new InetSocketAddress("127.0.0.1", 0), 0, ServerOptions.defaults(),
+    ServerFacadeImpl server = new ServerFacadeImpl(new InetSocketAddress("127.0.0.1", 0), 0, ServerOptions.defaults(),
         floorless("1s", "60s"), new Probe());
     server.createContext("/ws", new com.beeico.bixi.websockets.EchoWebSocketHandler());
     server.start();

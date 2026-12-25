@@ -36,7 +36,7 @@ public record FrameHeader(int length, FrameType type, FlagSet flags, int streamI
    */
   public static FrameHeader parse(final byte[] tmpBuffer) throws java.io.IOException {
     int readIndex = 0;
-    final int length = FrameWireBytes.readInt(tmpBuffer, readIndex, 3);
+    final int length = FrameWireCodec.readInt(tmpBuffer, readIndex, 3);
     readIndex += 3;
 
     final FrameType type = FrameType.getEnum(tmpBuffer[readIndex]);
@@ -46,7 +46,7 @@ public record FrameHeader(int length, FrameType type, FlagSet flags, int streamI
     readIndex++;
 
     // RFC 7540 4.1: the reserved high bit must be ignored
-    final int streamIdentifier = FrameWireBytes.readInt(tmpBuffer, readIndex) & 0x7FFFFFFF;
+    final int streamIdentifier = FrameWireCodec.readInt(tmpBuffer, readIndex) & 0x7FFFFFFF;
 
     return new FrameHeader(length, type, flag, streamIdentifier);
   }
@@ -55,8 +55,8 @@ public record FrameHeader(int length, FrameType type, FlagSet flags, int streamI
   public static String debug(final byte[] header) {
     try {
       final var type = FrameType.getEnum(header[3]);
-      return "length=" + FrameWireBytes.readInt(header, 0, 3) + ", type " + type + ", flags "
-          + FrameFlag.getEnumSet(header[4], type) + ", stream " + FrameWireBytes.readInt(header, 5);
+      return "length=" + FrameWireCodec.readInt(header, 0, 3) + ", type " + type + ", flags "
+          + FrameFlag.getEnumSet(header[4], type) + ", stream " + FrameWireCodec.readInt(header, 5);
     } catch (Exception ex) {
       // debug/toString helper: any parse failure renders as this stub.
       // readInt throws IOException, so the catch must stay broad (the
@@ -107,10 +107,10 @@ public record FrameHeader(int length, FrameType type, FlagSet flags, int streamI
    */
   public static void encodeInto(final byte[] buffer, final int length, final FrameType frameType, final FlagSet flags,
       final int streamId) {
-    FrameWireBytes.writeInt(buffer, 0, length, 3);
+    FrameWireCodec.writeInt(buffer, 0, length, 3);
     buffer[3] = (byte) (frameType.value & 0xFF);
     buffer[4] = flags.value();
-    FrameWireBytes.writeInt(buffer, 5, streamId, 4);
+    FrameWireCodec.writeInt(buffer, 5, streamId, 4);
   }
 
 }

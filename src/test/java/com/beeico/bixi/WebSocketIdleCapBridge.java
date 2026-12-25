@@ -13,7 +13,7 @@ public class WebSocketIdleCapBridge {
 
   /** the ServerImpl behind an com.beeico.bixi.TestServers.create() instance */
   private static ServerImpl impl(AbstractHttpServer server) {
-    return ((HttpServerImpl) server).server;
+    return ((ServerFacadeImpl) server).server;
   }
 
   /** run one production ConnectionCleanerTask sweep on demand */

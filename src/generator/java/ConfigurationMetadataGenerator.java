@@ -7,7 +7,7 @@ import com.beeico.bixi.api.ServerConfig;
 /**
  * Build tool, not shipped code: the {@code config-editor-metadata} execution runs this at
  * {@code process-classes} through the JDK's single-file source mode
- * ({@code java -cp target/classes ConfigurationMetadata.java <output>}), so {@code src/generator} is
+ * ({@code java -cp target/classes ConfigurationMetadataGenerator.java <output>}), so {@code src/generator} is
  * no source root and the tool never becomes a class in the jar or a public {@code main} in the
  * exported API.
  * <p>
@@ -22,7 +22,7 @@ import com.beeico.bixi.api.ServerConfig;
  * output, a row without a default or description, or a policy with no choices fails the build here
  * instead of shipping an editor that suggests nothing or shows stale hover text.
  */
-public class ConfigurationMetadata {
+public class ConfigurationMetadataGenerator {
 
   public static void main(String[] args) throws Exception {
     String json = ServerConfig.schema();

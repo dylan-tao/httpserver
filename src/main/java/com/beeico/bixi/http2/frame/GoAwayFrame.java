@@ -30,8 +30,8 @@ public class GoAwayFrame extends AbstractBaseFrame {
   @Override
   public void writeTo(final OutputStream os) throws IOException {
     getHeader().writeTo(os);
-    FrameWireBytes.writeInt(os, lastSeenStream);
-    FrameWireBytes.writeInt(os, errorCode.getValue());
+    FrameWireCodec.writeInt(os, lastSeenStream);
+    FrameWireCodec.writeInt(os, errorCode.getValue());
   }
 
   /** parse. */
@@ -47,8 +47,8 @@ public class GoAwayFrame extends AbstractBaseFrame {
       // unmasked, a set bit made the id negative, so the GOAWAY drain
       // guard (streamId > clientGoawayStreamId) never fired and the
       // server kept dispatching streams the peer promised not to open
-      final var lastSeenStream = FrameWireBytes.readInt(body, 0, 4) & 0x7FFFFFFF;
-      final var errorCode = FrameWireBytes.readInt(body, 4, 4);
+      final var lastSeenStream = FrameWireCodec.readInt(body, 0, 4) & 0x7FFFFFFF;
+      final var errorCode = FrameWireCodec.readInt(body, 4, 4);
       var code = Http2ErrorCode.getEnum(errorCode);
       if (code.getValue() != errorCode) {
         // unknown error code: RFC 7540 7 allows treating it as

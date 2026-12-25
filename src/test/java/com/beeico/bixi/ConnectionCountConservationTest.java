@@ -91,10 +91,10 @@ public class ConnectionCountConservationTest {
             "the over-limit connection must be answered with 503");
       }
       long deadline = System.currentTimeMillis() + 5000;
-      int active = ((HttpServerImpl) limited).server.connectionCount().get();
+      int active = ((ServerFacadeImpl) limited).server.connectionCount().get();
       while (active != 0 && System.currentTimeMillis() < deadline) {
         Thread.sleep(50);
-        active = ((HttpServerImpl) limited).server.connectionCount().get();
+        active = ((ServerFacadeImpl) limited).server.connectionCount().get();
       }
       Assertions.assertEquals(active, 0, "a 503 reject must not drift the connection count");
     } finally {
@@ -120,7 +120,7 @@ public class ConnectionCountConservationTest {
     });
     racing.start();
     int port = racing.getAddress().getPort();
-    var impl = (HttpServerImpl) racing;
+    var impl = (ServerFacadeImpl) racing;
     var quitting = new java.util.concurrent.atomic.AtomicBoolean();
     Runnable churn = () -> {
       while (!quitting.get()) {
@@ -156,7 +156,7 @@ public class ConnectionCountConservationTest {
   }
 
   private int activeConnections() {
-    return ((HttpServerImpl) server).server.connectionCount().get();
+    return ((ServerFacadeImpl) server).server.connectionCount().get();
   }
 
 }

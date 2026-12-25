@@ -86,7 +86,7 @@ public class HeadersFrame extends AbstractBaseFrame {
     // check for PADDED flag and if set then store padding length
     int paramIndex = 0;
     if (padded) {
-      final int padLength = FrameWireBytes.readInt(frameBody, paramIndex, 1);
+      final int padLength = FrameWireCodec.readInt(frameBody, paramIndex, 1);
       // the padding must fit AFTER the pad-length octet and the
       // priority fields, not merely inside the whole frame. a zero-length
       // header block between them is legal (RFC 7540 6.2: the block may
@@ -103,7 +103,7 @@ public class HeadersFrame extends AbstractBaseFrame {
     // check for PRIORITY flag and if set then store the Exclusive bit (isExclusive) and store streamID
     if (header.flags().contains(FrameFlag.PRIORITY)) {
 
-      final var streamId = FrameWireBytes.readInt(frameBody, paramIndex, 4);
+      final var streamId = FrameWireCodec.readInt(frameBody, paramIndex, 4);
       paramIndex += 4;
 
       headersFrame.setDependentStream(streamId & 0x7FFFFFFFL);

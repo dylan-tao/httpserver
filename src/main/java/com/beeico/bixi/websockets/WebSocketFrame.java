@@ -144,8 +144,8 @@ public class WebSocketFrame {
    * <p>
    * the frame cap here is the JVM-wide default, not the cap of whichever
    * server the stream belongs to: a parser mounted on two servers with
-   * different {@code http2.maxFrameSize} / {@code webSocket.maxMessageSize}
-   * settings would accept what the stricter one refuses. use the
+   * different {@code webSocket.maxFrameSize} settings would accept what the
+   * stricter one refuses. use the
    * {@link #read(InputStream, ServerConfig)} overload with
    * {@code exchange.config()} whenever a server is at hand.
    * @param in stream positioned at the next frame

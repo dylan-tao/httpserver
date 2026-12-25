@@ -165,7 +165,7 @@ class Http1ConnectionRunner implements Runnable {
 
   /**
    * RFC 9112 3.2 request-target forms, kept in step with h2's
-   * HeaderFieldValidator: origin-form, absolute-form, authority-form (CONNECT
+   * HeaderFieldBlock: origin-form, absolute-form, authority-form (CONNECT
    * only) and asterisk-form ("*" only for OPTIONS). leniently routing any
    * other token (e.g. "foo" or "GET *") would give h1 a different routing
    * decision than h2 for the same bytes.

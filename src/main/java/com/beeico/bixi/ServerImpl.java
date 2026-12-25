@@ -170,7 +170,7 @@ class ServerImpl {
   /** cleanerIntervalMillis. */
   private final long cleanerIntervalMillis;
 
-  /** {@code http2.pingInterval}: non-positive means probing is off */
+  /** {@code http2.pingInterval}: -1 (UNLIMITED) means probing is off */
   private final long h2PingIntervalMillis;
 
   /**
@@ -344,7 +344,7 @@ class ServerImpl {
     // the h2 keepalive ping task is NOT scheduled here: it is attached
     // lazily to its own timer on the first h2 connection and detached
     // on the last disconnect (see h2ConnectionRegistered)
-    logger.log(Level.DEBUG, "HttpServer created " + protocol + " " + addr);
+    logger.log(Level.DEBUG, "AbstractHttpServer created " + protocol + " " + addr);
   }
 
   /**
@@ -416,7 +416,7 @@ class ServerImpl {
   /** bind. */
   public synchronized void bind(final InetSocketAddress addr, final int backlog) throws IOException {
     if (bound) {
-      throw new BindException("HttpServer already bound");
+      throw new BindException("AbstractHttpServer already bound");
     }
     Objects.requireNonNull(addr, "null address");
     socket.bind(addr, backlog);
@@ -438,7 +438,7 @@ class ServerImpl {
       throw new IllegalStateException("server in wrong state");
     }
     if (https && httpsConfig == null) {
-      throw new IllegalStateException("no HttpsConfigurator set on HttpsServer");
+      throw new IllegalStateException("no HttpsConfigurator set on AbstractHttpsServer");
     }
     if (executor == null) {
       executor = new ServerExecutor(config);
@@ -794,7 +794,7 @@ class ServerImpl {
   /** removeContext. */
   public void removeContext(final AbstractHttpContext context) {
     if (!(context instanceof HttpContextImpl)) {
-      throw new IllegalArgumentException("wrong HttpContext type");
+      throw new IllegalArgumentException("wrong AbstractHttpContext type");
     }
     contexts.remove((HttpContextImpl) context);
     preRendered.remove(context.getPath());
@@ -1354,7 +1354,7 @@ class ServerImpl {
 
   /**
    * reject an h2 stream with a bare status response: the h2 counterpart of
-   * the h1 reject() helper (h1/h2 error paths must not drift apart)
+   * {@link Http1ConnectionRunner#reject(int, String, String)} (h1/h2 error paths must not drift apart)
    */
   void rejectStream(final Http2Stream stream, final OutputStream out, final String status) throws IOException {
     stream.getResponseHeaders().setNormalized(":status", status);
@@ -1364,7 +1364,7 @@ class ServerImpl {
     // RFC 9110 9.3.2: a HEAD response carries the same headers as the GET
     // would, but MUST NOT carry content. the Content-length stays
     // truthful; the body bytes are suppressed and END_STREAM rides on the
-    // HEADERS frame (the h1 reject() sendReply(head) counterpart)
+    // HEADERS frame (the h1 Http1ConnectionRunner.sendReply(..., true) counterpart)
     final boolean head = stream.isHeadRequest();
     stream.writeResponseHeaders(head);
     if (!head) {

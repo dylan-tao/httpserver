@@ -54,7 +54,7 @@ public class ConnectionEventOrderingTest {
     server.start();
     try {
       try (Socket s = new Socket("127.0.0.1", server.address().getPort())) {
-        ServerImpl impl = ((HttpServerImpl) server).server;
+        ServerImpl impl = ((ServerFacadeImpl) server).server;
         long deadline = System.currentTimeMillis() + 5000;
         while (impl.allConnections().isEmpty()) {
           assertTrue(System.currentTimeMillis() < deadline, "connection was not registered");

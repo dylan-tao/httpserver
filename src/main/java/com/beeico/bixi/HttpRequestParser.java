@@ -59,7 +59,7 @@ class HttpRequestParser {
 
   /**
    * the protocol token of the request line, cached to avoid a substring
-   * allocation on every getProtocol() call
+   * allocation on every protocol() call
    */
   private final String protocol;
 

@@ -44,7 +44,7 @@ public class HpackSizeAccountingTest {
    */
   @Test
   public void decodedHeaderListLimitEnforced() {
-    HeaderFieldValidator list = new HeaderFieldValidator(80);
+    HeaderFieldBlock list = new HeaderFieldBlock(80);
     try {
       list.addHeaderField(field("a", "x")); // 35 bytes
       list.addHeaderField(field("b", "a".repeat(60))); // 93 bytes -> 128 total
@@ -65,7 +65,7 @@ public class HpackSizeAccountingTest {
     byte[] block = literal("a", "a".repeat(60));
     Assertions.assertTrue(block.length < 80, "the compressed block must sit under the limit");
     HpackContext ctx = new HpackContext(4096);
-    HeaderFieldValidator list = new HeaderFieldValidator(80);
+    HeaderFieldBlock list = new HeaderFieldBlock(80);
     list.reset();
     ctx.decodeInto(block, list);
     try {

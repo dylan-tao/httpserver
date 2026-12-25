@@ -31,7 +31,7 @@ public class ConnectionCleanerSnapshotTest {
       // two live sockets to grab real HttpConnection instances
       try (Socket sa = new Socket("127.0.0.1", server.getAddress().getPort()); Socket sb =
           new Socket("127.0.0.1", server.getAddress().getPort())) {
-        ServerImpl impl = ((HttpServerImpl) server).server;
+        ServerImpl impl = ((ServerFacadeImpl) server).server;
         long deadline = System.currentTimeMillis() + 5000;
         while (impl.allConnections().size() < 2) {
           assertTrue(System.currentTimeMillis() < deadline, "connections were not registered");

@@ -20,7 +20,7 @@ public final class ServerFactory {
   /** createHttpServer. */
   public static AbstractHttpServer createHttpServer(final InetSocketAddress address, final int backlog,
       final ServerOptions options, final ServerConfig config, final ServerListener listener) throws IOException {
-    return new HttpServerImpl(address, backlog, options, config, listener);
+    return new ServerFacadeImpl(address, backlog, options, config, listener);
   }
 
   /** createHttpsServer. */

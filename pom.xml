@@ -199,7 +199,7 @@
                             <arguments>
                                 <argument>-cp</argument>
                                 <argument>${project.build.outputDirectory}</argument>
-                                <argument>${project.basedir}/src/generator/java/ConfigurationMetadata.java</argument>
+                                <argument>${project.basedir}/src/generator/java/ConfigurationMetadataGenerator.java</argument>
                                 <argument>${project.build.outputDirectory}/META-INF/spring-configuration-metadata.json</argument>
                             </arguments>
                         </configuration>

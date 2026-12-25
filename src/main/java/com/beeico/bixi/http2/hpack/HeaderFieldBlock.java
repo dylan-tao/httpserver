@@ -14,7 +14,7 @@ import java.util.List;
  * headers require multi-field inspection, so aggregating and validating at the end is an easier
  * design
  */
-public class HeaderFieldValidator implements Iterable<HeaderField> {
+public class HeaderFieldBlock implements Iterable<HeaderField> {
 
   /** PSEUDO_SCHEME. */
   private static final String PSEUDO_SCHEME = ":scheme";
@@ -79,13 +79,13 @@ public class HeaderFieldValidator implements Iterable<HeaderField> {
   /** first Content-Length seen in the block, to catch a conflicting duplicate */
   private String contentLength;
 
-  /** HeaderFieldValidator. */
-  public HeaderFieldValidator() {
+  /** HeaderFieldBlock. */
+  public HeaderFieldBlock() {
     this(0);
   }
 
   /** @param maxListBytes the decoded size limit; non-positive disables the check */
-  public HeaderFieldValidator(final int maxListBytes) {
+  public HeaderFieldBlock(final int maxListBytes) {
     this.maxListBytes = maxListBytes;
   }
 
@@ -335,7 +335,7 @@ public class HeaderFieldValidator implements Iterable<HeaderField> {
    * per-connection scratch pattern mirrors h1's HEADER_TABLE - the
    * retained ArrayList capacity converges to this connection's request
    * header count, so steady-state requests stop allocating the list
-   * (JFR: 22.9MB/30k through HeaderFieldValidator + the decode list copy)
+   * (JFR: 22.9MB/30k through HeaderFieldBlock + the decode list copy)
    */
   public void reset() {
     fields.clear();

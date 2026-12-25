@@ -28,7 +28,7 @@ public class SslHandshakeTimeoutTest {
 
   private static final long HANDSHAKE_TIMEOUT_MILLIS = 200;
 
-  private HttpServerImpl server;
+  private ServerFacadeImpl server;
 
   private SSLContext ctx;
 

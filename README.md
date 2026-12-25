@@ -63,7 +63,7 @@ server.stop(java.time.Duration.ofSeconds(2));
 server.awaitTermination();
 ```
 
-`ServerLifecycle` 暴露 `start()`、`stop()`、`stop(Duration)`、`awaitTermination()`、`isRunning()`、`address()`，并继承 `AutoCloseable`（`close()` 等价于立即 `stop()`）。`ServerBuilder` 是唯一的创建入口；`ServerOptions` 只控制生命周期。传输/协议调优的默认值来自进程级 `-Dbeeico.bixi.*` 系统属性，按服务器隔离时用 `ServerBuilder.config(ServerConfig)` 传入一份快照覆盖它。
+`ServerLifecycle` 暴露 `start()`、`stop()`、`stop(Duration)`、`awaitTermination()`、`isRunning()`、`address()`，并继承 `AutoCloseable`（`close()` 等价于立即 `stop()`）。`ServerBuilder` 是推荐/默认的创建入口；`ServerOptions` 只控制生命周期。传输/协议调优的默认值来自进程级 `-Dbeeico.bixi.*` 系统属性，按服务器隔离时用 `ServerBuilder.config(ServerConfig)` 传入一份快照覆盖它。
 
 ### JRE25 运行验证
 
@@ -123,7 +123,7 @@ public class Test {
 | `com.beeico.bixi.websockets` | RFC 6455：`AbstractWebSocketHandler`、`AbstractWebSocket`、`AbstractBufferedWebSocket`、`WebSocketFrame`、`CloseFrame`、`CloseCode`、`OpCode`、`WebSocketHandshake`、`WebSocketState`、`WebSocketException` |
 | `com.beeico.bixi.http2` | h2 类型：`Http2ErrorCode`（错误码枚举）、`Http2Exception` |
 
-`com.beeico.bixi`、`com.beeico.bixi.internal`、`com.beeico.bixi.api.internal`、`com.beeico.bixi.http2.frame`、`com.beeico.bixi.http2.hpack`、`com.beeico.bixi.http2.internal` 均为非导出实现包；`HttpConnection`、`Http2ExchangeImpl`、`HttpServerImpl`、`HttpsServerImpl` 等实现类不构成 API。
+`com.beeico.bixi`、`com.beeico.bixi.internal`、`com.beeico.bixi.api.internal`、`com.beeico.bixi.http2.frame`、`com.beeico.bixi.http2.hpack`、`com.beeico.bixi.http2.internal` 均为非导出实现包；`HttpConnection`、`Http2ExchangeImpl`、`ServerFacadeImpl`、`HttpsServerImpl` 等实现类不构成 API。
 
 ### 认证（AuthFilter）
 
@@ -190,26 +190,27 @@ StaticFileResponder.serve(exchange, path, "application/octet-stream");
 继承 `AbstractWebSocketHandler` 并注册端点：
 
 ```java
+AbstractHttpServer server = ServerBuilder.http().build();
 HttpHandler h = new EchoWebSocketHandler();
-HttpContext c = server.createContext("/ws", h);
+AbstractHttpContext c = server.createContext("/ws", h);
 ```
 
 更多示例见 [websocket 测试目录](https://github.com/dylan-tao/httpserver/tree/main/src/test/java/com/beeico/bixi/websockets)。底层 API 来自 [nanohttpd](https://github.com/NanoHttpd/nanohttpd)。
 
 ### 回调契约（WebSocket）
 
-`WebSocketHandler.openWebSocket(exchange)` 返回你的 `AbstractWebSocket` 子类实例，四个回调：
+`AbstractWebSocketHandler.openWebSocket(exchange)`（`protected` 抽象方法）返回你的 `AbstractWebSocket` 子类实例，四个回调：
 
 | 回调 | 必须覆写 | 线程 | 说明 |
 |---|---|---|---|
 | `onOpen()` | 否 | 连接 VT | 连接建立后调用一次 |
-| `onClose(code, reason, initiatedByRemote)` | **是** | 单线程 | 恰好一次；`initiatedByRemote` 区分本地/远端发起 |
-| `onMessage(WebSocketFrame)` | **是** | 连接 VT | 完整消息（分片已聚合；控制帧走 `onPong`） |
+| `onClose(code, reason, initiatedByRemote)` | **是** | 恰好一次 | 可能在连接 VT / drain 线程 / 关闭看门狗 Timer 线程上触发；`initiatedByRemote` 区分本地/远端发起 |
+| `onMessage(WebSocketFrame)` | **是** | 连接 VT | 完整消息（分片已聚合；PONG 帧走 `onPong`，PING 自动应答，CLOSE 走关闭握手） |
 | `onPong(pong)` | 否 | 连接 VT | 心跳响应 |
 
-发送 API：`send(String)` / `send(byte[])` / `sendFrame(frame)` / `ping(payload)` / `isOpen()`。**单一写者纪律**：回调之外的线程发送需自行串行化（或用 `AbstractBufferedWebSocket`，其内部队列 + drain 线程代管并发发送，背压上限 `webSocket.maxBufferedSize`）。
+发送 API：`send(String)` / `send(byte[])` / `sendFrame(frame)` / `ping(payload)` / `isOpen()`。发送 API 内部已加锁串行化；回调之外的线程发送可能与读循环/关闭握手争锁而阻塞，需要不阻塞时用 `AbstractBufferedWebSocket`（其内部队列 + drain 线程代管并发发送，背压上限 `webSocket.maxBufferedSize`）。
 
-工具类型：`WebSocketFrame.binary2Text/text2Binary`（UTF-8 编解码）、`CloseFrame`（关闭帧构造/解析）、`CloseCode`（RFC 6455 关闭码枚举，`find(int)` 反查）、`OpCode`（帧类型，`isControlFrame()`）。静态谓词 `WebSocketHandler.isWebsocketRequested(headers)` 供自定义升级路由复用握手检测。
+工具类型：`WebSocketFrame.binary2Text/text2Binary`（UTF-8 编解码）、`CloseFrame`（关闭帧构造/解析）、`CloseCode`（RFC 6455 关闭码枚举，`find(int)` 反查）、`OpCode`（帧类型，`isControlFrame()`）。静态谓词 `AbstractWebSocketHandler.isWebsocketRequested(headers)` 供自定义升级路由复用握手检测。
 
 ### h2 公共类型
 
@@ -217,7 +218,7 @@ HttpContext c = server.createContext("/ws", h);
 
 ## 日志
 
-使用 [Java System Logger](https://docs.oracle.com/en/java/javase/19/docs/api/java.base/java/lang/System.Logger.html)。底层 logger 名固定为 `com.beeico.bixi`（不在 JUL LogManager 里为每个服务器实例注册新 logger 名，避免反复创建/停止服务器时 logger 对象常驻），每条服务器日志自动带实例前缀 `[http|https <本地地址:端口> #<实例序号>]`，同一 JVM 内的多个服务器实例可直接区分。
+使用 [Java System Logger](https://docs.oracle.com/en/java/javase/19/docs/api/java.base/java/lang/System.Logger.html)。服务器核心日志使用固定 logger 名 `com.beeico.bixi`（不在 JUL LogManager 里为每个服务器实例注册新 logger 名，避免反复创建/停止服务器时 logger 对象常驻），每条自动带实例前缀 `[http|https <本地地址:端口> #<实例序号>]`，同一 JVM 内的多个服务器实例可直接区分；其余组件按包使用 `com.beeico.bixi.ProxyHandler`、`com.beeico.bixi.MultipartFormParser`、`com.beeico.bixi.ServerListener`、`com.beeico.bixi.http2`、`com.beeico.bixi.websockets` 等 logger 名，不带实例前缀。
 
 ## 命名约定
 
@@ -254,7 +255,7 @@ JDK 自带类型名（如 `SSLContext`、`SSLSession`）与 `com.sun.net.httpser
 | `Interval` | 周期（重复执行） | `ms` / `s` / `m` / `h` / `d` | `10s`、`5s` |
 | `Duration` | 时长（条件需保持多久） | `ms` / `s` / `m` / `h` / `d` | `360s`、`6s` |
 | `Count` | 个数 | **裸整数**，带单位反而报错 | `200`、`1000` |
-| `Enabled` | 开关 | **只接受 `true` / `false`** | `true` |
+| `Enabled` | 开关 | **只接受 `true` / `false`（大小写不敏感）** | `true` |
 | `Policy` / 列表 | 枚举 / 集合 | 闭集取值 / 逗号分隔的源；`none` 独占一项，不与源混写、也不接受空项或尾逗号 | `requireMatch` |
 
 - **只有 `Count` 允许裸数字**：数量没有量纲可言。其余数值键必须带显式单位，缺失即启动报错。
@@ -272,13 +273,13 @@ JDK 自带类型名（如 `SSLContext`、`SSLSession`）与 `com.sun.net.httpser
 - **取值必须能兑现，否则启动即报错**：服务器构造时调用 `ServerConfig.validate()`（`ServerBuilder.build()` 与 `AbstractHttpServer` 直接创建走同一条路），一次列出全部问题，每条都打印含域名前缀的全名并给出该键支持的单位、区间、默认值与用途。静态初始化本身仍不会抛异常，拒绝只记录到 `violations()`。
 - **校验只覆盖 `beeico.bixi.` 命名空间**：本库只读这个前缀下的键，前缀下写错的键名会报错并给出最像的键；前缀外的系统属性一律不属于本库配置面，不会被读取，只让对应设置保持默认。
 
-`ServerConfig.describe()` 打印的就是这张表：每个键的 accepts / range / default / meaning / needs。`ServerConfig.schema()` 输出同源的 JSON（Spring Boot 配置元数据形状）。这份 JSON 是**构建期生成、不入库**的：`pom.xml` 里 `exec-maven-plugin` 的 `config-editor-metadata` 绑定到 `process-classes`，用 JDK 单文件源码模式跑 `src/generator/java/ConfigurationMetadata.java`，把 `schema()` 写到 `target/classes/META-INF/spring-configuration-metadata.json` 再随 jar 打包，因此 IDE 在 `.properties` 里能直接补全键名、类型、单位化默认值与 policy 枚举。生成器不在任何 test 生命周期里，也不属于源码根。`ServerConfigNamingTest` 按 `ConfigKey` 注册表守门：后缀与校验器必须配对、键名里不得再出现单位、访问器名等于路径折叠，新增键自动被覆盖。
+`ServerConfig.describe()` 打印的就是这张表：每个键的 accepts / range / default / meaning / needs。`ServerConfig.schema()` 输出同源的 JSON（Spring Boot 配置元数据形状）。这份 JSON 是**构建期生成、不入库**的：`pom.xml` 里 `exec-maven-plugin` 的 `config-editor-metadata` 绑定到 `process-classes`，用 JDK 单文件源码模式跑 `src/generator/java/ConfigurationMetadataGenerator.java`，把 `schema()` 写到 `target/classes/META-INF/spring-configuration-metadata.json` 再随 jar 打包，因此 IDE 在 `.properties` 里能直接补全键名、类型、单位化默认值与 policy 枚举。生成器不在任何 test 生命周期里，也不属于源码根。`ServerConfigNamingTest` 按 `ConfigKey` 注册表守门：后缀与校验器必须配对、键名里不得再出现单位、访问器名等于路径折叠，新增键自动被覆盖。
 
 ### 核心服务器
 
 | 属性 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
-| `beeico.bixi.dispatch.virtualThreadEnabled` | boolean | `true` | 连接处理是否使用虚拟线程。`false` 回退到平台线程池（cachedThreadPool）。同时控制 BufferedWebSocket 的 drain 线程 |
+| `beeico.bixi.dispatch.virtualThreadEnabled` | boolean | `true` | 连接处理是否使用虚拟线程。`false` 回退到平台线程池（cachedThreadPool）。同时控制 AbstractBufferedWebSocket 的 drain 线程 |
 | `beeico.bixi.connection.tcpNoDelayEnabled` | boolean | `true` | 所有 accepted socket 的 TCP_NODELAY 初值：h1 连接最终就按它走，判定为 h2 后被 `http2.tcpNoDelayEnabled` 覆盖。开启可防止 SSE/小响应的 Nagle+延迟确认 ~40ms 停顿；h1 无实测吞吐损失 |
 | `beeico.bixi.http2.tcpNoDelayEnabled` | boolean | `false` | **h2 连接**的 TCP_NODELAY，在 ALPN 或明文 prior-knowledge 判定为 h2 后覆盖 `connection.tcpNoDelayEnabled`（两者不是独立开关）。默认关闭（Nagle 合并多路复用小帧写入）；开启后小帧/下载场景吞吐下降，实测约 0.5%~5%（依负载而变，未稳定复现固定比例），但单帧延迟更低。h2 SSE / RPC 低延迟场景可设 `true` |
 | `beeico.bixi.connection.bufferSize` | Size | `16kb` | 连接级输入/输出缓冲大小，同时用于 h2 流缓冲池和 multipart 预读。下限 `512b`。它决定读写粒度（每次搬运多少字节），不决定额度上限。影响每连接内存 ~2×connection.bufferSize |
@@ -350,10 +351,10 @@ JDK 自带类型名（如 `SSLContext`、`SSLSession`）与 `com.sun.net.httpser
 
 | 属性 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
-| `beeico.bixi.webSocket.maxFrameSize` | Size | `4mb` | 单帧最大字节数。超过时以 1009（MessageTooBig）关闭。必须 `> 0` |
+| `beeico.bixi.webSocket.maxFrameSize` | Size | `4mb` | 单帧最大字节数。超过时以 1009（`CloseCode.MESSAGE_TOO_BIG`）关闭。必须 `> 0` |
 | `beeico.bixi.webSocket.maxMessageSize` | Size | `4mb` | 分片聚合后的消息最大字节数。超过时以 1009 关闭。必须 `> 0` |
-| `beeico.bixi.webSocket.maxBufferedSize` | Size | `16mb` | BufferedWebSocket 待发送队列的字节上限（本地队列资源保护）。超限时抛 `WebSocketException`，关闭码 `1013`（TryAgainLater），**不关闭会话**，调用方可以重试；单条消息/帧超过 `webSocket.maxMessageSize`/`webSocket.maxFrameSize` 才是 `1009`（MessageTooBig）并以 1009 关闭。`-1` 为不限（`0` 启动报错） |
-| `beeico.bixi.webSocket.maxPendingFrameCount` | Count | `1024` | BufferedWebSocket 单个套接字排队的帧数上限。队列写满后发送方在有限窗口内等空位，不是丢帧；`webSocket.maxBufferedSize` 与它各管一面：字节上限界定队列总大小，帧数上限界定一个停滞消费端**持有的对象数**——1 字节分片洪水在字节预算内仍能塞进几千个帧。下限 `1`，写 `0` 报错 |
+| `beeico.bixi.webSocket.maxBufferedSize` | Size | `16mb` | `AbstractBufferedWebSocket` 待发送队列的字节上限（本地队列资源保护）。超限时抛 `WebSocketException`，携带关闭码 `1013`（`CloseCode.TRY_AGAIN_LATER`，仅作为异常信息、不发送 Close 帧），**不关闭会话**，调用方可以重试；单条消息/帧超过 `webSocket.maxMessageSize`/`webSocket.maxFrameSize` 才是 `1009`（`CloseCode.MESSAGE_TOO_BIG`）并以 1009 关闭。`-1` 为不限（`0` 启动报错） |
+| `beeico.bixi.webSocket.maxPendingFrameCount` | Count | `1024` | `AbstractBufferedWebSocket` 单个套接字排队的帧数上限。队列写满后发送方在有限窗口内等空位，不是丢帧；`webSocket.maxBufferedSize` 与它各管一面：字节上限界定队列总大小，帧数上限界定一个停滞消费端**持有的对象数**——1 字节分片洪水在字节预算内仍能塞进几千个帧。下限 `1`，写 `0` 报错 |
 | `beeico.bixi.webSocket.drainTimeout` | Timeout | `6s` | `close()` 等待 drain 任务冲刷完队列的上限，超时即取消任务。额度要覆盖背压下的连接而非孤立一次 flush：队列满且连接竞争激烈时，叠加 GC 与 CPU 竞争会跑过 2s。设得比 `webSocket.closeHandshakeTimeout` 长时，看门狗会先在 drain 仍运行时拆掉 socket。下限 `1ms`，写 `0` 报错 |
 | `beeico.bixi.webSocket.closeHandshakeTimeout` | Timeout | `10s` | 发出 Close 帧后等待对端回 Close 的时长，超时即拆掉 socket。RFC 6455 8.1 把这个时限交给端点自己定，因此它属于服务器配置：一个不回 Close 的静默对端能占住 socket 与其后的看门狗槽位 10 秒。下限 `1ms`，写 `0` 报错 |
 | `beeico.bixi.webSocket.allowedOrigins` | list | `none`（空表，仅在策略要求匹配时读取） | WebSocket 握手的 Origin 白名单（RFC 6455 10.2）。命中或配 `*` 才继续 101，否则 403。比较做大小写折叠（RFC 6454 权威源）；可经 `ServerBuilder.config(...)` 按服务器设置。写 `none` 表示空表且**只能单独写**，`none,https://a` 与尾逗号都报错——空项与 `none` 各自都表示“无源”，混在一列里会让读者分不清是没配还是配了零个源 |

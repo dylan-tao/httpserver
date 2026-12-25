@@ -48,8 +48,8 @@ public class ServerLoggerInstanceTest {
       try {
         String firstPort = String.valueOf(first.getAddress().getPort());
         String secondPort = String.valueOf(second.getAddress().getPort());
-        ((HttpServerImpl) first).server.logger().log(Level.INFO, "logger-probe-first");
-        ((HttpServerImpl) second).server.logger().log(Level.INFO, "logger-probe-second");
+        ((ServerFacadeImpl) first).server.logger().log(Level.INFO, "logger-probe-first");
+        ((ServerFacadeImpl) second).server.logger().log(Level.INFO, "logger-probe-second");
         String firstLine = find(handler.messages, "logger-probe-first");
         String secondLine = find(handler.messages, "logger-probe-second");
         Assertions.assertNotNull(firstLine, "first probe was not logged: " + handler.messages);

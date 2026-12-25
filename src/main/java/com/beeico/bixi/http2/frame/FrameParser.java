@@ -27,7 +27,7 @@ public final class FrameParser {
       final ServerConfig config, final DataCreditSource connection) throws Http2Exception, java.io.IOException {
     final int maxFrameSize = config.getHttp2MaxFrameSize();
 
-    FrameWireBytes.readFully(inputStream, headerScratch);
+    FrameWireCodec.readFully(inputStream, headerScratch);
     final FrameHeader frameHeader = FrameHeader.parse(headerScratch);
 
     if (frameHeader.length() > maxFrameSize) {
@@ -60,7 +60,7 @@ public final class FrameParser {
     final boolean isUnpaddedData = frameHeader.type() == FrameType.DATA && !frameHeader.flags().contains(FrameFlag.PADDED);
     final byte[] body =
         isUnpaddedData ? DataFrameBodyPool.borrow(frameHeader.length(), maxFrameSize) : new byte[frameHeader.length()];
-    FrameWireBytes.readFully(inputStream, body);
+    FrameWireCodec.readFully(inputStream, body);
 
     return switch (frameHeader.type()) {
       case HEADERS -> HeadersFrame.parse(body, frameHeader);

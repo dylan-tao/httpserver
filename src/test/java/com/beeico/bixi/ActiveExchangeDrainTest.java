@@ -148,7 +148,7 @@ public class ActiveExchangeDrainTest {
 
   /** poll the in-flight counter until it reads {@code expected}, or report the timeout */
   private boolean awaitCounter(long expected, long millis) throws InterruptedException {
-    ServerImpl impl = ((HttpServerImpl) server).server;
+    ServerImpl impl = ((ServerFacadeImpl) server).server;
     long deadline = System.currentTimeMillis() + millis;
     while (System.currentTimeMillis() < deadline) {
       if (impl.activeExchangeCount() == expected) {

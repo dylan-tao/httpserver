@@ -75,7 +75,7 @@ public class HandlerExceptionStressTest {
       pool.shutdownNow();
       Assertions.assertEquals(failures.get(), 0, "every exchange must end with its expected status and no hang");
       Assertions.assertEquals(ok.get(), threads * iterations);
-      HttpServerImpl impl = (HttpServerImpl) server;
+      ServerFacadeImpl impl = (ServerFacadeImpl) server;
       long deadline = System.currentTimeMillis() + 5000;
       while (impl.server.connectionCount().get() > 0 && System.currentTimeMillis() < deadline) {
         Thread.sleep(20);
