@@ -2,8 +2,8 @@ package com.beeico.bixi.http2.hpack;
 
 import com.beeico.bixi.http2.Http2ErrorCode;
 import com.beeico.bixi.http2.Http2Exception;
-import org.testng.Assert;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
 
@@ -33,7 +33,7 @@ public class HpackSizeAccountingTest {
     ctx.addHeaderField(field("a", "中"));
     ctx.addHeaderField(field("b", "中"));
     ctx.addHeaderField(field("c", "x"));
-    Assert.assertEquals(ctx.getHeaderField(62).getName(), "c",
+    Assertions.assertEquals(ctx.getHeaderField(62).getName(), "c",
         "dynamic table size must count UTF-8 wire bytes, not UTF-16 code units");
   }
 
@@ -49,9 +49,9 @@ public class HpackSizeAccountingTest {
       list.addHeaderField(field("a", "x")); // 35 bytes
       list.addHeaderField(field("b", "a".repeat(60))); // 93 bytes -> 128 total
       list.validate();
-      Assert.fail("decoded header list over the limit must be rejected");
+      Assertions.fail("decoded header list over the limit must be rejected");
     } catch (Http2Exception e) {
-      Assert.assertEquals(e.getErrorCode(), Http2ErrorCode.ENHANCE_YOUR_CALM);
+      Assertions.assertEquals(e.getErrorCode(), Http2ErrorCode.ENHANCE_YOUR_CALM);
     }
   }
 
@@ -63,16 +63,16 @@ public class HpackSizeAccountingTest {
   @Test
   public void decodedSizeEnforcedBeyondCompressedBlock() throws Http2Exception {
     byte[] block = literal("a", "a".repeat(60));
-    Assert.assertTrue(block.length < 80, "the compressed block must sit under the limit");
+    Assertions.assertTrue(block.length < 80, "the compressed block must sit under the limit");
     HpackContext ctx = new HpackContext(4096);
     HeaderFieldValidator list = new HeaderFieldValidator(80);
     list.reset();
     ctx.decodeInto(block, list);
     try {
       list.validate();
-      Assert.fail("a decoded list over the limit must be rejected even when compressed");
+      Assertions.fail("a decoded list over the limit must be rejected even when compressed");
     } catch (Http2Exception e) {
-      Assert.assertEquals(e.getErrorCode(), Http2ErrorCode.ENHANCE_YOUR_CALM);
+      Assertions.assertEquals(e.getErrorCode(), Http2ErrorCode.ENHANCE_YOUR_CALM);
     }
   }
 

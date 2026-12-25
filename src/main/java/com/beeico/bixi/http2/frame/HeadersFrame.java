@@ -13,15 +13,19 @@ import java.util.Arrays;
  * frames can be sent on a stream in the "idle", "reserved (local)", "open", or
  * "half-closed (remote)" state.
  */
-public class HeadersFrame extends BaseFrame {
+public class HeadersFrame extends AbstractBaseFrame {
 
+  /** padLength. */
   private int padLength;
 
+  /** dependentStreamId. */
   private long dependentStreamId;
 
+  /** headerBlock. */
   private byte[] headerBlock;
 
-  public HeadersFrame(FrameHeader header) {
+  /** HeadersFrame. */
+  public HeadersFrame(final FrameHeader header) {
     super(header);
   }
 
@@ -31,16 +35,19 @@ public class HeadersFrame extends BaseFrame {
    */
   public int getPadLength() { return padLength; }
 
-  public void setPadLength(int padLength) { this.padLength = padLength; }
+  public void setPadLength(final int padLength) { this.padLength = padLength; }
 
-  public void setDependentStream(long streamIdentifier) { this.dependentStreamId = streamIdentifier; }
+  /** setDependentStream. */
+  public void setDependentStream(final long streamIdentifier) {
+    this.dependentStreamId = streamIdentifier;
+  }
 
   /**
    * A header block fragment (Section 4.3).
    */
   public byte[] getHeaderBlock() { return headerBlock; }
 
-  public void setHeaderBlock(byte[] headerBlock) { this.headerBlock = headerBlock; }
+  public void setHeaderBlock(final byte[] headerBlock) { this.headerBlock = headerBlock; }
 
   /**
    * @param frameBody
@@ -48,9 +55,10 @@ public class HeadersFrame extends BaseFrame {
    * @param header
    *          FrameHeader
    * @return HeadersFrame object
-   * @throws Http2Exception
+   * @throws Http2Exception if the frame body is null
    */
-  public static HeadersFrame parse(byte[] frameBody, FrameHeader header) throws Http2Exception, java.io.IOException {
+  public static HeadersFrame parse(final byte[] frameBody, final FrameHeader header)
+      throws Http2Exception, java.io.IOException {
 
     if (frameBody == null) {
       throw new Http2Exception(Http2ErrorCode.FRAME_SIZE_ERROR);
@@ -60,9 +68,7 @@ public class HeadersFrame extends BaseFrame {
       throw new Http2Exception(Http2ErrorCode.FRAME_SIZE_ERROR);
     }
 
-    int paramIndex = 0;
-
-    HeadersFrame headersFrame = new HeadersFrame(header);
+    final HeadersFrame headersFrame = new HeadersFrame(header);
 
     // validate the declared flag fields fit the frame BEFORE reading
     // them: PADDED needs >=1 byte, PRIORITY >=5, both >=6. indexing
@@ -70,16 +76,17 @@ public class HeadersFrame extends BaseFrame {
     // an uncaught ArrayIndexOutOfBoundsException that tears the
     // connection down without a GOAWAY (RFC 7540 6.2 requires
     // FRAME_SIZE_ERROR)
-    boolean padded = header.flags().contains(FrameFlag.PADDED);
-    boolean priority = header.flags().contains(FrameFlag.PRIORITY);
-    int min = (padded ? 1 : 0) + (priority ? 5 : 0);
+    final boolean padded = header.flags().contains(FrameFlag.PADDED);
+    final boolean priority = header.flags().contains(FrameFlag.PRIORITY);
+    final int min = (padded ? 1 : 0) + (priority ? 5 : 0);
     if (frameBody.length < min) {
       throw new Http2Exception(Http2ErrorCode.FRAME_SIZE_ERROR);
     }
 
     // check for PADDED flag and if set then store padding length
+    int paramIndex = 0;
     if (padded) {
-      int padLength = FrameWireBytes.readInt(frameBody, paramIndex, 1);
+      final int padLength = FrameWireBytes.readInt(frameBody, paramIndex, 1);
       // the padding must fit AFTER the pad-length octet and the
       // priority fields, not merely inside the whole frame. a zero-length
       // header block between them is legal (RFC 7540 6.2: the block may
@@ -96,7 +103,7 @@ public class HeadersFrame extends BaseFrame {
     // check for PRIORITY flag and if set then store the Exclusive bit (isExclusive) and store streamID
     if (header.flags().contains(FrameFlag.PRIORITY)) {
 
-      var streamId = FrameWireBytes.readInt(frameBody, paramIndex, 4);
+      final var streamId = FrameWireBytes.readInt(frameBody, paramIndex, 4);
       paramIndex += 4;
 
       headersFrame.setDependentStream(streamId & 0x7FFFFFFFL);
@@ -113,7 +120,7 @@ public class HeadersFrame extends BaseFrame {
     // padding: the frame body is freshly allocated per frame and owned
     // exclusively by this frame, so the copyOfRange duplicated the whole
     // header block for nothing
-    int end = header.length() - headersFrame.getPadLength();
+    final int end = header.length() - headersFrame.getPadLength();
     if (paramIndex == 0 && end == frameBody.length) {
       headersFrame.setHeaderBlock(frameBody);
     } else {

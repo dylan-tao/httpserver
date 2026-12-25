@@ -1,12 +1,12 @@
 package com.beeico.bixi.http2;
 
 import com.beeico.bixi.api.HttpsConfigurator;
-import com.beeico.bixi.api.HttpsServer;
+import com.beeico.bixi.api.AbstractHttpsServer;
 import com.beeico.bixi.testutil.SimpleSSLContext;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import javax.net.ssl.SSLContext;
 import java.io.IOException;
@@ -28,11 +28,11 @@ import java.time.Duration;
  */
 public class H2InterimResponseTest {
 
-  private HttpsServer server;
+  private AbstractHttpsServer server;
 
   private SSLContext ctx;
 
-  @BeforeMethod
+  @BeforeEach
   void setUp() throws IOException {
     ctx = new SimpleSSLContext().get();
     server = com.beeico.bixi.TestServers.createHttps(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -54,7 +54,7 @@ public class H2InterimResponseTest {
     server.start();
   }
 
-  @AfterMethod
+  @AfterEach
   void tearDown() {
     if (server != null) {
       server.stop(0);
@@ -71,9 +71,9 @@ public class H2InterimResponseTest {
     try (HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_2).sslContext(ctx)
         .connectTimeout(Duration.ofSeconds(10)).build()) {
       HttpResponse<String> r = send(client, "/hints");
-      Assert.assertEquals(r.version(), HttpClient.Version.HTTP_2, "must negotiate h2");
-      Assert.assertEquals(r.statusCode(), 200, "the FINAL status must be the exchange's last word");
-      Assert.assertEquals(r.body(), "final", "the final body must be delivered after the 1xx");
+      Assertions.assertEquals(r.version(), HttpClient.Version.HTTP_2, "must negotiate h2");
+      Assertions.assertEquals(r.statusCode(), 200, "the FINAL status must be the exchange's last word");
+      Assertions.assertEquals(r.body(), "final", "the final body must be delivered after the 1xx");
     }
   }
 
@@ -82,8 +82,8 @@ public class H2InterimResponseTest {
     try (HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_2).sslContext(ctx)
         .connectTimeout(Duration.ofSeconds(10)).build()) {
       HttpResponse<String> r = send(client, "/nocontent");
-      Assert.assertEquals(r.statusCode(), 204);
-      Assert.assertFalse(r.headers().firstValue("content-length").isPresent(),
+      Assertions.assertEquals(r.statusCode(), 204);
+      Assertions.assertFalse(r.headers().firstValue("content-length").isPresent(),
           "204 must not carry Content-Length (RFC 9110 8.6)");
     }
   }

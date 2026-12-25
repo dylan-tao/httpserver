@@ -1,10 +1,10 @@
 package com.beeico.bixi;
 
-import com.beeico.bixi.api.HttpServer;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import com.beeico.bixi.api.AbstractHttpServer;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -20,14 +20,14 @@ import java.nio.charset.StandardCharsets;
  */
 public class ChunkedTrailerTest {
 
-  private HttpServer server;
+  private AbstractHttpServer server;
 
-  @BeforeMethod
+  @BeforeEach
   void setUp() throws IOException {
     server = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
   }
 
-  @AfterMethod
+  @AfterEach
   void tearDown() {
     if (server != null) {
       server.stop(0);
@@ -61,17 +61,17 @@ public class ChunkedTrailerTest {
       out.flush();
 
       String head = readHead(socket.getInputStream());
-      Assert.assertTrue(head.startsWith("HTTP/1.1 200"), head);
-      Assert.assertTrue(head.toLowerCase().contains("x-len: 11"), head);
-      Assert.assertEquals(readFully(socket.getInputStream(), 11), "hello world",
+      Assertions.assertTrue(head.startsWith("HTTP/1.1 200"), head);
+      Assertions.assertTrue(head.toLowerCase().contains("x-len: 11"), head);
+      Assertions.assertEquals(readFully(socket.getInputStream(), 11), "hello world",
           "the chunked body must be reassembled in full");
 
       // keep-alive: the trailer bytes must not leak into this request
       out.write("GET /echo HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
       out.flush();
       String head2 = readHead(socket.getInputStream());
-      Assert.assertTrue(head2.startsWith("HTTP/1.1 200"), "connection must be reusable after a trailer, got: " + head2);
-      Assert.assertTrue(head2.toLowerCase().contains("x-len: 0"), head2);
+      Assertions.assertTrue(head2.startsWith("HTTP/1.1 200"), "connection must be reusable after a trailer, got: " + head2);
+      Assertions.assertTrue(head2.toLowerCase().contains("x-len: 0"), head2);
     }
   }
 
@@ -116,9 +116,9 @@ public class ChunkedTrailerTest {
         return;
       }
       if (head != null) {
-        Assert.assertTrue(head.startsWith("HTTP/1.1 5") || head.startsWith("HTTP/1.1 4"),
+        Assertions.assertTrue(head.startsWith("HTTP/1.1 5") || head.startsWith("HTTP/1.1 4"),
             "oversized trailer must fail the request, got: " + head);
-        Assert.assertFalse(head.startsWith("HTTP/1.1 200"), "smuggled request must not be served");
+        Assertions.assertFalse(head.startsWith("HTTP/1.1 200"), "smuggled request must not be served");
       }
       // if the server answered the failed request, the connection must
       // be closed afterwards - reading again must hit EOF quickly
@@ -132,7 +132,7 @@ public class ChunkedTrailerTest {
       } catch (java.net.SocketTimeoutException ignored) {
         // no further bytes: fine
       }
-      Assert.assertFalse(sawSecond200, "the smuggled request after the trailer bound must not be served");
+      Assertions.assertFalse(sawSecond200, "the smuggled request after the trailer bound must not be served");
     }
   }
 
@@ -164,7 +164,7 @@ public class ChunkedTrailerTest {
         return;
       }
       if (head != null) {
-        Assert.assertFalse(head.startsWith("HTTP/1.1 200"), "a bare CR in the trailer must fail the request, got: " + head);
+        Assertions.assertFalse(head.startsWith("HTTP/1.1 200"), "a bare CR in the trailer must fail the request, got: " + head);
       }
     }
   }
@@ -200,7 +200,7 @@ public class ChunkedTrailerTest {
         return;
       }
       if (head != null) {
-        Assert.assertFalse(head.startsWith("HTTP/1.1 200"),
+        Assertions.assertFalse(head.startsWith("HTTP/1.1 200"),
             "a bare LF in a chunk extension must fail the request, got: " + head);
       }
     }
@@ -223,7 +223,7 @@ public class ChunkedTrailerTest {
 
   private static String readHead(InputStream in) throws IOException {
     String head = readHeadOrNull(in);
-    Assert.assertNotNull(head, "connection closed before the response head");
+    Assertions.assertNotNull(head, "connection closed before the response head");
     return head;
   }
 

@@ -6,10 +6,10 @@ import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 
 /** Base type for request/response middleware. */
-public abstract class Filter {
+public abstract class AbstractFilter {
 
   /** Creates a filter for subclassing. */
-  public Filter() {}
+  protected AbstractFilter() { /* no-op */ }
 
   /**
    * Returns a short human-readable description for diagnostics.
@@ -31,10 +31,10 @@ public abstract class Filter {
    * @param filter action invoked before the handler
    * @return the filter
    */
-  public static Filter beforeHandler(String description, Consumer<HttpExchange> filter) {
+  public static AbstractFilter beforeHandler(final String description, final Consumer<HttpExchange> filter) {
     Objects.requireNonNull(description);
     Objects.requireNonNull(filter);
-    return new Filter() {
+    return new AbstractFilter() {
 
       @Override
       public String description() {
@@ -42,7 +42,7 @@ public abstract class Filter {
       }
 
       @Override
-      public void doFilter(HttpExchange exchange, Chain chain) throws IOException {
+      public void doFilter(final HttpExchange exchange, final Chain chain) throws IOException {
         try {
           filter.accept(exchange);
         } catch (RuntimeException e) {
@@ -60,10 +60,10 @@ public abstract class Filter {
    * @param filter action invoked after the handler
    * @return the filter
    */
-  public static Filter afterHandler(String description, Consumer<HttpExchange> filter) {
+  public static AbstractFilter afterHandler(final String description, final Consumer<HttpExchange> filter) {
     Objects.requireNonNull(description);
     Objects.requireNonNull(filter);
-    return new Filter() {
+    return new AbstractFilter() {
 
       @Override
       public String description() {
@@ -71,7 +71,7 @@ public abstract class Filter {
       }
 
       @Override
-      public void doFilter(HttpExchange exchange, Chain chain) throws IOException {
+      public void doFilter(final HttpExchange exchange, final Chain chain) throws IOException {
         chain.doFilter(exchange);
         try {
           filter.accept(exchange);
@@ -90,10 +90,10 @@ public abstract class Filter {
    * @param filter function producing a wrapped exchange, or {@code null} to keep the original
    * @return the filter
    */
-  public static Filter adaptRequest(String description, UnaryOperator<HttpExchange> filter) {
+  public static AbstractFilter adaptRequest(final String description, final UnaryOperator<HttpExchange> filter) {
     Objects.requireNonNull(description);
     Objects.requireNonNull(filter);
-    return new Filter() {
+    return new AbstractFilter() {
 
       @Override
       public String description() {
@@ -101,8 +101,8 @@ public abstract class Filter {
       }
 
       @Override
-      public void doFilter(HttpExchange exchange, Chain chain) throws IOException {
-        HttpExchange adapted = filter.apply(exchange);
+      public void doFilter(final HttpExchange exchange, final Chain chain) throws IOException {
+        final HttpExchange adapted = filter.apply(exchange);
         chain.doFilter(adapted != null ? adapted : exchange);
       }
 
@@ -115,7 +115,7 @@ public abstract class Filter {
     /**
      * The filters in invocation order.
      */
-    protected final Filter[] filters;
+    protected final AbstractFilter[] filters;
 
     /**
      * The terminal handler.
@@ -127,11 +127,11 @@ public abstract class Filter {
      * @param filters filters in invocation order; copied defensively
      * @param handler terminal handler
      */
-    public Chain(Filter[] filters, HttpHandler handler) {
+    public Chain(final AbstractFilter[] filters, final HttpHandler handler) {
       this(filters, handler, true);
     }
 
-    private Chain(Filter[] filters, HttpHandler handler, boolean clone) {
+    private Chain(final AbstractFilter[] filters, final HttpHandler handler, final boolean clone) {
       this.filters = clone ? filters.clone() : filters;
       this.handler = Objects.requireNonNull(handler, "null handler");
     }
@@ -141,7 +141,7 @@ public abstract class Filter {
      * @param exchange the request exchange
      * @throws java.io.IOException if handling fails
      */
-    public void doFilter(HttpExchange exchange) throws IOException {
+    public void doFilter(final HttpExchange exchange) throws IOException {
       if (filters.length == 0) {
         handler.handle(exchange);
         return;
@@ -150,25 +150,27 @@ public abstract class Filter {
     }
 
     @Override
-    public void handle(HttpExchange exchange) throws IOException {
+    public void handle(final HttpExchange exchange) throws IOException {
       doFilter(exchange);
     }
 
+    /** Cursor. */
     private static final class Cursor extends Chain {
 
+      /** index. */
       private int index;
 
-      Cursor(Filter[] filters, HttpHandler handler) {
+      Cursor(final AbstractFilter[] filters, final HttpHandler handler) {
         super(filters, handler, false);
       }
 
       @Override
-      public void doFilter(HttpExchange exchange) throws IOException {
+      public void doFilter(final HttpExchange exchange) throws IOException {
         if (index >= filters.length) {
           handler.handle(exchange);
           return;
         }
-        Filter filter = filters[index++];
+        final AbstractFilter filter = filters[index++];
         filter.doFilter(exchange, this);
       }
 

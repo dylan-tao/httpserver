@@ -59,12 +59,12 @@ public class WsBench {
 
     for (int i = 0; i < warm; i++) {
       sendFrame(out, payload, key4);
-      readEcho(in, size, payload, key4, verify);
+      readEcho(in, size, payload, verify);
     }
     long t0 = System.nanoTime();
     for (int i = 0; i < count; i++) {
       sendFrame(out, payload, key4);
-      readEcho(in, size, payload, key4, verify);
+      readEcho(in, size, payload, verify);
     }
     long t1 = System.nanoTime();
     double sec = (t1 - t0) / 1e9;
@@ -96,8 +96,8 @@ public class WsBench {
     out.flush();
   }
 
-  static void readEcho(InputStream in, int size, byte[] payload, byte[] key, boolean verify) throws IOException {
-    int h0 = readByte(in);
+  static void readEcho(InputStream in, int size, byte[] payload, boolean verify) throws IOException {
+    readByte(in);
     int h1 = readByte(in);
     boolean masked = (h1 & 0x80) != 0;
     int len = h1 & 0x7F;

@@ -6,31 +6,36 @@ import com.beeico.bixi.http2.Http2Exception;
 import java.io.IOException;
 import java.io.OutputStream;
 
-public class WindowUpdateFrame extends BaseFrame {
+/** WindowUpdateFrame. */
+public class WindowUpdateFrame extends AbstractBaseFrame {
 
+  /** windowSizeIncrement. */
   private int windowSizeIncrement;
 
-  public WindowUpdateFrame(FrameHeader header) {
+  /** WindowUpdateFrame. */
+  public WindowUpdateFrame(final FrameHeader header) {
     super(header);
   }
 
-  public WindowUpdateFrame(int streamId, int increment) {
+  /** WindowUpdateFrame. */
+  public WindowUpdateFrame(final int streamId, final int increment) {
     super(new FrameHeader(4, FrameType.WINDOW_UPDATE, FrameFlag.NONE, streamId));
     windowSizeIncrement = increment;
   }
 
   public int getWindowSizeIncrement() { return windowSizeIncrement; }
 
-  public static WindowUpdateFrame parse(byte[] frameBody, FrameHeader header) throws Http2Exception {
+  /** parse. */
+  public static WindowUpdateFrame parse(final byte[] frameBody, final FrameHeader header) throws Http2Exception {
 
     if (frameBody.length != 4) {
       throw new Http2Exception(Http2ErrorCode.FRAME_SIZE_ERROR);
     }
 
-    WindowUpdateFrame frame = new WindowUpdateFrame(header);
+    final WindowUpdateFrame frame = new WindowUpdateFrame(header);
     try {
       frame.windowSizeIncrement = FrameWireBytes.readInt(frameBody, 0);
-    } catch (Exception e) {
+    } catch (IOException e) {
       throw new Http2Exception(Http2ErrorCode.INTERNAL_ERROR, e);
     }
     // the payload is [reserved bit][31-bit increment]: RFC 7540 4.1 says
@@ -45,14 +50,14 @@ public class WindowUpdateFrame extends BaseFrame {
   }
 
   @Override
-  public void writeTo(OutputStream os) throws IOException {
+  public void writeTo(final OutputStream os) throws IOException {
     getHeader().writeTo(os);
     FrameWireBytes.writeInt(os, windowSizeIncrement);
   }
 
   @Override
   public byte[] encode() {
-    byte[] buffer = new byte[9 + 4];
+    final byte[] buffer = new byte[9 + 4];
     getHeader().encode(buffer);
     FrameWireBytes.writeInt(buffer, 9, windowSizeIncrement, 4);
     return buffer;

@@ -53,6 +53,7 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
 
+  /** getLogger. */
   private static final Logger logger = System.getLogger("com.beeico.bixi");
 
   /**
@@ -63,18 +64,22 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
    */
   private byte[] drainBuffer;
 
+  /** context. */
   HttpContextImpl context;
 
-  /* low level stream that sits directly over channel */
+  /** low level stream that sits directly over channel */
   UnsyncedBufferedInputStream is;
 
+  /** os. */
   OutputStream os;
 
+  /** socket. */
   final Socket socket;
 
   /** single owner of closed/inRequest/tunnel/draining/h2 lifecycle flags */
   final ConnectionLifecycle lifecycle = new ConnectionLifecycle();
 
+  /** lastActivityTime. */
   volatile long lastActivityTime;
 
   /**
@@ -105,33 +110,17 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
    */
   private int responseHeaderCapacityHint = 16;
 
+  /** RESPONSE_HEADER_HINT_MIN. */
   private static final int RESPONSE_HEADER_HINT_MIN = 16;
 
+  /** RESPONSE_HEADER_HINT_MAX. */
   private static final int RESPONSE_HEADER_HINT_MAX = 128;
 
   /** one-entry response header table pool, single-threaded on this connection's h1 VT */
   private HeaderMap pooledResponseHeaders;
 
+  /** RESPONSE_HEADER_RETAIN_LIMIT. */
   private static final int RESPONSE_HEADER_RETAIN_LIMIT = 64;
-
-  /** borrow a cleared response table; falls back to a fresh one sized by the learned hint */
-  HeaderMap borrowResponseHeaders() {
-    HeaderMap pooled = pooledResponseHeaders;
-    if (pooled != null) {
-      pooledResponseHeaders = null;
-      return pooled;
-    }
-    return new HeaderMap(responseHeaderCapacityHint);
-  }
-
-  /** gated by connection.headerPoolingEnabled (on by default), like request-header pooling */
-  void recycleResponseHeaders(HeaderMap map) {
-    if (!config.getConnectionHeaderPoolingEnabled() || map == null || map.size() > RESPONSE_HEADER_RETAIN_LIMIT) {
-      return;
-    }
-    map.clear();
-    pooledResponseHeaders = map;
-  }
 
   /**
    * capacity hint for the next request header table. a browser-shaped
@@ -140,8 +129,10 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
    */
   private int requestHeaderCapacityHint = 16;
 
+  /** REQUEST_HEADER_HINT_MIN. */
   private static final int REQUEST_HEADER_HINT_MIN = 16;
 
+  /** REQUEST_HEADER_HINT_MAX. */
   private static final int REQUEST_HEADER_HINT_MAX = 128;
 
   /** single-use-per-response wrapper, reset and reused on the same connection VT */
@@ -159,101 +150,13 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
   private com.beeico.bixi.api.internal.OpenAddressingTable<String, byte[]> headerNameBytes;
 
   /**
-   * the pre-encoded bytes for a name already written on this
-   * connection, or null (first emission - cache it after writing)
-   */
-  byte[] cachedHeaderNameBytes(String name) {
-    var m = headerNameBytes;
-    return m == null ? null : m.get(name);
-  }
-
-  /** called after a response is finished with its final header count */
-  void observeResponseHeaderCount(int count) {
-    int needed = Math.min(count * HeaderEntryTable.LOAD_FACTOR_RECIPROCAL + 4, RESPONSE_HEADER_HINT_MAX);
-    int want = RESPONSE_HEADER_HINT_MIN;
-    while (want < needed && want < RESPONSE_HEADER_HINT_MAX) {
-      want <<= 1;
-    }
-    // h2 closes exchanges concurrently on one connection: a plain assign
-    // lets a small response undo a large one's lesson and reintroduce the
-    // 16 -> 32 resize. keep the high-water mark (bounded by MAX).
-    responseHeaderCapacityHint = Math.max(responseHeaderCapacityHint, Math.min(want, RESPONSE_HEADER_HINT_MAX));
-  }
-
-  /** called after a request's header table is detached for the exchange */
-  void observeRequestHeaderCount(int count) {
-    // HeaderEntryTable resizes when used >= capacity/2, so the table needs
-    // ~2x the observed field count to hold the same load without resizing.
-    int needed = Math.min(count * HeaderEntryTable.LOAD_FACTOR_RECIPROCAL + 4, REQUEST_HEADER_HINT_MAX);
-    int want = REQUEST_HEADER_HINT_MIN;
-    while (want < needed && want < REQUEST_HEADER_HINT_MAX) {
-      want <<= 1;
-    }
-    // keep the high-water mark like the response side: alternating
-    // large/small requests must not oscillate the hint 32<->64 and rehash
-    // every other request. reset on idle via shrinkBuffers().
-    requestHeaderCapacityHint = Math.max(requestHeaderCapacityHint, Math.min(want, REQUEST_HEADER_HINT_MAX));
-    // push the learned capacity into the long-lived parse buffers before
-    // detachHeaders() builds the next table from them. otherwise the hint
-    // is learned but never used and every keep-alive request resizes 16->32.
-    var b = parseBuffers;
-    if (b != null) {
-      b.updateCapacityHint(requestHeaderCapacityHint);
-    }
-  }
-
-  /**
-   * intern the just-written slice of the assembly buffer as the name's
-   * encoded form; bounded: a connection emitting pathological unique
-   * names stops interning rather than growing the table
-   */
-  void cacheHeaderNameBytes(String name, byte[] src, int off, int len) {
-    if (len == 0 || name.isEmpty()) {
-      return;
-    }
-    var m = headerNameBytes;
-    if (m == null) {
-      m = new com.beeico.bixi.api.internal.OpenAddressingTable<>(32);
-      headerNameBytes = m;
-    }
-    if (m.size() >= 64) {
-      return;
-    }
-    byte[] copy = new byte[len];
-    System.arraycopy(src, off, copy, 0, len);
-    m.put(name, copy);
-  }
-
-  /**
    * the connection's shared chunked-staging buffer. lent to ONE chunked
    * exchange at a time by borrowChunkBuffer(); the chunked body stream
    * runs on the connection's single writer thread and returns it at
    * close(). null while lent out - a concurrent (pipelined) chunked
-   * exchange allocates privately instead
+   * exchange gets a fresh private allocation instead
    */
   private byte[] chunkBuffer;
-
-  /**
-   * borrow the shared chunked-staging buffer, or null if another
-   * exchange currently holds it
-   */
-  byte[] borrowChunkBuffer() {
-    // null while lent out (the holder returns it in close()); a fresh
-    // allocation when no buffer is available means every lend is
-    // exclusive - a pipelined concurrent chunked exchange never shares
-    byte[] b = chunkBuffer;
-    if (b != null) {
-      chunkBuffer = null;
-    } else {
-      b = new byte[ChunkedOutputStream.CHUNK_SIZE + ChunkedOutputStream.OFFSET + 2];
-    }
-    return b;
-  }
-
-  /** return a buffer borrowed via borrowChunkBuffer */
-  void returnChunkBuffer(byte[] b) {
-    chunkBuffer = b;
-  }
 
   /** guards the one-time activeTunnelExchanges increment for this connection */
   private final java.util.concurrent.atomic.AtomicBoolean tunnelCounted = new java.util.concurrent.atomic.AtomicBoolean(false);
@@ -276,7 +179,141 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
    */
   private volatile InetSocketAddress remoteAddress;
 
+  /** localAddress. */
   private volatile InetSocketAddress localAddress;
+
+  /** connectionId. */
+  private final String connectionId;
+
+  /** config. */
+  private final ServerConfig config;
+
+  /** server. */
+  private final ServerImpl server;
+
+  /**
+   * the h1 parse state (header table + line builders), handed to each
+   * HttpRequestParser. it lives on the connection rather than in a ThreadLocal because a
+   * ThreadLocal dies only with the parked VT, so the
+   * idle cleaner could never reclaim it (~430B per idle connection). null while
+   * shrunk - re-created on demand at the next request
+   */
+  private HttpRequestParser.ParseBuffers parseBuffers;
+
+  /**
+   * one-shot latch for the connectionOpened listener event: a concurrent
+   * stop()/cleaner close can win the race against the dispatcher's
+   * post-registration fire, and the listener must never see closed before
+   * opened - close() falls back to firing the open event itself
+   */
+  private final AtomicBoolean openedFired = new AtomicBoolean();
+
+  /** borrow a cleared response table; falls back to a fresh one sized by the learned hint */
+  HeaderMap borrowResponseHeaders() {
+    final HeaderMap pooled = pooledResponseHeaders;
+    if (pooled != null) {
+      pooledResponseHeaders = null;
+      return pooled;
+    }
+    return new HeaderMap(responseHeaderCapacityHint);
+  }
+
+  /** gated by connection.headerPoolingEnabled (on by default), like request-header pooling */
+  void recycleResponseHeaders(final HeaderMap map) {
+    if (!config.getConnectionHeaderPoolingEnabled() || map == null || map.size() > RESPONSE_HEADER_RETAIN_LIMIT) {
+      return;
+    }
+    map.clear();
+    pooledResponseHeaders = map;
+  }
+
+  /**
+   * the pre-encoded bytes for a name already written on this
+   * connection, or null (first emission - cache it after writing)
+   */
+  byte[] cachedHeaderNameBytes(final String name) {
+    final var m = headerNameBytes;
+    return m == null ? null : m.get(name);
+  }
+
+  /** called after a response is finished with its final header count */
+  void observeResponseHeaderCount(final int count) {
+    final int needed = Math.min(count * HeaderEntryTable.LOAD_FACTOR_RECIPROCAL + 4, RESPONSE_HEADER_HINT_MAX);
+    int want = RESPONSE_HEADER_HINT_MIN;
+    while (want < needed) {
+      want <<= 1;
+    }
+    // h2 closes exchanges concurrently on one connection: a plain assign
+    // lets a small response undo a large one's lesson and reintroduce the
+    // 16 -> 32 resize. keep the high-water mark (bounded by MAX).
+    responseHeaderCapacityHint = Math.max(responseHeaderCapacityHint, want);
+  }
+
+  /** called after a request's header table is detached for the exchange */
+  void observeRequestHeaderCount(final int count) {
+    // HeaderEntryTable resizes when used >= capacity/2, so the table needs
+    // ~2x the observed field count to hold the same load without resizing.
+    final int needed = Math.min(count * HeaderEntryTable.LOAD_FACTOR_RECIPROCAL + 4, REQUEST_HEADER_HINT_MAX);
+    int want = REQUEST_HEADER_HINT_MIN;
+    while (want < needed) {
+      want <<= 1;
+    }
+    // keep the high-water mark like the response side: alternating
+    // large/small requests must not oscillate the hint 32<->64 and rehash
+    // every other request. reset on idle via shrinkBuffers().
+    requestHeaderCapacityHint = Math.max(requestHeaderCapacityHint, want);
+    // push the learned capacity into the long-lived parse buffers before
+    // detachHeaders() builds the next table from them. otherwise the hint
+    // is learned but never used and every keep-alive request resizes 16->32.
+    final var b = parseBuffers;
+    if (b != null) {
+      b.updateCapacityHint(requestHeaderCapacityHint);
+    }
+  }
+
+  /**
+   * intern the just-written slice of the assembly buffer as the name's
+   * encoded form; bounded: a connection emitting pathological unique
+   * names stops interning rather than growing the table
+   */
+  void cacheHeaderNameBytes(final String name, final byte[] src, final int off, final int len) {
+    if (len == 0 || name.isEmpty()) {
+      return;
+    }
+    var m = headerNameBytes;
+    if (m == null) {
+      m = new com.beeico.bixi.api.internal.OpenAddressingTable<>(32);
+      headerNameBytes = m;
+    }
+    if (m.size() >= 64) {
+      return;
+    }
+    final byte[] copy = new byte[len];
+    System.arraycopy(src, off, copy, 0, len);
+    m.put(name, copy);
+  }
+
+  /**
+   * borrow the shared chunked-staging buffer, allocating a fresh one if
+   * another exchange currently holds the shared buffer
+   */
+  byte[] borrowChunkBuffer() {
+    // null while lent out (the holder returns it in close()); a fresh
+    // allocation when no buffer is available means every lend is
+    // exclusive - a pipelined concurrent chunked exchange never shares
+    byte[] b = chunkBuffer;
+    if (b != null) {
+      chunkBuffer = null;
+    } else {
+      b = new byte[ChunkedOutputStream.CHUNK_SIZE + ChunkedOutputStream.OFFSET + 2];
+    }
+    return b;
+  }
+
+  /** return a buffer borrowed via borrowChunkBuffer */
+  void returnChunkBuffer(final byte[] b) {
+    chunkBuffer = b;
+  }
 
   @Override
   public long requestCount() {
@@ -287,8 +324,6 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
   public void incrementRequestCount() {
     requestCount.incrementAndGet();
   }
-
-  private final String connectionId;
 
   @Override
   public boolean isClosed() { return lifecycle.isClosed(); }
@@ -303,11 +338,7 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
     return config;
   }
 
-  private final ServerConfig config;
-
-  private final ServerImpl server;
-
-  HttpConnection(Socket socket, ServerImpl server) throws IOException {
+  HttpConnection(final Socket socket, final ServerImpl server) throws IOException {
     this.socket = socket;
     this.server = Objects.requireNonNull(server, "null server");
     this.config = server.config();
@@ -372,19 +403,6 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
   }
 
   /**
-   * start the absolute request deadline. Called from beginRequest() (after
-   * the full header block is read) so a slow-drip REQUEST BODY - which
-   * refreshes lastActivityTime on every byte - is still bounded by the
-   * request's absolute start time. The request-line/header read window is
-   * deliberately NOT covered: a parked keep-alive connection and a
-   * slowloris partial line are indistinguishable there, and the project
-   * reclaims those via the idle interval (see hasPartialLine()).
-   */
-  void beginRequestClock() {
-    lifecycle.beginRequestClock();
-  }
-
-  /**
    * stop the absolute deadline when the exchange completes. Distinct from
    * endRequest(): a keep-alive connection leaves inRequest=true while
    * parked between requests, but the request CLOCK must be cleared there or
@@ -395,7 +413,7 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
   }
 
   /** absolute age of the current request in ms, 0 when none in flight. */
-  long requestAgeMillis(long now) {
+  long requestAgeMillis(final long now) {
     return lifecycle.requestAgeMillis(now);
   }
 
@@ -407,7 +425,7 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
    * attach the h2 protocol handler at the h2c/ALPN upgrade: the connection
    * switches from the h1 request loop to h2 frame processing.
    */
-  void attachHttp2(com.beeico.bixi.http2.internal.Http2Connection http2) {
+  void attachHttp2(final com.beeico.bixi.http2.internal.Http2Connection http2) {
     lifecycle.attachHttp2(http2);
   }
 
@@ -418,9 +436,9 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
    */
   void handOffStreams() {
     lifecycle.markStreamsHandedOff();
-    // the exchange's doFilter stays blocked until the tunnel closes;
-    // exclude it from idle accounting so deep-idle can still run. CAS
-    // guards against concurrent handoff calls double-counting.
+    // The exchange's filter chain stays blocked until the tunnel closes,
+    // so exclude it from idle accounting to let deep-idle still run. A CAS
+    // guards against concurrent handoff calls double-counting
     if (tunnelCounted.compareAndSet(false, true)) {
       server.exchangeEnteredTunnel();
     }
@@ -431,8 +449,8 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
    * available(), so it uses the full 8KB; plain sockets use the pending
    * byte count, clamped to [512, 8192]. called only by the owning thread.
    */
-  private byte[] drainScratch(int pending) {
-    int want = Math.min(8192, Math.max(512, pending));
+  private byte[] drainScratch(final int pending) {
+    final int want = Math.clamp(pending, 512, 8192);
     byte[] b = drainBuffer;
     if (b == null || b.length < want) {
       b = new byte[want];
@@ -450,15 +468,6 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
   boolean hasPartialLine() {
     return is.hasPartialLine();
   }
-
-  /**
-   * the h1 parse state (header table + line builders), handed to each
-   * HttpRequestParser. it lives on the connection rather than in a ThreadLocal because a
-   * ThreadLocal dies only with the parked VT, so the
-   * idle cleaner could never reclaim it (~430B per idle connection). null while
-   * shrunk - re-created on demand at the next request
-   */
-  private HttpRequestParser.ParseBuffers parseBuffers;
 
   /** the connection's parse buffers, lazily (re-)created */
   HttpRequestParser.ParseBuffers parseBuffers() {
@@ -484,11 +493,11 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
    * publish the response-head scratch for the next response on this
    * connection's single writer VT
    */
-  void setHeaderScratch(byte[] head) { headerScratch = head; }
+  void setHeaderScratch(final byte[] head) { headerScratch = head; }
 
   /** borrow a reset response-body placeholder (single writer per connection) */
   PlaceholderOutputStream borrowPlaceholder() {
-    PlaceholderOutputStream p = placeholderOutputStream;
+    final PlaceholderOutputStream p = placeholderOutputStream;
     if (p == null) {
       return new PlaceholderOutputStream(null);
     }
@@ -498,7 +507,7 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
   }
 
   /** return a closed placeholder for the next response on this connection */
-  void returnPlaceholder(PlaceholderOutputStream p) {
+  void returnPlaceholder(final PlaceholderOutputStream p) {
     if (p != null) {
       // keep wrapped as-is until borrow(): a handler that writes after
       // close still hits the closed stream instead of the next response
@@ -524,7 +533,7 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
   }
 
   @Override
-  public void setLastActivityTime(long t) { lastActivityTime = t; }
+  public void setLastActivityTime(final long t) { lastActivityTime = t; }
 
   @Override
   public boolean isSSL() { return socket instanceof SSLSocket; }
@@ -553,7 +562,7 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
     return localAddress;
   }
 
-  void setContext(HttpContextImpl ctx) { context = ctx; }
+  void setContext(final HttpContextImpl ctx) { context = ctx; }
 
   Socket getSocket() { return socket; }
 
@@ -570,14 +579,6 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
     }
     return socket.getChannel();
   }
-
-  /**
-   * one-shot latch for the connectionOpened listener event: a concurrent
-   * stop()/cleaner close can win the race against the dispatcher's
-   * post-registration fire, and the listener must never see closed before
-   * opened - close() falls back to firing the open event itself
-   */
-  private final AtomicBoolean openedFired = new AtomicBoolean();
 
   /** fires connectionOpened exactly once per connection */
   void fireConnectionOpened() {
@@ -598,7 +599,7 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
    *          peer's full kernel send buffer must not block connection management
    *          on the shared Timer thread - the response is doomed anyway
    */
-  void close(boolean flushResponse) {
+  void close(final boolean flushResponse) {
     final boolean first = lifecycle.tryBeginClose();
 
     if (!flushResponse) {
@@ -626,26 +627,8 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
       return;
     }
 
-    var h2 = lifecycle.http2();
-
-    // 1. FLUSH BEFORE is.close(): is.close() closes the socket, so
-    // flushing after it can throw SocketException with the
-    // response still buffered - silently discarded. the fuzzer
-    // and the JDK differential both caught this: a pipelined
-    // request after Connection: close received 0 bytes
-    if (flushResponse) {
-      try {
-        if (h2 == null) {
-          os.flush();
-        } else {
-          // wait for queued frames to reach the socket; a management close
-          // can still close the socket concurrently and unblock the writer
-          h2.flushWriterForClose();
-        }
-      } catch (IOException e) {
-        logger.log(Level.TRACE, "error flushing output stream", e);
-      }
-    }
+    final var h2 = lifecycle.http2();
+    flushBeforeClose(h2);
 
     // 2. consume whatever the peer already sent so the kernel
     // receive queue is empty at close: closing with unread data
@@ -666,35 +649,7 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
     // wedges the single cleaner Timer (or stop()) server-wide.
     // the JDK's own deplete() uses tryLock for exactly this.
     // management closes accept the residual RST risk instead
-    try {
-      boolean ssl = socket instanceof javax.net.ssl.SSLSocket;
-      boolean owningThread = flushResponse;
-      if (owningThread) {
-        // a close indication is only a statement about the NEXT request /
-        // the declared body: bytes can still sit in the receive queue
-        // (trailing pipelined bytes, unread body, TLS close_notify).
-        // Skipping the drain over queued data makes TCP send RST, which
-        // erases the response the client has not read yet. A plain socket
-        // with nothing available still skips without waiting.
-        int pending = ssl ? 8192 : socket.getInputStream().available();
-        if (ssl || pending > 0) {
-          long drainDeadline = System.currentTimeMillis() + 250;
-          socket.setSoTimeout(50);
-          var raw = socket.getInputStream();
-          byte[] scratch = drainScratch(pending);
-          try {
-            while (raw.read(scratch) != -1) {
-              if (System.currentTimeMillis() >= drainDeadline) {
-                break;
-              }
-            }
-          } finally {
-            // the connection is closing; do not pin the scratch array
-            drainBuffer = null;
-          }
-        }
-      }
-    } catch (IOException ignored) {}
+    drainBeforeClose();
 
     // 3. close everything
     try {
@@ -702,7 +657,7 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
     } catch (IOException e) {
       logger.log(Level.TRACE, "error closing input stream", e);
     }
-    if (h2 == null && flushResponse) {
+    if (h2 == null) {
       // h1 only, and only from the owning thread: os.close()
       // flushes any residue, which can block on a stalled peer -
       // acceptable on the connection's own thread, never on the
@@ -719,6 +674,73 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
     } catch (IOException e) {
       logger.log(Level.TRACE, "error closing socket", e);
     }
+  }
+
+  private void flushBeforeClose(final com.beeico.bixi.http2.internal.Http2Connection h2) {
+    // 1. FLUSH BEFORE is.close(): is.close() closes the socket, so
+    // flushing after it can throw SocketException with the
+    // response still buffered - silently discarded. the fuzzer
+    // and the JDK differential both caught this: a pipelined
+    // request after Connection: close received 0 bytes
+    try {
+      if (h2 == null) {
+        os.flush();
+      } else {
+        // wait for queued frames to reach the socket; a management close
+        // can still close the socket concurrently and unblock the writer
+        h2.flushWriterForClose();
+      }
+    } catch (IOException e) {
+      logger.log(Level.TRACE, "error flushing output stream", e);
+    }
+  }
+
+  private void drainBeforeClose() {
+    // 2. consume whatever the peer already sent so the kernel
+    // receive queue is empty at close: closing with unread data
+    // makes TCP send RST instead of FIN, and the RST purges the
+    // client's receive queue - erasing a response it was
+    // entitled to read (RFC 9112 9.6).
+    // HARD wall-clock deadline (the SoTimeout alone only bounds a
+    // read when NO data arrives - a peer trickling 1 byte per
+    // interval kept the loop returning forever, pinning the
+    // closing thread while it holds closeLock: stop() and the
+    // cleaner parked behind it). short per-read timeout so a
+    // quiet peer costs at most one 50ms wait; plain sockets skip
+    // entirely when nothing is pending.
+    // OWNING THREAD ONLY: for SSL sockets AppInputStream.read takes
+    // an UNTIMED readLock that the connection's own VT holds while
+    // parked on the next keep-alive request - a management-thread
+    // drain blocks on that lock BEFORE any SoTimeout applies and
+    // wedges the single cleaner Timer (or stop()) server-wide.
+    // the JDK's own deplete() uses tryLock for exactly this.
+    // management closes accept the residual RST risk instead
+    try {
+      final boolean ssl = socket instanceof javax.net.ssl.SSLSocket;
+      // a close indication is only a statement about the NEXT request /
+      // the declared body: bytes can still sit in the receive queue
+      // (trailing pipelined bytes, unread body, TLS close_notify).
+      // Skipping the drain over queued data makes TCP send RST, which
+      // erases the response the client has not read yet. A plain socket
+      // with nothing available still skips without waiting.
+      final int pending = ssl ? 8192 : socket.getInputStream().available();
+      if (ssl || pending > 0) {
+        final long drainDeadline = System.currentTimeMillis() + 250;
+        socket.setSoTimeout(50);
+        final var raw = socket.getInputStream();
+        final byte[] scratch = drainScratch(pending);
+        try {
+          while (raw.read(scratch) != -1) {
+            if (System.currentTimeMillis() >= drainDeadline) {
+              break;
+            }
+          }
+        } finally {
+          // the connection is closing; do not pin the scratch array
+          drainBuffer = null;
+        }
+      }
+    } catch (IOException ignored) { /* best-effort close; failure is not actionable */ }
   }
 
   /** lifecycle logging for the one-shot close transition */
@@ -760,8 +782,8 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
    * that size immediately (h1-only connections keep connection.bufferSize).
    */
   void prepareHttp2InputBuffer() {
-    long needed = (long) config.getHttp2MaxFrameSize() + 9L;
-    int ceiling = (int) Math.min(Math.max(needed, config.getConnectionBufferSize()), Integer.MAX_VALUE);
+    final long needed = config.getHttp2MaxFrameSize() + 9L;
+    final int ceiling = Math.clamp(needed, config.getConnectionBufferSize(), Integer.MAX_VALUE);
     is.ensureBufferCapacity(ceiling);
     is.growBuffer();
   }
@@ -785,7 +807,7 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
     // drop the pooled h1 response table on idle so a connection that once
     // served a 64-field response does not retain it indefinitely
     pooledResponseHeaders = null;
-    var h2 = lifecycle.http2();
+    final var h2 = lifecycle.http2();
     if (h2 != null) {
       // h2 frame writes go through the async writer: it serializes the
       // idle shrink with frame writes on its own thread
@@ -847,9 +869,10 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
 
   HttpContextImpl getHttpContext() { return context; }
 
-  private class ActivityTrackingInputStream extends FilterInputStream {
+  /** ActivityTrackingInputStream. */
+  private final class ActivityTrackingInputStream extends FilterInputStream {
 
-    private ActivityTrackingInputStream(InputStream inputStream) {
+    private ActivityTrackingInputStream(final InputStream inputStream) {
       super(inputStream);
       lastActivityTime = System.currentTimeMillis();
     }
@@ -864,7 +887,7 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
     }
 
     @Override
-    public long skip(long n) throws IOException {
+    public long skip(final long n) throws IOException {
       try {
         return super.skip(n);
       } finally {
@@ -873,7 +896,7 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
     }
 
     @Override
-    public int read(byte[] b, int off, int len) throws IOException {
+    public int read(final byte[] b, final int off, final int len) throws IOException {
       try {
         return super.read(b, off, len);
       } finally {
@@ -883,16 +906,17 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
 
   }
 
-  private class ActivityTrackingOutputStream extends FilterOutputStream {
+  /** ActivityTrackingOutputStream. */
+  private final class ActivityTrackingOutputStream extends FilterOutputStream {
 
-    private ActivityTrackingOutputStream(OutputStream outputStream) {
+    private ActivityTrackingOutputStream(final OutputStream outputStream) {
       super(outputStream);
       lastActivityTime = System.currentTimeMillis();
     }
 
     @Override
-    public void write(int b) throws IOException {
-      long token = beginWrite();
+    public void write(final int b) throws IOException {
+      final long token = beginWrite();
       try {
         out.write(b);
       } finally {
@@ -901,8 +925,8 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
     }
 
     @Override
-    public void write(byte[] b, int off, int len) throws IOException {
-      long token = beginWrite();
+    public void write(final byte[] b, final int off, final int len) throws IOException {
+      final long token = beginWrite();
       try {
         out.write(b, off, len);
       } finally {
@@ -910,29 +934,29 @@ class HttpConnection implements com.beeico.bixi.internal.ConnectionStateSource {
       }
     }
 
-  }
-
-  /** mark a socket write as started; returns the token endWrite matches */
-  private long beginWrite() {
-    if (!writeTimeoutTrackingEnabled) {
-      return 0L;
+    /** mark a socket write as started; returns the token endWrite matches */
+    private long beginWrite() {
+      if (!writeTimeoutTrackingEnabled) {
+        return 0L;
+      }
+      final long now = System.currentTimeMillis();
+      writeStartedAt.set(now);
+      return now;
     }
-    long now = System.currentTimeMillis();
-    writeStartedAt.set(now);
-    return now;
-  }
 
-  /** clear the write marker (compareAndSet: a concurrent writer keeps its own) and refresh activity */
-  private void endWrite(long token) {
-    if (writeTimeoutTrackingEnabled) {
-      writeStartedAt.compareAndSet(token, 0L);
+    /** clear the write marker (compareAndSet: a concurrent writer keeps its own) and refresh activity */
+    private void endWrite(final long token) {
+      if (writeTimeoutTrackingEnabled) {
+        writeStartedAt.compareAndSet(token, 0L);
+      }
+      lastActivityTime = System.currentTimeMillis();
     }
-    lastActivityTime = System.currentTimeMillis();
+
   }
 
   /** absolute age of the socket write in flight in ms, 0 when none is in progress */
-  long writeAgeMillis(long now) {
-    long started = writeStartedAt.get();
+  long writeAgeMillis(final long now) {
+    final long started = writeStartedAt.get();
     return started == 0 ? 0 : now - started;
   }
 

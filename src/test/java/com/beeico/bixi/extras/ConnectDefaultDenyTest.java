@@ -1,10 +1,10 @@
 package com.beeico.bixi.extras;
 
-import com.beeico.bixi.api.HttpServer;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import com.beeico.bixi.api.AbstractHttpServer;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -19,9 +19,9 @@ import java.nio.charset.StandardCharsets;
  */
 public class ConnectDefaultDenyTest {
 
-  private HttpServer proxy;
+  private AbstractHttpServer proxy;
 
-  @BeforeMethod
+  @BeforeEach
   void setUp() throws IOException {
     proxy = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
     // default authorizeConnect - no override
@@ -29,7 +29,7 @@ public class ConnectDefaultDenyTest {
     proxy.start();
   }
 
-  @AfterMethod
+  @AfterEach
   void tearDown() {
     if (proxy != null) {
       proxy.stop(0);
@@ -43,7 +43,7 @@ public class ConnectDefaultDenyTest {
       s.getOutputStream().write("CONNECT example.com:443 HTTP/1.1\r\nHost: x\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
       s.getOutputStream().flush();
       String head = readHead(s.getInputStream());
-      Assert.assertTrue(head.startsWith("HTTP/1.1 403"),
+      Assertions.assertTrue(head.startsWith("HTTP/1.1 403"),
           "default ProxyHandler must deny CONNECT, got: " + head.split("\r\n")[0]);
     }
   }

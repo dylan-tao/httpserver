@@ -22,17 +22,23 @@ import java.util.concurrent.locks.LockSupport;
  */
 final class SendfileOutputStream extends OutputStream {
 
+  /** t. */
   private final ExchangeImpl t;
 
+  /** inner. */
   private final FixedLengthOutputStream inner;
 
+  /** file. */
   private final Path file;
 
+  /** length. */
   private final long length;
 
+  /** closed. */
   private boolean closed;
 
-  private SendfileOutputStream(ExchangeImpl t, FixedLengthOutputStream inner, Path file, long length) {
+  private SendfileOutputStream(final ExchangeImpl t, final FixedLengthOutputStream inner, final Path file, final long length) {
+    super();
     this.t = t;
     this.inner = inner;
     this.file = file;
@@ -44,9 +50,9 @@ final class SendfileOutputStream extends OutputStream {
    * claim after a successful core claim; h2 exchanges do not implement the
    * hook and keep streaming the file themselves.
    */
-  static SendfileOutputStream create(ExchangeImpl t, OutputStream ros, long contentLen) {
+  static SendfileOutputStream create(final ExchangeImpl t, final OutputStream ros, final long contentLen) {
     if (contentLen > 0) {
-      Path file = t.claimSendfilePath();
+      final Path file = t.claimSendfilePath();
       if (file != null) {
         return new SendfileOutputStream(t, new FixedLengthOutputStream(t, ros, contentLen), file, contentLen);
       }
@@ -71,63 +77,14 @@ final class SendfileOutputStream extends OutputStream {
     }
     closed = true;
     try {
-      WritableByteChannel channel = t.getConnection().sendfileChannel();
+      final WritableByteChannel channel = t.getConnection().sendfileChannel();
       if (channel != null) {
         // headers first: the transfer bypasses the connection's buffered
         // output, so the response head must be on the wire before any file
         // bytes - pipelined coalescing cannot apply here
         inner.flush();
         try (FileChannel fc = FileChannel.open(file, StandardOpenOption.READ)) {
-          long pos = 0;
-          long parkNanos = 0;
-          long stalledSince = 0;
-          // a client that stops reading leaves transferTo returning 0 forever:
-          // the park loop is bounded so the connection cannot be pinned past the
-          // idle budget (request.timeout cannot help here - the sendfile bypass kept
-          // the activity clock stale, which is also stamped below)
-          long stallLimit = Math.max(1000, t.config().getConnectionIdleDuration());
-          // an explicit connection.writeTimeout also bounds a stalled sendfile:
-          // the transfer bypasses the stream/writev paths the cleaner watches,
-          // so its own park loop has to honor the tighter bound
-          long writeTimeout = t.config().getConnectionWriteTimeout();
-          if (writeTimeout != ServerConfig.UNLIMITED) {
-            stallLimit = Math.min(stallLimit, writeTimeout);
-          }
-          while (pos < length) {
-            long n = fc.transferTo(pos, length - pos, channel);
-            if (n > 0) {
-              pos += n;
-              parkNanos = 0;
-              stalledSince = 0;
-              t.getConnection().setLastActivityTime(System.currentTimeMillis());
-              continue;
-            }
-            if (pos >= fc.size()) {
-              // the file is exhausted short of the declared length
-              break;
-            }
-            if (stalledSince == 0) {
-              stalledSince = System.currentTimeMillis();
-            } else if (System.currentTimeMillis() - stalledSince > stallLimit) {
-              throw new IOException("sendfile: the client stopped reading for over " + stallLimit + "ms");
-            }
-            // zero bytes transferred with the file not exhausted: on a
-            // virtual thread the socket fd is non-blocking (the VT
-            // read/write machinery emulates blocking in software) and
-            // sendfile honors the fd state - it returns 0 when the send
-            // buffer is full instead of blocking. wait for the kernel to
-            // drain, then retry. the park frees the carrier thread
-            if (parkNanos == 0) {
-              parkNanos = 100_000;
-            } else if (parkNanos < 2_000_000) {
-              parkNanos *= 2;
-            }
-            LockSupport.parkNanos(parkNanos);
-          }
-          if (pos < length) {
-            t.close();
-            throw new IOException("sendfile: file is shorter than the declared content-length");
-          }
+          transferLoop(fc, channel);
         }
         inner.markBodySent();
       } else {
@@ -145,6 +102,67 @@ final class SendfileOutputStream extends OutputStream {
       t.close = true;
       throw e;
     }
+  }
+
+  private long stallLimit() {
+    // a client that stops reading leaves transferTo returning 0 forever:
+    // the park loop is bounded so the connection cannot be pinned past the
+    // idle budget (request.timeout cannot help here - the sendfile bypass kept
+    // the activity clock stale, which is also stamped below)
+    long limit = Math.max(1000, t.config().getConnectionIdleDuration());
+    // an explicit connection.writeTimeout also bounds a stalled sendfile:
+    // the transfer bypasses the stream/writev paths the cleaner watches,
+    // so its own park loop has to honor the tighter bound
+    final long writeTimeout = t.config().getConnectionWriteTimeout();
+    if (writeTimeout != ServerConfig.UNLIMITED) {
+      limit = Math.min(limit, writeTimeout);
+    }
+    return limit;
+  }
+
+  private void transferLoop(final FileChannel fc, final WritableByteChannel channel) throws IOException {
+    final long stallLimit = stallLimit();
+    long pos = 0;
+    long parkNanos = 0;
+    long stalledSince = 0;
+    while (pos < length) {
+      final long n = fc.transferTo(pos, length - pos, channel);
+      if (n > 0) {
+        pos += n;
+        parkNanos = 0;
+        stalledSince = 0;
+        t.getConnection().setLastActivityTime(System.currentTimeMillis());
+      } else {
+        if (pos >= fc.size()) {
+          // the file is exhausted short of the declared length
+          break;
+        }
+        if (stalledSince == 0) {
+          stalledSince = System.currentTimeMillis();
+        } else if (System.currentTimeMillis() - stalledSince > stallLimit) {
+          throw new IOException("sendfile: the client stopped reading for over " + stallLimit + "ms");
+        }
+        // zero bytes transferred with the file not exhausted: on a
+        // virtual thread the socket fd is non-blocking (the VT
+        // read/write machinery emulates blocking in software) and
+        // sendfile honors the fd state - it returns 0 when the send
+        // buffer is full instead of blocking. wait for the kernel to
+        // drain, then retry. the park frees the carrier thread
+        parkNanos = backoffParkNanos(parkNanos);
+        LockSupport.parkNanos(parkNanos);
+      }
+    }
+    if (pos < length) {
+      t.close();
+      throw new IOException("sendfile: file is shorter than the declared content-length");
+    }
+  }
+
+  private static long backoffParkNanos(final long parkNanos) {
+    if (parkNanos == 0) {
+      return 100_000;
+    }
+    return parkNanos < 2_000_000 ? parkNanos * 2 : parkNanos;
   }
 
 }

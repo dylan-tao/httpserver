@@ -2,12 +2,12 @@ package com.beeico.bixi.http2;
 
 import com.beeico.bixi.TestServers;
 import com.beeico.bixi.api.HeaderMap;
-import com.beeico.bixi.api.HttpServer;
+import com.beeico.bixi.api.AbstractHttpServer;
 import com.beeico.bixi.api.PreRenderedResponse;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -20,9 +20,9 @@ import java.util.concurrent.Executors;
  */
 public class PreRenderedResponseInlineTest {
 
-  private HttpServer server;
+  private AbstractHttpServer server;
 
-  @BeforeMethod
+  @BeforeEach
   void setUp() throws Exception {
     server = TestServers.createH2c(new InetSocketAddress("127.0.0.1", 0), 0);
     server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
@@ -37,7 +37,7 @@ public class PreRenderedResponseInlineTest {
     server.start();
   }
 
-  @AfterMethod
+  @AfterEach
   void tearDown() {
     if (server != null) {
       server.stop(0);
@@ -56,9 +56,9 @@ public class PreRenderedResponseInlineTest {
       int plain = client.sendRequest("GET", "/plain", true);
       for (int id : ids) {
         var r = client.awaitResponse(id);
-        Assert.assertNull(r.rstErrorCode(), "unexpected RST on " + id);
-        Assert.assertEquals(r.status(), 200);
-        Assert.assertEquals(new String(r.data(), StandardCharsets.UTF_8), "PREBODY");
+        Assertions.assertNull(r.rstErrorCode(), "unexpected RST on " + id);
+        Assertions.assertEquals(r.status(), 200);
+        Assertions.assertEquals(new String(r.data(), StandardCharsets.UTF_8), "PREBODY");
       }
       var pr = client.awaitResponse(plain);
       assertEqualsBody(pr, "PLAINBODY");
@@ -88,7 +88,7 @@ public class PreRenderedResponseInlineTest {
     try (H2Client client = new H2Client(server.getAddress().getPort())) {
       int stream = client.sendRequest("GET", "/pre", true);
       var r = client.awaitResponse(stream);
-      Assert.assertNotEquals(r.status(), 200, "removed pre-rendered path must not return 200");
+      Assertions.assertNotEquals(r.status(), 200, "removed pre-rendered path must not return 200");
     }
   }
 
@@ -100,7 +100,7 @@ public class PreRenderedResponseInlineTest {
   @Test
   public void inlinePathBypassedWhenContextHasFilterOrAuthenticator() throws Exception {
     var filtered = server.createPreRendered("/pref", PreRenderedResponse.of(200, HeaderMap.of(), "PRE"));
-    filtered.addFilter(new com.beeico.bixi.api.Filter() {
+    filtered.addFilter(new com.beeico.bixi.api.AbstractFilter() {
 
       @Override
       public String description() {
@@ -108,7 +108,7 @@ public class PreRenderedResponseInlineTest {
       }
 
       @Override
-      public void doFilter(com.beeico.bixi.api.HttpExchange ex, com.beeico.bixi.api.Filter.Chain chain)
+      public void doFilter(com.beeico.bixi.api.HttpExchange ex, com.beeico.bixi.api.AbstractFilter.Chain chain)
           throws java.io.IOException {
         if ("1".equals(ex.getRequestHeaders().getFirst("X-Rewrite"))) {
           byte[] b = "REWRITTEN-BODY-IS-LONGER".getBytes(StandardCharsets.UTF_8);
@@ -122,7 +122,7 @@ public class PreRenderedResponseInlineTest {
 
     });
     var secured = server.createPreRendered("/prea", PreRenderedResponse.of(200, HeaderMap.of(), "SECRET"));
-    secured.setAuthenticator(new com.beeico.bixi.api.Authenticator() {
+    secured.setAuthenticator(new com.beeico.bixi.api.AbstractAuthenticator() {
 
       @Override
       public com.beeico.bixi.api.AuthResult authenticate(com.beeico.bixi.api.HttpExchange exchange) {
@@ -135,19 +135,19 @@ public class PreRenderedResponseInlineTest {
       assertEqualsBody(client.awaitResponse(plain), "PRE");
       int rewritten = client.sendRequest("GET", "/pref", true, "x-rewrite", "1");
       var rr = client.awaitResponse(rewritten);
-      Assert.assertNull(rr.rstErrorCode(), "filter rewrite must not hit the inline credit reservation");
-      Assert.assertEquals(rr.status(), 200);
-      Assert.assertEquals(new String(rr.data(), StandardCharsets.UTF_8), "REWRITTEN-BODY-IS-LONGER");
+      Assertions.assertNull(rr.rstErrorCode(), "filter rewrite must not hit the inline credit reservation");
+      Assertions.assertEquals(rr.status(), 200);
+      Assertions.assertEquals(new String(rr.data(), StandardCharsets.UTF_8), "REWRITTEN-BODY-IS-LONGER");
       int denied = client.sendRequest("GET", "/prea", true);
       var dr = client.awaitResponse(denied);
-      Assert.assertEquals(dr.status(), 401, "authenticator must not be bypassed by the inline path");
+      Assertions.assertEquals(dr.status(), 401, "authenticator must not be bypassed by the inline path");
     }
   }
 
   private static void assertEqualsBody(H2Client.ResponseDescriptor r, String expected) {
-    Assert.assertNull(r.rstErrorCode(), "unexpected RST");
-    Assert.assertEquals(r.status(), 200);
-    Assert.assertEquals(new String(r.data(), StandardCharsets.UTF_8), expected);
+    Assertions.assertNull(r.rstErrorCode(), "unexpected RST");
+    Assertions.assertEquals(r.status(), 200);
+    Assertions.assertEquals(new String(r.data(), StandardCharsets.UTF_8), expected);
   }
 
 }

@@ -1,8 +1,8 @@
 package com.beeico.bixi.extras;
 
 import com.beeico.bixi.extras.MultipartFormParser.Part;
-import org.testng.Assert;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -46,17 +46,17 @@ public class MultipartFormParserTest {
     var results = parse("UTF-8", "Content-Type: multipart/form-data; boundary=----WebKitFormBoundaryvef1fLxmoUdYZWXp",
         new ByteArrayInputStream(body.getBytes(StandardCharsets.UTF_8)), storage);
 
-    Assert.assertEquals(results.size(), 1);
+    Assertions.assertEquals(results.size(), 1);
     List<Part> values = results.get("uploads[]");
-    Assert.assertEquals(values.size(), 2);
+    Assertions.assertEquals(values.size(), 2);
 
     var s = "\r\n";
     s += "@11X";
     s += "111Y\r\n";
     s += "111Z\rCCCC\nCCCC\r\nCCCCC@\r\n";
 
-    Assert.assertEquals(values.get(0).contentType(), "text/plain");
-    Assert.assertEquals(s.getBytes(StandardCharsets.UTF_8), Files.readAllBytes((values.get(0).file()).toPath()),
+    Assertions.assertEquals(values.getFirst().contentType(), "text/plain");
+    Assertions.assertArrayEquals(s.getBytes(StandardCharsets.UTF_8), Files.readAllBytes((values.getFirst().file()).toPath()),
         "file1 failed");
 
     s = "\r\n";
@@ -64,8 +64,8 @@ public class MultipartFormParserTest {
     s += "222Y\r\n";
     s += "222Z\r222W\n2220\r\n666@";
 
-    Assert.assertEquals(values.get(1).contentType(), "text/plain");
-    Assert.assertEquals(s.getBytes(StandardCharsets.UTF_8), Files.readAllBytes((values.get(1).file()).toPath()),
+    Assertions.assertEquals(values.get(1).contentType(), "text/plain");
+    Assertions.assertArrayEquals(s.getBytes(StandardCharsets.UTF_8), Files.readAllBytes((values.get(1).file()).toPath()),
         "file2 failed");
   }
 
@@ -94,7 +94,7 @@ public class MultipartFormParserTest {
             + "2d 0d 0a"; // -..
 
     ByteArrayOutputStream bos = new ByteArrayOutputStream();
-    Arrays.stream(hex.split(" ")).map(s -> Integer.parseInt(s, 16)).forEach(i -> bos.write(i));
+    Arrays.stream(hex.split(" ")).map(s -> Integer.parseInt(s, 16)).forEach(bos::write);
     byte[] input = bos.toByteArray();
 
     String boundary = "------------------------5824328db7e230a5";
@@ -105,12 +105,12 @@ public class MultipartFormParserTest {
     var results =
         parse("UTF-8", "Content-Type: multipart/form-data; boundary=" + boundary, new ByteArrayInputStream(input), storage);
 
-    Assert.assertEquals(results.size(), 1);
+    Assertions.assertEquals(results.size(), 1);
     List<Part> values = results.get("picture[uploaded_data]");
-    Assert.assertEquals(values.size(), 1);
+    Assertions.assertEquals(values.size(), 1);
 
-    Assert.assertEquals(Files.readAllBytes(Path.of("src/test/resources/small.png")),
-        Files.readAllBytes((values.get(0).file()).toPath()), "parse failed");
+    Assertions.assertArrayEquals(Files.readAllBytes(Path.of("src/test/resources/small.png")),
+        Files.readAllBytes((values.getFirst().file()).toPath()), "parse failed");
   }
 
   @Test
@@ -124,10 +124,10 @@ public class MultipartFormParserTest {
 
     var results = parse("UTF-8", header, is, storage);
 
-    Assert.assertEquals(results.size(), 1);
+    Assertions.assertEquals(results.size(), 1);
     List<Part> values = results.get("myfile");
-    Assert.assertEquals(values.get(0).contentType(), "text/plain");
-    Assert.assertEquals(values.size(), 1);
+    Assertions.assertEquals(values.getFirst().contentType(), "text/plain");
+    Assertions.assertEquals(values.size(), 1);
   }
 
   @Test
@@ -141,14 +141,14 @@ public class MultipartFormParserTest {
 
     var results = parse("UTF-8", header, is, storage);
 
-    Assert.assertEquals(results.size(), 2);
+    Assertions.assertEquals(results.size(), 2);
     List<Part> values = results.get("myfile");
-    Assert.assertEquals(values.get(0).contentType(), "text/plain");
-    Assert.assertEquals(values.size(), 1);
+    Assertions.assertEquals(values.getFirst().contentType(), "text/plain");
+    Assertions.assertEquals(values.size(), 1);
 
     values = results.get("myfile2");
-    Assert.assertEquals(values.get(0).contentType(), "image/png");
-    Assert.assertEquals(values.size(), 1);
+    Assertions.assertEquals(values.getFirst().contentType(), "image/png");
+    Assertions.assertEquals(values.size(), 1);
 
   }
 
@@ -172,10 +172,10 @@ public class MultipartFormParserTest {
     var results = parse("UTF-8", "Content-Type: multipart/form-data; boundary=boundary",
         new ByteArrayInputStream(body.getBytes(StandardCharsets.UTF_8)), storage);
 
-    Assert.assertEquals(results.size(), 1);
+    Assertions.assertEquals(results.size(), 1);
     List<Part> values = results.get("upload");
-    Assert.assertEquals(values.size(), 1);
-    Assert.assertNull(values.get(0).file(), "an empty filename must not create a file part");
+    Assertions.assertEquals(values.size(), 1);
+    Assertions.assertNull(values.getFirst().file(), "an empty filename must not create a file part");
   }
 
   /**
@@ -184,14 +184,14 @@ public class MultipartFormParserTest {
    * the connection answers it as a client error, not a 500-shaped crash
    */
   @Test
-  public void testUnsanitizableFilenameIsIoException() throws IOException {
+  public void testUnsanitizableFilenameIsIoException() {
     String body = "--boundary\r\n" + "Content-Disposition: form-data; name=\"upload\"; filename=\"../\"\r\n"
         + "Content-Type: application/octet-stream\r\n" + "\r\npayload\r\n" + "--boundary--\r\n";
 
     Path storage = Path.of("/tmp", "parser_test");
     storage.toFile().mkdirs();
 
-    Assert.assertThrows(IOException.class, () -> parse("UTF-8", "Content-Type: multipart/form-data; boundary=boundary",
+    Assertions.assertThrows(IOException.class, () -> parse("UTF-8", "Content-Type: multipart/form-data; boundary=boundary",
         new ByteArrayInputStream(body.getBytes(StandardCharsets.UTF_8)), storage));
   }
 
@@ -212,12 +212,12 @@ public class MultipartFormParserTest {
     Path storage = Files.createTempDirectory("mp-block-test");
     var results = parse("UTF-8", "multipart/form-data; boundary=b", new ByteArrayInputStream(body.toByteArray()), storage);
     List<Part> files = results.get("f");
-    Assert.assertNotNull(files);
-    Assert.assertEquals(files.size(), 1);
-    Assert.assertNotNull(files.get(0).file(), "large part must be stored as a file");
-    Assert.assertTrue(Arrays.equals(Files.readAllBytes(files.get(0).file().toPath()), data),
+    Assertions.assertNotNull(files);
+    Assertions.assertEquals(files.size(), 1);
+    Assertions.assertNotNull(files.getFirst().file(), "large part must be stored as a file");
+    Assertions.assertTrue(Arrays.equals(Files.readAllBytes(files.getFirst().file().toPath()), data),
         "part data must survive the block boundary byte-for-byte");
-    Assert.assertEquals(results.get("tail").get(0).data(), "second", "headers after the boundary must still be parsed");
+    Assertions.assertEquals(results.get("tail").getFirst().data(), "second", "headers after the boundary must still be parsed");
   }
 
   /**
@@ -238,13 +238,13 @@ public class MultipartFormParserTest {
     Path storage = Files.createTempDirectory("mp-boundary-test");
 
     var results = parse("UTF-8", "multipart/form-data; boundary=" + longest, new ByteArrayInputStream(bytes), storage);
-    Assert.assertEquals(results.get("f").get(0).data(), "value", "the longest legal boundary must parse");
+    Assertions.assertEquals(results.get("f").getFirst().data(), "value", "the longest legal boundary must parse");
 
     try {
       parse("UTF-8", "multipart/form-data; boundary=" + longest + "x", new ByteArrayInputStream(bytes), storage);
-      Assert.fail("a boundary past 70 characters must be refused");
+      Assertions.fail("a boundary past 70 characters must be refused");
     } catch (IOException expected) {
-      Assert.assertTrue(expected.getMessage().contains("70"), "the refusal must name the limit: " + expected.getMessage());
+      Assertions.assertTrue(expected.getMessage().contains("70"), "the refusal must name the limit: " + expected.getMessage());
     }
   }
 
@@ -260,13 +260,13 @@ public class MultipartFormParserTest {
     props.setProperty("form.maxPartHeaderLineSize", "128b");
     com.beeico.bixi.api.ServerConfig config = com.beeico.bixi.api.ServerConfig.from(props);
 
-    Assert.assertEquals(partWithHeaderLine(storage, config, 128).get("f").get(0).data(), "value",
+    Assertions.assertEquals(partWithHeaderLine(storage, config, 128).get("f").getFirst().data(), "value",
         "a line of exactly the configured limit must parse");
     try {
       partWithHeaderLine(storage, config, 129);
-      Assert.fail("one byte past the configured line limit must be refused");
+      Assertions.fail("one byte past the configured line limit must be refused");
     } catch (IOException expected) {
-      Assert.assertTrue(expected.getMessage().contains("128"), "the refusal must name the limit: " + expected.getMessage());
+      Assertions.assertTrue(expected.getMessage().contains("128"), "the refusal must name the limit: " + expected.getMessage());
     }
   }
 
@@ -294,13 +294,13 @@ public class MultipartFormParserTest {
     props.setProperty("form.maxPartHeaderCount", "3");
     com.beeico.bixi.api.ServerConfig config = com.beeico.bixi.api.ServerConfig.from(props);
 
-    Assert.assertEquals(partWithHeaderLines(storage, config, 3).get("f").get(0).data(), "value",
+    Assertions.assertEquals(partWithHeaderLines(storage, config, 3).get("f").getFirst().data(), "value",
         "a part with exactly the configured number of header lines must parse");
     try {
       partWithHeaderLines(storage, config, 4);
-      Assert.fail("one header line past the configured count must be refused");
+      Assertions.fail("one header line past the configured count must be refused");
     } catch (IOException expected) {
-      Assert.assertTrue(expected.getMessage().contains("3"), "the refusal must name the limit: " + expected.getMessage());
+      Assertions.assertTrue(expected.getMessage().contains("3"), "the refusal must name the limit: " + expected.getMessage());
     }
   }
 

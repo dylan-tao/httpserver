@@ -58,27 +58,27 @@ public final class IdleGcTrigger {
    *          the pause into a rounding error
    * @return what the collection did, or null when nothing was attempted
    */
-  public static IdleReclaimReport.Heap reclaim(long pauseBudgetMillis, long minReturnBytes) {
-    long committedBefore = heapCommitted();
+  public static IdleReclaimReport.Heap reclaim(final long pauseBudgetMillis, final long minReturnBytes) {
+    final long committedBefore = heapCommitted();
     if (pauseBudgetMillis <= 0 || DISABLED.get() || !worthIt(committedBefore, minReturnBytes)) {
       return null;
     }
-    GarbageCollectorMXBean oldGen = g1OldGen();
+    final GarbageCollectorMXBean oldGen = g1OldGen();
     if (oldGen == null) {
       DISABLED.set(true);
       return null;
     }
-    long collectionsBefore = oldGen.getCollectionCount();
-    long started = System.nanoTime();
+    final long collectionsBefore = oldGen.getCollectionCount();
+    final long started = System.nanoTime();
     ask();
-    long pauseMillis = (System.nanoTime() - started) / 1_000_000L;
+    final long pauseMillis = (System.nanoTime() - started) / 1_000_000L;
     if (oldGen.getCollectionCount() == collectionsBefore) {
       // the request was swallowed (-XX:+DisableExplicitGC, or a VM that ignores it):
       // repeating it on every idle entry would only ever cost the safepoint handshake
       DISABLED.set(true);
       return null;
     }
-    long committedAfter = heapCommitted();
+    final long committedAfter = heapCommitted();
     SETTLED_COMMITTED.set(committedAfter);
     if (pauseMillis > pauseBudgetMillis) {
       DISABLED.set(true);
@@ -92,7 +92,6 @@ public final class IdleGcTrigger {
    * a production pause back to this line. the project-wide rule against explicit
    * collections stays on for every other line in the library, which is the point
    */
-  @SuppressWarnings({"DM_GC", "PMD.DoNotCallGarbageCollectionExplicitly"})
   private static void ask() {
     System.gc();
   }
@@ -105,7 +104,7 @@ public final class IdleGcTrigger {
    * whose traffic stopped, which is also what stopped its collections. Growth past the last
    * collection is the quantity that is true at the time the pass runs.
    */
-  static boolean worthIt(long committedBytes, long minReturnableBytes) {
+  static boolean worthIt(final long committedBytes, final long minReturnableBytes) {
     return committedBytes >= SETTLED_COMMITTED.get() + minReturnableBytes;
   }
 
@@ -113,8 +112,8 @@ public final class IdleGcTrigger {
   static GarbageCollectorMXBean g1OldGen() {
     GarbageCollectorMXBean old = null;
     boolean g1 = false;
-    for (GarbageCollectorMXBean bean : ManagementFactory.getGarbageCollectorMXBeans()) {
-      String name = bean.getName();
+    for (final GarbageCollectorMXBean bean : ManagementFactory.getGarbageCollectorMXBeans()) {
+      final String name = bean.getName();
       g1 |= name.startsWith("G1");
       if (name.contains("Old")) {
         old = bean;
@@ -130,11 +129,11 @@ public final class IdleGcTrigger {
    */
   static long heapCommitted() {
     long sum = 0;
-    for (MemoryPoolMXBean pool : ManagementFactory.getMemoryPoolMXBeans()) {
+    for (final MemoryPoolMXBean pool : ManagementFactory.getMemoryPoolMXBeans()) {
       if (pool.getType() == MemoryType.HEAP) {
         // getUsage() is documented nullable for pools without a committed
         // usage MXBean: skipping one pool must not abort the whole measurement
-        MemoryUsage usage = pool.getUsage();
+        final MemoryUsage usage = pool.getUsage();
         if (usage != null) {
           sum += usage.getCommitted();
         }

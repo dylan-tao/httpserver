@@ -25,12 +25,13 @@
  *           with HttpURLConnection and HttpClient
  */
 
-import com.beeico.bixi.api.BasicAuthenticator;
+import com.beeico.bixi.api.AbstractBasicAuthenticator;
 import com.beeico.bixi.api.FixedResponseHandler;
 import com.beeico.bixi.api.HeaderMap;
-import com.beeico.bixi.api.HttpServer;
+import com.beeico.bixi.api.AbstractHttpServer;
 import com.beeico.bixi.testutil.URIBuilder;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
 
 import java.net.Authenticator;
 import java.net.HttpURLConnection;
@@ -45,18 +46,24 @@ import java.net.http.HttpResponse.BodyHandlers;
 
 import static java.net.http.HttpClient.Builder.NO_PROXY;
 import static java.nio.charset.StandardCharsets.UTF_8;
-import static org.testng.Assert.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 public class BasicAuthenticatorRealm {
 
-  static final String REALM = "U\u00ffU@realm"; // non-ASCII char
+  static final String REALM = "UÿU@realm"; // non-ASCII char
 
-  static final String EXPECTED_AUTH_HEADER_VALUE = "Basic realm=\"U\u00ffU@realm\", charset=\"UTF-8\"";
+  static final String EXPECTED_AUTH_HEADER_VALUE = "Basic realm=\"UÿU@realm\", charset=\"UTF-8\"";
 
   static final InetAddress LOOPBACK_ADDR = InetAddress.getLoopbackAddress();
 
+  @AfterEach
+  public void clearDefaultAuthenticator() {
+    Authenticator.setDefault(null);
+  }
+
   @Test
-  public static void testURLConnection() throws Exception {
+  public void testURLConnection() throws Exception {
     var server = com.beeico.bixi.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 0);
     var handler = FixedResponseHandler.of(200, HeaderMap.of(), "");
     var context = server.createContext("/test", handler);
@@ -76,7 +83,7 @@ public class BasicAuthenticatorRealm {
   }
 
   @Test
-  public static void testURLConnectionAuthenticated() throws Exception {
+  public void testURLConnectionAuthenticated() throws Exception {
     var server = com.beeico.bixi.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 0);
     var handler = FixedResponseHandler.of(200, HeaderMap.of(), "foo");
     var context = server.createContext("/test", handler);
@@ -90,14 +97,14 @@ public class BasicAuthenticatorRealm {
       var url = uri(server).toURL();
       var connection = (HttpURLConnection) url.openConnection(Proxy.NO_PROXY);
       assertEquals(connection.getResponseCode(), 200);
-      assertEquals(connection.getInputStream().readAllBytes(), "foo".getBytes(UTF_8));
+      assertArrayEquals(connection.getInputStream().readAllBytes(), "foo".getBytes(UTF_8));
     } finally {
       server.stop(0);
     }
   }
 
   @Test
-  public static void testHttpClient() throws Exception {
+  public void testHttpClient() throws Exception {
     var server = com.beeico.bixi.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 0);
     var client = HttpClient.newBuilder().proxy(NO_PROXY).build();
     var request = HttpRequest.newBuilder(uri(server)).build();
@@ -118,7 +125,7 @@ public class BasicAuthenticatorRealm {
   }
 
   @Test
-  public static void testHttpClientAuthenticated() throws Exception {
+  public void testHttpClientAuthenticated() throws Exception {
     var server = com.beeico.bixi.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 0);
     var request = HttpRequest.newBuilder(uri(server)).build();
     var handler = FixedResponseHandler.of(200, HeaderMap.of(), "foo");
@@ -138,7 +145,7 @@ public class BasicAuthenticatorRealm {
     }
   }
 
-  static class ServerAuthenticator extends BasicAuthenticator {
+  static class ServerAuthenticator extends AbstractBasicAuthenticator {
 
     ServerAuthenticator(String realm) {
       super(realm);
@@ -163,7 +170,7 @@ public class BasicAuthenticatorRealm {
 
   }
 
-  public static URI uri(HttpServer server) {
+  public static URI uri(AbstractHttpServer server) {
     return URIBuilder.newBuilder().scheme("http").host(server.getAddress().getAddress()).port(server.getAddress().getPort())
         .path("/test/").buildUnchecked();
   }

@@ -16,22 +16,43 @@ import java.util.List;
  */
 public class HeaderFieldValidator implements Iterable<HeaderField> {
 
+  /** PSEUDO_SCHEME. */
+  private static final String PSEUDO_SCHEME = ":scheme";
+
+  /** PSEUDO_AUTHORITY. */
+  private static final String PSEUDO_AUTHORITY = ":authority";
+
+  /** PSEUDO_METHOD. */
+  private static final String PSEUDO_METHOD = ":method";
+
+  /** PSEUDO_PATH. */
+  private static final String PSEUDO_PATH = ":path";
+
+  /** prohibitedHeaderFields. */
   private static final ExactHeaderNameSet prohibitedHeaderFields =
       ExactHeaderNameSet.of("connection", "keep-alive", "proxy-connection", "transfer-encoding", "upgrade");
 
-  private static final ExactHeaderNameSet requiredHeaderFields = ExactHeaderNameSet.of(":path", ":method", ":scheme");
+  /** requiredHeaderFields. */
+  private static final ExactHeaderNameSet requiredHeaderFields =
+      ExactHeaderNameSet.of(PSEUDO_PATH, PSEUDO_METHOD, PSEUDO_SCHEME);
 
-  private static final ExactHeaderNameSet pseudoHeadersIn = ExactHeaderNameSet.of(":authority", ":method", ":path", ":scheme");
+  /** pseudoHeadersIn. */
+  private static final ExactHeaderNameSet pseudoHeadersIn =
+      ExactHeaderNameSet.of(PSEUDO_AUTHORITY, PSEUDO_METHOD, PSEUDO_PATH, PSEUDO_SCHEME);
 
+  /** fields. */
   private final List<HeaderField> fields = new ArrayList<>();
 
+  /** String. */
   private final OpenAddressingTable<String, HeaderField> pseudoHeaders = new OpenAddressingTable<>(8);
 
-  private boolean hasNonPseudoHeader = false;
+  /** hasNonPseudoHeader. */
+  private boolean hasNonPseudoHeader;
 
   /** per-connection field pool: steady-state requests reuse these objects */
   private final List<HeaderField> fieldPool = new ArrayList<>();
 
+  /** poolIndex. */
   private int poolIndex;
 
   /**
@@ -58,25 +79,45 @@ public class HeaderFieldValidator implements Iterable<HeaderField> {
   /** first Content-Length seen in the block, to catch a conflicting duplicate */
   private String contentLength;
 
+  /** HeaderFieldValidator. */
   public HeaderFieldValidator() {
     this(0);
   }
 
   /** @param maxListBytes the decoded size limit; non-positive disables the check */
-  public HeaderFieldValidator(int maxListBytes) {
+  public HeaderFieldValidator(final int maxListBytes) {
     this.maxListBytes = maxListBytes;
   }
 
   /**
    * add a HeaderField to the collection performing any per field validation
    */
-  public void addHeaderField(HeaderField source) throws Http2Exception {
+  public void addHeaderField(final HeaderField source) {
+    if (!validateSyntax(source) || !validateContentLength(source)) {
+      return;
+    }
+    if (!source.isPseudoHeader()) {
+      hasNonPseudoHeader = true;
+    }
+    if (source.isPseudoHeader() && hasNonPseudoHeader) {
+      recordViolation(Http2ErrorCode.PROTOCOL_ERROR, "pseudo-header fields must appear before regular header fields");
+      return;
+    }
+    final HeaderField field = borrowField(source);
+    if (!validateFieldBudget(field) || !validatePseudoDuplicate(field)) {
+      return;
+    }
+    fields.add(field);
+  }
+
+  /** returns true when the field name/value and prohibitions are all legal */
+  private boolean validateSyntax(final HeaderField source) {
     // RFC 9113 8.3.1: a field name is a token. checked here, not mid-decode,
     // so an illegal name becomes a stream-scoped violation while the header
     // block finishes decoding and the dynamic table stays in sync
     if (!isFieldNameToken(source.getName())) {
       recordViolation(Http2ErrorCode.PROTOCOL_ERROR, "illegal field name " + source.getName());
-      return;
+      return false;
     }
     // RFC 9113 8.3.1: a field value must not contain CR, LF or NUL.
     // HeaderMap.addNormalized() would throw IllegalArgumentException on
@@ -86,68 +127,70 @@ public class HeaderFieldValidator implements Iterable<HeaderField> {
     // here so validate() resets only the offending stream.
     if (!isValidFieldValue(source.getValue())) {
       recordViolation(Http2ErrorCode.PROTOCOL_ERROR, "illegal field value");
-      return;
+      return false;
     }
     if (source.isPseudoHeader() && !pseudoHeadersIn.contains(source.getName())) {
       recordViolation(Http2ErrorCode.PROTOCOL_ERROR, "invalid pseudo header " + source.getName());
-      return;
+      return false;
     }
     // RFC 9110 5.6.2 via RFC 9113 8.3.1: :method is a token. h1 enforces
     // this; without the same check h2 accepts a method carrying spaces or
     // other non-token bytes, a cross-protocol routing differential.
-    if (":method".equals(source.getName()) && !isTokenValue(source.getValue())) {
+    if (PSEUDO_METHOD.equals(source.getName()) && !isTokenValue(source.getValue())) {
       recordViolation(Http2ErrorCode.PROTOCOL_ERROR, "invalid :method value");
-      return;
+      return false;
     }
     if (prohibitedHeaderFields.contains(source.getName())) {
       recordViolation(Http2ErrorCode.PROTOCOL_ERROR, "prohibited header field " + source.getName());
-      return;
+      return false;
     }
     if (source.getName().equals("te") && !source.getValue().equals("trailers")) {
       recordViolation(Http2ErrorCode.PROTOCOL_ERROR, "prohibited header field " + source.getName());
-      return;
+      return false;
     }
+    return true;
+  }
+
+  /** returns true when Content-Length (if present) is a valid 1*DIGIT that fits in a long */
+  private boolean validateContentLength(final HeaderField source) {
     // RFC 9110 6.3.5 via RFC 9113 8.3.1: duplicated Content-Length is a
     // malformed request. the first value is the one the body accounting used
     // to trust, so a second different value is a request-smuggling
     // differential between this server and anything in front of it
-    if (source.getName().equals("content-length")) {
-      String cl = source.getValue();
-      // RFC 9112 6.3 / RFC 9113 8.3.1: Content-Length is 1*DIGIT. h1
-      // already rejects non-digits via isDigits(); Long.parseLong in
-      // Http2Stream.parseExpectedSize instead accepts "-1"/"+1", and
-      // -1 is the "not declared" sentinel - a negative value silently
-      // skips the RFC 9113 8.1.2.6 consistency check. h2 must agree with
-      // h1 or the two paths become a request-smuggling differential.
-      if (!isDigits(cl)) {
-        recordViolation(Http2ErrorCode.PROTOCOL_ERROR, "invalid content-length value");
-        return;
-      }
-      // a value that fits 1*DIGIT but overflows long would make
-      // Http2Stream.parseExpectedSize return its -2 sentinel, silently
-      // skipping the immediate DATA-over-length check and handing body
-      // bytes to the handler. Reject at decode as a stream error.
-      try {
-        Long.parseLong(cl);
-      } catch (NumberFormatException overflow) {
-        recordViolation(Http2ErrorCode.PROTOCOL_ERROR, "content-length out of range");
-        return;
-      }
-      if (contentLength == null) {
-        contentLength = cl;
-      } else if (!contentLength.equals(cl)) {
-        recordViolation(Http2ErrorCode.PROTOCOL_ERROR, "conflicting content-length values");
-        return;
-      }
+    if (!source.getName().equals("content-length")) {
+      return true;
     }
-    if (!source.isPseudoHeader()) {
-      hasNonPseudoHeader = true;
+    final String cl = source.getValue();
+    // RFC 9112 6.3 / RFC 9113 8.3.1: Content-Length is 1*DIGIT. h1
+    // already rejects non-digits via isDigits(); Long.parseLong in
+    // Http2Stream.parseExpectedSize instead accepts "-1"/"+1", and
+    // -1 is the "not declared" sentinel - a negative value silently
+    // skips the RFC 9113 8.1.2.6 consistency check. h2 must agree with
+    // h1 or the two paths become a request-smuggling differential.
+    if (!isDigits(cl)) {
+      recordViolation(Http2ErrorCode.PROTOCOL_ERROR, "invalid content-length value");
+      return false;
     }
-    if (source.isPseudoHeader() && hasNonPseudoHeader) {
-      recordViolation(Http2ErrorCode.PROTOCOL_ERROR, "pseudo-header fields must appear before regular header fields");
-      return;
+    // a value that fits 1*DIGIT but overflows long would make
+    // Http2Stream.parseExpectedSize return its -2 sentinel, silently
+    // skipping the immediate DATA-over-length check and handing body
+    // bytes to the handler. Reject at decode as a stream error.
+    try {
+      Long.parseLong(cl);
+    } catch (NumberFormatException overflow) {
+      recordViolation(Http2ErrorCode.PROTOCOL_ERROR, "content-length out of range");
+      return false;
     }
-    HeaderField field = borrowField(source);
+    if (contentLength == null) {
+      contentLength = cl;
+    } else if (!contentLength.equals(cl)) {
+      recordViolation(Http2ErrorCode.PROTOCOL_ERROR, "conflicting content-length values");
+      return false;
+    }
+    return true;
+  }
+
+  private boolean validateFieldBudget(final HeaderField field) {
     if (maxListBytes > 0) {
       // long accumulation: an int sum of attacker-chosen field sizes can
       // wrap negative and permanently bypass the decoded-list budget
@@ -155,33 +198,38 @@ public class HeaderFieldValidator implements Iterable<HeaderField> {
           + (field.getValue() == null ? 0 : HpackContext.utf8Length(field.getValue())) + 32;
       if (decodedBytes > maxListBytes) {
         recordViolation(Http2ErrorCode.ENHANCE_YOUR_CALM, "decoded header list exceeds " + maxListBytes + " bytes");
-        return;
+        return false;
       }
     }
-    if (field.isPseudoHeader()) {
-      HeaderField previous = pseudoHeaders.put(field.getName(), field);
-      // RFC 9113 8.3: every request pseudo-header appears at most once. the
-      // required trio is caught by validate() either way, but a duplicated
-      // :authority is the smuggling differential this must not serve: the
-      // routing here reads the FIRST value, a front entity that trusts the
-      // last sends the same bytes to another site
-      if (previous != null && (requiredHeaderFields.contains(field.getName()) || ":authority".equals(field.getName()))) {
-        recordViolation(Http2ErrorCode.PROTOCOL_ERROR, "invalid duplicate header " + field.getName());
-        return;
-      }
+    return true;
+  }
+
+  private boolean validatePseudoDuplicate(final HeaderField field) {
+    if (!field.isPseudoHeader()) {
+      return true;
     }
-    fields.add(field);
+    final HeaderField previous = pseudoHeaders.put(field.getName(), field);
+    // RFC 9113 8.3: every request pseudo-header appears at most once. the
+    // required trio is caught by validate() either way, but a duplicated
+    // :authority is the smuggling differential this must not serve: the
+    // routing here reads the FIRST value, a front entity that trusts the
+    // last sends the same bytes to another site
+    if (previous != null && (requiredHeaderFields.contains(field.getName()) || PSEUDO_AUTHORITY.equals(field.getName()))) {
+      recordViolation(Http2ErrorCode.PROTOCOL_ERROR, "invalid duplicate header " + field.getName());
+      return false;
+    }
+    return true;
   }
 
   /** keep the first violation: it is the client's actual mistake */
-  private void recordViolation(Http2ErrorCode code, String message) {
+  private void recordViolation(final Http2ErrorCode code, final String message) {
     if (violation == null) {
       violation = new Http2Exception(code, message);
     }
   }
 
-  private HeaderField borrowField(HeaderField source) {
-    HeaderField field;
+  private HeaderField borrowField(final HeaderField source) {
+    final HeaderField field;
     if (poolIndex < fieldPool.size()) {
       field = fieldPool.get(poolIndex);
     } else {
@@ -199,12 +247,12 @@ public class HeaderFieldValidator implements Iterable<HeaderField> {
    * (SP/HTAB, RFC 9110 5.5). avoids String.trim()'s temp String on every
    * required-pseudo-header check in validate().
    */
-  private static boolean isEmpty(String s) {
+  private static boolean isEmpty(final String s) {
     if (s == null) {
       return true;
     }
     for (int i = 0; i < s.length(); i++) {
-      char c = s.charAt(i);
+      final char c = s.charAt(i);
       if (c != ' ' && c != '\t') {
         return false;
       }
@@ -213,11 +261,11 @@ public class HeaderFieldValidator implements Iterable<HeaderField> {
   }
 
   /** RFC 9112 3.2.6 token. a leading ':' is the pseudo-header sigil, not a name byte */
-  private static boolean isFieldNameToken(String name) {
+  private static boolean isFieldNameToken(final String name) {
     if (name == null || name.isEmpty()) {
       return false;
     }
-    int start = name.charAt(0) == ':' ? 1 : 0;
+    final int start = name.charAt(0) == ':' ? 1 : 0;
     if (name.length() == start) {
       return false;
     }
@@ -229,7 +277,7 @@ public class HeaderFieldValidator implements Iterable<HeaderField> {
     return true;
   }
 
-  private static boolean isTokenChar(char c) {
+  private static boolean isTokenChar(final char c) {
     if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
       return true;
     }
@@ -237,7 +285,7 @@ public class HeaderFieldValidator implements Iterable<HeaderField> {
   }
 
   /** RFC 9110 5.6.2 token: non-empty 1*tchar */
-  private static boolean isTokenValue(String value) {
+  private static boolean isTokenValue(final String value) {
     if (value == null || value.isEmpty()) {
       return false;
     }
@@ -250,12 +298,12 @@ public class HeaderFieldValidator implements Iterable<HeaderField> {
   }
 
   /** RFC 9113 8.3.1: field values must not contain CR, LF or NUL */
-  private static boolean isValidFieldValue(String v) {
+  private static boolean isValidFieldValue(final String v) {
     if (v == null) {
       return true; // null values are skipped by the caller
     }
     for (int i = 0; i < v.length(); i++) {
-      char c = v.charAt(i);
+      final char c = v.charAt(i);
       if (c == '\r' || c == '\n' || c == 0) {
         return false;
       }
@@ -263,17 +311,17 @@ public class HeaderFieldValidator implements Iterable<HeaderField> {
     return true;
   }
 
-  private static boolean isHex(char c) {
+  private static boolean isHex(final char c) {
     return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
   }
 
   /** RFC 9110 1*DIGIT: 非空且每个字符都是 ASCII 数字 */
-  private static boolean isDigits(String s) {
+  private static boolean isDigits(final String s) {
     if (s == null || s.isEmpty()) {
       return false;
     }
     for (int i = 0; i < s.length(); i++) {
-      char c = s.charAt(i);
+      final char c = s.charAt(i);
       if (c < '0' || c > '9') {
         return false;
       }
@@ -311,59 +359,69 @@ public class HeaderFieldValidator implements Iterable<HeaderField> {
     if (violation != null) {
       throw violation;
     }
+    final HeaderField methodField = pseudoHeaders.get(PSEUDO_METHOD);
+    validateRequiredPseudoHeaders(methodField);
+    validatePathOrigin(methodField);
+  }
+
+  private void validateRequiredPseudoHeaders(final HeaderField methodField) throws Http2Exception {
     // RFC 9113 8.5: a classic CONNECT request carries :method and :authority
     // only and MUST omit :scheme and :path. classifying it here lets the
     // runner refuse an unsupported CONNECT with 501 instead of the malformed
     // request reset a missing :path would produce (and keeps a CONNECT that
     // does carry :path from being routed as an ordinary request)
-    HeaderField methodField = pseudoHeaders.get(":method");
-    String requestMethod = methodField == null ? null : methodField.getValue();
+    final String requestMethod = methodField == null ? null : methodField.getValue();
     if ("CONNECT".equals(requestMethod)) {
-      if (pseudoHeaders.get(":scheme") != null || pseudoHeaders.get(":path") != null) {
+      if (pseudoHeaders.get(PSEUDO_SCHEME) != null || pseudoHeaders.get(PSEUDO_PATH) != null) {
         throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, "CONNECT must not carry :scheme or :path");
       }
-      HeaderField authority = pseudoHeaders.get(":authority");
+      final HeaderField authority = pseudoHeaders.get(PSEUDO_AUTHORITY);
       if (authority == null || isEmpty(authority.getValue())) {
         throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, "missing required header field :authority");
       }
-    } else {
-      for (var fieldName : requiredHeaderFields.values()) {
-        HeaderField ph = pseudoHeaders.get(fieldName);
-        if (ph == null || isEmpty(ph.getValue())) {
-          throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, "missing required header field " + fieldName);
-        }
-      }
+      return;
     }
-    // RFC 9113 8.3.1: an h2 request target is ALWAYS origin-form. an
-    // absolute-form (":path: http://host/x") or scheme-relative path is a
-    // malformed request, and the one this server routes on is not the one a
-    // front entity that re-reads the authority would forward
-    HeaderField pathField = pseudoHeaders.get(":path");
-    if (pathField != null) {
-      String path = pathField.getValue();
-      int start = 0;
-      while (start < path.length() && (path.charAt(start) == ' ' || path.charAt(start) == '\t')) {
-        start++;
-      }
-      String method = methodField == null ? null : methodField.getValue();
-      boolean asteriskForm =
-          start < path.length() && path.charAt(start) == '*' && start + 1 == path.length() && "OPTIONS".equals(method);
-      if (!asteriskForm && (start == path.length() || path.charAt(start) != '/')) {
-        throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, ":path must be in origin form");
-      }
-      if (path.indexOf('#') >= 0) {
-        throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, "fragment not allowed in :path");
-      }
-      // invalid percent escapes must not silently fall back to the raw
-      // string and route differently from h1 (which rejects them as 400)
-      for (int i = path.indexOf('%'); i >= 0; i = path.indexOf('%', i + 1)) {
-        if (i + 2 >= path.length() || !isHex(path.charAt(i + 1)) || !isHex(path.charAt(i + 2))) {
-          throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, "invalid percent-encoding in :path");
-        }
+    for (final var fieldName : requiredHeaderFields.values()) {
+      final HeaderField ph = pseudoHeaders.get(fieldName);
+      if (ph == null || isEmpty(ph.getValue())) {
+        throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, "missing required header field " + fieldName);
       }
     }
   }
 
+  private void validatePathOrigin(final HeaderField methodField) throws Http2Exception {
+    // RFC 9113 8.3.1: an h2 request target is ALWAYS origin-form. an
+    // absolute-form (":path: http://host/x") or scheme-relative path is a
+    // malformed request, and the one this server routes on is not the one a
+    // front entity that re-reads the authority would forward
+    final HeaderField pathField = pseudoHeaders.get(PSEUDO_PATH);
+    if (pathField == null) {
+      return;
+    }
+    final String path = pathField.getValue();
+    int start = 0;
+    while (start < path.length() && (path.charAt(start) == ' ' || path.charAt(start) == '\t')) {
+      start++;
+    }
+    final String method = methodField == null ? null : methodField.getValue();
+    final boolean asteriskForm =
+        start < path.length() && path.charAt(start) == '*' && start + 1 == path.length() && "OPTIONS".equals(method);
+    if (!asteriskForm && (start == path.length() || path.charAt(start) != '/')) {
+      throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, ":path must be in origin form");
+    }
+    if (path.indexOf('#') >= 0) {
+      throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, "fragment not allowed in :path");
+    }
+    // invalid percent escapes must not silently fall back to the raw
+    // string and route differently from h1 (which rejects them as 400)
+    for (int i = path.indexOf('%'); i >= 0; i = path.indexOf('%', i + 1)) {
+      if (i + 2 >= path.length() || !isHex(path.charAt(i + 1)) || !isHex(path.charAt(i + 2))) {
+        throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, "invalid percent-encoding in :path");
+      }
+    }
+  }
+
+  /** size. */
   public int size() {
     return fields.size();
   }

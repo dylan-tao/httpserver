@@ -24,10 +24,10 @@
 import com.beeico.bixi.api.AttributeKey;
 import com.beeico.bixi.api.HttpExchange;
 import com.beeico.bixi.api.HttpHandler;
-import com.beeico.bixi.api.HttpServer;
+import com.beeico.bixi.api.AbstractHttpServer;
 import com.beeico.bixi.testutil.URIBuilder;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.net.InetAddress;
@@ -42,8 +42,8 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import static java.net.http.HttpClient.Builder.NO_PROXY;
-import static org.testng.Assert.assertEquals;
-import static org.testng.Assert.assertNull;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 public class ExchangeAttributeTest {
 
@@ -53,8 +53,8 @@ public class ExchangeAttributeTest {
 
   static final Logger logger = Logger.getLogger(ExchangeAttributeTest.class.getName());
 
-  @BeforeMethod
-  public static void setup() {
+  @BeforeEach
+  public void setup() {
     if (ENABLE_LOGGING) {
       ConsoleHandler ch = new ConsoleHandler();
       logger.setLevel(Level.ALL);
@@ -69,11 +69,10 @@ public class ExchangeAttributeTest {
     var server = com.beeico.bixi.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
     server.createContext("/", handler);
     server.start();
-    try {
-      var client = HttpClient.newBuilder().proxy(NO_PROXY).build();
+    try (var client = HttpClient.newBuilder().proxy(NO_PROXY).build()) {
       var request = HttpRequest.newBuilder(uri(server, "")).build();
       var response = client.send(request, HttpResponse.BodyHandlers.ofString());
-      assertEquals(200, response.statusCode());
+      assertEquals(response.statusCode(), 200);
     } finally {
       server.stop(0);
     }
@@ -81,7 +80,7 @@ public class ExchangeAttributeTest {
 
   // --- infra ---
 
-  static URI uri(HttpServer server, String path) throws URISyntaxException {
+  static URI uri(AbstractHttpServer server, String path) throws URISyntaxException {
     return URIBuilder.newBuilder().scheme("http").loopback().port(server.getAddress().getPort()).path(path).build();
   }
 
@@ -96,12 +95,12 @@ public class ExchangeAttributeTest {
     public void handle(HttpExchange exchange) throws IOException {
       try {
         exchange.setAttribute(ATTR, "val");
-        assertEquals("val", exchange.getAttribute(ATTR));
+        assertEquals(exchange.getAttribute(ATTR), "val");
         exchange.setAttribute(ATTR, null);
         assertNull(exchange.getAttribute(ATTR));
         exchange.sendResponseHeaders(200, -1);
       } catch (Throwable t) {
-        t.printStackTrace();
+        System.err.println("error: " + t);
         exchange.sendResponseHeaders(500, -1);
       }
     }

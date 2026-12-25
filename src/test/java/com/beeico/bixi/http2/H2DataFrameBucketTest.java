@@ -1,8 +1,8 @@
 package com.beeico.bixi.http2;
 
 import com.beeico.bixi.http2.frame.DataFrameBodyPool;
-import org.testng.Assert;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
 
 /**
  * The DATA body pool buckets by frame size because the frame size is per-server state: a pool
@@ -16,13 +16,13 @@ public class H2DataFrameBucketTest {
   @Test
   public void aReleasedBodyReturnsToItsOwnBucket() {
     byte[] wide = DataFrameBodyPool.borrow(32768, 32768);
-    Assert.assertEquals(wide.length, 32768);
+    Assertions.assertEquals(wide.length, 32768);
     DataFrameBodyPool.release(wide);
-    Assert.assertSame(DataFrameBodyPool.borrow(32768, 32768), wide,
+    Assertions.assertSame(DataFrameBodyPool.borrow(32768, 32768), wide,
         "a full frame of the size a bucket holds must be served from it");
     byte[] other = DataFrameBodyPool.borrow(16384, 16384);
     try {
-      Assert.assertNotSame(other, wide, "a 16KB bucket must not hand out a 32KB array");
+      Assertions.assertNotSame(other, wide, "a 16KB bucket must not hand out a 32KB array");
     } finally {
       DataFrameBodyPool.release(other);
     }
@@ -32,9 +32,9 @@ public class H2DataFrameBucketTest {
   @Test
   public void aPartialFrameIsNeverPooled() {
     byte[] tail = DataFrameBodyPool.borrow(1000, 16384);
-    Assert.assertEquals(tail.length, 1000);
+    Assertions.assertEquals(tail.length, 1000);
     DataFrameBodyPool.release(tail);
-    Assert.assertNotSame(DataFrameBodyPool.borrow(1000, 16384), tail,
+    Assertions.assertNotSame(DataFrameBodyPool.borrow(1000, 16384), tail,
         "a borrowed partial must not be reused, which is what keeps every bucket one length deep");
   }
 
@@ -43,9 +43,9 @@ public class H2DataFrameBucketTest {
   public void aBucketLargerThanTheRetentionCapIsNotCreated() {
     int oversized = 8 * 1024 * 1024;
     byte[] body = DataFrameBodyPool.borrow(oversized, oversized);
-    Assert.assertEquals(body.length, oversized);
+    Assertions.assertEquals(body.length, oversized);
     DataFrameBodyPool.release(body);
-    Assert.assertNotSame(DataFrameBodyPool.borrow(oversized, oversized), body,
+    Assertions.assertNotSame(DataFrameBodyPool.borrow(oversized, oversized), body,
         "retaining one 8MB array would exceed the documented 4MB per-bucket bound");
   }
 

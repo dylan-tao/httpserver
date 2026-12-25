@@ -34,11 +34,12 @@ import java.io.InputStream;
  * close() does not close the underlying stream
  */
 
-class FixedLengthInputStream extends FramedInputStream {
+class FixedLengthInputStream extends AbstractFramedInputStream {
 
+  /** remaining. */
   private long remaining;
 
-  FixedLengthInputStream(ExchangeImpl t, InputStream src, long len) {
+  FixedLengthInputStream(final ExchangeImpl t, final InputStream src, final long len) {
     if (len < 0) {
       throw new IllegalArgumentException("Content-length: " + len);
     }
@@ -47,21 +48,22 @@ class FixedLengthInputStream extends FramedInputStream {
   }
 
   @Override
-  protected int readImpl(byte[] b, int off, int len) throws IOException {
+  protected int readImpl(final byte[] b, final int off, int len) throws IOException {
 
-    eof = (remaining == 0L);
+    eof = remaining == 0L;
     if (eof) {
       return -1;
     }
     if (len > remaining) {
       len = (int) remaining;
     }
-    int n = in.read(b, off, len);
+    final int n = in.read(b, off, len);
     if (n > -1) {
       remaining -= n;
     }
-    if (n < 0)
+    if (n < 0) {
       throw new IOException("connection closed before all data received");
+    }
     return n;
   }
 
@@ -76,7 +78,7 @@ class FixedLengthInputStream extends FramedInputStream {
     if (eof) {
       return 0;
     }
-    int n = in.available();
+    final int n = in.available();
     return n < remaining ? n : (int) remaining;
   }
 

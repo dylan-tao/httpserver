@@ -1,7 +1,7 @@
 package com.beeico.bixi;
 
-import com.beeico.bixi.api.HttpServer;
-import org.testng.annotations.Test;
+import com.beeico.bixi.api.AbstractHttpServer;
+import org.junit.jupiter.api.Test;
 
 import java.net.InetSocketAddress;
 import java.net.Socket;
@@ -11,8 +11,8 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.PriorityQueue;
 
-import static org.testng.Assert.assertEquals;
-import static org.testng.Assert.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * the idle-cap heap must key on the offer-time SNAPSHOT of
@@ -25,7 +25,7 @@ public class ConnectionCleanerSnapshotTest {
 
   @Test
   public void capComparesOfferTimeSnapshots() throws Exception {
-    HttpServer server = TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    AbstractHttpServer server = TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
     server.start();
     try {
       // two live sockets to grab real HttpConnection instances
@@ -55,7 +55,11 @@ public class ConnectionCleanerSnapshotTest {
         ConnectionCleanerTask.offerIdle(idleKeep, idleOverflow, connB, 1);
 
         assertEquals(idleOverflow, List.of(connA), "the offer-time-oldest connection must be overflowed");
-        assertEquals(idleKeep.peek().connection(), connB, "the newer connection must be kept");
+        ConnectionCleanerTask.IdleCandidate kept = idleKeep.peek();
+        if (kept == null) {
+          throw new AssertionError("the newer connection must be kept");
+        }
+        assertEquals(kept.connection(), connB, "the newer connection must be kept");
       }
     } finally {
       server.stop(0);

@@ -16,14 +16,23 @@ import java.util.function.Consumer;
  */
 public final class HeaderMap {
 
+  /** NULL_HEADER_NAME. */
+  private static final String NULL_HEADER_NAME = "null header name";
+
+  /** map. */
   private final HeaderEntryTable map;
 
   /** non-null while this instance is a lazy single-key overlay of another map */
   private HeaderMap overlayBase;
 
+  /** overlayKey. */
   private String overlayKey;
 
+  /** overlayValue. */
   private Object overlayValue;
+
+  /** TOKEN_CHARS. */
+  private static final boolean[] TOKEN_CHARS = new boolean[128];
 
   /**
    * Creates an empty map with a small initial capacity.
@@ -38,7 +47,7 @@ public final class HeaderMap {
    * @param capacity expected number of distinct header names
    */
 
-  public HeaderMap(int capacity) {
+  public HeaderMap(final int capacity) {
     map = new HeaderEntryTable(capacity);
   }
 
@@ -47,7 +56,7 @@ public final class HeaderMap {
    * @param source header names and their values; neither map nor lists are retained
    */
 
-  public HeaderMap(Map<String, List<String>> source) {
+  public HeaderMap(final Map<String, List<String>> source) {
     this(Math.max(16, source.size() * 2));
     putAll(source);
   }
@@ -57,8 +66,11 @@ public final class HeaderMap {
    * @param source map to copy; later mutations on either side do not affect the other
    */
 
-  public HeaderMap(HeaderMap source) {
+  public HeaderMap(final HeaderMap source) {
     this(Math.max(16, source.size() * 2));
+    this.overlayBase = null;
+    this.overlayKey = null;
+    this.overlayValue = null;
     source.copyInto(this);
   }
 
@@ -76,11 +88,11 @@ public final class HeaderMap {
    * mutation materializes a private copy. this keeps header adaptation cheap
    * without letting callers mutate the source map.
    */
-  HeaderMap overlayNormalized(String normalizedKey, List<String> values) {
-    Objects.requireNonNull(normalizedKey, "null header name");
+  HeaderMap overlayNormalized(final String normalizedKey, final List<String> values) {
+    Objects.requireNonNull(normalizedKey, NULL_HEADER_NAME);
     checkNormalizedName(normalizedKey);
     checkList(values);
-    HeaderMap overlay = new HeaderMap(4);
+    final HeaderMap overlay = new HeaderMap(4);
     overlay.overlayBase = this;
     overlay.overlayKey = normalizedKey;
     overlay.overlayValue = values.size() == 1 ? values.getFirst() : new ArrayList<>(values);
@@ -98,26 +110,22 @@ public final class HeaderMap {
    * @param key the header name to normalize
    * @return the canonical-case header name
    */
-  public static String normalize(String key) {
-    Objects.requireNonNull(key, "null header name");
+  public static String normalize(final String key) {
+    Objects.requireNonNull(key, NULL_HEADER_NAME);
     if (key.isEmpty()) {
       return key;
     }
     if (key.charAt(0) != ':' && !isToken(key)) {
       throw new IllegalArgumentException("illegal header name: " + key);
     }
-    char first = key.charAt(0);
-    if (first == '\r' || first == '\n') {
-      throw new IllegalArgumentException("illegal header name");
-    }
-    char upperFirst = Character.toUpperCase(first);
+    final char first = key.charAt(0);
+    rejectCrLf(first);
+    final char upperFirst = Character.toUpperCase(first);
     boolean canonical = first == upperFirst;
     int foldFrom = canonical ? -1 : 1;
     for (int i = 1; i < key.length(); i++) {
-      char c = key.charAt(i);
-      if (c == '\r' || c == '\n') {
-        throw new IllegalArgumentException("illegal header name");
-      }
+      final char c = key.charAt(i);
+      rejectCrLf(c);
       if (c != Character.toLowerCase(c)) {
         canonical = false;
         if (foldFrom < 0) {
@@ -128,22 +136,23 @@ public final class HeaderMap {
     if (canonical) {
       return key;
     }
-    char[] chars = key.toCharArray();
+    final char[] chars = key.toCharArray();
     chars[0] = upperFirst;
-    if (foldFrom < 0) {
-      foldFrom = 1;
-    }
     for (int i = foldFrom; i < chars.length; i++) {
       chars[i] = Character.toLowerCase(chars[i]);
     }
     return new String(chars);
   }
 
-  private static void checkValue(String value) {
-    Objects.requireNonNull(value, "null header value");
+  private static void rejectCrLf(final char c) {
+    if (c == '\r' || c == '\n') {
+      throw new IllegalArgumentException("illegal header name");
+    }
   }
 
-  private static final boolean[] TOKEN_CHARS = new boolean[128];
+  private static void checkValue(final String value) {
+    Objects.requireNonNull(value, "null header value");
+  }
 
   static {
     for (char c = 'a'; c <= 'z'; c++) {
@@ -155,14 +164,14 @@ public final class HeaderMap {
     for (char c = '0'; c <= '9'; c++) {
       TOKEN_CHARS[c] = true;
     }
-    for (char c : "!#$%&'*+-.^_`|~".toCharArray()) {
+    for (final char c : "!#$%&'*+-.^_`|~".toCharArray()) {
       TOKEN_CHARS[c] = true;
     }
   }
 
-  private static void checkCRLF(String value) {
+  private static void checkCRLF(final String value) {
     for (int i = 0; i < value.length(); i++) {
-      char c = value.charAt(i);
+      final char c = value.charAt(i);
       if (c == '\r' || c == '\n') {
         throw new IllegalArgumentException("illegal header value");
       }
@@ -170,13 +179,13 @@ public final class HeaderMap {
   }
 
   /** RFC 9110 5.1 field-token test over the tchar set */
-  private static boolean isToken(String key) {
+  private static boolean isToken(final String key) {
     return isToken(key, 0, key.length());
   }
 
-  private static boolean isToken(String key, int from, int to) {
+  private static boolean isToken(final String key, final int from, final int to) {
     for (int i = from; i < to; i++) {
-      char c = key.charAt(i);
+      final char c = key.charAt(i);
       if (c >= TOKEN_CHARS.length || !TOKEN_CHARS[c]) {
         return false;
       }
@@ -191,8 +200,8 @@ public final class HeaderMap {
    * the same grammar normalize() does: a token, or ':' + token for h2
    * pseudo-headers (:status, :authority...).
    */
-  private static void checkNormalizedName(String name) {
-    Objects.requireNonNull(name, "null header name");
+  private static void checkNormalizedName(final String name) {
+    Objects.requireNonNull(name, NULL_HEADER_NAME);
     if (name.isEmpty()) {
       return; // matches normalize()'s existing pass-through
     }
@@ -207,15 +216,15 @@ public final class HeaderMap {
     }
   }
 
-  private static void checkList(List<String> values) {
+  private static void checkList(final List<String> values) {
     Objects.requireNonNull(values, "null header value list");
-    for (String value : values) {
+    for (final String value : values) {
       checkValue(value);
       checkCRLF(value);
     }
   }
 
-  private Object rawValue(String normalizedKey) {
+  private Object rawValue(final String normalizedKey) {
     if (overlayBase == null) {
       return map.get(normalizedKey);
     }
@@ -226,8 +235,8 @@ public final class HeaderMap {
   }
 
   /** Visits effective entries up the overlay chain without materializing any layer. */
-  private void forEachEffective(BiConsumer<String, Object> action) {
-    HeaderMap base = overlayBase;
+  private void forEachEffective(final BiConsumer<String, Object> action) {
+    final HeaderMap base = overlayBase;
     if (base == null) {
       for (int slot = map.nextEntry(0); slot >= 0; slot = map.nextEntry(slot + 1)) {
         action.accept(map.keyAt(slot), map.valueAt(slot));
@@ -244,8 +253,8 @@ public final class HeaderMap {
     }
     forEachEffective((key, raw) -> {
       if (raw instanceof List<?> list) {
-        List<String> copy = new ArrayList<>(list.size());
-        for (Object value : list) {
+        final List<String> copy = new ArrayList<>(list.size());
+        for (final Object value : list) {
           copy.add((String) value);
         }
         map.put(key, copy);
@@ -265,12 +274,12 @@ public final class HeaderMap {
    * @throws IllegalArgumentException if an odd number of arguments is supplied
    */
 
-  public static HeaderMap of(String... nameValuePairs) {
+  public static HeaderMap of(final String... nameValuePairs) {
     Objects.requireNonNull(nameValuePairs, "null name/value pairs");
     if ((nameValuePairs.length & 1) != 0) {
       throw new IllegalArgumentException("odd number of arguments");
     }
-    HeaderMap headers = new HeaderMap();
+    final HeaderMap headers = new HeaderMap();
     for (int i = 0; i < nameValuePairs.length; i += 2) {
       headers.add(nameValuePairs[i], nameValuePairs[i + 1]);
     }
@@ -283,7 +292,7 @@ public final class HeaderMap {
    * @return the populated map
    */
 
-  public static HeaderMap of(Map<String, List<String>> source) {
+  public static HeaderMap of(final Map<String, List<String>> source) {
     return new HeaderMap(source);
   }
 
@@ -292,16 +301,16 @@ public final class HeaderMap {
    * @param normalizedKey already-normalized header name
    * @param value header value to append
    */
-  public void addNormalized(String normalizedKey, String value) {
+  public void addNormalized(final String normalizedKey, final String value) {
     materializeOverlay();
     checkNormalizedName(normalizedKey);
     checkValue(value);
     checkCRLF(value);
-    Object raw = rawValue(normalizedKey);
+    final Object raw = rawValue(normalizedKey);
     if (raw == null) {
       map.put(normalizedKey, value);
     } else if (raw instanceof String single) {
-      List<String> values = new ArrayList<>(2);
+      final List<String> values = new ArrayList<>(2);
       values.add(single);
       values.add(value);
       map.put(normalizedKey, values);
@@ -316,7 +325,7 @@ public final class HeaderMap {
    * @param value header value to append
    */
 
-  public void add(String key, String value) {
+  public void add(final String key, final String value) {
     addNormalized(normalize(key), value);
   }
 
@@ -325,7 +334,7 @@ public final class HeaderMap {
    * @param normalizedKey already-normalized header name
    * @param value the new single value
    */
-  public void setNormalized(String normalizedKey, String value) {
+  public void setNormalized(final String normalizedKey, final String value) {
     materializeOverlay();
     checkNormalizedName(normalizedKey);
     checkValue(value);
@@ -339,7 +348,7 @@ public final class HeaderMap {
    * @param value the new single value
    */
 
-  public void set(String key, String value) {
+  public void set(final String key, final String value) {
     setNormalized(normalize(key), value);
   }
 
@@ -349,7 +358,7 @@ public final class HeaderMap {
    * @return the first value, or {@code null} when absent
    */
 
-  public String getFirst(String key) {
+  public String getFirst(final String key) {
     return getFirstNormalized(normalize(key));
   }
 
@@ -358,8 +367,8 @@ public final class HeaderMap {
    * @param normalizedKey already-normalized header name
    * @return the first value, or {@code null} when absent
    */
-  public String getFirstNormalized(String normalizedKey) {
-    Object raw = rawValue(normalizedKey);
+  public String getFirstNormalized(final String normalizedKey) {
+    final Object raw = rawValue(normalizedKey);
     if (raw instanceof String single) {
       return single;
     }
@@ -375,13 +384,13 @@ public final class HeaderMap {
    * @param token comma-separated token to look for
    * @return {@code true} when the token appears
    */
-  public boolean containsTokenNormalized(String normalizedKey, String token) {
-    Object raw = rawValue(normalizedKey);
+  public boolean containsTokenNormalized(final String normalizedKey, final String token) {
+    final Object raw = rawValue(normalizedKey);
     if (raw instanceof String single) {
       return containsTokenValue(single, token);
     }
     if (raw instanceof List<?> values) {
-      for (Object value : values) {
+      for (final Object value : values) {
         if (containsTokenValue((String) value, token)) {
           return true;
         }
@@ -390,15 +399,15 @@ public final class HeaderMap {
     return false;
   }
 
-  private static boolean containsTokenValue(String value, String token) {
+  private static boolean containsTokenValue(final String value, final String token) {
     int i = 0;
-    int n = value.length();
-    int tokenLen = token.length();
+    final int n = value.length();
+    final int tokenLen = token.length();
     while (i < n) {
       while (i < n && isOws(value.charAt(i))) {
         i++;
       }
-      int start = i;
+      final int start = i;
       while (i < n && value.charAt(i) != ',') {
         i++;
       }
@@ -416,7 +425,7 @@ public final class HeaderMap {
     return false;
   }
 
-  private static boolean isOws(char c) {
+  private static boolean isOws(final char c) {
     return c == ' ' || c == '\t';
   }
 
@@ -425,12 +434,12 @@ public final class HeaderMap {
    * @param normalizedKey already-normalized header name
    * @param action receives each raw value in order
    */
-  public void forEachRawValue(String normalizedKey, Consumer<String> action) {
-    Object raw = rawValue(normalizedKey);
+  public void forEachRawValue(final String normalizedKey, final Consumer<String> action) {
+    final Object raw = rawValue(normalizedKey);
     if (raw instanceof String single) {
       action.accept(single);
     } else if (raw instanceof List<?> values) {
-      for (Object value : values) {
+      for (final Object value : values) {
         action.accept((String) value);
       }
     }
@@ -442,7 +451,7 @@ public final class HeaderMap {
    * @return {@code true} when the key is present
    */
 
-  public boolean containsNormalized(String normalizedKey) {
+  public boolean containsNormalized(final String normalizedKey) {
     return rawValue(normalizedKey) != null;
   }
 
@@ -451,8 +460,8 @@ public final class HeaderMap {
    * @param normalizedKey already-normalized header name
    * @return the number of values, zero when absent
    */
-  public int countNormalized(String normalizedKey) {
-    Object raw = rawValue(normalizedKey);
+  public int countNormalized(final String normalizedKey) {
+    final Object raw = rawValue(normalizedKey);
     if (raw == null) {
       return 0;
     }
@@ -464,23 +473,22 @@ public final class HeaderMap {
    * @param normalizedKey already-normalized header name
    */
 
-  public void removeNormalized(String normalizedKey) {
+  public void removeNormalized(final String normalizedKey) {
     materializeOverlay();
     map.put(normalizedKey, null);
   }
 
-  @SuppressWarnings("unchecked")
-  private static List<String> stringValues(Object raw) {
+  private static List<String> stringValues(final Object raw) {
     return (List<String>) raw;
   }
 
-  private List<String> listViewNormalized(String normalizedKey) {
-    Object raw = rawValue(normalizedKey);
+  private List<String> listViewNormalized(final String normalizedKey) {
+    final Object raw = rawValue(normalizedKey);
     if (raw instanceof List<?> values) {
       return stringValues(values);
     }
     if (raw instanceof String single) {
-      List<String> values = new ArrayList<>(1);
+      final List<String> values = new ArrayList<>(1);
       values.add(single);
       return values;
     }
@@ -492,10 +500,8 @@ public final class HeaderMap {
    * @param key header name
    * @return a list view, or {@code null} when absent
    */
-  public List<String> get(Object key) {
-    if (key == null) {
-      throw new NullPointerException("null header name");
-    }
+  public List<String> get(final Object key) {
+    Objects.requireNonNull(key, NULL_HEADER_NAME);
     return key instanceof String name ? listViewNormalized(normalize(name)) : null;
   }
 
@@ -505,12 +511,12 @@ public final class HeaderMap {
    * @param values complete replacement values
    * @return the previous values, or {@code null} when absent
    */
-  public List<String> putNormalized(String normalizedKey, List<String> values) {
+  public List<String> putNormalized(final String normalizedKey, final List<String> values) {
     materializeOverlay();
     checkNormalizedName(normalizedKey);
-    List<String> previous = listViewNormalized(normalizedKey);
+    final List<String> previous = listViewNormalized(normalizedKey);
     checkList(values);
-    Object stored = values.size() == 1 ? values.getFirst() : new ArrayList<>(values);
+    final Object stored = values.size() == 1 ? values.getFirst() : new ArrayList<>(values);
     map.put(normalizedKey, stored);
     return previous;
   }
@@ -521,7 +527,7 @@ public final class HeaderMap {
    * @param values complete replacement values
    * @return the previous values, or {@code null} when absent
    */
-  public List<String> put(String key, List<String> values) {
+  public List<String> put(final String key, final List<String> values) {
     return putNormalized(normalize(key), values);
   }
 
@@ -530,9 +536,9 @@ public final class HeaderMap {
    * @param source header names and their complete value lists
    */
 
-  public void putAll(Map<? extends String, ? extends List<String>> source) {
+  public void putAll(final Map<String, ? extends List<String>> source) {
     Objects.requireNonNull(source);
-    for (Map.Entry<? extends String, ? extends List<String>> entry : source.entrySet()) {
+    for (final Map.Entry<String, ? extends List<String>> entry : source.entrySet()) {
       put(entry.getKey(), entry.getValue());
     }
   }
@@ -543,14 +549,12 @@ public final class HeaderMap {
    * @return the previous values, or {@code null} when absent
    */
 
-  public List<String> remove(Object key) {
-    if (key == null) {
-      throw new NullPointerException("null header name");
-    }
+  public List<String> remove(final Object key) {
+    Objects.requireNonNull(key, NULL_HEADER_NAME);
     if (!(key instanceof String name)) {
       return null;
     }
-    List<String> previous = get(name);
+    final List<String> previous = get(name);
     removeNormalized(normalize(name));
     return previous;
   }
@@ -561,10 +565,8 @@ public final class HeaderMap {
    * @return {@code true} when the key is present
    */
 
-  public boolean containsKey(Object key) {
-    if (key == null) {
-      throw new NullPointerException("null header name");
-    }
+  public boolean containsKey(final Object key) {
+    Objects.requireNonNull(key, NULL_HEADER_NAME);
     return key instanceof String name && containsNormalized(normalize(name));
   }
 
@@ -574,13 +576,11 @@ public final class HeaderMap {
    * @return {@code true} when a matching value exists
    */
 
-  public boolean containsValue(Object value) {
-    if (value == null) {
-      throw new NullPointerException("null header value");
-    }
+  public boolean containsValue(final Object value) {
+    Objects.requireNonNull(value, "null header value");
     materializeOverlay();
     for (int slot = map.nextEntry(0); slot >= 0; slot = map.nextEntry(slot + 1)) {
-      Object raw = map.valueAt(slot);
+      final Object raw = map.valueAt(slot);
       if (raw instanceof List<?> stored) {
         if (stored.equals(value)) {
           return true;
@@ -603,9 +603,9 @@ public final class HeaderMap {
     if (overlayBase == null) {
       return map.size();
     }
-    int baseSize = overlayBase.size();
-    boolean had = overlayBase.rawValue(overlayKey) != null;
-    boolean has = overlayValue != null;
+    final int baseSize = overlayBase.size();
+    final boolean had = overlayBase.rawValue(overlayKey) != null;
+    final boolean has = overlayValue != null;
     if (has) {
       return had ? baseSize : baseSize + 1;
     }
@@ -633,7 +633,7 @@ public final class HeaderMap {
    * @param from starting slot, typically {@code 0} or the previous result {@code + 1}
    * @return the next slot index, or {@code -1} when exhausted
    */
-  public int nextEntry(int from) {
+  public int nextEntry(final int from) {
     materializeOverlay();
     return map.nextEntry(from);
   }
@@ -644,7 +644,7 @@ public final class HeaderMap {
    * @return the normalized header name
    */
 
-  public String keyAt(int slot) {
+  public String keyAt(final int slot) {
     materializeOverlay();
     return map.keyAt(slot);
   }
@@ -655,7 +655,7 @@ public final class HeaderMap {
    * @return the stored value ({@code String} or {@code List<String>})
    */
 
-  public Object rawValueAt(int slot) {
+  public Object rawValueAt(final int slot) {
     materializeOverlay();
     return map.valueAt(slot);
   }
@@ -665,7 +665,7 @@ public final class HeaderMap {
    * @param action receives the normalized key and the stored {@code String} or {@code List<String>}
    */
 
-  public void forEachRaw(BiConsumer<String, Object> action) {
+  public void forEachRaw(final BiConsumer<String, Object> action) {
     materializeOverlay();
     for (int slot = map.nextEntry(0); slot >= 0; slot = map.nextEntry(slot + 1)) {
       action.accept(map.keyAt(slot), map.valueAt(slot));
@@ -684,10 +684,10 @@ public final class HeaderMap {
    */
   public Map<String, List<String>> toMap() {
     materializeOverlay();
-    Map<String, List<String>> copy = new java.util.LinkedHashMap<>(Math.max(4, map.size() * 2));
+    final Map<String, List<String>> copy = java.util.LinkedHashMap.newLinkedHashMap(Math.max(4, map.size() * 2));
     for (int slot = map.nextEntry(0); slot >= 0; slot = map.nextEntry(slot + 1)) {
-      Object raw = map.valueAt(slot);
-      List<String> values;
+      final Object raw = map.valueAt(slot);
+      final List<String> values;
       if (raw instanceof List<?> stored) {
         values = List.copyOf(stringValues(stored));
       } else {
@@ -703,11 +703,11 @@ public final class HeaderMap {
    * @param target destination map
    */
 
-  public void copyInto(HeaderMap target) {
+  public void copyInto(final HeaderMap target) {
     materializeOverlay();
     for (int slot = map.nextEntry(0); slot >= 0; slot = map.nextEntry(slot + 1)) {
-      String key = map.keyAt(slot);
-      Object raw = map.valueAt(slot);
+      final String key = map.keyAt(slot);
+      final Object raw = map.valueAt(slot);
       if (raw instanceof String single) {
         target.setNormalized(key, single);
       } else {
@@ -719,15 +719,15 @@ public final class HeaderMap {
   @Override
   public String toString() {
     materializeOverlay();
-    StringBuilder sb = new StringBuilder("HeaderMap { {");
+    final StringBuilder sb = new StringBuilder("HeaderMap { {");
     boolean first = true;
     for (int slot = map.nextEntry(0); slot >= 0; slot = map.nextEntry(slot + 1)) {
       if (!first) {
         sb.append(", ");
       }
       first = false;
-      String key = map.keyAt(slot);
-      Object raw = map.valueAt(slot);
+      final String key = map.keyAt(slot);
+      final Object raw = map.valueAt(slot);
       sb.append(key).append('=').append(raw);
     }
     return sb.append("} }").toString();

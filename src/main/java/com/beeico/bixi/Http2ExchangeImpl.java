@@ -4,7 +4,7 @@ import com.beeico.bixi.api.AbstractResponseBody;
 import com.beeico.bixi.api.AttributeStore;
 import com.beeico.bixi.api.BodyMode;
 import com.beeico.bixi.api.HeaderMap;
-import com.beeico.bixi.api.HttpContext;
+import com.beeico.bixi.api.AbstractHttpContext;
 import com.beeico.bixi.api.HttpPrincipal;
 import com.beeico.bixi.api.HttpsExchange;
 import com.beeico.bixi.api.RequestBody;
@@ -22,29 +22,50 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.function.UnaryOperator;
 
+/** Http2ExchangeImpl. */
 class Http2ExchangeImpl implements HttpsExchange {
 
+  /** CONTENT_LENGTH. */
+  private static final String CONTENT_LENGTH = "Content-length";
+
+  /** TRANSFER_ENCODING. */
+  private static final String TRANSFER_ENCODING = "Transfer-encoding";
+
+  /** response. */
   private final HeaderMap response;
 
+  /** in. */
   private final InputStream in;
 
+  /** out. */
   private OutputStream out;
 
+  /** responseBody. */
   private ResponseBody responseBody;
 
+  /** requestBody. */
   private RequestBody requestBody;
 
+  /** state. */
   private final ExchangeBundle state;
 
+  /** method. */
   private final String method;
 
-  private final HttpContext ctx;
+  /** ctx. */
+  private final AbstractHttpContext ctx;
 
+  /** stream. */
   protected final Http2Stream stream;
 
+  /** principal. */
   private HttpPrincipal principal;
 
+  /** responseCode. */
   private int responseCode;
+
+  /** one-shot guard for the FINAL response; 1xx interim frames stay repeatable */
+  private boolean finalHeadersSent;
 
   /**
    * true once the FINAL response headers were sent to the wire; an interim 1xx
@@ -53,16 +74,14 @@ class Http2ExchangeImpl implements HttpsExchange {
    */
   boolean isResponseCommitted() { return finalHeadersSent; }
 
-  /** one-shot guard for the FINAL response; 1xx interim frames stay repeatable */
-  private boolean finalHeadersSent;
-
-  public Http2ExchangeImpl(Http2Stream stream, RequestTarget target, String method, HttpContext ctx, HeaderMap request,
-      HeaderMap response, InputStream in, OutputStream out) {
-    this.response = response;
+  /** Http2ExchangeImpl. */
+  public Http2ExchangeImpl(final Http2Stream stream, final ExchangeBundle state, final String method,
+      final AbstractHttpContext ctx, final InputStream in, final OutputStream out) {
+    this.response = state.responseHeaders();
     this.stream = stream;
     this.in = in;
     this.out = out;
-    this.state = new ExchangeBundle(target, request, response);
+    this.state = state;
     this.method = method;
     this.ctx = ctx;
   }
@@ -97,6 +116,7 @@ class Http2ExchangeImpl implements HttpsExchange {
     return body;
   }
 
+  /** Http2ResponseBody. */
   private final class Http2ResponseBody extends AbstractResponseBody {
 
     @Override
@@ -105,7 +125,7 @@ class Http2ExchangeImpl implements HttpsExchange {
     }
 
     @Override
-    protected void commit(int status, long contentLength) throws IOException {
+    protected void commit(final int status, final long contentLength) throws IOException {
       commitResponse(status, contentLength);
     }
 
@@ -123,12 +143,12 @@ class Http2ExchangeImpl implements HttpsExchange {
     }
 
     @Override
-    public void sendFile(Path file) throws IOException {
-      long len = Files.size(file);
+    public void sendFile(final Path file) throws IOException {
+      final long len = Files.size(file);
       if (len == 0) {
         // known zero length: Content-length: 0 with END_STREAM on the HEADERS
         // frame, matching the h1 sendFile empty-file answer
-        response.setNormalized("Content-length", "0");
+        response.setNormalized(CONTENT_LENGTH, "0");
         commit(status(), -1);
         return;
       }
@@ -151,7 +171,7 @@ class Http2ExchangeImpl implements HttpsExchange {
   public String getRequestMethod() { return method; }
 
   @Override
-  public HttpContext getHttpContext() { return ctx; }
+  public AbstractHttpContext getHttpContext() { return ctx; }
 
   @Override
   public com.beeico.bixi.api.ServerConfig config() {
@@ -164,11 +184,11 @@ class Http2ExchangeImpl implements HttpsExchange {
   }
 
   @Override
-  public void sendResponseHeaders(int rCode, long responseLength) throws IOException {
+  public void sendResponseHeaders(final int rCode, final long responseLength) throws IOException {
     responseBody().status(rCode).length(responseLength);
   }
 
-  void commitResponse(int rCode, long responseLength) throws IOException {
+  void commitResponse(final int rCode, long responseLength) throws IOException {
     if (rCode == 101) {
       // RFC 7540 8.1.1: HTTP/2 does not support 101. Sending
       // an interim :status 101 HEADERS frame lets the websocket read
@@ -176,7 +196,7 @@ class Http2ExchangeImpl implements HttpsExchange {
       // garbage on a wedged connection. reset the stream instead
       throw new java.io.IOException("HTTP/2 does not support 101 Switching Protocols (use RFC 8441 extended CONNECT)");
     }
-    ResponseHeadPlan plan = ResponseHeadPlan.of(rCode, responseLength, getRequestMethod(), getProtocol());
+    final ResponseHeadPlan plan = ResponseHeadPlan.of(rCode, responseLength, getRequestMethod(), getProtocol());
     // RFC 9113 8.1: h2 responses must not carry hop-by-hop headers, and a
     // handler-set Connection header names further fields that must go too
     // (the inbound HeaderFieldValidator prohibition does not cover the outbound
@@ -208,31 +228,7 @@ class Http2ExchangeImpl implements HttpsExchange {
     // alone was only half the parity). 205 is body-less too, and a
     // handler-set Transfer-encoding must not survive the commit on any
     // framing the framework owns
-    if (plan.suppressContentLength) {
-      plan.removeBodylessFramingHeaders(response);
-    } else if (plan.bodyMode() == BodyMode.FIXED_LENGTH) {
-      response.removeNormalized("Transfer-encoding");
-      response.setNormalized("Content-length", ResponseHeadCache.contentLengthString(responseLength));
-    } else if (!plan.head) {
-      // no fixed-length body (NO_BODY = explicit -1, STREAMED = 0): the
-      // framework owns framing, so a handler-set Content-Length must not
-      // survive. h1 parity: -1 is answered with Content-Length: 0 and the
-      // streaming (0) form drops the header. HEAD keeps a handler-set
-      // Content-Length, which describes the body a GET would have returned.
-      if (plan.bodyMode() == BodyMode.NO_BODY) {
-        response.setNormalized("Content-length", "0");
-      } else {
-        response.removeNormalized("Content-length");
-      }
-      response.removeNormalized("Transfer-encoding");
-    } else {
-      // HEAD: keep a handler-set Content-Length, otherwise mirror the length
-      // the GET response would carry so the two response heads agree
-      response.removeNormalized("Transfer-encoding");
-      if (!response.containsNormalized("Content-length") && responseLength > 0) {
-        response.setNormalized("Content-length", ResponseHeadCache.contentLengthString(responseLength));
-      }
-    }
+    applyFramingHeaders(plan, responseLength);
     // 0: no body, no chunked encoding in h2; -1: no data will be sent,
     // END_STREAM is set via closeStream below
     response.setNormalized(":status", ResponseHeadCache.statusCodeString(rCode));
@@ -244,11 +240,44 @@ class Http2ExchangeImpl implements HttpsExchange {
     finalHeadersSent = true;
     // HEAD/204/304 parity: h1 discards the body and forces no
     // content-length for these; h2 sent raw DATA on a HEAD stream
-    boolean noBody = plan.suppressBody || plan.head;
+    final boolean noBody = plan.suppressBody || plan.head;
     if (noBody) {
       responseLength = -1;
     }
-    stream.writeResponseHeaders(responseLength == -1 || noBody);
+    stream.writeResponseHeaders(responseLength == -1);
+  }
+
+  /**
+   * framing headers of the FINAL response: h2 owns Transfer-Encoding (never sent) and decides
+   * whether a handler-set Content-Length survives the commit.
+   */
+  private void applyFramingHeaders(final ResponseHeadPlan plan, final long contentLength) {
+    if (plan.suppressContentLength) {
+      plan.removeBodylessFramingHeaders(response);
+      return;
+    }
+    response.removeNormalized(TRANSFER_ENCODING);
+    if (plan.bodyMode() == BodyMode.FIXED_LENGTH) {
+      response.setNormalized(CONTENT_LENGTH, ResponseHeadCache.contentLengthString(contentLength));
+      return;
+    }
+    if (plan.head) {
+      // HEAD: keep a handler-set Content-Length, otherwise mirror the length
+      // the GET response would carry so the two response heads agree
+      if (!response.containsNormalized(CONTENT_LENGTH) && contentLength > 0) {
+        response.setNormalized(CONTENT_LENGTH, ResponseHeadCache.contentLengthString(contentLength));
+      }
+      return;
+    }
+    // no fixed-length body (NO_BODY = explicit -1, STREAMED = 0): the
+    // framework owns framing, so a handler-set Content-Length must not
+    // survive. h1 parity: -1 is answered with Content-Length: 0 and the
+    // streaming (0) form drops the header
+    if (plan.bodyMode() == BodyMode.NO_BODY) {
+      response.setNormalized(CONTENT_LENGTH, "0");
+    } else {
+      response.removeNormalized(CONTENT_LENGTH);
+    }
   }
 
   @Override
@@ -269,7 +298,7 @@ class Http2ExchangeImpl implements HttpsExchange {
   }
 
   @Override
-  public void wrapResponseBody(UnaryOperator<OutputStream> wrapper) {
+  public void wrapResponseBody(final UnaryOperator<OutputStream> wrapper) {
     out = wrapper.apply(out);
   }
 
@@ -280,6 +309,6 @@ class Http2ExchangeImpl implements HttpsExchange {
   public SSLSession getSSLSession() { return stream.getSSLSession(); }
 
   @Override
-  public void setPrincipal(HttpPrincipal p) { principal = p; }
+  public void setPrincipal(final HttpPrincipal p) { principal = p; }
 
 }

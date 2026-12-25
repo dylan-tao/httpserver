@@ -1,7 +1,7 @@
 package com.beeico.bixi.http2.internal;
 
-import org.testng.Assert;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -38,7 +38,7 @@ public class Http2OutputWriterTest {
     try {
       writer.write(new byte[] {1, 2, 3}, 0, 3);
       writer.flush();
-      Assert.assertTrue(sinkEntered.await(5, TimeUnit.SECONDS), "writer thread should reach the stalled sink");
+      Assertions.assertTrue(sinkEntered.await(5, TimeUnit.SECONDS), "writer thread should reach the stalled sink");
 
       // a control frame / another stream's frame must enqueue without waiting
       // for the blocked sink write
@@ -46,7 +46,7 @@ public class Http2OutputWriterTest {
       writer.write(new byte[] {4, 5, 6, 7}, 0, 4);
       writer.flush();
       long elapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
-      Assert.assertTrue(elapsedMillis < 1000, "enqueue should not block on a stalled sink, took " + elapsedMillis + "ms");
+      Assertions.assertTrue(elapsedMillis < 1000, "enqueue should not block on a stalled sink, took " + elapsedMillis + "ms");
     } finally {
       releaseSink.countDown();
       writer.shutdown();
@@ -72,9 +72,9 @@ public class Http2OutputWriterTest {
     try {
       writer.write(new byte[] {1}, 0, 1);
       writer.flush();
-      Assert.assertTrue(failed.await(5, TimeUnit.SECONDS), "failure callback must fire");
-      Assert.assertEquals(reported.get().getMessage(), "broken sink");
-      Assert.expectThrows(IOException.class, () -> writer.write(new byte[] {2}, 0, 1));
+      Assertions.assertTrue(failed.await(5, TimeUnit.SECONDS), "failure callback must fire");
+      Assertions.assertEquals(reported.get().getMessage(), "broken sink");
+      Assertions.assertThrows(IOException.class, () -> writer.write(new byte[] {2}, 0, 1));
     } finally {
       writer.shutdown();
     }

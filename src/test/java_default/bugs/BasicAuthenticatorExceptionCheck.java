@@ -22,33 +22,33 @@
  */
 
 /*
- *          BasicAuthenticator constructor
+ *          AbstractBasicAuthenticator constructor
  */
 
 
-import com.beeico.bixi.api.BasicAuthenticator;
-import org.testng.annotations.Test;
+import com.beeico.bixi.api.AbstractBasicAuthenticator;
+import org.junit.jupiter.api.Test;
 
 import java.nio.charset.Charset;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
-import static org.testng.Assert.assertEquals;
-import static org.testng.Assert.expectThrows;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 
 public class BasicAuthenticatorExceptionCheck {
     static final Class<NullPointerException> NPE = NullPointerException.class;
     static final Class<IllegalArgumentException> IAE = IllegalArgumentException.class;
 
-    static BasicAuthenticator createBasicAuthenticator(String realm, Charset charset) {
-        return new BasicAuthenticator(realm, charset) {
+    static AbstractBasicAuthenticator createBasicAuthenticator(String realm, Charset charset) {
+        return new AbstractBasicAuthenticator(realm, charset) {
             public boolean checkCredentials(String username, String pw) {
                 return true;
             }
         };
     }
-    static BasicAuthenticator createBasicAuthenticator(String realm) {
-        return new BasicAuthenticator(realm) {
+    static AbstractBasicAuthenticator createBasicAuthenticator(String realm) {
+        return new AbstractBasicAuthenticator(realm) {
             public boolean checkCredentials(String username, String pw) {
                 return true;
             }
@@ -58,40 +58,40 @@ public class BasicAuthenticatorExceptionCheck {
     @Test
     public void testAuthenticationException() {
 
-        Throwable ex = expectThrows(NPE, () ->
+        Throwable ex = assertThrows(NPE, () ->
                 createBasicAuthenticator("/test", null));
         System.out.println("Valid realm and Null charset provided - " +
                 "NullPointerException thrown as expected: " + ex);
 
-        ex = expectThrows(NPE, () ->
+        ex = assertThrows(NPE, () ->
                 createBasicAuthenticator(null, UTF_8));
         System.out.println("Null realm and valid charset provided - " +
                 "NullPointerException thrown as expected: " + ex);
 
-        ex = expectThrows(IAE, () ->
+        ex = assertThrows(IAE, () ->
                 createBasicAuthenticator("", UTF_8));
         assertEquals(ex.getMessage(), "realm must not be empty");
         System.out.println("Empty string for realm and valid charset provided - " +
                 "IllegalArgumentException thrown as expected: " + ex);
 
-        ex = expectThrows(NPE, () ->
+        ex = assertThrows(NPE, () ->
                 createBasicAuthenticator(null));
         System.out.println("Null realm provided - " +
                 "NullPointerException thrown as expected: " + ex);
 
-        ex = expectThrows(IAE, () ->
+        ex = assertThrows(IAE, () ->
                 createBasicAuthenticator(""));
         assertEquals(ex.getMessage(), "realm must not be empty");
         System.out.println("Empty string for realm provided - " +
                 "IllegalArgumentException thrown as expected: " + ex);
 
-        ex = expectThrows(IAE, () ->
+        ex = assertThrows(IAE, () ->
                 createBasicAuthenticator("\"/test\""));
         assertEquals(ex.getMessage(), "realm invalid: \"/test\"");
         System.out.println("Invalid string for realm provided - " +
                 "IllegalArgumentException thrown as expected: " + ex);
 
-        ex = expectThrows(IAE, () ->
+        ex = assertThrows(IAE, () ->
                 createBasicAuthenticator("\""));
         assertEquals(ex.getMessage(), "realm invalid: \"");
         System.out.println("Invalid string for realm provided - " +

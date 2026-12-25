@@ -6,7 +6,10 @@ import com.beeico.bixi.http2.Http2Exception;
 
 import java.io.InputStream;
 
-public class FrameParser {
+/** FrameParser. */
+public final class FrameParser {
+
+  private FrameParser() { /* static helpers only */ }
 
   /**
    * Deserialize one frame from the stream. {@code headerScratch} is a
@@ -20,12 +23,12 @@ public class FrameParser {
    * allocated, so a frame the connection has no credit for is refused at its header rather
    * than after its payload has been read into a buffer nobody will hand to a handler.
    */
-  public static BaseFrame deserialize(InputStream inputStream, byte[] headerScratch, ServerConfig config,
-      DataCreditSource connection) throws Http2Exception, java.io.IOException {
-    int maxFrameSize = config.getHttp2MaxFrameSize();
+  public static AbstractBaseFrame deserialize(final InputStream inputStream, final byte[] headerScratch,
+      final ServerConfig config, final DataCreditSource connection) throws Http2Exception, java.io.IOException {
+    final int maxFrameSize = config.getHttp2MaxFrameSize();
 
     FrameWireBytes.readFully(inputStream, headerScratch);
-    FrameHeader frameHeader = FrameHeader.parse(headerScratch);
+    final FrameHeader frameHeader = FrameHeader.parse(headerScratch);
 
     if (frameHeader.length() > maxFrameSize) {
       // the raw header bytes ride the error: a length overrun means the
@@ -54,8 +57,8 @@ public class FrameParser {
     // the pool (256 padded full frames exhaust the 4MB pool; every later
     // full frame allocates fresh). the PADDED flag is known before the body
     // is read, so padded bodies allocate directly
-    boolean isUnpaddedData = frameHeader.type() == FrameType.DATA && !frameHeader.flags().contains(FrameFlag.PADDED);
-    byte[] body =
+    final boolean isUnpaddedData = frameHeader.type() == FrameType.DATA && !frameHeader.flags().contains(FrameFlag.PADDED);
+    final byte[] body =
         isUnpaddedData ? DataFrameBodyPool.borrow(frameHeader.length(), maxFrameSize) : new byte[frameHeader.length()];
     FrameWireBytes.readFully(inputStream, body);
 
@@ -66,7 +69,7 @@ public class FrameParser {
       case GOAWAY -> GoAwayFrame.parse(body, frameHeader);
       case PING -> PingFrame.parse(body, frameHeader);
       case PRIORITY -> PriorityFrame.parse(body, frameHeader);
-      case PUSH_PROMISE -> PushPromiseFrame.parse(body, frameHeader);
+      case PUSH_PROMISE -> PushPromiseFrame.parse(frameHeader);
       case RST_STREAM -> ResetStreamFrame.parse(body, frameHeader);
       case SETTINGS -> SettingsFrame.parse(body, frameHeader);
       case WINDOW_UPDATE -> WindowUpdateFrame.parse(body, frameHeader);

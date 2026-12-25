@@ -1,34 +1,45 @@
 package com.beeico.bixi;
 
 import com.beeico.bixi.api.HttpsConfigurator;
-import com.beeico.bixi.api.HttpsParameters;
+import com.beeico.bixi.api.AbstractHttpsParameters;
 
 import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSocket;
 import java.net.InetSocketAddress;
 
-class TlsSocketConfigurator {
+/** TlsSocketConfigurator. */
+final class TlsSocketConfigurator {
 
-  static void configure(SSLSocket s, HttpsConfigurator cfg) {
+  private TlsSocketConfigurator() { /* static helpers only */ }
+
+  static void configure(final SSLSocket s, final HttpsConfigurator cfg) {
     s.setUseClientMode(false);
-    if (cfg == null)
+    if (cfg == null) {
       return;
-    InetSocketAddress remoteAddress = (InetSocketAddress) s.getRemoteSocketAddress();
-    Parameters params = new Parameters(cfg, remoteAddress);
+    }
+    final InetSocketAddress remoteAddress = (InetSocketAddress) s.getRemoteSocketAddress();
+    final Parameters params = new Parameters(cfg, remoteAddress);
     cfg.configure(params);
-    SSLParameters sslParams = params.getSSLParameters();
+    final SSLParameters sslParams = params.getSSLParameters();
     if (sslParams != null) {
       s.setSSLParameters(sslParams);
     }
   }
 
-  static class Parameters extends HttpsParameters {
+  /** Parameters. */
+  static class Parameters extends AbstractHttpsParameters {
 
+    /** addr. */
     InetSocketAddress addr;
 
+    /** cfg. */
     HttpsConfigurator cfg;
 
-    Parameters(HttpsConfigurator cfg, InetSocketAddress addr) {
+    /** params. */
+    SSLParameters params;
+
+    Parameters(final HttpsConfigurator cfg, final InetSocketAddress addr) {
+      super();
       this.addr = addr;
       this.cfg = cfg;
     }
@@ -39,10 +50,8 @@ class TlsSocketConfigurator {
     @Override
     public HttpsConfigurator getHttpsConfigurator() { return cfg; }
 
-    SSLParameters params;
-
     @Override
-    public void setSSLParameters(SSLParameters p) { params = p; }
+    public void setSSLParameters(final SSLParameters p) { params = p; }
 
     @Override
     public SSLParameters getSSLParameters() { return params; }

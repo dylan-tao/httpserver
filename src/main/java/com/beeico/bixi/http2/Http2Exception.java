@@ -17,7 +17,7 @@ public class Http2Exception extends Exception {
    * Creates an exception for the given error code with an empty message.
    * @param errorCode the protocol error code
    */
-  public Http2Exception(Http2ErrorCode errorCode) {
+  public Http2Exception(final Http2ErrorCode errorCode) {
     this(errorCode, "");
   }
 
@@ -26,7 +26,7 @@ public class Http2Exception extends Exception {
    * @param errorCode the protocol error code
    * @param message the detail message
    */
-  public Http2Exception(Http2ErrorCode errorCode, String message) {
+  public Http2Exception(final Http2ErrorCode errorCode, final String message) {
     super(message);
     this.errorCode = errorCode;
   }
@@ -36,7 +36,7 @@ public class Http2Exception extends Exception {
    * @param errorCode the protocol error code
    * @param cause the underlying failure
    */
-  public Http2Exception(Http2ErrorCode errorCode, Throwable cause) {
+  public Http2Exception(final Http2ErrorCode errorCode, final Throwable cause) {
     super(cause);
     this.errorCode = errorCode;
   }
@@ -47,7 +47,7 @@ public class Http2Exception extends Exception {
    * @param message the detail message
    * @param cause the underlying failure
    */
-  public Http2Exception(String message, Throwable cause) {
+  public Http2Exception(final String message, final Throwable cause) {
     super(message, cause);
     errorCode = Http2ErrorCode.INTERNAL_ERROR;
   }

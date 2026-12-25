@@ -25,27 +25,27 @@
  *          if context already exists
  */
 
-import com.beeico.bixi.api.HttpContext;
+import com.beeico.bixi.api.AbstractHttpContext;
 import com.beeico.bixi.api.HttpExchange;
 import com.beeico.bixi.api.HttpHandler;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 
-import static org.testng.Assert.assertEquals;
-import static org.testng.Assert.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 public class HttpContextTest {
 
   static final Class<IllegalArgumentException> IAE = IllegalArgumentException.class;
 
   @Test
-  public static void test() throws IOException {
+  public void test() throws IOException {
     final var server = com.beeico.bixi.TestServers.create(null, 0);
     final var path = "/foo/";
 
     assertThrows(IAE, () -> server.removeContext(path));
-    HttpContext context = server.createContext(path);
+    AbstractHttpContext context = server.createContext(path);
     assertEquals(context.getPath(), path);
     assertThrows(IAE, () -> server.createContext(path));
     assertThrows(IAE, () -> server.createContext(path, new Handler()));
@@ -69,7 +69,7 @@ public class HttpContextTest {
    * shares the prefix of an existing context.
    */
   @Test
-  public static void testSubcontext() throws IOException {
+  public void testSubcontext() throws IOException {
     final var server = com.beeico.bixi.TestServers.create(null, 0);
     server.createContext("/foo/bar/");
     server.createContext("/foo/");
@@ -84,7 +84,7 @@ public class HttpContextTest {
   static class Handler implements HttpHandler {
 
     @Override
-    public void handle(HttpExchange exchange) throws IOException {}
+    public void handle(HttpExchange exchange) throws IOException { /* no-op callback */ }
 
   }
 

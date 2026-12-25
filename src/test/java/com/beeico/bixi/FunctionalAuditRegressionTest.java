@@ -1,14 +1,14 @@
 package com.beeico.bixi;
 
-import com.beeico.bixi.api.BasicAuthenticator;
-import com.beeico.bixi.api.HttpServer;
+import com.beeico.bixi.api.AbstractBasicAuthenticator;
+import com.beeico.bixi.api.AbstractHttpServer;
 import com.beeico.bixi.api.RequestTarget;
 import com.beeico.bixi.api.ServerBuilder;
 import com.beeico.bixi.extras.ProxyHandler;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -24,14 +24,14 @@ import java.util.concurrent.atomic.AtomicInteger;
 /** regressions for the functional review fixes. */
 public class FunctionalAuditRegressionTest {
 
-  private HttpServer server;
+  private AbstractHttpServer server;
 
-  @BeforeMethod
+  @BeforeEach
   void setUp() {
     server = null;
   }
 
-  @AfterMethod
+  @AfterEach
   void tearDown() {
     if (server != null) {
       server.stop(0);
@@ -40,9 +40,9 @@ public class FunctionalAuditRegressionTest {
 
   @Test
   public void requestTargetNormalisesDotSegmentsAfterDecoding() {
-    Assert.assertEquals(RequestTarget.ofRaw("/public/%2e%2e/admin").path(), "/admin");
-    Assert.assertEquals(RequestTarget.ofRaw("/a/./b/../c").path(), "/a/c");
-    Assert.assertEquals(RequestTarget.ofRaw("/bad%zz").path(), "/bad%zz");
+    Assertions.assertEquals(RequestTarget.ofRaw("/public/%2e%2e/admin").path(), "/admin");
+    Assertions.assertEquals(RequestTarget.ofRaw("/a/./b/../c").path(), "/a/c");
+    Assertions.assertEquals(RequestTarget.ofRaw("/bad%zz").path(), "/bad%zz");
   }
 
   @Test
@@ -60,8 +60,8 @@ public class FunctionalAuditRegressionTest {
     });
     server.start();
     String response = rawGet(server.getAddress().getPort(), "/public/%2e%2e/admin");
-    Assert.assertTrue(response.contains("ADMIN"), response);
-    Assert.assertFalse(response.contains("PUBLIC"), response);
+    Assertions.assertTrue(response.contains("ADMIN"), response);
+    Assertions.assertFalse(response.contains("PUBLIC"), response);
   }
 
   @Test
@@ -70,41 +70,42 @@ public class FunctionalAuditRegressionTest {
     try (ServerSocket probe = new ServerSocket(0, 0, InetAddress.getLoopbackAddress())) {
       port = probe.getLocalPort();
     }
-    Assert.assertThrows(IllegalArgumentException.class,
+    Assertions.assertThrows(IllegalArgumentException.class,
         () -> ServerBuilder.http().port(port).context("not-absolute", ex -> ex.sendResponseHeaders(204, -1)).build());
     try (ServerSocket rebind = new ServerSocket(port, 0, InetAddress.getLoopbackAddress())) {
-      Assert.assertEquals(rebind.getLocalPort(), port);
+      Assertions.assertEquals(rebind.getLocalPort(), port);
     }
   }
 
   @Test
   public void builderRejectsMiddlewareForUnknownContext() {
-    Assert.assertThrows(IllegalArgumentException.class,
+    Assertions.assertThrows(IllegalArgumentException.class,
         () -> ServerBuilder.http().context("/known", ex -> ex.sendResponseHeaders(204, -1))
-            .middleware("/unknown", com.beeico.bixi.api.Filter.afterHandler("noop", ex -> {})).build());
-    Assert.assertThrows(IllegalArgumentException.class, () -> ServerBuilder.http().backlog(-1));
+            .middleware("/unknown", com.beeico.bixi.api.AbstractFilter.afterHandler("noop", ex -> {})).build());
+    Assertions.assertThrows(IllegalArgumentException.class, () -> ServerBuilder.http().backlog(-1));
   }
 
   @Test
   public void responseHeadRejectsControlCharactersInHeaderValues() {
     byte[] statusLine = "HTTP/1.1 200 OK".getBytes(StandardCharsets.ISO_8859_1);
-    Assert.assertThrows(IOException.class,
+    Assertions.assertThrows(IOException.class,
         () -> ResponseHeadCache.headSize(statusLine, com.beeico.bixi.api.HeaderMap.of("X-Test", "a\u0000b")));
-    Assert.assertThrows(IOException.class,
+    Assertions.assertThrows(IOException.class,
         () -> ResponseHeadCache.headSize(statusLine, com.beeico.bixi.api.HeaderMap.of("X-Test", "a\u007fb")));
-    Assert.assertThrows(IllegalArgumentException.class, () -> com.beeico.bixi.api.HeaderMap.of("X-Test", "a\r\nInjected: 1"));
+    Assertions.assertThrows(IllegalArgumentException.class,
+        () -> com.beeico.bixi.api.HeaderMap.of("X-Test", "a\r\nInjected: 1"));
   }
 
   @Test
   public void preRenderedResponseValidatesStatusAndBodylessStatuses() {
-    Assert.assertThrows(IllegalArgumentException.class,
+    Assertions.assertThrows(IllegalArgumentException.class,
         () -> com.beeico.bixi.api.PreRenderedResponse.of(99, com.beeico.bixi.api.HeaderMap.of(), "x"));
-    Assert.assertThrows(IllegalArgumentException.class,
+    Assertions.assertThrows(IllegalArgumentException.class,
         () -> com.beeico.bixi.api.PreRenderedResponse.of(204, com.beeico.bixi.api.HeaderMap.of(), "x"));
-    Assert.assertThrows(IllegalArgumentException.class,
+    Assertions.assertThrows(IllegalArgumentException.class,
         () -> com.beeico.bixi.api.PreRenderedResponse.of(304, com.beeico.bixi.api.HeaderMap.of(), "x"));
-    Assert.assertEquals(com.beeico.bixi.api.PreRenderedResponse.of(204, com.beeico.bixi.api.HeaderMap.of(), "").bodyLength(),
-        0);
+    Assertions
+        .assertEquals(com.beeico.bixi.api.PreRenderedResponse.of(204, com.beeico.bixi.api.HeaderMap.of(), "").bodyLength(), 0);
   }
 
   @Test
@@ -114,13 +115,13 @@ public class FunctionalAuditRegressionTest {
     server.start();
     String response =
         rawRequest(server.getAddress().getPort(), "GET /path#fragment HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
-    Assert.assertTrue(response.startsWith("HTTP/1.1 400"), response);
+    Assertions.assertTrue(response.startsWith("HTTP/1.1 400"), response);
   }
 
   @Test
   public void proxyRejectsMismatchedAbsoluteFormTarget() throws Exception {
     AtomicInteger backendHits = new AtomicInteger();
-    HttpServer backend = TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    AbstractHttpServer backend = TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
     backend.createContext("/", ex -> {
       backendHits.incrementAndGet();
       ex.sendResponseHeaders(200, 2);
@@ -138,18 +139,18 @@ public class FunctionalAuditRegressionTest {
           .getBytes(StandardCharsets.ISO_8859_1));
       out.flush();
       String response = new String(socket.getInputStream().readAllBytes(), StandardCharsets.ISO_8859_1);
-      Assert.assertTrue(response.startsWith("HTTP/1.1 403"), response);
+      Assertions.assertTrue(response.startsWith("HTTP/1.1 403"), response);
     } finally {
       backend.stop(0);
     }
-    Assert.assertEquals(backendHits.get(), 0, "mismatched absolute target must not reach the configured upstream");
+    Assertions.assertEquals(backendHits.get(), 0, "mismatched absolute target must not reach the configured upstream");
   }
 
   @Test
   public void basicAuthChallengeOnlyOnUnauthorizedResponse() throws Exception {
     server = TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
     var ctx = server.createContext("/secure", ex -> ex.sendResponseHeaders(204, -1));
-    ctx.setAuthenticator(new BasicAuthenticator("realm") {
+    ctx.setAuthenticator(new AbstractBasicAuthenticator("realm") {
 
       @Override
       public boolean checkCredentials(String username, String password) {
@@ -160,13 +161,13 @@ public class FunctionalAuditRegressionTest {
     server.start();
     int port = server.getAddress().getPort();
     String unauth = rawRequest(port, "GET /secure HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
-    Assert.assertTrue(unauth.startsWith("HTTP/1.1 401"), unauth);
-    Assert.assertTrue(unauth.toLowerCase().contains("www-authenticate:"), unauth);
+    Assertions.assertTrue(unauth.startsWith("HTTP/1.1 401"), unauth);
+    Assertions.assertTrue(unauth.toLowerCase().contains("www-authenticate:"), unauth);
     String creds = Base64.getEncoder().encodeToString("u:p".getBytes(StandardCharsets.ISO_8859_1));
     String auth =
         rawRequest(port, "GET /secure HTTP/1.1\r\nHost: x\r\nAuthorization: Basic " + creds + "\r\nConnection: close\r\n\r\n");
-    Assert.assertTrue(auth.startsWith("HTTP/1.1 204"), auth);
-    Assert.assertFalse(auth.toLowerCase().contains("www-authenticate:"), auth);
+    Assertions.assertTrue(auth.startsWith("HTTP/1.1 204"), auth);
+    Assertions.assertFalse(auth.toLowerCase().contains("www-authenticate:"), auth);
   }
 
   private static String rawGet(int port, String path) throws IOException {

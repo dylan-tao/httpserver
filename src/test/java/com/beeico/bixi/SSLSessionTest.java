@@ -3,10 +3,10 @@ package com.beeico.bixi;
 import com.beeico.bixi.api.HttpExchange;
 import com.beeico.bixi.api.HttpsConfigurator;
 import com.beeico.bixi.api.HttpsExchange;
-import com.beeico.bixi.api.HttpsParameters;
+import com.beeico.bixi.api.AbstractHttpsParameters;
 import com.beeico.bixi.testutil.SimpleSSLContext;
 import com.beeico.bixi.testutil.URIBuilder;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Test;
 
 import javax.net.ssl.HostnameVerifier;
 import javax.net.ssl.HttpsURLConnection;
@@ -18,8 +18,8 @@ import java.net.Proxy;
 import java.net.URISyntaxException;
 import java.net.URL;
 
-import static org.testng.Assert.assertEquals;
-import static org.testng.Assert.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class SSLSessionTest {
 
@@ -55,20 +55,20 @@ public class SSLSessionTest {
     assertTrue(hasSslSession);
   }
 
-  class MyHttpsConfigurator extends HttpsConfigurator {
+  static class MyHttpsConfigurator extends HttpsConfigurator {
 
     public MyHttpsConfigurator(SSLContext context) {
       super(context);
     }
 
     @Override
-    public void configure(HttpsParameters params) {
+    public void configure(AbstractHttpsParameters params) {
       super.configure(params);
     }
 
   }
 
-  public class DummyVerifier implements HostnameVerifier {
+  public static class DummyVerifier implements HostnameVerifier {
 
     @Override
     public boolean verify(String s, SSLSession s1) {

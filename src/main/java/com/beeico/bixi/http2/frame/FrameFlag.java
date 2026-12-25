@@ -1,7 +1,5 @@
 package com.beeico.bixi.http2.frame;
 
-import com.beeico.bixi.http2.Http2Exception;
-
 /**
  * An enumeration to define all the Flags that can be attached to a frame
  */
@@ -13,16 +11,16 @@ public enum FrameFlag {
   PADDED((byte) 0x8),
   PRIORITY((byte) 0x20);
 
+  /** value. */
   private final byte value;
 
+  /** MASK. */
   private static final byte MASK = (byte) (END_STREAM.value | END_HEADERS.value | PADDED.value | PRIORITY.value);
 
+  /** values. */
   private static final FrameFlag[] _values = FrameFlag.values();
 
-  FrameFlag(byte value) {
-    this.value = value;
-  }
-
+  /** FlagSet. */
   public static final FlagSet NONE = new FlagSet(0, false);
 
   /**
@@ -34,6 +32,10 @@ public enum FrameFlag {
    */
   private static final FlagSet[] TABLE = new FlagSet[128];
 
+  FrameFlag(final byte value) {
+    this.value = value;
+  }
+
   static {
     for (int v = 0; v < 64; v++) {
       TABLE[v] = new FlagSet(v, false);
@@ -42,21 +44,25 @@ public enum FrameFlag {
     TABLE[0] = NONE;
   }
 
-  public static FlagSet getEnumSet(byte value, FrameType type) throws Http2Exception {
+  /** getEnumSet. */
+  public static FlagSet getEnumSet(final byte value, final FrameType type) {
     if (value == 0) {
       return NONE;
     }
-    boolean ack = type == FrameType.SETTINGS || type == FrameType.PING;
+    final boolean ack = type == FrameType.SETTINGS || type == FrameType.PING;
     return TABLE[(ack ? 64 : 0) | (value & MASK)];
   }
 
+  /** FlagSet. */
   public static class FlagSet {
 
+    /** value. */
     private final int value;
 
+    /** isAck. */
     private final boolean isAck;
 
-    FlagSet(int value, boolean isAck) {
+    FlagSet(final int value, final boolean isAck) {
       this.value = value;
       this.isAck = isAck;
     }
@@ -65,14 +71,16 @@ public enum FrameFlag {
       return (byte) value;
     }
 
-    public boolean contains(FrameFlag flag) {
+    /** contains. */
+    public boolean contains(final FrameFlag flag) {
       return (value & flag.value) == flag.value;
     }
 
-    public static FlagSet of(FrameFlag... flags) {
+    /** of. */
+    public static FlagSet of(final FrameFlag... flags) {
       int value = 0;
       boolean isAck = false;
-      for (FrameFlag flag : flags) {
+      for (final FrameFlag flag : flags) {
         value |= flag.value;
         if (flag == ACK) {
           isAck = true;
@@ -83,7 +91,7 @@ public enum FrameFlag {
 
     @Override
     public String toString() {
-      StringBuilder sb = new StringBuilder("[");
+      final StringBuilder sb = new StringBuilder("[");
       var tmp = this.value;
 
       if ((tmp & 1) == 1) {
@@ -91,7 +99,7 @@ public enum FrameFlag {
         // reset the first bit
         tmp = (byte) (tmp ^ 1);
       }
-      for (FrameFlag flag : FrameFlag._values) {
+      for (final FrameFlag flag : FrameFlag._values) {
         if ((tmp & flag.value) == flag.value) {
           if (sb.length() > 1) { // not isEmpty: sb always starts with "["
             sb.append(',');

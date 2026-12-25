@@ -1,8 +1,8 @@
 package com.beeico.bixi.extras;
 
 import com.beeico.bixi.api.HeaderMap;
-import org.testng.Assert;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -20,15 +20,15 @@ public class FormAuditRegressionTest {
   public void formInvalidCharsetHintFallsBackInsteadOfFailingParse() throws IOException {
     Map<String, List<String>> params =
         FormParser.parse("UTF-8", new ByteArrayInputStream("_charset_=NO_SUCH_CHARSET&k=v".getBytes(StandardCharsets.UTF_8)));
-    Assert.assertEquals(params.get("k"), List.of("v"));
+    Assertions.assertEquals(params.get("k"), List.of("v"));
   }
 
   @Test
   public void charsetExtractorIgnoresCharsetInsideQuotedParameter() {
     HeaderMap headers = HeaderMap.of("Content-Type", "multipart/form-data; profile=\"a;charset=utf-16\"; charset=UTF-8");
-    Assert.assertEquals(CharsetExtractor.charset(headers), "UTF-8");
+    Assertions.assertEquals(CharsetExtractor.charset(headers), "UTF-8");
     HeaderMap unsupported = HeaderMap.of("Content-Type", "text/plain; charset=NO_SUCH_CHARSET");
-    Assert.assertEquals(CharsetExtractor.charset(unsupported), "ISO-8859-1");
+    Assertions.assertEquals(CharsetExtractor.charset(unsupported), "ISO-8859-1");
   }
 
   @Test
@@ -40,7 +40,7 @@ public class FormAuditRegressionTest {
     Path storage = Files.createTempDirectory("mp-utf16");
     var result = MultipartFormParser.parse("UTF-16LE", "multipart/form-data; boundary=b",
         new ByteArrayInputStream(body.toByteArray()), storage);
-    Assert.assertEquals(result.get("k").get(0).data(), "hi");
+    Assertions.assertEquals(result.get("k").getFirst().data(), "hi");
   }
 
   @Test
@@ -50,22 +50,22 @@ public class FormAuditRegressionTest {
     Path storage = Files.createTempDirectory("mp-params");
     var result = MultipartFormParser.parse("UTF-8", "multipart/form-data; boundary=b",
         new ByteArrayInputStream(body.getBytes(StandardCharsets.ISO_8859_1)), storage);
-    var part = result.get("up").get(0);
-    Assert.assertEquals(part.filename(), "a b.txt");
-    Assert.assertNotNull(part.file());
-    Assert.assertTrue(Files.exists(part.file().toPath()));
+    var part = result.get("up").getFirst();
+    Assertions.assertEquals(part.filename(), "a b.txt");
+    Assertions.assertNotNull(part.file());
+    Assertions.assertTrue(Files.exists(part.file().toPath()));
   }
 
   @Test
   public void multipartRejectsReservedAndUnsafeFilenames() {
-    Assert.assertThrows(IOException.class, () -> parseFilePart("CON"));
-    Assert.assertThrows(IOException.class, () -> parseFilePart("bad\u0001name.txt"));
-    Assert.assertThrows(IOException.class, () -> parseFilePart("x:y.txt"));
+    Assertions.assertThrows(IOException.class, () -> parseFilePart("CON"));
+    Assertions.assertThrows(IOException.class, () -> parseFilePart("bad\u0001name.txt"));
+    Assertions.assertThrows(IOException.class, () -> parseFilePart("x:y.txt"));
   }
 
   @Test
   public void multipartRejectsNonMultipartContentType() {
-    Assert.assertThrows(IOException.class, () -> MultipartFormParser.parse("UTF-8", "text/plain; boundary=b",
+    Assertions.assertThrows(IOException.class, () -> MultipartFormParser.parse("UTF-8", "text/plain; boundary=b",
         new ByteArrayInputStream(new byte[0]), Files.createTempDirectory("mp-type")));
   }
 

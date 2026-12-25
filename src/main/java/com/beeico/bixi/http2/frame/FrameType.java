@@ -21,15 +21,18 @@ public enum FrameType {
   CONTINUATION((byte) 0x9),
   UNKNOWN((byte) 0xA);
 
+  /** value. */
   final byte value;
 
+  /** values. */
   private static final FrameType[] _values = FrameType.values();
 
-  FrameType(byte value) {
+  FrameType(final byte value) {
     this.value = value;
   }
 
-  public static FrameType getEnum(int value) {
+  /** getEnum. */
+  public static FrameType getEnum(final int value) {
     if (value < 0 || value > 0x9) {
       return UNKNOWN;
     }

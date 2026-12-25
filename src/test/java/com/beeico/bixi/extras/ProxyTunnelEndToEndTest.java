@@ -1,15 +1,15 @@
 package com.beeico.bixi.extras;
 
-import com.beeico.bixi.api.BasicAuthenticator;
+import com.beeico.bixi.api.AbstractBasicAuthenticator;
 import com.beeico.bixi.api.HttpExchange;
 import com.beeico.bixi.api.HttpHandler;
-import com.beeico.bixi.api.HttpServer;
+import com.beeico.bixi.api.AbstractHttpServer;
 import com.beeico.bixi.api.HttpsConfigurator;
-import com.beeico.bixi.api.HttpsServer;
+import com.beeico.bixi.api.AbstractHttpsServer;
 import com.beeico.bixi.testutil.SimpleSSLContext;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import javax.net.ssl.SSLContext;
 import java.io.ByteArrayInputStream;
@@ -22,10 +22,10 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 
-import static org.testng.Assert.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
- * TestNG end-to-end coverage of the proxy paths: an HTTPS request tunneled
+ * JUnit Jupiter end-to-end coverage of the proxy paths: an HTTPS request tunneled
  * through CONNECT, plain forwarding with a POST echo, and a BasicAuth
  * challenge answered THROUGH the proxy. the raw-socket siblings
  * (ProxyForwardingTest, ConnectTunnelTest) pin the wire shape; these pin what
@@ -33,13 +33,13 @@ import static org.testng.Assert.assertEquals;
  */
 public class ProxyTunnelEndToEndTest {
 
-  private static final String REALM = "U\u00ffU@realm"; // non-ASCII, from the original
+  private static final String REALM = "UÿU@realm"; // non-ASCII, from the original
 
-  private HttpServer backend;
+  private AbstractHttpServer backend;
 
-  private HttpServer proxy;
+  private AbstractHttpServer proxy;
 
-  private HttpsServer tlsBackend;
+  private AbstractHttpsServer tlsBackend;
 
   /**
    * the backend of the original three harnesses: 200 + "hello", echoing a
@@ -59,8 +59,8 @@ public class ProxyTunnelEndToEndTest {
     };
   }
 
-  @BeforeMethod
-  void setUp() throws IOException {
+  @BeforeEach
+  void setUp() {
     // per-method, not per-class: each test builds the servers it needs and
     // stop(0)s them itself; the fields just give tearDown a safety net
     backend = null;
@@ -68,7 +68,7 @@ public class ProxyTunnelEndToEndTest {
     tlsBackend = null;
   }
 
-  @AfterMethod
+  @AfterEach
   void tearDown() {
     // every test closes its own servers in a finally; this is only the
     // net for a failure path that threw past it
@@ -170,7 +170,7 @@ public class ProxyTunnelEndToEndTest {
     proxy.start();
 
     // the 401 challenge (with its non-ASCII realm) must pass through the
-    // proxy un-mangled for the client's Authenticator to answer it; the
+    // proxy un-mangled for the client's AbstractAuthenticator to answer it; the
     // credentials must then reach the backend intact
     try (HttpClient client = HttpClient.newBuilder().authenticator(new ClientAuthenticator()).build()) {
       java.net.URI direct = java.net.URI.create("http://localhost:" + backend.getAddress().getPort() + "/test");
@@ -342,8 +342,9 @@ public class ProxyTunnelEndToEndTest {
         // RST on failure is fine
       }
       String response = buf.toString(java.nio.charset.StandardCharsets.ISO_8859_1);
-      org.testng.Assert.assertTrue(dialed.get(), "the TCP dial must have happened (failure is TLS verification, not DNS)");
-      org.testng.Assert.assertFalse(response.startsWith("HTTP/1.1 200"),
+      org.junit.jupiter.api.Assertions.assertTrue(dialed.get(),
+          "the TCP dial must have happened (failure is TLS verification, not DNS)");
+      org.junit.jupiter.api.Assertions.assertFalse(response.startsWith("HTTP/1.1 200"),
           "hostname mismatch must be rejected, got: " + response);
     } finally {
       proxy.stop(0);
@@ -351,7 +352,7 @@ public class ProxyTunnelEndToEndTest {
     }
   }
 
-  static class ServerAuthenticator extends BasicAuthenticator {
+  static class ServerAuthenticator extends AbstractBasicAuthenticator {
 
     ServerAuthenticator(String realm) {
       super(realm);

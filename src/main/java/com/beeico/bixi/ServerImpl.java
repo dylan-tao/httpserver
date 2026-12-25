@@ -24,10 +24,10 @@
  */
 package com.beeico.bixi;
 
-import com.beeico.bixi.api.Filter;
-import com.beeico.bixi.api.HttpContext;
+import com.beeico.bixi.api.AbstractFilter;
+import com.beeico.bixi.api.AbstractHttpContext;
 import com.beeico.bixi.api.HttpHandler;
-import com.beeico.bixi.api.HttpServer;
+import com.beeico.bixi.api.AbstractHttpServer;
 import com.beeico.bixi.api.HttpsConfigurator;
 import com.beeico.bixi.api.PreRenderedResponse;
 import com.beeico.bixi.api.ServerConfig;
@@ -63,8 +63,10 @@ import java.util.function.Supplier;
  */
 class ServerImpl {
 
+  /** protocol. */
   private final String protocol;
 
+  /** https. */
   private final boolean https;
 
   /** written under start()'s lock, polled by dispatcher and connection threads: volatile for the readers */
@@ -72,15 +74,17 @@ class ServerImpl {
 
   /**
    * Dedicated platform-thread executor for HTTP/2 connection readers, created
-   * only when {@link ServerConfig#http2PlatformReaderEnabled()} is enabled. Reader
+   * only when {@link ServerConfig#getHttp2PlatformReaderEnabled()} is enabled. Reader
    * tasks block on socket reads for the connection's whole lifetime, so this
    * must be a thread-per-task (cached) pool, never a bounded pool or the FJP
    * common pool. Request handlers stay on {@link #executor} (virtual threads).
    */
   private java.util.concurrent.ExecutorService h2ReaderExecutor;
 
+  /** httpsConfig. */
   private HttpsConfigurator httpsConfig;
 
+  /** contexts. */
   private final ContextRegistry contexts;
 
   /**
@@ -88,20 +92,23 @@ class ServerImpl {
    * separately from the ordinary {@link #contexts} so the h2 reader can find
    * one by request path and serve it inline on its thread (no VT submit).
    * A pre-rendered path is ALSO registered as an ordinary context (via the
-   * default handler in {@code HttpServer.createPreRendered}) so h1 and the
+   * default handler in {@code AbstractHttpServer.createPreRendered}) so h1 and the
    * h2 fallback path (e.g. insufficient flow-control credit) still work.
    */
   private final java.util.concurrent.ConcurrentHashMap<String, PreRenderedResponse> preRendered =
       new java.util.concurrent.ConcurrentHashMap<>();
 
+  /** socket. */
   private final ServerSocket socket;
 
+  /** newSetFromMap. */
   private final Set<HttpConnection> allConnections = Collections.newSetFromMap(new ConcurrentHashMap<>());
 
   // per-instance (was static): a JVM-global registry made every server's
   // ping task ping every OTHER server's connections (N x amplification),
   // let one server's ping failure close another server's live connection,
   // and leaked one server's connection registry into another
+  /** newSetFromMap. */
   private final Set<Http2ConnectionRunner> allHttp2Connections = Collections.newSetFromMap(new ConcurrentHashMap<>());
 
   /**
@@ -120,36 +127,47 @@ class ServerImpl {
 
   // in-flight exchanges (h1 + h2 doFilter sections): lets stop(delay) return
   // as soon as the server goes idle instead of sleeping the full delay
+  /** AtomicInteger. */
   private final java.util.concurrent.atomic.AtomicInteger activeExchanges = new java.util.concurrent.atomic.AtomicInteger();
 
-  // exchanges that have switched into a long-lived tunnel (101 WebSocket /
+  // exchanges that have switched into a long-lived tunnel (101 AbstractWebSocket /
   // CONNECT). their doFilter call stays blocked until the tunnel closes, so
   // activeExchanges alone never reaches 0 while a quiet WS is open. tracked
   // separately so fullyIdle() can subtract them without changing stop(delay)'s
   // semantics (a tunnel still counts as in-flight for shutdown draining).
+  /** activeTunnelExchanges. */
   private final java.util.concurrent.atomic.AtomicInteger activeTunnelExchanges =
       new java.util.concurrent.atomic.AtomicInteger();
 
-  private volatile boolean finished = false;
+  /** finished. */
+  private volatile boolean finished;
 
   // volatile: isRunning() and the executor bind/start guards answer from
   // any caller thread (monitoring, shutdown hooks) while start()/stop()
   // run on another - a plain boolean carries no happens-before there
-  private volatile boolean bound = false;
+  /** bound. */
+  private volatile boolean bound;
 
-  private volatile boolean started = false;
+  /** started. */
+  private volatile boolean started;
 
-  private final HttpServer wrapper;
+  /** wrapper. */
+  private final AbstractHttpServer wrapper;
 
+  /** options. */
   private final ServerOptions options;
 
+  /** config. */
   private final ServerConfig config;
 
+  /** listener. */
   private final ServerListener listener;
 
+  /** CountDownLatch. */
   private final CountDownLatch terminated = new CountDownLatch(1);
 
   // lifecycle intervals snapshotted from this server's config
+  /** cleanerIntervalMillis. */
   private final long cleanerIntervalMillis;
 
   /** {@code http2.pingInterval}: non-positive means probing is off */
@@ -169,6 +187,7 @@ class ServerImpl {
    */
   private TimerTask cleanerTask;
 
+  /** Object. */
   private final Object cleanerTaskLock = new Object();
 
   /**
@@ -211,14 +230,17 @@ class ServerImpl {
    */
   private TimerTask pingTask;
 
+  /** Object. */
   private final Object pingTaskLock = new Object();
 
+  /** logger. */
   private final Logger logger;
 
   /** monotonic id for the per-instance log prefix (never part of the logger name) */
   private static final java.util.concurrent.atomic.AtomicInteger SERVER_INSTANCE_SEQ =
       new java.util.concurrent.atomic.AtomicInteger();
 
+  /** dispatcherThread. */
   private Thread dispatcherThread;
 
   /**
@@ -237,6 +259,9 @@ class ServerImpl {
    */
   private static volatile Boolean loopbackProbeValid;
 
+  /** dispatcher. */
+  ConnectionAcceptor dispatcher;
+
   /** package-visible for the regression test: is a loopback probe meaningful here? */
   static boolean shadowProbeValid() {
     return !Boolean.FALSE.equals(loopbackProbeValid);
@@ -249,9 +274,9 @@ class ServerImpl {
    * two together - the caller releases its own bind and asks again to tell them
    * apart
    */
-  static boolean loopbackIsUnclaimed(int port) {
+  static boolean loopbackIsUnclaimed(final int port) {
     try {
-      InetAddress loopback = InetAddress.getByAddress("loopback", new byte[] {127, 0, 0, 1});
+      final InetAddress loopback = InetAddress.getByAddress("loopback", new byte[] {127, 0, 0, 1});
       try (ServerSocket probe = new ServerSocket()) {
         probe.bind(new InetSocketAddress(loopback, port));
         return true;
@@ -261,22 +286,23 @@ class ServerImpl {
     }
   }
 
-  ServerImpl(HttpServer wrapper, String protocol, InetSocketAddress addr, int backlog) throws IOException {
+  ServerImpl(final AbstractHttpServer wrapper, final String protocol, final InetSocketAddress addr, final int backlog)
+      throws IOException {
     this(wrapper, protocol, addr, backlog, ServerOptions.defaults(), ServerConfig.defaults(), null);
   }
 
-  ServerImpl(HttpServer wrapper, String protocol, InetSocketAddress addr, int backlog, ServerOptions options)
-      throws IOException {
+  ServerImpl(final AbstractHttpServer wrapper, final String protocol, final InetSocketAddress addr, final int backlog,
+      final ServerOptions options) throws IOException {
     this(wrapper, protocol, addr, backlog, options, ServerConfig.defaults(), null);
   }
 
-  ServerImpl(HttpServer wrapper, String protocol, InetSocketAddress addr, int backlog, ServerOptions options,
-      ServerConfig config) throws IOException {
+  ServerImpl(final AbstractHttpServer wrapper, final String protocol, final InetSocketAddress addr, final int backlog,
+      final ServerOptions options, final ServerConfig config) throws IOException {
     this(wrapper, protocol, addr, backlog, options, config, null);
   }
 
-  ServerImpl(HttpServer wrapper, String protocol, InetSocketAddress addr, int backlog, ServerOptions options,
-      ServerConfig config, ServerListener listener) throws IOException {
+  ServerImpl(final AbstractHttpServer wrapper, final String protocol, final InetSocketAddress addr, final int backlog,
+      final ServerOptions options, final ServerConfig config, final ServerListener listener) throws IOException {
 
     config.validate();
     this.protocol = protocol;
@@ -295,12 +321,12 @@ class ServerImpl {
     // stopped repeatedly. messages still carry the server's protocol/address
     // and instance id through a prefixing wrapper, without registering new
     // logger names
-    Logger baseLogger = System.getLogger("com.beeico.bixi");
+    final Logger baseLogger = System.getLogger("com.beeico.bixi");
 
     https = protocol.equalsIgnoreCase("https");
     contexts = new ContextRegistry();
     socket = openListeningSocket(addr, backlog, baseLogger);
-    int instanceId = SERVER_INSTANCE_SEQ.incrementAndGet();
+    final int instanceId = SERVER_INSTANCE_SEQ.incrementAndGet();
     this.logger = new InstanceLogger(baseLogger, () -> "[" + protocol + " "
         + (socket.isBound() ? socket.getLocalSocketAddress() : "unbound") + " #" + instanceId + "] ");
     if (addr != null) {
@@ -338,18 +364,19 @@ class ServerImpl {
    * package-visible, not private, so the regression test can drive the bind
    * directly instead of hoping the allocator hands out a shadowed port
    */
-  static ServerSocket openListeningSocket(InetSocketAddress addr, int backlog, Logger logger) throws IOException {
+  static ServerSocket openListeningSocket(final InetSocketAddress addr, final int backlog, final Logger logger)
+      throws IOException {
     if (addr == null) {
       return ServerSocketChannel.open().socket();
     }
     boolean shadowable = addr.getPort() == 0 && (addr.getAddress() == null || addr.getAddress().isAnyLocalAddress())
         && shadowProbeValid() && !Boolean.getBoolean("java.net.preferIPv4Stack");
     for (int attempt = 1;; attempt++) {
-      ServerSocket bound = bindChannel(addr, backlog);
-      int port = bound.getLocalPort();
+      final ServerSocket bound = bindChannel(addr, backlog);
       if (!shadowable) {
         return bound;
       }
+      final int port = bound.getLocalPort();
       if (loopbackIsUnclaimed(port)) {
         loopbackProbeValid = Boolean.TRUE;
         return bound;
@@ -371,8 +398,8 @@ class ServerImpl {
   }
 
   /** one bind, with the channel released if the bind itself fails */
-  private static ServerSocket bindChannel(InetSocketAddress addr, int backlog) throws IOException {
-    ServerSocketChannel channel = ServerSocketChannel.open();
+  private static ServerSocket bindChannel(final InetSocketAddress addr, final int backlog) throws IOException {
+    final ServerSocketChannel channel = ServerSocketChannel.open();
     try {
       channel.socket().bind(addr, backlog);
       return channel.socket();
@@ -386,13 +413,12 @@ class ServerImpl {
 
   // same monitor as start(): the bound check-then-act must not interleave with
   // a concurrent start reading the flag between socket.bind and bound = true
-  public synchronized void bind(InetSocketAddress addr, int backlog) throws IOException {
+  /** bind. */
+  public synchronized void bind(final InetSocketAddress addr, final int backlog) throws IOException {
     if (bound) {
       throw new BindException("HttpServer already bound");
     }
-    if (addr == null) {
-      throw new NullPointerException("null address");
-    }
+    Objects.requireNonNull(addr, "null address");
     socket.bind(addr, backlog);
     if (shadowProbeValid() && !loopbackIsUnclaimed(socket.getLocalPort())) {
       logger.log(Level.WARNING, socket.getLocalSocketAddress() + " is also bound on the loopback "
@@ -428,7 +454,7 @@ class ServerImpl {
     dispatcherThread.start();
   }
 
-  public void setExecutor(Executor executor) {
+  public void setExecutor(final Executor executor) {
     synchronized (this) {
       if (started) {
         throw new IllegalStateException("server already started");
@@ -440,13 +466,13 @@ class ServerImpl {
   // volatile read on the per-stream dispatch hot path; writes happen once
   // before start() under the setter's lock and the field is volatile, so the
   // publication edge does not need a monitor here
-  public Executor getExecutor() { return executor; }
+  public synchronized Executor getExecutor() { return executor; }
 
   ServerConfig config() {
     return config;
   }
 
-  void fireConnectionOpened(InetSocketAddress remote) {
+  void fireConnectionOpened(final InetSocketAddress remote) {
     if (listener == null) {
       return;
     }
@@ -457,7 +483,7 @@ class ServerImpl {
     }
   }
 
-  void fireConnectionClosed(InetSocketAddress remote) {
+  void fireConnectionClosed(final InetSocketAddress remote) {
     if (listener == null) {
       return;
     }
@@ -474,7 +500,7 @@ class ServerImpl {
    * sees the same fields everywhere - h1 passes the parsed request line, h2
    * the pseudo-header values, "-" when nothing parsable exists
    */
-  void fireRejected(String method, String path, String protocol, int status) {
+  void fireRejected(final String method, final String path, final String protocol, final int status) {
     if (listener == null) {
       return;
     }
@@ -490,32 +516,36 @@ class ServerImpl {
     return h2ReaderExecutor;
   }
 
-  public synchronized void setHttpsConfigurator(HttpsConfigurator config) {
-    if (config == null) {
-      throw new NullPointerException("null HttpsConfigurator");
-    }
+  /** setHttpsConfigurator. */
+  public synchronized void setHttpsConfigurator(final HttpsConfigurator config) {
+    Objects.requireNonNull(config, "null HttpsConfigurator");
     if (started) {
       throw new IllegalStateException("server already started");
     }
     this.httpsConfig = config;
   }
 
+  /** getHttpsConfigurator. */
   public synchronized HttpsConfigurator getHttpsConfigurator() { return httpsConfig; }
 
+  /** isFinishing. */
   public final boolean isFinishing() { return finished; }
 
-  public void stop(int delay) {
+  /** stop. */
+  public void stop(final int delay) {
     if (delay < 0) {
       throw new IllegalArgumentException("negative delay parameter");
     }
     stopMillis(delay * 1000L);
   }
 
+  /** stop. */
   public void stop() {
     stopMillis(options.gracefulStopDelay().toMillis());
   }
 
-  public void stop(Duration delay) {
+  /** stop. */
+  public void stop(final Duration delay) {
     Objects.requireNonNull(delay, "null delay");
     if (delay.isNegative()) {
       throw new IllegalArgumentException("negative delay parameter");
@@ -523,13 +553,15 @@ class ServerImpl {
     stopMillis(delay.toMillis());
   }
 
+  /** isRunning. */
   public boolean isRunning() { return started && !finished; }
 
+  /** awaitTermination. */
   public void awaitTermination() throws InterruptedException {
     terminated.await();
   }
 
-  private void stopMillis(long delayMillis) {
+  private void stopMillis(final long delayMillis) {
     try {
       logger.log(Level.INFO, "server shutting down: " + protocol);
       // published under the lock registerConnection checks it under: set outside,
@@ -541,10 +573,15 @@ class ServerImpl {
       }
       try {
         socket.close();
-      } catch (IOException e) {}
+      } catch (IOException e) {
+        // socket close is best-effort during shutdown; log so the failure is
+        // not silently swallowed
+        logger.log(Level.DEBUG, "socket close failed during shutdown: " + protocol, e);
+      }
       if (h2ReaderExecutor != null) {
-        // socket.close() above wakes blocked readers with EOF/SocketException;
-        // shutdown lets reader tasks finish and frees their platform threads
+        // Closing the socket above wakes blocked readers with EOF or a socket
+        // error, and shutting down the executor lets reader tasks finish and
+        // frees their platform threads
         h2ReaderExecutor.shutdown();
       }
       // the ServerExecutor stays LIVE across the drain window below: h1
@@ -552,31 +589,7 @@ class ServerImpl {
       // stream is dispatched through it, so shutting it down first made each
       // new stream throw RejectedExecutionException into the reader loop and
       // tear the whole connection down instead of draining it
-      long latest = System.currentTimeMillis() + delayMillis;
-      while (System.currentTimeMillis() < latest) {
-        if (activeExchanges.get() == 0 && noConnectionBusy()) {
-          // all in-flight exchanges completed, no connection is
-          // parsing or handling a request, and no new ones can start
-          // (finished is already set): return early instead of
-          // sleeping out the full delay. the busy check is required:
-          // activeExchanges only increments at doFilter entry, so a
-          // request mid-parse (or an h2 stream mid-flight) is invisible
-          // to the counter alone and the sweep would abandon it
-          break;
-        }
-        // sleep the remaining interval (in coarse steps) instead of a
-        // fixed yield+sleep that overshoots the deadline
-        long remaining = latest - System.currentTimeMillis();
-        if (remaining <= 0) {
-          break;
-        }
-        try {
-          Thread.sleep(Math.min(remaining, 200));
-        } catch (InterruptedException e) {
-          Thread.currentThread().interrupt();
-          break;
-        }
-      }
+      awaitDrainWindow(delayMillis);
       // graceful h2 shutdown (RFC 7540 6.8 SHOULD): tell live h2 peers
       // which streams were processed so they can retry safely on a new
       // connection instead of guessing at a bare TCP close
@@ -585,29 +598,7 @@ class ServerImpl {
       // send buffer (verified: stop(0) hung until the peer's socket was
       // force-closed) - the operator's stop() must never be hostage to a
       // remote client. a skipped GOAWAY only loses the graceful-drain hint
-      var goawayExecutor = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
-        var t = new Thread(r, "beeico-bixi-h2-goaway");
-        t.setDaemon(true);
-        return t;
-      });
-      try {
-        for (HttpConnection c : allConnections) {
-          var h2 = c.lifecycle().http2();
-          if (h2 != null) {
-            goawayExecutor.execute(() -> {
-              try {
-                h2.sendGoAwayIfIdle(Http2ErrorCode.NO_ERROR);
-              } catch (IOException ignored) {}
-            });
-          }
-        }
-        goawayExecutor.shutdown();
-        goawayExecutor.awaitTermination(500, java.util.concurrent.TimeUnit.MILLISECONDS);
-      } catch (InterruptedException e) {
-        Thread.currentThread().interrupt();
-      } finally {
-        goawayExecutor.shutdownNow();
-      }
+      sendGoAwayBestEffort();
       // the snapshot is taken under the lock registerConnection uses, so a
       // registration that was allowed (it saw finished still false) is
       // necessarily in this list; each close then releases its own slot
@@ -615,11 +606,11 @@ class ServerImpl {
       // instead discarded reservations that were still outstanding, and the
       // connection that finally closed one drove the count below zero for the
       // life of the server
-      java.util.List<HttpConnection> sweep;
+      final java.util.List<HttpConnection> sweep;
       synchronized (registrationLock) {
         sweep = new java.util.ArrayList<>(allConnections);
       }
-      for (HttpConnection c : sweep) {
+      for (final HttpConnection c : sweep) {
         closeConnection(c, false);
       }
       if (executor instanceof ServerExecutor de) {
@@ -634,22 +625,7 @@ class ServerImpl {
       // finished (and skips) or its timer is covered by this cancel - a
       // bare racy null-check could strand a live cleaner timer past stop.
       // cancelling the timer also drops a queued deep-idle pass: it shares it
-      synchronized (cleanerTaskLock) {
-        if (cleanerTimer != null) {
-          cleanerTimer.cancel();
-        }
-        idleTask = null;
-        idleArmed = false;
-      }
-      // under pingTaskLock: h2ConnectionRegistered() re-checks finished
-      // inside the same lock, so a registration racing this cancel either
-      // sees finished (and skips) or its timer is covered by this cancel -
-      // a bare racy null-check could strand a live ping timer past stop
-      synchronized (pingTaskLock) {
-        if (pingTimer != null) {
-          pingTimer.cancel();
-        }
-      }
+      cancelTimers();
 
       if (dispatcherThread != null && dispatcherThread != Thread.currentThread()) {
         try {
@@ -664,23 +640,106 @@ class ServerImpl {
     }
   }
 
-  ConnectionAcceptor dispatcher;
-
-  public HttpContextImpl createContext(String path, HttpHandler handler) {
-    if (handler == null || path == null) {
-      throw new NullPointerException("null handler, or path parameter");
+  private void awaitDrainWindow(final long delayMillis) {
+    final long latest = System.currentTimeMillis() + delayMillis;
+    while (true) {
+      final long remaining = latest - System.currentTimeMillis();
+      // all in-flight exchanges completed, no connection is
+      // parsing or handling a request, and no new ones can start
+      // (finished is already set): return early instead of
+      // sleeping out the full delay. the busy check is required:
+      // activeExchanges only increments at doFilter entry, so a
+      // request mid-parse (or an h2 stream mid-flight) is invisible
+      // to the counter alone and the sweep would abandon it
+      if (remaining <= 0 || (activeExchanges.get() == 0 && noConnectionBusy())) {
+        return;
+      }
+      // sleep the remaining interval (in coarse steps) instead of a
+      // fixed yield+sleep that overshoots the deadline
+      try {
+        Thread.sleep(Math.min(remaining, 200));
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        return;
+      }
     }
-    HttpContextImpl context = new HttpContextImpl(protocol, path, handler, this);
+  }
+
+  private void sendGoAwayBestEffort() {
+    // graceful h2 shutdown (RFC 7540 6.8 SHOULD): tell live h2 peers
+    // which streams were processed so they can retry safely on a new
+    // connection instead of guessing at a bare TCP close
+    // best-effort GOAWAY on a helper thread with a HARD bound: the
+    // GOAWAY write itself can block on a stalled peer's full kernel
+    // send buffer (verified: stop(0) hung until the peer's socket was
+    // force-closed) - the operator's stop() must never be hostage to a
+    // remote client. a skipped GOAWAY only loses the graceful-drain hint
+    final var goawayExecutor = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+      final var t = new Thread(r, "beeico-bixi-h2-goaway");
+      t.setDaemon(true);
+      return t;
+    });
+    try {
+      for (final HttpConnection c : allConnections) {
+        final var h2 = c.lifecycle().http2();
+        if (h2 != null) {
+          goawayExecutor.execute(() -> {
+            try {
+              h2.sendGoAwayIfIdle(Http2ErrorCode.NO_ERROR);
+            } catch (IOException e) {
+              // best-effort GOAWAY; failure only loses the graceful-drain hint
+              logger.log(Level.DEBUG, "best-effort GOAWAY failed: " + e);
+            }
+          });
+        }
+      }
+      goawayExecutor.shutdown();
+      goawayExecutor.awaitTermination(500, java.util.concurrent.TimeUnit.MILLISECONDS);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+    } finally {
+      goawayExecutor.shutdownNow();
+    }
+  }
+
+  private void cancelTimers() {
+    // under cleanerTaskLock: connectionRegistered() re-checks finished
+    // inside the same lock, so an accept racing this cancel either sees
+    // finished (and skips) or its timer is covered by this cancel - a
+    // bare racy null-check could strand a live cleaner timer past stop.
+    // cancelling the timer also drops a queued deep-idle pass: it shares it
+    synchronized (cleanerTaskLock) {
+      if (cleanerTimer != null) {
+        cleanerTimer.cancel();
+      }
+      idleTask = null;
+      idleArmed = false;
+    }
+    // under pingTaskLock: h2ConnectionRegistered() re-checks finished
+    // inside the same lock, so a registration racing this cancel either
+    // sees finished (and skips) or its timer is covered by this cancel -
+    // a bare racy null-check could strand a live ping timer past stop
+    synchronized (pingTaskLock) {
+      if (pingTimer != null) {
+        pingTimer.cancel();
+      }
+    }
+  }
+
+  /** createContext. */
+  public HttpContextImpl createContext(final String path, final HttpHandler handler) {
+    Objects.requireNonNull(handler, "null handler, or path parameter");
+    Objects.requireNonNull(path, "null handler, or path parameter");
+    final HttpContextImpl context = new HttpContextImpl(protocol, path, handler, this);
     contexts.add(context);
     logger.log(Level.DEBUG, "context created: " + path);
     return context;
   }
 
-  public HttpContextImpl createContext(String path) {
-    if (path == null) {
-      throw new NullPointerException("null path parameter");
-    }
-    HttpContextImpl context = new HttpContextImpl(protocol, path, null, this);
+  /** createContext. */
+  public HttpContextImpl createContext(final String path) {
+    Objects.requireNonNull(path, "null path parameter");
+    final HttpContextImpl context = new HttpContextImpl(protocol, path, null, this);
     contexts.add(context);
     logger.log(Level.DEBUG, "context created: " + path);
     return context;
@@ -688,15 +747,14 @@ class ServerImpl {
 
   /**
    * Register an immutable response. The ordinary context is created by the
-   * caller ({@link HttpServer#createPreRendered}) so h1 and the h2 fallback
+   * caller ({@link AbstractHttpServer#createPreRendered}) so h1 and the h2 fallback
    * behave identically; here we ALSO index the response for the h2 reader
    * inline path.
    */
-  public HttpContextImpl createPreRendered(String path, PreRenderedResponse response, HttpHandler handler) {
-    if (path == null || response == null) {
-      throw new NullPointerException("null path or response parameter");
-    }
-    HttpContextImpl context = new HttpContextImpl(protocol, path, handler, this);
+  public HttpContextImpl createPreRendered(final String path, final PreRenderedResponse response, final HttpHandler handler) {
+    Objects.requireNonNull(path, "null path or response parameter");
+    Objects.requireNonNull(response, "null path or response parameter");
+    final HttpContextImpl context = new HttpContextImpl(protocol, path, handler, this);
     contexts.add(context);
     preRendered.put(path, response);
     logger.log(Level.DEBUG, "pre-rendered context created: " + path);
@@ -704,11 +762,11 @@ class ServerImpl {
   }
 
   /** h2 reader fast path: the immutable response registered for {@code path}, or null. */
-  PreRenderedResponse preRenderedFor(String path) {
+  PreRenderedResponse preRenderedFor(final String path) {
     if (path == null) {
       return null;
     }
-    PreRenderedResponse response = preRendered.get(path);
+    final PreRenderedResponse response = preRendered.get(path);
     if (response == null) {
       return null;
     }
@@ -718,23 +776,23 @@ class ServerImpl {
     // block, and may rewrite/reject the response with a different length
     // than the pre-reserved credit); routing must also still resolve to this
     // exact context (a broader "/" context may shadow it)
-    HttpContextImpl context = contexts.findContext(protocol, path);
+    final HttpContextImpl context = contexts.findContext(protocol, path);
     if (context == null || !context.getPath().equals(path) || context.hasUserFilters() || context.hasAuthenticator()) {
       return null;
     }
     return response;
   }
 
-  public void removeContext(String path) throws IllegalArgumentException {
-    if (path == null) {
-      throw new NullPointerException("null path parameter");
-    }
+  /** removeContext. */
+  public void removeContext(final String path) {
+    Objects.requireNonNull(path, "null path parameter");
     contexts.remove(protocol, path);
     preRendered.remove(path);
     logger.log(Level.DEBUG, "context removed: " + path);
   }
 
-  public void removeContext(HttpContext context) throws IllegalArgumentException {
+  /** removeContext. */
+  public void removeContext(final AbstractHttpContext context) {
     if (!(context instanceof HttpContextImpl)) {
       throw new IllegalArgumentException("wrong HttpContext type");
     }
@@ -743,6 +801,7 @@ class ServerImpl {
     logger.log(Level.DEBUG, "context removed: " + context.getPath());
   }
 
+  /** getAddress. */
   public InetSocketAddress getAddress() {
     // no AccessController.doPrivileged: the socket is owned by this
     // instance and reading its local address needs no privileges
@@ -756,7 +815,7 @@ class ServerImpl {
    */
   private record InstanceLogger(Logger delegate, Supplier<String> prefix) implements Logger {
 
-    private String withPrefix(Object message) {
+    private String withPrefix(final Object message) {
       return message == null ? prefix.get() : prefix.get() + message;
     }
 
@@ -764,37 +823,37 @@ class ServerImpl {
     public String getName() { return delegate.getName(); }
 
     @Override
-    public boolean isLoggable(Level level) {
+    public boolean isLoggable(final Level level) {
       return delegate.isLoggable(level);
     }
 
     @Override
-    public void log(Level level, String msg) {
+    public void log(final Level level, final String msg) {
       delegate.log(level, withPrefix(msg));
     }
 
     @Override
-    public void log(Level level, Supplier<String> msgSupplier) {
+    public void log(final Level level, final Supplier<String> msgSupplier) {
       delegate.log(level, () -> withPrefix(msgSupplier.get()));
     }
 
     @Override
-    public void log(Level level, String msg, Throwable thrown) {
+    public void log(final Level level, final String msg, final Throwable thrown) {
       delegate.log(level, withPrefix(msg), thrown);
     }
 
     @Override
-    public void log(Level level, Supplier<String> msgSupplier, Throwable thrown) {
+    public void log(final Level level, final Supplier<String> msgSupplier, final Throwable thrown) {
       delegate.log(level, () -> withPrefix(msgSupplier.get()), thrown);
     }
 
     @Override
-    public void log(Level level, ResourceBundle bundle, String msg, Object... params) {
+    public void log(final Level level, final ResourceBundle bundle, final String msg, final Object... params) {
       delegate.log(level, bundle, withPrefix(msg), params);
     }
 
     @Override
-    public void log(Level level, ResourceBundle bundle, String msg, Throwable thrown) {
+    public void log(final Level level, final ResourceBundle bundle, final String msg, final Throwable thrown) {
       delegate.log(level, bundle, withPrefix(msg), thrown);
     }
 
@@ -809,19 +868,19 @@ class ServerImpl {
    * deep-idle pass which must never run against a busy registry
    */
   boolean noConnectionBusy() {
-    for (var c : allConnections) {
+    for (final var c : allConnections) {
       // hasPartialLine: the h1 request-line read window between endRequest()
       // and beginRequest() is in-flight parse work stop() must wait for -
       // before the signal it looked idle and the sweep abandoned the
       // half-received request immediately
-      // a handed-off tunnel (WebSocket/CONNECT) keeps inRequest=true for
+      // a handed-off tunnel (AbstractWebSocket/CONNECT) keeps inRequest=true for
       // its whole life but is idle by traffic; ConnectionCleanerTask
       // already exempts it via !streamsHandedOff. without the same
       // exemption here a single quiet WS connection makes fullyIdle()
       // permanently false: HPACK case caches, Reclaimable.reclaimIdle()
       // (ProxyHandler upstream pool) and the idle GC never run, and the
       // cleaner re-arms a zero-delay task every tick that fails its gate.
-      ConnectionLifecycle.Snapshot state = c.lifecycle().snapshot();
+      final ConnectionLifecycle.Snapshot state = c.lifecycle().snapshot();
       if ((state.inRequest() && !state.streamsHandedOff()) || c.hasPartialLine()
           || (state.hasHttp2() && state.http2().requestsInProgress.get() > 0)) {
         return false;
@@ -899,43 +958,17 @@ class ServerImpl {
         // server's keepalive schedule permanently, silently letting every h2
         // connection rely on the peer alone to notice a dead line
         try {
-          long now = System.currentTimeMillis();
+          final long now = System.currentTimeMillis();
           // an unanswered keepalive probe is reaped after two ping intervals:
           // the peer is half-open even if its socket still accepts writes
-          long pingAckTimeoutMillis = h2PingIntervalMillis * 2;
-          for (var exchange : allHttp2Connections) {
+          final long pingAckTimeoutMillis = h2PingIntervalMillis * 2;
+          for (final var exchange : allHttp2Connections) {
             if (exchange.http2.keepalivePingTimedOut(pingAckTimeoutMillis)) {
               logger.log(Level.DEBUG, () -> "closing h2 connection after unanswered keepalive ping");
               exchange.connection.close(false);
               continue;
             }
-            if (exchange.connection.lastActivityTime + h2PingIntervalMillis < now) {
-              try {
-                // the ping write refreshes lastActivityTime via
-                // the activity timer stream; restore it afterwards
-                // so a dead connection still appears idle to the
-                // cleaner. NOTE: a real activity landing inside the
-                // microsecond window of the ping write is clobbered
-                // by the restore; any live request generates
-                // further socket activity that re-updates the
-                // timestamp, so this micro-race is accepted
-                var before = exchange.connection.lastActivityTime;
-                // non-blocking on purpose: this loop is ONE Timer thread for
-                // every h2 connection the server owns, so a connection whose
-                // write lock is held by a stalled frame write must be skipped
-                // rather than queue the whole keepalive round behind it
-                if (exchange.http2.sendKeepalivePing()) {
-                  exchange.connection.lastActivityTime = before;
-                }
-              } catch (IOException ex) {
-                // ping failed - the connection is dead. closing
-                // the socket unblocks the reader thread, whose
-                // finally block performs the full cleanup
-                // management thread: no flush (a stalled peer
-                // must not stall keepalive detection)
-                exchange.connection.close(false);
-              }
-            }
+            pingH2ConnectionIfIdle(exchange, now);
           }
         } catch (Throwable t) {
           logger.log(Level.WARNING, () -> "h2 keepalive ping pass failed: " + t);
@@ -943,6 +976,37 @@ class ServerImpl {
       }
 
     };
+  }
+
+  private void pingH2ConnectionIfIdle(final Http2ConnectionRunner exchange, final long now) {
+    if (exchange.connection.lastActivityTime + h2PingIntervalMillis >= now) {
+      return;
+    }
+    try {
+      // the ping write refreshes lastActivityTime via
+      // the activity timer stream; restore it afterwards
+      // so a dead connection still appears idle to the
+      // cleaner. NOTE: a real activity landing inside the
+      // microsecond window of the ping write is clobbered
+      // by the restore; any live request generates
+      // further socket activity that re-updates the
+      // timestamp, so this micro-race is accepted
+      final var before = exchange.connection.lastActivityTime;
+      // non-blocking on purpose: this loop is ONE Timer thread for
+      // every h2 connection the server owns, so a connection whose
+      // write lock is held by a stalled frame write must be skipped
+      // rather than queue the whole keepalive round behind it
+      if (exchange.http2.sendKeepalivePing()) {
+        exchange.connection.lastActivityTime = before;
+      }
+    } catch (IOException ex) {
+      // ping failed - the connection is dead. closing
+      // the socket unblocks the reader thread, whose
+      // finally block performs the full cleanup
+      // management thread: no flush (a stalled peer
+      // must not stall keepalive detection)
+      exchange.connection.close(false);
+    }
   }
 
   // package-private accessors for the extracted ConnectionCleanerTask
@@ -973,7 +1037,7 @@ class ServerImpl {
     return listener;
   }
 
-  void closeConnection(HttpConnection conn) {
+  void closeConnection(final HttpConnection conn) {
     // the connection's own thread: deliver any pending coalesced response
     closeConnection(conn, true);
   }
@@ -982,7 +1046,7 @@ class ServerImpl {
   boolean isHttps() { return https; }
 
   /** the h2c preface hands the connection to this handler (extracted top-level). */
-  Http2ConnectionRunner newHttp2Handler(HttpConnection connection) throws IOException {
+  Http2ConnectionRunner newHttp2Handler(final HttpConnection connection) {
     return new Http2ConnectionRunner(this, protocol, connection);
   }
 
@@ -1012,7 +1076,7 @@ class ServerImpl {
    * The caller holds the slot reservation either way: a {@code false} answer means the registry
    * never saw the connection, so the caller releases the reservation and closes the socket itself.
    */
-  boolean registerConnection(HttpConnection conn) {
+  boolean registerConnection(final HttpConnection conn) {
     synchronized (registrationLock) {
       if (finished) {
         return false;
@@ -1028,7 +1092,7 @@ class ServerImpl {
    *          threads must never be held hostage by a remote client
    */
   // package-private: the extracted cleaner closes through this seam
-  void closeConnection(HttpConnection conn, boolean flushResponse) {
+  void closeConnection(final HttpConnection conn, final boolean flushResponse) {
     if (logger.isLoggable(Level.TRACE)) {
       logger.log(Level.TRACE, () -> "closing connection: " + conn.toString());
     }
@@ -1044,15 +1108,15 @@ class ServerImpl {
    * configuration-time immutable middleware chain, so no per-request
    * system/user chain stitching is needed.
    */
-  Filter.Chain buildChain(HttpContextImpl ctx) {
+  AbstractFilter.Chain buildChain(final HttpContextImpl ctx) {
     return ctx.getFilterChain();
   }
 
-  void logReply(int code, String requestStr, String text) {
+  void logReply(final int code, final String requestStr, final String text) {
     if (!logger.isLoggable(Level.DEBUG)) {
       return;
     }
-    CharSequence r;
+    final CharSequence r;
     if (requestStr.length() > 80) {
       r = requestStr.substring(0, 80) + "<TRUNCATED>";
     } else {
@@ -1064,7 +1128,7 @@ class ServerImpl {
     }
   }
 
-  HttpServer getWrapper() { return wrapper; }
+  AbstractHttpServer getWrapper() { return wrapper; }
 
   /**
    * called when a connection is accepted: attaches the
@@ -1133,18 +1197,18 @@ class ServerImpl {
    * and a cleaner pass that found nothing in flight
    */
   void armIdleReclaim() {
-    long quiet = idleReclaimQuietMillis;
     if (finished || !idleReclaimEnabled || idleArmed) {
       return;
     }
     // measured from the last request, not from this call: a keep-alive that went
     // quiet before the cleaner noticed must not extend the window by a schedule
-    long delay = Math.max(quiet - quietMillis(), 0);
+    final long quiet = idleReclaimQuietMillis;
+    final long delay = Math.max(quiet - quietMillis(), 0);
     synchronized (cleanerTaskLock) {
       if (finished || idleArmed || cleanerTimer == null) {
         return;
       }
-      IdleReclaimTask task = new IdleReclaimTask(this);
+      final IdleReclaimTask task = new IdleReclaimTask(this);
       cleanerTimer.schedule(task, delay);
       idleTask = task;
       idleArmed = true;
@@ -1168,7 +1232,7 @@ class ServerImpl {
       return;
     }
     idleArmed = false;
-    TimerTask task = idleTask;
+    final TimerTask task = idleTask;
     idleTask = null;
     if (task != null) {
       task.cancel();
@@ -1181,7 +1245,7 @@ class ServerImpl {
    * compared under the lock: only this exact task's arming is being released,
    * never a newer one that replaced it
    */
-  void idlePassAbandoned(TimerTask task) {
+  void idlePassAbandoned(final TimerTask task) {
     synchronized (cleanerTaskLock) {
       if (idleTask == task) {
         idleTask = null;
@@ -1235,25 +1299,18 @@ class ServerImpl {
    * run the filter chain with the in-flight exchange counter maintained:
    * shared by the h1 and h2 request paths so the counting cannot drift
    */
-  void doFilterTracked(Filter.Chain chain, com.beeico.bixi.api.HttpExchange exchange) throws IOException {
-    String protocol = exchange.getProtocol();
+  void doFilterTracked(final AbstractFilter.Chain chain, final com.beeico.bixi.api.HttpExchange exchange) throws IOException {
+    final String reqProtocol = exchange.getProtocol();
     // the listener-facing values are only needed when a listener is
     // installed. in the (default) no-listener case skip the nanoTime and
     // rawTarget() calls - the latter can synthesize a URI from components
     // on h2, a per-request allocation on the hottest path.
     final boolean hasListener = listener != null;
-    long started = 0;
-    String method = null;
-    String path = null;
+    final long startNanos = hasListener ? System.nanoTime() : 0;
+    final String method = hasListener ? exchange.getRequestMethod() : null;
+    final String path = hasListener ? exchange.target().rawTarget() : null;
     if (hasListener) {
-      started = System.nanoTime();
-      method = exchange.getRequestMethod();
-      path = exchange.target().rawTarget();
-      try {
-        listener.requestStarted(method, path, protocol);
-      } catch (Throwable e) {
-        logger.log(Level.WARNING, () -> "requestStarted listener failed: " + e);
-      }
+      callListener("requestStarted", () -> listener.requestStarted(method, path, reqProtocol));
     }
     lastActivityAt = System.currentTimeMillis();
     disarmIdleReclaim();
@@ -1264,28 +1321,21 @@ class ServerImpl {
       // is the only place both protocols can emit an access-log record. the
       // level check is done HERE because logReply's own guard runs only after
       // the call site has already paid for the "METHOD target" concatenation
-      if (protocol.contains("2") && logger.isLoggable(Level.DEBUG)) {
+      if (reqProtocol.contains("2") && logger.isLoggable(Level.DEBUG)) {
         logReply(exchange.getResponseCode(), exchange.getRequestMethod() + " " + exchange.target().rawTarget(), "");
       }
       if (hasListener) {
-        try {
-          listener.requestCompleted(method, path, exchange.getResponseCode(), System.nanoTime() - started);
-        } catch (Throwable e) {
-          logger.log(Level.WARNING, () -> "requestCompleted listener failed: " + e);
-        }
+        callListener("requestCompleted",
+            () -> listener.requestCompleted(method, path, exchange.getResponseCode(), System.nanoTime() - startNanos));
       }
     } catch (IOException | RuntimeException | Error e) {
       if (hasListener) {
-        try {
-          listener.requestFailed(method, path, e);
-        } catch (Throwable le) {
-          logger.log(Level.WARNING, () -> "requestFailed listener failed: " + le);
-        }
+        callListener("requestFailed", () -> listener.requestFailed(method, path, e));
       }
       throw e;
     } finally {
       activeExchanges.decrementAndGet();
-      // a tunnel exchange (101 WebSocket / CONNECT) incremented the
+      // a tunnel exchange (101 AbstractWebSocket / CONNECT) incremented the
       // tunnel counter at handoff; its doFilter only unwinds now, when
       // the tunnel closes. drop the exclusion in lockstep.
       if (exchange instanceof TunnelAwareExchange tunnel && tunnel.isTunnelHandedOff()) {
@@ -1294,27 +1344,35 @@ class ServerImpl {
     }
   }
 
+  private void callListener(final String label, final Runnable call) {
+    try {
+      call.run();
+    } catch (Throwable e) {
+      logger.log(Level.WARNING, () -> label + " listener failed: " + e);
+    }
+  }
+
   /**
    * reject an h2 stream with a bare status response: the h2 counterpart of
    * the h1 reject() helper (h1/h2 error paths must not drift apart)
    */
-  void rejectStream(Http2Stream stream, OutputStream out, String status) throws IOException {
+  void rejectStream(final Http2Stream stream, final OutputStream out, final String status) throws IOException {
     stream.getResponseHeaders().setNormalized(":status", status);
-    byte[] body = ErrorHtmlBuilder.html(Integer.parseInt(status), null);
+    final byte[] body = ErrorHtmlBuilder.html(Integer.parseInt(status), null);
     stream.getResponseHeaders().setNormalized("Content-length", Integer.toString(body.length));
     stream.getResponseHeaders().setNormalized("Content-type", "text/html; charset=utf-8");
     // RFC 9110 9.3.2: a HEAD response carries the same headers as the GET
     // would, but MUST NOT carry content. the Content-length stays
     // truthful; the body bytes are suppressed and END_STREAM rides on the
     // HEADERS frame (the h1 reject() sendReply(head) counterpart)
-    boolean head = stream.isHeadRequest();
+    final boolean head = stream.isHeadRequest();
     stream.writeResponseHeaders(head);
     if (!head) {
       out.write(body);
       out.close();
     }
-    String path = stream.getRequestHeaders().getFirstNormalized(":path");
-    String method = stream.getRequestHeaders().getFirstNormalized(":method");
+    final String path = stream.getRequestHeaders().getFirstNormalized(":path");
+    final String method = stream.getRequestHeaders().getFirstNormalized(":method");
     fireRejected(method != null ? method : "-", path != null ? path : "-", "HTTP/2", Integer.parseInt(status));
   }
 

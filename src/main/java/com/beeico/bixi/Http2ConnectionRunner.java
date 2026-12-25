@@ -1,5 +1,6 @@
 package com.beeico.bixi;
 
+import com.beeico.bixi.api.HeaderMap;
 import com.beeico.bixi.api.PreRenderedResponse;
 import com.beeico.bixi.api.RequestTarget;
 import com.beeico.bixi.api.ServerConfig;
@@ -7,6 +8,7 @@ import com.beeico.bixi.http2.Http2ErrorCode;
 import com.beeico.bixi.http2.Http2Exception;
 import com.beeico.bixi.http2.internal.Http2Connection;
 import com.beeico.bixi.http2.internal.Http2Stream;
+import com.beeico.bixi.internal.ExchangeBundle;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -25,12 +27,16 @@ import java.util.concurrent.Executor;
  */
 class Http2ConnectionRunner implements Runnable, Http2Connection.StreamHandler {
 
+  /** server. */
   private final ServerImpl server;
 
+  /** connection. */
   final HttpConnection connection;
 
+  /** http2. */
   final Http2Connection http2;
 
+  /** protocol. */
   final String protocol;
 
   /**
@@ -43,7 +49,7 @@ class Http2ConnectionRunner implements Runnable, Http2Connection.StreamHandler {
 
   private record TargetMemo(String scheme, String authority, String rawPath, String rawQueryHeader, RequestTarget target) {}
 
-  Http2ConnectionRunner(ServerImpl server, String protocol, HttpConnection conn) throws IOException {
+  Http2ConnectionRunner(final ServerImpl server, final String protocol, final HttpConnection conn) {
     this.server = server;
     this.connection = conn;
     this.protocol = protocol;
@@ -60,8 +66,9 @@ class Http2ConnectionRunner implements Runnable, Http2Connection.StreamHandler {
    * nothing - splitting on every stream would allocate two substrings
    * per query-bearing :path even when the target is reused.
    */
-  private RequestTarget internTarget(String scheme, String authority, String rawPath, String queryHeader) {
-    TargetMemo m = targetMemo;
+  private RequestTarget internTarget(final String scheme, final String authority, final String rawPath,
+      final String queryHeader) {
+    final TargetMemo m = targetMemo;
     if (m != null && scheme.equals(m.scheme()) && authority.equals(m.authority()) && rawPath.equals(m.rawPath())
         && Objects.equals(queryHeader, m.rawQueryHeader())) {
       return m.target();
@@ -71,7 +78,7 @@ class Http2ConnectionRunner implements Runnable, Http2Connection.StreamHandler {
     // '?' would leak into target.path() and break context routing.
     String path = rawPath;
     String query = null;
-    int q = path.indexOf('?');
+    final int q = path.indexOf('?');
     if (q >= 0) {
       query = path.substring(q + 1);
       path = path.substring(0, q);
@@ -79,7 +86,7 @@ class Http2ConnectionRunner implements Runnable, Http2Connection.StreamHandler {
     if (queryHeader != null) {
       query = queryHeader;
     }
-    RequestTarget target = RequestTarget.ofComponents(scheme, authority, path, query);
+    final RequestTarget target = RequestTarget.ofComponents(scheme, authority, path, query);
     targetMemo = new TargetMemo(scheme, authority, rawPath, queryHeader, target);
     return target;
   }
@@ -100,7 +107,7 @@ class Http2ConnectionRunner implements Runnable, Http2Connection.StreamHandler {
     server.allHttp2Connections().add(this);
     server.h2ConnectionRegistered();
 
-    var logger = server.logger();
+    final var logger = server.logger();
     try {
       if (!http2.hasProperPreface()) {
         http2.sendGoAway(Http2ErrorCode.PROTOCOL_ERROR);
@@ -132,22 +139,22 @@ class Http2ConnectionRunner implements Runnable, Http2Connection.StreamHandler {
   public Executor getExecutor() { return server.getExecutor(); }
 
   @Override
-  public PreRenderedResponse preRenderedFor(String path) {
+  public PreRenderedResponse preRenderedFor(final String path) {
     return server.preRenderedFor(path);
   }
 
   @Override
-  public void handleStream(Http2Stream stream, InputStream in, OutputStream out) throws IOException {
+  public void handleStream(final Http2Stream stream, final InputStream in, final OutputStream out) throws IOException {
     // the connection's requestCount was already counted once at HEADERS
-    var request = stream.getRequestHeaders();
-    var response = stream.getResponseHeaders();
-    var logger = server.logger();
+    final var request = stream.getRequestHeaders();
+    final var response = stream.getResponseHeaders();
+    final var logger = server.logger();
 
-    String scheme = server.isHttps() ? "https" : "http";
-    String authority = request.getFirstNormalized(":authority");
-    String path = request.getFirstNormalized(":path");
-    String query = request.getFirstNormalized(":query");
-    String method = request.getFirstNormalized(":method");
+    final String scheme = server.isHttps() ? "https" : "http";
+    final String authority = request.getFirstNormalized(":authority");
+    final String path = request.getFirstNormalized(":path");
+    final String query = request.getFirstNormalized(":query");
+    final String method = request.getFirstNormalized(":method");
 
     if (logger.isLoggable(Level.TRACE)) {
       // gate: the TRACE supplier captures the per-request `stream`
@@ -182,7 +189,7 @@ class Http2ConnectionRunner implements Runnable, Http2Connection.StreamHandler {
     // RFC 9113 8.3.1: :authority is the only authority. a Host header
     // that disagrees with it is a malformed request - a CL/TE-style
     // differential for proxies that trust Host over :authority
-    String hostHeader = request.getFirstNormalized("Host");
+    final String hostHeader = request.getFirstNormalized("Host");
     if (hostHeader != null && !hostHeader.equals(authority)) {
       logger.log(Level.DEBUG, "http2 stream Host header disagrees with :authority, rejecting as bad request");
       server.rejectStream(stream, out, "400");
@@ -194,7 +201,7 @@ class Http2ConnectionRunner implements Runnable, Http2Connection.StreamHandler {
     // memo hit does not allocate two substrings per stream
     request.setNormalized("Host", authority);
 
-    RequestTarget target = internTarget(scheme, authority, path, query);
+    final RequestTarget target = internTarget(scheme, authority, path, query);
 
     // Validate Transfer-Encoding headers for HTTP/2: it is a
     // connection-specific header in h2 (RFC 9113 8.1.2.1 - the framing
@@ -208,18 +215,8 @@ class Http2ConnectionRunner implements Runnable, Http2Connection.StreamHandler {
     // opt-in request body cap: reject a declared Content-Length up
     // front (bodies without a declared length are bounded
     // incrementally in the stream's DATA path)
-    long bodySizeLimit = server.config().getRequestMaxBodySize();
-    if (bodySizeLimit != ServerConfig.UNLIMITED) {
-      // normalized-form literal: a lowercase key would fold (allocate)
-      // on every capped-request lookup, unlike the other lookups here
-      String contentLength = request.getFirstNormalized("Content-length");
-      if (contentLength != null) {
-        long declared = RequestAdmission.parseDeclaredContentLength(contentLength);
-        if (RequestAdmission.exceedsDeclaredBodyLimit(declared, bodySizeLimit)) {
-          server.rejectStream(stream, out, "413");
-          return;
-        }
-      }
+    if (checkBodySizeLimit(stream, out, request)) {
+      return;
     }
 
     // null-check, not Optional.ofNullable: a fresh Optional per request is
@@ -228,19 +225,8 @@ class Http2ConnectionRunner implements Runnable, Http2Connection.StreamHandler {
     if (uriPath == null) {
       uriPath = "/";
     }
-    HttpContextImpl ctx = server.contexts().findContext(protocol, uriPath);
+    final HttpContextImpl ctx = resolveContext(stream, out, uriPath);
     if (ctx == null) {
-      logger.log(Level.DEBUG, "No context found for request " + uriPath + ", rejecting as not found");
-      server.rejectStream(stream, out, "404");
-      return;
-    }
-    if (ctx.getHandler() == null) {
-      // h1 parity: a context without a handler gets a 500 there
-      // (ServerImpl's h1 path checks this); h2 NPE'd inside the
-      // filter chain instead, resetting the stream with
-      // INTERNAL_ERROR and logging a WARNING
-      logger.log(Level.WARNING, "no handler configured for context " + uriPath);
-      server.rejectStream(stream, out, "500");
       return;
     }
 
@@ -248,7 +234,8 @@ class Http2ConnectionRunner implements Runnable, Http2Connection.StreamHandler {
       logger.log(Level.TRACE, "http2 request on " + connection + " " + method + " for " + target.rawTarget());
     }
 
-    Http2ExchangeImpl exchange = new Http2ExchangeImpl(stream, target, method, ctx, request, response, in, out);
+    final ExchangeBundle state = new ExchangeBundle(target, request, response);
+    final Http2ExchangeImpl exchange = new Http2ExchangeImpl(stream, state, method, ctx, in, out);
     try {
       // doFilterTracked is the SINGLE counting site for the
       // in-flight exchange counter (h1 counts there too) - an outer
@@ -265,14 +252,53 @@ class Http2ConnectionRunner implements Runnable, Http2Connection.StreamHandler {
     }
   }
 
+  private boolean checkBodySizeLimit(final Http2Stream stream, final OutputStream out, final HeaderMap request)
+      throws IOException {
+    final long bodySizeLimit = server.config().getRequestMaxBodySize();
+    if (bodySizeLimit == ServerConfig.UNLIMITED) {
+      return false;
+    }
+    // normalized-form literal: a lowercase key would fold (allocate)
+    // on every capped-request lookup, unlike the other lookups here
+    final String contentLength = request.getFirstNormalized("Content-length");
+    if (contentLength != null) {
+      final long declared = RequestAdmission.parseDeclaredContentLength(contentLength);
+      if (RequestAdmission.exceedsDeclaredBodyLimit(declared, bodySizeLimit)) {
+        server.rejectStream(stream, out, "413");
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private HttpContextImpl resolveContext(final Http2Stream stream, final OutputStream out, final String uriPath)
+      throws IOException {
+    final HttpContextImpl ctx = server.contexts().findContext(protocol, uriPath);
+    if (ctx == null) {
+      server.logger().log(Level.DEBUG, "No context found for request " + uriPath + ", rejecting as not found");
+      server.rejectStream(stream, out, "404");
+      return null;
+    }
+    if (ctx.getHandler() == null) {
+      // h1 parity: a context without a handler gets a 500 there
+      // (ServerImpl's h1 path checks this); h2 NPE'd inside the
+      // filter chain instead, resetting the stream with
+      // INTERNAL_ERROR and logging a WARNING
+      server.logger().log(Level.WARNING, "no handler configured for context " + uriPath);
+      server.rejectStream(stream, out, "500");
+      return null;
+    }
+    return ctx;
+  }
+
   /**
    * handler failure on a stream: answer 500 at stream level when the final
    * response was not committed yet (h1 parity), otherwise leave the committed
    * response untouched and only log. an interim 1xx does not commit the
    * exchange, so a 500 after it is still legal
    */
-  private void failExchange(Http2Stream stream, Http2ExchangeImpl exchange, OutputStream out, Exception failure,
-      Level logLevel) {
+  private void failExchange(final Http2Stream stream, final Http2ExchangeImpl exchange, final OutputStream out,
+      final Exception failure, final Level logLevel) {
     if (exchange.isResponseCommitted() || !stream.isOpen()) {
       return;
     }

@@ -1,10 +1,10 @@
 package com.beeico.bixi.extras;
 
-import com.beeico.bixi.api.HttpServer;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import com.beeico.bixi.api.AbstractHttpServer;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -25,11 +25,11 @@ import java.nio.charset.StandardCharsets;
  */
 public class ProxyUpstreamHeaderCapTest {
 
-  private HttpServer front;
+  private AbstractHttpServer front;
 
   private ServerSocket upstream;
 
-  @BeforeMethod
+  @BeforeEach
   void setUp() throws IOException {
     upstream = new ServerSocket(0, 16, InetAddress.getLoopbackAddress());
     front = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -37,7 +37,7 @@ public class ProxyUpstreamHeaderCapTest {
     front.start();
   }
 
-  @AfterMethod
+  @AfterEach
   void tearDown() throws IOException {
     if (front != null) {
       front.stop(0);
@@ -71,7 +71,7 @@ public class ProxyUpstreamHeaderCapTest {
     }
   }
 
-  private String proxyGet(HttpServer via) throws IOException {
+  private String proxyGet(AbstractHttpServer via) throws IOException {
     try (Socket socket = new Socket("127.0.0.1", via.getAddress().getPort())) {
       socket.setSoTimeout(8000);
       socket.getOutputStream()
@@ -104,8 +104,9 @@ public class ProxyUpstreamHeaderCapTest {
     serving.start();
     String response = proxyGet(front);
     serving.join(5000);
-    Assert.assertTrue(response.startsWith("HTTP/1.1 200"), response);
-    Assert.assertTrue(response.toLowerCase().contains("x-flood-19"), "an ordinary reply must forward every field: " + response);
+    Assertions.assertTrue(response.startsWith("HTTP/1.1 200"), response);
+    Assertions.assertTrue(response.toLowerCase().contains("x-flood-19"),
+        "an ordinary reply must forward every field: " + response);
   }
 
   /** a header flood is refused, not absorbed */
@@ -121,9 +122,9 @@ public class ProxyUpstreamHeaderCapTest {
     serving.start();
     String response = proxyGet(front);
     serving.join(5000);
-    Assert.assertFalse(response.startsWith("HTTP/1.1 200"),
+    Assertions.assertFalse(response.startsWith("HTTP/1.1 200"),
         "a flooded upstream header block must not be forwarded: " + response);
-    Assert.assertFalse(response.toLowerCase().contains("x-flood-399"),
+    Assertions.assertFalse(response.toLowerCase().contains("x-flood-399"),
         "the flood must be bounded, not accumulated: " + response);
   }
 
@@ -137,7 +138,7 @@ public class ProxyUpstreamHeaderCapTest {
     java.util.Properties props = new java.util.Properties();
     props.setProperty("proxy.maxHeaderBlockSize", "1b");
     ServerSocket tightOrigin = new ServerSocket(0, 16, InetAddress.getLoopbackAddress());
-    HttpServer tight = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0, props);
+    AbstractHttpServer tight = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0, props);
     tight.createContext("/", new ProxyHandler(new ProxyHandler.HostPort("127.0.0.1", tightOrigin.getLocalPort(), "http")));
     tight.start();
     try {
@@ -151,7 +152,7 @@ public class ProxyUpstreamHeaderCapTest {
       serving.start();
       String response = proxyGet(tight);
       serving.join(5000);
-      Assert.assertFalse(response.startsWith("HTTP/1.1 200"),
+      Assertions.assertFalse(response.startsWith("HTTP/1.1 200"),
           "a front allowed one byte of upstream header block must refuse 20 fields: " + response);
     } finally {
       tight.stop(0);
@@ -169,7 +170,7 @@ public class ProxyUpstreamHeaderCapTest {
     java.util.Properties props = new java.util.Properties();
     props.setProperty("request.maxHeaderCount", "10");
     ServerSocket strictOrigin = new ServerSocket(0, 16, InetAddress.getLoopbackAddress());
-    HttpServer strict = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0, props);
+    AbstractHttpServer strict = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0, props);
     strict.createContext("/", new ProxyHandler(new ProxyHandler.HostPort("127.0.0.1", strictOrigin.getLocalPort(), "http")));
     strict.start();
     try {
@@ -183,7 +184,7 @@ public class ProxyUpstreamHeaderCapTest {
       serving.start();
       String response = proxyGet(strict);
       serving.join(5000);
-      Assert.assertFalse(response.startsWith("HTTP/1.1 200"),
+      Assertions.assertFalse(response.startsWith("HTTP/1.1 200"),
           "a server capped at 10 fields must refuse 20 from an upstream: " + response);
     } finally {
       strict.stop(0);

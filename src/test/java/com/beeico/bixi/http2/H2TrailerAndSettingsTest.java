@@ -1,10 +1,10 @@
 package com.beeico.bixi.http2;
 
-import com.beeico.bixi.api.HttpServer;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import com.beeico.bixi.api.AbstractHttpServer;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -22,9 +22,9 @@ import java.nio.charset.StandardCharsets;
  */
 public class H2TrailerAndSettingsTest {
 
-  private HttpServer server;
+  private AbstractHttpServer server;
 
-  @BeforeMethod
+  @BeforeEach
   void setUp() throws IOException {
     server = com.beeico.bixi.TestServers.createH2c(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext("/echo", exchange -> {
@@ -38,7 +38,7 @@ public class H2TrailerAndSettingsTest {
     server.start();
   }
 
-  @AfterMethod
+  @AfterEach
   void tearDown() {
     if (server != null) {
       server.stop(0);
@@ -49,13 +49,13 @@ public class H2TrailerAndSettingsTest {
   public void duplicateInitialWindowSizeSettingsAreProcessedInOrder() throws Exception {
     try (H2Client client = new H2Client(server.getAddress().getPort())) {
       // SETTINGS_INITIAL_WINDOW_SIZE=100, then =1 in the same frame: last wins
-      byte[] settings = new byte[] {0, 4, 0, 0, 0, 100, 0, 4, 0, 0, 0, 1};
+      byte[] settings = {0, 4, 0, 0, 0, 100, 0, 4, 0, 0, 0, 1};
       client.writeRawFrame(H2Client.TYPE_SETTINGS, 0, 0, settings);
       int stream = client.sendRequest("GET", "/empty", true);
       var response = client.awaitResponse(stream, 5_000);
-      Assert.assertFalse(response.goaway(), "repeated SETTINGS identifiers must not be a connection error");
-      Assert.assertNull(response.rstErrorCode(), "the request must not be reset");
-      Assert.assertEquals(response.status(), 200);
+      Assertions.assertFalse(response.goaway(), "repeated SETTINGS identifiers must not be a connection error");
+      Assertions.assertNull(response.rstErrorCode(), "the request must not be reset");
+      Assertions.assertEquals(response.status(), 200);
     }
   }
 
@@ -67,8 +67,8 @@ public class H2TrailerAndSettingsTest {
       byte[] trailers = H2Client.encodeHeaders("x-trailer", "v");
       client.writeRawFrame(H2Client.TYPE_HEADERS, H2Client.FLAG_END_HEADERS, stream, trailers);
       var response = client.awaitResponse(stream, 5_000);
-      Assert.assertFalse(response.goaway(), "malformed trailers are a stream error, not a connection error");
-      Assert.assertEquals(response.rstErrorCode(), Integer.valueOf(H2Client.PROTOCOL_ERROR),
+      Assertions.assertFalse(response.goaway(), "malformed trailers are a stream error, not a connection error");
+      Assertions.assertEquals(response.rstErrorCode(), Integer.valueOf(H2Client.PROTOCOL_ERROR),
           "a trailer without END_STREAM must reset the stream with PROTOCOL_ERROR");
     }
   }
@@ -81,8 +81,8 @@ public class H2TrailerAndSettingsTest {
       byte[] trailers = H2Client.encodeHeaders(":method", "POST");
       client.writeRawFrame(H2Client.TYPE_HEADERS, H2Client.FLAG_END_STREAM | H2Client.FLAG_END_HEADERS, stream, trailers);
       var response = client.awaitResponse(stream, 5_000);
-      Assert.assertFalse(response.goaway(), "malformed trailers are a stream error, not a connection error");
-      Assert.assertEquals(response.rstErrorCode(), Integer.valueOf(H2Client.PROTOCOL_ERROR),
+      Assertions.assertFalse(response.goaway(), "malformed trailers are a stream error, not a connection error");
+      Assertions.assertEquals(response.rstErrorCode(), Integer.valueOf(H2Client.PROTOCOL_ERROR),
           "a pseudo-header in trailers must reset the stream with PROTOCOL_ERROR");
     }
   }

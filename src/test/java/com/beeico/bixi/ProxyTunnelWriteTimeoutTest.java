@@ -1,10 +1,10 @@
 package com.beeico.bixi;
 
 import com.beeico.bixi.api.HttpExchange;
-import com.beeico.bixi.api.HttpServer;
+import com.beeico.bixi.api.AbstractHttpServer;
 import com.beeico.bixi.extras.ProxyHandler;
-import org.testng.Assert;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -45,9 +45,8 @@ public class ProxyTunnelWriteTimeoutTest {
         });
         try {
           InputStream in = s.getInputStream();
-          while (in.read() != -1) {
-            // wait for the tunnel's upstream leg to be closed by the proxy
-          }
+          // wait for the tunnel's upstream leg to be closed by the proxy
+          in.transferTo(java.io.OutputStream.nullOutputStream());
         } catch (IOException ignored) {
           // reset/close, both mean the proxy gave up on the tunnel
         } finally {
@@ -63,7 +62,7 @@ public class ProxyTunnelWriteTimeoutTest {
     props.setProperty("request.timeout", "-1");
     props.setProperty("connection.cleanerInterval", "20ms");
     props.setProperty("connection.writeTimeout", "300ms");
-    HttpServer proxy = TestServers.create(new InetSocketAddress("127.0.0.1", 0), 50, props);
+    AbstractHttpServer proxy = TestServers.create(new InetSocketAddress("127.0.0.1", 0), 50, props);
     proxy.createContext("/", new ProxyHandler() {
 
       @Override
@@ -92,9 +91,9 @@ public class ProxyTunnelWriteTimeoutTest {
           break;
         }
       }
-      Assert.assertTrue(head.toString().startsWith("HTTP/1.1 200"),
+      Assertions.assertTrue(head.toString().startsWith("HTTP/1.1 200"),
           "the tunnel must be established, got: " + head.toString().split("\r\n")[0]);
-      Assert.assertTrue(upstreamClosed.await(8, TimeUnit.SECONDS),
+      Assertions.assertTrue(upstreamClosed.await(8, TimeUnit.SECONDS),
           "the tunnel upstream leg must be closed once connection.writeTimeout ends the stalled client write");
     } finally {
       proxy.stop(0);

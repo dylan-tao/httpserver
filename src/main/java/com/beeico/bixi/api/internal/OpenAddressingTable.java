@@ -13,28 +13,34 @@ import java.util.Arrays;
  * shared by HeaderMap, HeaderFieldValidator and the HPACK context (the
  * map itself never allocates a marker object for a stored null).
  */
-@SuppressWarnings("unchecked") // backing arrays are Object[]; every read/store is type-checked by the callers
 public class OpenAddressingTable<K, V> {
 
+  /** capacity. */
   private int capacity;
 
+  /** mask. */
   private int mask;
 
+  /** size. */
   private int size;
 
+  /** used. */
   private int used;
 
+  /** keys. */
   private Object[] keys;
 
+  /** values. */
   private Object[] values;
 
-  private static int hash(int hash) {
+  private static int hash(final int hash) {
     // spread the high bits into the low bits: String.hashCode keeps most
     // information in the high bits, while the table mask only looks at
     // the low bits - without this, clustered keys degrade to linear scans
     return hash ^ (hash >>> 16);
   }
 
+  /** OpenAddressingTable. */
   public OpenAddressingTable(int capacity) {
     // round up to next power of 2. the floor mirrors HeaderEntryTable: without
     // it, capacity 0 (ExactHeaderNameSet.of() with no values) yields a zero-length table
@@ -54,7 +60,8 @@ public class OpenAddressingTable<K, V> {
     this.values = new Object[capacity];
   }
 
-  public V put(K key, V value) {
+  /** put. */
+  public V put(final K key, final V value) {
     if (used >= capacity / HeaderEntryTable.LOAD_FACTOR_RECIPROCAL) {
       resize();
     }
@@ -65,17 +72,9 @@ public class OpenAddressingTable<K, V> {
     Object k;
     while ((k = keys[index]) != null) {
       if (k.equals(key)) {
-        Object oldValue = values[index];
+        final Object oldValue = values[index];
         values[index] = value;
-        if (value == null && oldValue != null) {
-          size--;
-        } else if (value != null && oldValue == null) {
-          // reviving a tombstone (remove-then-re-add): the entry
-          // is live again, so the count must go back up - without
-          // this, remove+re-add left size() and isEmpty() lying
-          // (size 0 while containsKey is true)
-          size++;
-        }
+        adjustSizeOnReplace(oldValue, value);
         return (V) oldValue;
       } else if (values[index] == null) {
         sentinel = index;
@@ -94,22 +93,35 @@ public class OpenAddressingTable<K, V> {
       // removing a key that is not present creates no entry
       return null;
     }
-    int slot = sentinel == -1 ? index : sentinel;
+    final int slot = sentinel == -1 ? index : sentinel;
     keys[slot] = key;
     values[slot] = value;
     size++;
-    if (sentinel == -1)
+    if (sentinel == -1) {
       used++;
+    }
     return null;
+  }
+
+  private void adjustSizeOnReplace(final Object oldValue, final Object value) {
+    if (value == null && oldValue != null) {
+      size--;
+    } else if (value != null && oldValue == null) {
+      // reviving a tombstone (remove-then-re-add): the entry
+      // is live again, so the count must go back up - without
+      // this, remove+re-add left size() and isEmpty() lying
+      // (size 0 while containsKey is true)
+      size++;
+    }
   }
 
   private void resize() {
     // rebuild in place into doubled arrays, dropping tombstones; the
     // live count is below half of the OLD capacity, hence a quarter of
     // the new one, so the re-puts cannot trigger another resize
-    Object[] oldKeys = keys;
-    Object[] oldValues = values;
-    int newCapacity = capacity << 1;
+    final Object[] oldKeys = keys;
+    final Object[] oldValues = values;
+    final int newCapacity = capacity << 1;
     keys = new Object[newCapacity];
     values = new Object[newCapacity];
     capacity = newCapacity;
@@ -123,9 +135,10 @@ public class OpenAddressingTable<K, V> {
     }
   }
 
-  public V get(K key) {
+  /** get. */
+  public V get(final K key) {
     int index = hash(key.hashCode()) & mask;
-    int start = index;
+    final int start = index;
     Object k;
     while ((k = keys[index]) != null) {
       // identity hit first: canonical/cached keys are often the same
@@ -146,6 +159,7 @@ public class OpenAddressingTable<K, V> {
     return size;
   }
 
+  /** clear. */
   public void clear() {
     // both arrays: a stale non-null key would occupy probe slots and
     // corrupt the empty-slot termination logic
@@ -162,7 +176,7 @@ public class OpenAddressingTable<K, V> {
    * allocations (the multi-pass response-head assembly). the slot
    * sequence is stable while the map is not mutated between the passes
    */
-  public int nextEntry(int from) {
+  public int nextEntry(final int from) {
     for (int i = from; i < keys.length; i++) {
       if (keys[i] != null && values[i] != null) {
         return i;
@@ -171,11 +185,13 @@ public class OpenAddressingTable<K, V> {
     return -1;
   }
 
-  public K keyAt(int slot) {
+  /** keyAt. */
+  public K keyAt(final int slot) {
     return (K) keys[slot];
   }
 
-  public V valueAt(int slot) {
+  /** valueAt. */
+  public V valueAt(final int slot) {
     return (V) values[slot];
   }
 
@@ -183,9 +199,11 @@ public class OpenAddressingTable<K, V> {
     return KeyIterator::new;
   }
 
-  private class KeyIterator implements java.util.Iterator<K> {
+  /** KeyIterator. */
+  private final class KeyIterator implements java.util.Iterator<K> {
 
-    private int index = 0;
+    /** index. */
+    private int index;
 
     @Override
     public boolean hasNext() {

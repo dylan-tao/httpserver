@@ -1,10 +1,10 @@
 package com.beeico.bixi.http2;
 
-import com.beeico.bixi.api.HttpServer;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import com.beeico.bixi.api.AbstractHttpServer;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -23,9 +23,9 @@ import java.util.Arrays;
  */
 public class H2StreamBufferHandoffTest {
 
-  private HttpServer server;
+  private AbstractHttpServer server;
 
-  @BeforeMethod
+  @BeforeEach
   public void setUp() throws IOException {
     server = com.beeico.bixi.TestServers.createH2c(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext("/size", exchange -> {
@@ -41,7 +41,7 @@ public class H2StreamBufferHandoffTest {
     server.start();
   }
 
-  @AfterMethod
+  @AfterEach
   public void tearDown() {
     if (server != null) {
       server.stop(0);
@@ -56,10 +56,10 @@ public class H2StreamBufferHandoffTest {
         int size = 16 + ((i * 977) % 40000);
         int stream = client.sendRequest("GET", "/size/" + size, true);
         H2Client.ResponseDescriptor response = client.awaitResponse(stream);
-        Assert.assertEquals(response.status(), 200, "stream " + stream + " for size " + size);
+        Assertions.assertEquals(response.status(), 200, "stream " + stream + " for size " + size);
         byte[] expected = new byte[size];
         Arrays.fill(expected, (byte) ('A' + (size % 26)));
-        Assert.assertEquals(response.data(), expected,
+        Assertions.assertArrayEquals(response.data(), expected,
             "stream " + stream + " body did not match its own handler (buffer aliasing)");
       }
     }
@@ -78,10 +78,10 @@ public class H2StreamBufferHandoffTest {
       }
       for (int i = 0; i < lanes; i++) {
         H2Client.ResponseDescriptor response = client.awaitResponse(streams[i]);
-        Assert.assertEquals(response.status(), 200);
+        Assertions.assertEquals(response.status(), 200);
         byte[] expected = new byte[sizes[i]];
         Arrays.fill(expected, (byte) ('A' + (sizes[i] % 26)));
-        Assert.assertEquals(response.data(), expected, "lane " + i + " received another stream's body");
+        Assertions.assertArrayEquals(response.data(), expected, "lane " + i + " received another stream's body");
       }
     }
   }
@@ -102,10 +102,10 @@ public class H2StreamBufferHandoffTest {
       }
       int probe = client.sendRequest("GET", "/size/2048", true);
       H2Client.ResponseDescriptor response = client.awaitResponse(probe);
-      Assert.assertEquals(response.status(), 200);
+      Assertions.assertEquals(response.status(), 200);
       byte[] expected = new byte[2048];
       Arrays.fill(expected, (byte) ('A' + (2048 % 26)));
-      Assert.assertEquals(response.data(), expected, "the stream after an aborted one got a corrupted buffer");
+      Assertions.assertArrayEquals(response.data(), expected, "the stream after an aborted one got a corrupted buffer");
     }
   }
 

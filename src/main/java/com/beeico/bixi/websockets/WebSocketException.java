@@ -36,7 +36,7 @@ package com.beeico.bixi.websockets;
 import java.io.IOException;
 
 /**
- * A WebSocket protocol violation carrying the close code and reason that
+ * A AbstractWebSocket protocol violation carrying the close code and reason that
  * the connection should be closed with (RFC 6455 7.4).
  */
 public class WebSocketException extends IOException {
@@ -58,7 +58,7 @@ public class WebSocketException extends IOException {
    * @param code the close code to send
    * @param reason the human-readable reason
    */
-  public WebSocketException(CloseCode code, String reason) {
+  public WebSocketException(final CloseCode code, final String reason) {
     this(code, reason, null);
   }
 
@@ -68,7 +68,7 @@ public class WebSocketException extends IOException {
    * @param reason the human-readable reason
    * @param cause the underlying failure, may be {@code null}
    */
-  public WebSocketException(CloseCode code, String reason, Exception cause) {
+  public WebSocketException(final CloseCode code, final String reason, final Exception cause) {
     super(code + ": " + reason, cause);
     this.code = code;
     this.reason = reason;
@@ -78,8 +78,8 @@ public class WebSocketException extends IOException {
    * Creates an internal-error exception wrapping the given cause.
    * @param cause the underlying failure
    */
-  public WebSocketException(Exception cause) {
-    this(CloseCode.InternalServerError, cause.toString(), cause);
+  public WebSocketException(final Exception cause) {
+    this(CloseCode.INTERNAL_SERVER_ERROR, cause.toString(), cause);
   }
 
   /**

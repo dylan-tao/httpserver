@@ -23,9 +23,9 @@
 
 import com.beeico.bixi.api.HttpExchange;
 import com.beeico.bixi.api.HttpHandler;
-import com.beeico.bixi.api.HttpServer;
+import com.beeico.bixi.api.AbstractHttpServer;
 import com.beeico.bixi.testutil.URIBuilder;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.net.HttpURLConnection;
@@ -39,7 +39,7 @@ import java.util.logging.Logger;
 import java.util.logging.SimpleFormatter;
 import java.util.logging.StreamHandler;
 
-import static org.testng.Assert.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 
 public class HeadKeepAlive
@@ -48,8 +48,8 @@ public class HeadKeepAlive
     public static final Logger LOGGER = Logger.getLogger(HeadKeepAlive.class.getName());
 
     @Test
-    void test() throws IOException, InterruptedException {
-        HttpServer httpServer = startHttpServer();
+    void test() throws IOException {
+        AbstractHttpServer httpServer = startHttpServer();
         int port = httpServer.getAddress().getPort();
         try {
             URL url = URIBuilder.newBuilder()
@@ -61,7 +61,7 @@ public class HeadKeepAlive
             HttpURLConnection uc = (HttpURLConnection)url.openConnection(Proxy.NO_PROXY);
             uc.setRequestMethod("HEAD");
             int responseCode = uc.getResponseCode();
-            assertEquals(200, responseCode, "First request should succeed");
+            assertEquals(responseCode, 200, "First request should succeed");
 
             URL url2 = URIBuilder.newBuilder()
                     .scheme("http")
@@ -72,7 +72,7 @@ public class HeadKeepAlive
             HttpURLConnection uc2 = (HttpURLConnection)url2.openConnection(Proxy.NO_PROXY);
             uc2.setRequestMethod("HEAD");
             responseCode = uc2.getResponseCode();
-            assertEquals(200, responseCode, "Second request should reuse connection");
+            assertEquals(responseCode, 200, "Second request should reuse connection");
         } finally {
             httpServer.stop(0);
         }
@@ -81,20 +81,20 @@ public class HeadKeepAlive
     /**
      * Http Server
      */
-    HttpServer startHttpServer() throws IOException {
+    AbstractHttpServer startHttpServer() throws IOException {
         Handler outHandler = new StreamHandler(System.out,
                                  new SimpleFormatter());
         outHandler.setLevel(Level.FINEST);
         LOGGER.setLevel(Level.FINEST);
         LOGGER.addHandler(outHandler);
         InetAddress loopback = InetAddress.getLoopbackAddress();
-        HttpServer httpServer = com.beeico.bixi.TestServers.create(new InetSocketAddress(loopback, 0), 0);
+        AbstractHttpServer httpServer = com.beeico.bixi.TestServers.create(new InetSocketAddress(loopback, 0), 0);
         httpServer.createContext("/", new MyHandler());
         httpServer.start();
         return httpServer;
     }
 
-    class MyHandler implements HttpHandler {
+    static class MyHandler implements HttpHandler {
 
         volatile int port1;
         @Override

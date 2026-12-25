@@ -32,7 +32,7 @@ public class RawClient {
    *          Content-length header value which can be used to simulate the client
    *          advertising more data than it sends. in almost all cases this parameter
    *          should be 0, upon which the actual length of the data is used.
-   * @throws Exception
+   * @throws Exception if the request cannot be sent or the response cannot be read
    */
   public static void runRawSocketHttpClient(InetAddress address, int port, String context, String data, int contentLength)
       throws Exception {
@@ -118,13 +118,13 @@ public class RawClient {
         try {
           reader.close();
         } catch (IOException logOrIgnore) {
-          logOrIgnore.printStackTrace();
+          System.err.println("error: " + logOrIgnore);
         }
       if (socket != null) {
         try {
           socket.close();
         } catch (IOException logOrIgnore) {
-          logOrIgnore.printStackTrace();
+          System.err.println("error: " + logOrIgnore);
         }
       }
     }

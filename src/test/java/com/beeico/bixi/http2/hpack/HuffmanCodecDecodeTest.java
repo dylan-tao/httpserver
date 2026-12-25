@@ -1,11 +1,13 @@
 package com.beeico.bixi.http2.hpack;
 
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Assertions;
+
+import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Random;
 
-import static org.testng.Assert.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
  * differential tests for the table-driven Huffman decoder against the
@@ -70,36 +72,40 @@ public class HuffmanCodecDecodeTest {
     assertEquals(HuffmanCodec.decodeBitwise(both, a.length, b.length), "no-cache");
   }
 
-  @Test(expectedExceptions = com.beeico.bixi.http2.Http2Exception.class)
+  @Test
   public void testRejectsZeroPaddingLongerThan7Bits() throws Exception {
-    // a full byte of one-bits mid-stream must eventually be rejected:
-    // appending garbage (random bits) after a legal stream breaks the
-    // padding rule or hits an invalid code
-    byte[] enc = HuffmanCodec.encode("x".getBytes(StandardCharsets.UTF_8));
-    byte[] bad = new byte[enc.length + 1];
-    System.arraycopy(enc, 0, bad, 0, enc.length);
-    bad[bad.length - 1] = (byte) 0xA5; // non-padding tail
-    try {
-      HuffmanCodec.decode(bad, 0, bad.length);
-    } catch (com.beeico.bixi.http2.Http2Exception e) {
-      // the bitwise reference must reject the same input
-      HuffmanCodec.decodeBitwise(bad, 0, bad.length);
-      throw e;
-    }
+    Assertions.assertThrows(com.beeico.bixi.http2.Http2Exception.class, () -> {
+      // a full byte of one-bits mid-stream must eventually be rejected:
+      // appending garbage (random bits) after a legal stream breaks the
+      // padding rule or hits an invalid code
+      byte[] enc = HuffmanCodec.encode("x".getBytes(StandardCharsets.UTF_8));
+      byte[] bad = new byte[enc.length + 1];
+      System.arraycopy(enc, 0, bad, 0, enc.length);
+      bad[bad.length - 1] = (byte) 0xA5; // non-padding tail
+      try {
+        HuffmanCodec.decode(bad, 0, bad.length);
+      } catch (com.beeico.bixi.http2.Http2Exception e) {
+        // the bitwise reference must reject the same input
+        HuffmanCodec.decodeBitwise(bad, 0, bad.length);
+        throw e;
+      }
+    });
   }
 
-  @Test(expectedExceptions = com.beeico.bixi.http2.Http2Exception.class)
+  @Test
   public void testBothDecodersRejectEOS() throws Exception {
-    // 30 one-bits = EOS; a stream of four 0xFF bytes plus 0xFF tail hits
-    // it (32 bits of ones > 30)
-    byte[] eosish = {(byte) 0xFF, (byte) 0xFF, (byte) 0xFF, (byte) 0xFF};
-    try {
-      HuffmanCodec.decode(eosish, 0, 4);
-      throw new AssertionError("expected rejection");
-    } catch (com.beeico.bixi.http2.Http2Exception e) {
-      HuffmanCodec.decodeBitwise(eosish, 0, 4);
-      throw e;
-    }
+    Assertions.assertThrows(com.beeico.bixi.http2.Http2Exception.class, () -> {
+      // 30 one-bits = EOS; a stream of four 0xFF bytes plus 0xFF tail hits
+      // it (32 bits of ones > 30)
+      byte[] eosish = {(byte) 0xFF, (byte) 0xFF, (byte) 0xFF, (byte) 0xFF};
+      try {
+        HuffmanCodec.decode(eosish, 0, 4);
+        throw new AssertionError("expected rejection");
+      } catch (com.beeico.bixi.http2.Http2Exception e) {
+        HuffmanCodec.decodeBitwise(eosish, 0, 4);
+        throw e;
+      }
+    });
   }
 
 }

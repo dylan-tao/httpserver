@@ -4,7 +4,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.Socket;
-import java.util.concurrent.atomic.AtomicLong;
 
 /** count reader syscalls impact: client sends 64KB body, handler reads 0, server drains */
 public class DrainBench {
@@ -18,7 +17,6 @@ public class DrainBench {
       body[i] = 'd';
     for (int i = 0; i < warm; i++)
       one(port, head, body);
-    AtomLong dummy = new AtomLong();
     long t0 = System.nanoTime();
     for (int i = 0; i < conns; i++)
       one(port, head, body);
@@ -34,13 +32,10 @@ public class DrainBench {
       o.write(body);
       o.flush();
       InputStream in = s.getInputStream();
-      byte[] b = new byte[4096];
-      while (in.read(b) > 0) {}
+      in.transferTo(java.io.OutputStream.nullOutputStream());
     } catch (IOException e) {
       throw new IOException(e);
     }
   }
-
-  static class AtomLong extends AtomicLong {}
 
 }

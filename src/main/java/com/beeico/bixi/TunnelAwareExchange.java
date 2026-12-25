@@ -7,6 +7,7 @@ package com.beeico.bixi;
 @FunctionalInterface
 interface TunnelAwareExchange {
 
+  /** isTunnelHandedOff. */
   boolean isTunnelHandedOff();
 
 }

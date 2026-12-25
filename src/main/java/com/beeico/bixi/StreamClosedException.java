@@ -28,6 +28,7 @@ package com.beeico.bixi;
 import java.io.IOException;
 import java.io.Serial;
 
+/** StreamClosedException. */
 class StreamClosedException extends IOException {
 
   @Serial

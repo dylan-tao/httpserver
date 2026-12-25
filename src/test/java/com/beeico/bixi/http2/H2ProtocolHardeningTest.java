@@ -1,11 +1,11 @@
 package com.beeico.bixi.http2;
 
-import com.beeico.bixi.api.HttpServer;
+import com.beeico.bixi.api.AbstractHttpServer;
 import com.beeico.bixi.http2.hpack.HpackContext;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -22,9 +22,9 @@ import java.util.List;
  */
 public class H2ProtocolHardeningTest {
 
-  private HttpServer server;
+  private AbstractHttpServer server;
 
-  @BeforeMethod
+  @BeforeEach
   void setUp() throws IOException {
     server = com.beeico.bixi.TestServers.createH2c(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext("/echo", exchange -> {
@@ -52,7 +52,7 @@ public class H2ProtocolHardeningTest {
     server.start();
   }
 
-  @AfterMethod
+  @AfterEach
   void tearDown() {
     if (server != null) {
       server.stop(0);
@@ -65,8 +65,8 @@ public class H2ProtocolHardeningTest {
     try (H2Client client = new H2Client(server.getAddress().getPort())) {
       int stream = client.sendRequest("HEAD", "/nope", true);
       var response = client.awaitResponse(stream);
-      Assert.assertEquals(response.status(), 404);
-      Assert.assertEquals(response.data().length, 0, "a HEAD reject must not carry DATA frames");
+      Assertions.assertEquals(response.status(), 404);
+      Assertions.assertEquals(response.data().length, 0, "a HEAD reject must not carry DATA frames");
     }
   }
 
@@ -82,15 +82,15 @@ public class H2ProtocolHardeningTest {
       // upper-case name is itself a connection-level PROTOCOL_ERROR
       int stream = client.sendRequest("POST", "/echo", true, "content-length", "5");
       var response = client.awaitResponse(stream);
-      Assert.assertFalse(response.goaway(),
+      Assertions.assertFalse(response.goaway(),
           "a request-side CL mismatch is stream-scoped (goaway code " + client.goawayErrorCode + ")");
-      Assert.assertNotNull(response.rstErrorCode(), "stream must be reset");
-      Assert.assertEquals(response.rstErrorCode().intValue(), H2Client.PROTOCOL_ERROR);
+      Assertions.assertNotNull(response.rstErrorCode(), "stream must be reset");
+      Assertions.assertEquals(response.rstErrorCode().intValue(), H2Client.PROTOCOL_ERROR);
 
       int stream2 = client.sendRequest("GET", "/echo", true);
       var response2 = client.awaitResponse(stream2);
-      Assert.assertFalse(response2.goaway());
-      Assert.assertEquals(response2.status(), 200, "connection must stay usable after the stream error");
+      Assertions.assertFalse(response2.goaway());
+      Assertions.assertEquals(response2.status(), 200, "connection must stay usable after the stream error");
     }
   }
 
@@ -109,12 +109,12 @@ public class H2ProtocolHardeningTest {
       client.sendData(stream, "12345".getBytes(StandardCharsets.US_ASCII), false); // exactly 5, ok
       client.sendData(stream, "67890".getBytes(StandardCharsets.US_ASCII), false); // 6th..10th -> over
       var response = client.awaitResponse(stream);
-      Assert.assertFalse(response.goaway(), "over-length DATA must stay stream-scoped");
-      Assert.assertNotNull(response.rstErrorCode(), "the over-length stream must be reset before END_STREAM");
-      Assert.assertEquals(response.rstErrorCode().intValue(), H2Client.PROTOCOL_ERROR);
+      Assertions.assertFalse(response.goaway(), "over-length DATA must stay stream-scoped");
+      Assertions.assertNotNull(response.rstErrorCode(), "the over-length stream must be reset before END_STREAM");
+      Assertions.assertEquals(response.rstErrorCode().intValue(), H2Client.PROTOCOL_ERROR);
 
       int stream2 = client.sendRequest("GET", "/echo", true);
-      Assert.assertEquals(client.awaitResponse(stream2).status(), 200, "connection must stay usable");
+      Assertions.assertEquals(client.awaitResponse(stream2).status(), 200, "connection must stay usable");
     }
   }
 
@@ -129,10 +129,10 @@ public class H2ProtocolHardeningTest {
     try (H2Client client = new H2Client(server.getAddress().getPort())) {
       int stream = client.sendRequest("POST", "/echo", true, "content-length", "-1");
       var response = client.awaitResponse(stream);
-      Assert.assertFalse(response.goaway(), "an invalid content-length is stream-scoped");
-      Assert.assertNotNull(response.rstErrorCode(), "stream must be reset");
-      Assert.assertEquals(response.rstErrorCode().intValue(), H2Client.PROTOCOL_ERROR);
-      Assert.assertEquals(client.awaitResponse(client.sendRequest("GET", "/echo", true)).status(), 200,
+      Assertions.assertFalse(response.goaway(), "an invalid content-length is stream-scoped");
+      Assertions.assertNotNull(response.rstErrorCode(), "stream must be reset");
+      Assertions.assertEquals(response.rstErrorCode().intValue(), H2Client.PROTOCOL_ERROR);
+      Assertions.assertEquals(client.awaitResponse(client.sendRequest("GET", "/echo", true)).status(), 200,
           "connection must stay usable");
     }
   }
@@ -143,10 +143,10 @@ public class H2ProtocolHardeningTest {
     try (H2Client client = new H2Client(server.getAddress().getPort())) {
       int stream = client.sendRequest("POST", "/echo", true, "content-length", "+5");
       var response = client.awaitResponse(stream);
-      Assert.assertFalse(response.goaway());
-      Assert.assertNotNull(response.rstErrorCode());
-      Assert.assertEquals(response.rstErrorCode().intValue(), H2Client.PROTOCOL_ERROR);
-      Assert.assertEquals(client.awaitResponse(client.sendRequest("GET", "/echo", true)).status(), 200,
+      Assertions.assertFalse(response.goaway());
+      Assertions.assertNotNull(response.rstErrorCode());
+      Assertions.assertEquals(response.rstErrorCode().intValue(), H2Client.PROTOCOL_ERROR);
+      Assertions.assertEquals(client.awaitResponse(client.sendRequest("GET", "/echo", true)).status(), 200,
           "connection must stay usable");
     }
   }
@@ -162,10 +162,10 @@ public class H2ProtocolHardeningTest {
     try (H2Client client = new H2Client(server.getAddress().getPort())) {
       int stream = client.sendRequest("POST", "/echo", true, "content-length", "99999999999999999999999");
       var response = client.awaitResponse(stream);
-      Assert.assertFalse(response.goaway(), "an out-of-range CL is stream-scoped");
-      Assert.assertNotNull(response.rstErrorCode(), "stream must be reset");
-      Assert.assertEquals(response.rstErrorCode().intValue(), H2Client.PROTOCOL_ERROR);
-      Assert.assertEquals(client.awaitResponse(client.sendRequest("GET", "/echo", true)).status(), 200,
+      Assertions.assertFalse(response.goaway(), "an out-of-range CL is stream-scoped");
+      Assertions.assertNotNull(response.rstErrorCode(), "stream must be reset");
+      Assertions.assertEquals(response.rstErrorCode().intValue(), H2Client.PROTOCOL_ERROR);
+      Assertions.assertEquals(client.awaitResponse(client.sendRequest("GET", "/echo", true)).status(), 200,
           "connection must stay usable");
     }
   }
@@ -179,10 +179,10 @@ public class H2ProtocolHardeningTest {
     try (H2Client client = new H2Client(server.getAddress().getPort())) {
       int stream = client.sendRawRequest(":method", "GE T", ":scheme", "http", ":path", "/echo", ":authority", "127.0.0.1");
       var response = client.awaitResponse(stream);
-      Assert.assertFalse(response.goaway(), "an invalid :method is stream-scoped");
-      Assert.assertNotNull(response.rstErrorCode(), "stream must be reset");
-      Assert.assertEquals(response.rstErrorCode().intValue(), H2Client.PROTOCOL_ERROR);
-      Assert.assertEquals(client.awaitResponse(client.sendRequest("GET", "/echo", true)).status(), 200,
+      Assertions.assertFalse(response.goaway(), "an invalid :method is stream-scoped");
+      Assertions.assertNotNull(response.rstErrorCode(), "stream must be reset");
+      Assertions.assertEquals(response.rstErrorCode().intValue(), H2Client.PROTOCOL_ERROR);
+      Assertions.assertEquals(client.awaitResponse(client.sendRequest("GET", "/echo", true)).status(), 200,
           "connection must stay usable");
     }
   }
@@ -199,13 +199,13 @@ public class H2ProtocolHardeningTest {
     try (H2Client client = new H2Client(server.getAddress().getPort())) {
       int stream = client.sendRequest("GET", "/echo", true, "bad name", "v");
       var response = client.awaitResponse(stream);
-      Assert.assertFalse(response.goaway(),
+      Assertions.assertFalse(response.goaway(),
           "an illegal field name is stream-scoped (goaway code " + client.goawayErrorCode + ")");
-      Assert.assertNotNull(response.rstErrorCode(), "stream must be reset");
-      Assert.assertEquals(response.rstErrorCode().intValue(), H2Client.PROTOCOL_ERROR);
+      Assertions.assertNotNull(response.rstErrorCode(), "stream must be reset");
+      Assertions.assertEquals(response.rstErrorCode().intValue(), H2Client.PROTOCOL_ERROR);
 
       int stream2 = client.sendRequest("GET", "/echo", true);
-      Assert.assertEquals(client.awaitResponse(stream2).status(), 200, "connection must stay usable");
+      Assertions.assertEquals(client.awaitResponse(stream2).status(), 200, "connection must stay usable");
     }
   }
 
@@ -221,10 +221,11 @@ public class H2ProtocolHardeningTest {
       int stream = client.sendRawRequest(":method", "GET", ":scheme", "http", ":path", "/echo", ":authority", "127.0.0.1",
           "x-bad", "line1\r\nline2");
       var response = client.awaitResponse(stream);
-      Assert.assertFalse(response.goaway(), "a bad field value must be stream-scoped (goaway " + client.goawayErrorCode + ")");
-      Assert.assertNotNull(response.rstErrorCode(), "stream must be reset");
-      Assert.assertEquals(response.rstErrorCode().intValue(), H2Client.PROTOCOL_ERROR);
-      Assert.assertEquals(client.awaitResponse(client.sendRequest("GET", "/echo", true)).status(), 200,
+      Assertions.assertFalse(response.goaway(),
+          "a bad field value must be stream-scoped (goaway " + client.goawayErrorCode + ")");
+      Assertions.assertNotNull(response.rstErrorCode(), "stream must be reset");
+      Assertions.assertEquals(response.rstErrorCode().intValue(), H2Client.PROTOCOL_ERROR);
+      Assertions.assertEquals(client.awaitResponse(client.sendRequest("GET", "/echo", true)).status(), 200,
           "connection must stay usable");
     }
   }
@@ -241,13 +242,13 @@ public class H2ProtocolHardeningTest {
   public void testRstOnIdleStreamIsConnectionError() throws Exception {
     try (H2Client client = new H2Client(server.getAddress().getPort())) {
       int live = client.sendRequest("GET", "/echo", true);
-      Assert.assertEquals(client.awaitResponse(live).status(), 200, "baseline stream must succeed");
+      Assertions.assertEquals(client.awaitResponse(live).status(), 200, "baseline stream must succeed");
 
       // stream 3 was never opened (idle), and 3 > lastSeenStreamId=1
       client.sendRstStream(3, H2Client.CANCEL);
       var response = client.awaitResponse(3);
-      Assert.assertTrue(response.goaway(), "RST on an idle stream must be a connection error (GOAWAY)");
-      Assert.assertEquals(client.goawayErrorCode, H2Client.PROTOCOL_ERROR,
+      Assertions.assertTrue(response.goaway(), "RST on an idle stream must be a connection error (GOAWAY)");
+      Assertions.assertEquals(client.goawayErrorCode, H2Client.PROTOCOL_ERROR,
           "the GOAWAY on an idle-stream RST must carry PROTOCOL_ERROR");
     }
   }
@@ -262,14 +263,14 @@ public class H2ProtocolHardeningTest {
       int stream = client.sendRequest("POST", "/sink", false);
       client.writeRawFrame(H2Client.TYPE_WINDOW_UPDATE, 0, stream, new byte[4]);
       var response = client.awaitResponse(stream);
-      Assert.assertFalse(response.goaway(), "zero stream increment must not GOAWAY the connection");
-      Assert.assertNotNull(response.rstErrorCode(), "the stream must be reset");
-      Assert.assertEquals(response.rstErrorCode().intValue(), H2Client.PROTOCOL_ERROR);
+      Assertions.assertFalse(response.goaway(), "zero stream increment must not GOAWAY the connection");
+      Assertions.assertNotNull(response.rstErrorCode(), "the stream must be reset");
+      Assertions.assertEquals(response.rstErrorCode().intValue(), H2Client.PROTOCOL_ERROR);
 
       int stream2 = client.sendRequest("GET", "/echo", true);
       var response2 = client.awaitResponse(stream2);
-      Assert.assertFalse(response2.goaway());
-      Assert.assertEquals(response2.status(), 200, "connection must stay usable after the stream reset");
+      Assertions.assertFalse(response2.goaway());
+      Assertions.assertEquals(response2.status(), 200, "connection must stay usable after the stream reset");
     }
   }
 
@@ -280,8 +281,8 @@ public class H2ProtocolHardeningTest {
       client.writeRawFrame(H2Client.TYPE_WINDOW_UPDATE, 0, 0, new byte[4]);
       int stream = client.sendRequest("GET", "/echo", true);
       var response = client.awaitResponse(stream);
-      Assert.assertTrue(response.goaway(), "zero connection increment must GOAWAY");
-      Assert.assertEquals(client.goawayErrorCode, H2Client.PROTOCOL_ERROR);
+      Assertions.assertTrue(response.goaway(), "zero connection increment must GOAWAY");
+      Assertions.assertEquals(client.goawayErrorCode, H2Client.PROTOCOL_ERROR);
     }
   }
 
@@ -297,8 +298,8 @@ public class H2ProtocolHardeningTest {
       client.writeRawFrame(H2Client.TYPE_SETTINGS, 0, 0, payload);
       int stream = client.sendRequest("GET", "/echo", true);
       var response = client.awaitResponse(stream);
-      Assert.assertFalse(response.goaway(), "ENABLE_PUSH=1 is inside the RFC value domain, not a connection error");
-      Assert.assertEquals(response.status(), 200, "the push permission must not disturb ordinary requests");
+      Assertions.assertFalse(response.goaway(), "ENABLE_PUSH=1 is inside the RFC value domain, not a connection error");
+      Assertions.assertEquals(response.status(), 200, "the push permission must not disturb ordinary requests");
     }
   }
 
@@ -310,8 +311,8 @@ public class H2ProtocolHardeningTest {
       client.writeRawFrame(H2Client.TYPE_SETTINGS, 0, 0, payload);
       int stream = client.sendRequest("GET", "/echo", true);
       var response = client.awaitResponse(stream);
-      Assert.assertTrue(response.goaway(), "ENABLE_PUSH=2 must be a connection error");
-      Assert.assertEquals(client.goawayErrorCode, H2Client.PROTOCOL_ERROR);
+      Assertions.assertTrue(response.goaway(), "ENABLE_PUSH=2 must be a connection error");
+      Assertions.assertEquals(client.goawayErrorCode, H2Client.PROTOCOL_ERROR);
     }
   }
 
@@ -329,8 +330,8 @@ public class H2ProtocolHardeningTest {
       client.writeRawFrame(H2Client.TYPE_SETTINGS, 0, 0, payload);
       int stream = client.sendRequest("GET", "/echo", true);
       var response = client.awaitResponse(stream);
-      Assert.assertFalse(response.goaway(), "0xFFFFFFFF is inside the value domain, not a connection error");
-      Assert.assertEquals(response.status(), 200);
+      Assertions.assertFalse(response.goaway(), "0xFFFFFFFF is inside the value domain, not a connection error");
+      Assertions.assertEquals(response.status(), 200);
     }
   }
 
@@ -340,8 +341,8 @@ public class H2ProtocolHardeningTest {
     try (H2Client client = new H2Client(server.getAddress().getPort())) {
       int stream = client.sendRawRequest(":method", "GET", ":scheme", "http", ":path", "/echo");
       var response = client.awaitResponse(stream);
-      Assert.assertFalse(response.goaway());
-      Assert.assertEquals(response.status(), 400, "missing :authority must be a clean 400");
+      Assertions.assertFalse(response.goaway());
+      Assertions.assertEquals(response.status(), 400, "missing :authority must be a clean 400");
     }
   }
 
@@ -352,8 +353,8 @@ public class H2ProtocolHardeningTest {
       int stream = client.sendRawRequest(":method", "GET", ":scheme", "http", ":path", "/echo", ":authority", "127.0.0.1",
           "host", "evil.example.com");
       var response = client.awaitResponse(stream);
-      Assert.assertFalse(response.goaway());
-      Assert.assertEquals(response.status(), 400, "Host != :authority must be a clean 400");
+      Assertions.assertFalse(response.goaway());
+      Assertions.assertEquals(response.status(), 400, "Host != :authority must be a clean 400");
     }
   }
 
@@ -368,8 +369,8 @@ public class H2ProtocolHardeningTest {
       int stream = client.sendRawRequest(":method", "GET", ":scheme", "http", ":path", "/echo", ":authority", "127.0.0.1",
           ":authority", "other.example.com");
       var response = client.awaitResponse(stream);
-      Assert.assertFalse(response.goaway(), "a malformed request is scoped to its stream");
-      Assert.assertEquals(response.rstErrorCode(), Integer.valueOf(H2Client.PROTOCOL_ERROR),
+      Assertions.assertFalse(response.goaway(), "a malformed request is scoped to its stream");
+      Assertions.assertEquals(response.rstErrorCode(), Integer.valueOf(H2Client.PROTOCOL_ERROR),
           "a duplicated :authority must reset the stream, not be served");
     }
   }
@@ -384,8 +385,8 @@ public class H2ProtocolHardeningTest {
       int stream = client.sendRawRequest(":method", "GET", ":scheme", "http", ":path", "http://127.0.0.1/echo", ":authority",
           "127.0.0.1");
       var response = client.awaitResponse(stream);
-      Assert.assertFalse(response.goaway());
-      Assert.assertEquals(response.rstErrorCode(), Integer.valueOf(H2Client.PROTOCOL_ERROR),
+      Assertions.assertFalse(response.goaway());
+      Assertions.assertEquals(response.rstErrorCode(), Integer.valueOf(H2Client.PROTOCOL_ERROR),
           ":path must be origin-form: " + response.rstErrorCode());
     }
   }
@@ -407,8 +408,8 @@ public class H2ProtocolHardeningTest {
       client.writeRawFrame(H2Client.TYPE_PUSH_PROMISE, H2Client.FLAG_END_HEADERS, 3, payload);
       int stream = client.sendRequest("GET", "/echo", true);
       var response = client.awaitResponse(stream);
-      Assert.assertTrue(response.goaway(), "PUSH_PROMISE must GOAWAY rather than be skipped undecoded");
-      Assert.assertEquals(client.goawayErrorCode, H2Client.PROTOCOL_ERROR);
+      Assertions.assertTrue(response.goaway(), "PUSH_PROMISE must GOAWAY rather than be skipped undecoded");
+      Assertions.assertEquals(client.goawayErrorCode, H2Client.PROTOCOL_ERROR);
     }
   }
 
@@ -418,11 +419,11 @@ public class H2ProtocolHardeningTest {
     try (H2Client client = new H2Client(server.getAddress().getPort())) {
       int stream = client.sendRequest("GET", "/hop", true);
       var response = client.awaitResponse(stream);
-      Assert.assertEquals(response.status(), 200);
+      Assertions.assertEquals(response.status(), 200);
       List<String> names = decodeHeaderNames(response.headers());
-      Assert.assertFalse(names.contains("connection"), "Connection must be stripped: " + names);
-      Assert.assertFalse(names.contains("x-foo"), "Connection-named fields must be stripped: " + names);
-      Assert.assertFalse(names.contains("transfer-encoding"), "Transfer-encoding must be stripped: " + names);
+      Assertions.assertFalse(names.contains("connection"), "Connection must be stripped: " + names);
+      Assertions.assertFalse(names.contains("x-foo"), "Connection-named fields must be stripped: " + names);
+      Assertions.assertFalse(names.contains("transfer-encoding"), "Transfer-encoding must be stripped: " + names);
     }
   }
 

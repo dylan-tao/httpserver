@@ -3,10 +3,11 @@ package com.beeico.bixi.http2.frame;
 import java.io.IOException;
 import java.io.OutputStream;
 
-class UnknownFrame extends BaseFrame {
+/** UnknownFrame. */
+class UnknownFrame extends AbstractBaseFrame {
 
   /** the parsed body is intentionally dropped: unknown frames are ignored per RFC 7540 4.1 */
-  public UnknownFrame(FrameHeader header, byte[] body) {
+  public UnknownFrame(final FrameHeader header, byte[] body) {
     super(header);
   }
 
@@ -20,7 +21,7 @@ class UnknownFrame extends BaseFrame {
     throw new UnsupportedOperationException("unknown frame types are parse-only and never serialized");
   }
 
-  static BaseFrame parse(byte[] body, FrameHeader frameHeader) {
+  static AbstractBaseFrame parse(final byte[] body, final FrameHeader frameHeader) {
     return new UnknownFrame(frameHeader, body);
   }
 

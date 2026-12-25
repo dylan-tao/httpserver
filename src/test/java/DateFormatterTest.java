@@ -23,11 +23,12 @@
 
 import com.beeico.bixi.api.HttpExchange;
 import com.beeico.bixi.api.HttpHandler;
-import com.beeico.bixi.api.HttpServer;
+import com.beeico.bixi.api.AbstractHttpServer;
 import com.beeico.bixi.testutil.URIBuilder;
-import org.testng.annotations.AfterTest;
-import org.testng.annotations.BeforeTest;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -44,14 +45,15 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import static java.net.http.HttpResponse.BodyHandlers.ofString;
-import static org.testng.Assert.assertTrue;
-import static org.testng.Assert.fail;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  */
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 public class DateFormatterTest {
 
-  private HttpServer server;
+  private AbstractHttpServer server;
 
   static URI httpURI;
 
@@ -61,7 +63,7 @@ public class DateFormatterTest {
 
   static Pattern pattern;
 
-  @BeforeTest
+  @BeforeAll
   public void setUp() throws IOException, URISyntaxException {
     String days = "(Mon|Tue|Wed|Thu|Fri|Sat|Sun)(,)";
     String dayNo = "(\\s\\d\\d\\s)";
@@ -78,7 +80,7 @@ public class DateFormatterTest {
     server.start();
   }
 
-  @AfterTest
+  @AfterAll
   public void cleanUp() {
     server.stop(0);
   }

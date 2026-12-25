@@ -1,7 +1,7 @@
 package com.beeico.bixi.api.internal;
 
-import com.beeico.bixi.api.HttpServer;
-import com.beeico.bixi.api.HttpsServer;
+import com.beeico.bixi.api.AbstractHttpServer;
+import com.beeico.bixi.api.AbstractHttpsServer;
 import com.beeico.bixi.api.ServerConfig;
 import com.beeico.bixi.api.ServerListener;
 import com.beeico.bixi.api.ServerOptions;
@@ -18,13 +18,15 @@ import java.net.InetSocketAddress;
  */
 public final class ServerFactoryBootstrap {
 
+  /** CREATE_HTTP. */
   private static final Method CREATE_HTTP;
 
+  /** CREATE_HTTPS. */
   private static final Method CREATE_HTTPS;
 
   static {
     try {
-      Class<?> factory = Class.forName("com.beeico.bixi.ServerFactory");
+      final Class<?> factory = Class.forName("com.beeico.bixi.ServerFactory");
       CREATE_HTTP = factory.getMethod("createHttpServer", InetSocketAddress.class, int.class, ServerOptions.class,
           ServerConfig.class, ServerListener.class);
       CREATE_HTTPS = factory.getMethod("createHttpsServer", InetSocketAddress.class, int.class, ServerOptions.class,
@@ -36,24 +38,25 @@ public final class ServerFactoryBootstrap {
 
   private ServerFactoryBootstrap() {}
 
-  public static HttpServer createHttpServer(InetSocketAddress address, int backlog, ServerOptions options, ServerConfig config,
-      ServerListener listener) throws IOException {
-    return (HttpServer) invoke(CREATE_HTTP, address, backlog, options, config, listener);
+  /** createHttpServer. */
+  public static AbstractHttpServer createHttpServer(final InetSocketAddress address, final int backlog,
+      final ServerOptions options, final ServerConfig config, final ServerListener listener) throws IOException {
+    return (AbstractHttpServer) invoke(CREATE_HTTP, address, backlog, options, config, listener);
   }
 
-  public static HttpsServer createHttpsServer(InetSocketAddress address, int backlog, ServerOptions options,
-      ServerConfig config, ServerListener listener) throws IOException {
-    return (HttpsServer) invoke(CREATE_HTTPS, address, backlog, options, config, listener);
+  /** createHttpsServer. */
+  public static AbstractHttpsServer createHttpsServer(final InetSocketAddress address, final int backlog,
+      final ServerOptions options, final ServerConfig config, final ServerListener listener) throws IOException {
+    return (AbstractHttpsServer) invoke(CREATE_HTTPS, address, backlog, options, config, listener);
   }
 
-  @SuppressWarnings("PMD.PreserveStackTrace")
-  private static Object invoke(Method method, Object... args) throws IOException {
+  private static Object invoke(final Method method, final Object... args) throws IOException {
     try {
       return method.invoke(null, args);
     } catch (IllegalAccessException e) {
       throw new IllegalStateException("server factory not accessible", e);
     } catch (InvocationTargetException e) {
-      Throwable cause = e.getCause();
+      final Throwable cause = e.getCause();
       if (cause instanceof IOException io) {
         throw io;
       }

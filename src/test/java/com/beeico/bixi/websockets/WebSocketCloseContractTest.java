@@ -2,11 +2,11 @@ package com.beeico.bixi.websockets;
 
 import com.beeico.bixi.TestServers;
 import com.beeico.bixi.api.HttpExchange;
-import com.beeico.bixi.api.HttpServer;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import com.beeico.bixi.api.AbstractHttpServer;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -20,25 +20,25 @@ import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Close-code contract on the wire and in onClose: reserved/illegal peer close
- * codes are answered with 1002 and reported as ProtocolError (never echoed);
+ * codes are answered with 1002 and reported as PROTOCOL_ERROR (never echoed);
  * a locally initiated close keeps its own code and reason exactly once.
  */
 public class WebSocketCloseContractTest {
 
-  private HttpServer server;
+  private AbstractHttpServer server;
 
-  private final AtomicReference<WebSocket> lastSocket = new AtomicReference<>();
+  private final AtomicReference<AbstractWebSocket> lastSocket = new AtomicReference<>();
 
   private final List<String> reports = new CopyOnWriteArrayList<>();
 
-  @BeforeMethod
+  @BeforeEach
   void setUp() throws IOException {
     server = TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
-    server.createContext("/ws", new WebSocketHandler() {
+    server.createContext("/ws", new AbstractWebSocketHandler() {
 
       @Override
-      protected WebSocket openWebSocket(HttpExchange exchange) {
-        return new WebSocket(exchange) {
+      protected AbstractWebSocket openWebSocket(HttpExchange exchange) {
+        return new AbstractWebSocket(exchange) {
 
           @Override
           protected void onOpen() {
@@ -51,7 +51,7 @@ public class WebSocketCloseContractTest {
           }
 
           @Override
-          protected void onMessage(WebSocketFrame message) {}
+          protected void onMessage(WebSocketFrame message) { /* no-op callback */ }
 
         };
       }
@@ -60,7 +60,7 @@ public class WebSocketCloseContractTest {
     server.start();
   }
 
-  @AfterMethod
+  @AfterEach
   void tearDown() {
     if (server != null) {
       server.stop(0);
@@ -73,17 +73,17 @@ public class WebSocketCloseContractTest {
       reports.clear();
       try (Socket socket = handshake()) {
         OutputStream out = socket.getOutputStream();
-        WebSocketFrame close = new WebSocketFrame(OpCode.Close, true, new byte[] {(byte) (illegal >> 8), (byte) illegal});
+        WebSocketFrame close = new WebSocketFrame(OpCode.CLOSE, true, new byte[] {(byte) (illegal >> 8), (byte) illegal});
         close.setMaskingKey(new byte[] {1, 2, 3, 4});
         close.write(out);
         WebSocketFrame reply = WebSocketFrame.read(socket.getInputStream());
-        Assert.assertEquals(reply.getOpCode(), OpCode.Close, "reply to close code " + illegal + " must be Close");
-        Assert.assertEquals(new CloseFrame(reply).getCloseCode(), CloseCode.ProtocolError,
+        Assertions.assertEquals(reply.getOpCode(), OpCode.CLOSE, "reply to close code " + illegal + " must be Close");
+        Assertions.assertEquals(new CloseFrame(reply).getCloseCode(), CloseCode.PROTOCOL_ERROR,
             "close code " + illegal + " must be answered with 1002");
         String report = awaitReport();
-        Assert.assertTrue(report.contains("code=ProtocolError"),
-            "onClose must report ProtocolError for illegal code " + illegal + ", got: " + report);
-        Assert.assertEquals(reports.size(), 1, "onClose must fire exactly once");
+        Assertions.assertTrue(report.contains("code=PROTOCOL_ERROR"),
+            "onClose must report PROTOCOL_ERROR for illegal code " + illegal + ", got: " + report);
+        Assertions.assertEquals(reports.size(), 1, "onClose must fire exactly once");
       }
     }
   }
@@ -91,22 +91,22 @@ public class WebSocketCloseContractTest {
   @Test
   public void localCloseKeepsItsOwnCodeAndReason() throws Exception {
     try (Socket socket = handshake()) {
-      WebSocket ws = awaitSocket();
-      ws.close(CloseCode.NormalClosure, "bye");
+      AbstractWebSocket ws = awaitSocket();
+      ws.close(CloseCode.NORMAL_CLOSURE, "bye");
       WebSocketFrame close = WebSocketFrame.read(socket.getInputStream());
-      Assert.assertEquals(close.getOpCode(), OpCode.Close);
+      Assertions.assertEquals(close.getOpCode(), OpCode.CLOSE);
       CloseFrame frame = new CloseFrame(close);
-      Assert.assertEquals(frame.getCloseCode(), CloseCode.NormalClosure);
-      Assert.assertEquals(frame.getCloseReason(), "bye");
+      Assertions.assertEquals(frame.getCloseCode(), CloseCode.NORMAL_CLOSURE);
+      Assertions.assertEquals(frame.getCloseReason(), "bye");
       // echo the close so the handshake completes
-      WebSocketFrame echo = new WebSocketFrame(OpCode.Close, true, new byte[] {0x03, (byte) 0xE8});
+      WebSocketFrame echo = new WebSocketFrame(OpCode.CLOSE, true, new byte[] {0x03, (byte) 0xE8});
       echo.setMaskingKey(new byte[] {1, 2, 3, 4});
       echo.write(socket.getOutputStream());
       String report = awaitReport();
-      Assert.assertTrue(
-          report.contains("code=NormalClosure") && report.contains("reason=bye") && report.contains("remote=false"),
+      Assertions.assertTrue(
+          report.contains("code=NORMAL_CLOSURE") && report.contains("reason=bye") && report.contains("remote=false"),
           "local close must be reported as initiated locally, got: " + report);
-      Assert.assertEquals(reports.size(), 1, "onClose must fire exactly once");
+      Assertions.assertEquals(reports.size(), 1, "onClose must fire exactly once");
     }
   }
 
@@ -130,12 +130,12 @@ public class WebSocketCloseContractTest {
     return socket;
   }
 
-  private WebSocket awaitSocket() throws InterruptedException {
+  private AbstractWebSocket awaitSocket() throws InterruptedException {
     long deadline = System.currentTimeMillis() + 5000;
     while (lastSocket.get() == null && System.currentTimeMillis() < deadline) {
       Thread.sleep(10);
     }
-    Assert.assertNotNull(lastSocket.get(), "websocket handler did not open");
+    Assertions.assertNotNull(lastSocket.get(), "websocket handler did not open");
     return lastSocket.get();
   }
 
@@ -144,7 +144,7 @@ public class WebSocketCloseContractTest {
     while (reports.isEmpty() && System.currentTimeMillis() < deadline) {
       Thread.sleep(10);
     }
-    Assert.assertFalse(reports.isEmpty(), "onClose was not reported");
+    Assertions.assertFalse(reports.isEmpty(), "onClose was not reported");
     return reports.getFirst();
   }
 

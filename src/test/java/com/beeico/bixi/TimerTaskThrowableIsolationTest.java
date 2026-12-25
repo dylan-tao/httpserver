@@ -2,8 +2,8 @@ package com.beeico.bixi;
 
 import com.beeico.bixi.api.ServerConfig;
 import com.beeico.bixi.api.ServerOptions;
-import org.testng.Assert;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.util.Set;
@@ -74,7 +74,8 @@ public class TimerTaskThrowableIsolationTest {
         }
 
       }, 30);
-      Assert.assertTrue(canary.await(3, TimeUnit.SECONDS), "a throwable from the cleaner pass killed the shared Timer thread");
+      Assertions.assertTrue(canary.await(3, TimeUnit.SECONDS),
+          "a throwable from the cleaner pass killed the shared Timer thread");
     } finally {
       timer.cancel();
       server.stop(0);
@@ -93,7 +94,7 @@ public class TimerTaskThrowableIsolationTest {
     try {
       IdleReclaimTask task = new IdleReclaimTask(server);
       task.run();
-      Assert.assertTrue(server.abandoned.get(), "a pass that threw before completing must release the one-shot latch");
+      Assertions.assertTrue(server.abandoned.get(), "a pass that threw before completing must release the one-shot latch");
 
       CountDownLatch canary = new CountDownLatch(1);
       timer.schedule(new IdleReclaimTask(server), 0);
@@ -105,7 +106,7 @@ public class TimerTaskThrowableIsolationTest {
         }
 
       }, 30);
-      Assert.assertTrue(canary.await(3, TimeUnit.SECONDS), "a throwable from the idle pass killed the shared Timer thread");
+      Assertions.assertTrue(canary.await(3, TimeUnit.SECONDS), "a throwable from the idle pass killed the shared Timer thread");
     } finally {
       timer.cancel();
       server.stop(0);

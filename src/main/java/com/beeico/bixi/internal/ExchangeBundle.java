@@ -11,15 +11,20 @@ import com.beeico.bixi.api.RequestTarget;
  */
 public final class ExchangeBundle {
 
+  /** target. */
   private final RequestTarget target;
 
+  /** requestHeaders. */
   private final HeaderMap requestHeaders;
 
+  /** responseHeaders. */
   private final HeaderMap responseHeaders;
 
+  /** attributes. */
   private volatile AttributeStore attributes;
 
-  public ExchangeBundle(RequestTarget target, HeaderMap requestHeaders, HeaderMap responseHeaders) {
+  /** ExchangeBundle. */
+  public ExchangeBundle(final RequestTarget target, final HeaderMap requestHeaders, final HeaderMap responseHeaders) {
     this.target = target;
     this.requestHeaders = requestHeaders;
     this.responseHeaders = responseHeaders;

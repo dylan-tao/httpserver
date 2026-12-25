@@ -1,11 +1,11 @@
 package com.beeico.bixi.websockets;
 
 import com.beeico.bixi.api.HttpExchange;
-import com.beeico.bixi.api.HttpServer;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import com.beeico.bixi.api.AbstractHttpServer;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -20,15 +20,15 @@ import java.net.Socket;
  */
 public class WebSocketHandshakeErrorTest {
 
-  private HttpServer server;
+  private AbstractHttpServer server;
 
-  @BeforeMethod
+  @BeforeEach
   void setUp() throws IOException {
     server = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
-    server.createContext("/ws", new WebSocketHandler() {
+    server.createContext("/ws", new AbstractWebSocketHandler() {
 
       @Override
-      protected WebSocket openWebSocket(HttpExchange exchange) {
+      protected AbstractWebSocket openWebSocket(HttpExchange exchange) {
         return null; // never reached: the handshake below is rejected
       }
 
@@ -36,7 +36,7 @@ public class WebSocketHandshakeErrorTest {
     server.start();
   }
 
-  @AfterMethod
+  @AfterEach
   void tearDown() {
     if (server != null) {
       server.stop(0);
@@ -51,7 +51,7 @@ public class WebSocketHandshakeErrorTest {
           + "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 8\r\n\r\n").getBytes());
       socket.getOutputStream().flush();
       String head = readHead(socket.getInputStream());
-      Assert.assertTrue(head.startsWith("HTTP/1.1 4"),
+      Assertions.assertTrue(head.startsWith("HTTP/1.1 4"),
           "an unsupported Sec-WebSocket-Version must be answered with an HTTP error response, got: " + head);
     }
   }
@@ -65,7 +65,7 @@ public class WebSocketHandshakeErrorTest {
               .getBytes());
       socket.getOutputStream().flush();
       String head = readHead(socket.getInputStream());
-      Assert.assertTrue(head.startsWith("HTTP/1.1 4"),
+      Assertions.assertTrue(head.startsWith("HTTP/1.1 4"),
           "a missing Sec-WebSocket-Key must be answered with an HTTP error response, got: " + head);
     }
   }

@@ -2,8 +2,8 @@ package com.beeico.bixi;
 
 import com.beeico.bixi.api.ServerBuilder;
 import com.beeico.bixi.api.ServerListener;
-import org.testng.Assert;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -83,16 +83,16 @@ public class ServerListenerTest {
             .write("GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
         s.getOutputStream().flush();
         String head = readHead(s.getInputStream());
-        Assert.assertTrue(head.startsWith("HTTP/1.1 200"), "a throwing listener must not break the request: " + head);
+        Assertions.assertTrue(head.startsWith("HTTP/1.1 200"), "a throwing listener must not break the request: " + head);
       }
       long deadline = System.currentTimeMillis() + 5000;
       while (closed.get() == 0 && System.currentTimeMillis() < deadline) {
         Thread.sleep(20);
       }
-      Assert.assertEquals(opened.get(), 1);
-      Assert.assertEquals(started.get(), 1);
-      Assert.assertEquals(completed.get(), 1);
-      Assert.assertEquals(closed.get(), 1);
+      Assertions.assertEquals(opened.get(), 1);
+      Assertions.assertEquals(started.get(), 1);
+      Assertions.assertEquals(completed.get(), 1);
+      Assertions.assertEquals(closed.get(), 1);
     } finally {
       server.stop();
     }
@@ -119,14 +119,14 @@ public class ServerListenerTest {
         s.getOutputStream()
             .write("GET /only HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
         s.getOutputStream().flush();
-        Assert.assertTrue(readHead(s.getInputStream()).startsWith("HTTP/1.1 200"), "the served request must be unaffected");
+        Assertions.assertTrue(readHead(s.getInputStream()).startsWith("HTTP/1.1 200"), "the served request must be unaffected");
       }
       try (Socket s = new Socket("127.0.0.1", port)) {
         s.setSoTimeout(5000);
         s.getOutputStream()
             .write("GET /none HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
         s.getOutputStream().flush();
-        Assert.assertTrue(readHead(s.getInputStream()).startsWith("HTTP/1.1 404"), "the rejection path must not fail");
+        Assertions.assertTrue(readHead(s.getInputStream()).startsWith("HTTP/1.1 404"), "the rejection path must not fail");
       }
     } finally {
       server.stop();

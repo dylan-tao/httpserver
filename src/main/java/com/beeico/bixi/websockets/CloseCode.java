@@ -34,16 +34,16 @@ package com.beeico.bixi.websockets;
  */
 
 /**
- * WebSocket close codes (RFC 6455 7.4.1 and the IANA registry).
+ * AbstractWebSocket close codes (RFC 6455 7.4.1 and the IANA registry).
  * <p>Wire contract: codes that must never be sent (1005, 1006, 1015 and the
  * unassigned 1016-2999 range) are still recognised by {@link #find(int)} for
  * reporting, but are sanitized on the send path - a peer never receives them
  * echoed back. A peer close frame carrying a reserved/illegal code is answered
- * with {@link #ProtocolError} (1002), invalid UTF-8 payload with
- * {@link #InvalidFramePayloadData} (1007), a malformed frame with 1002, and an
- * oversized message/frame with {@link #MessageTooBig} (1009).
- * <p>{@link #TryAgainLater} (1013) is the local queue-resource rejection code
- * reported by {@link BufferedWebSocket#sendFrame(WebSocketFrame)}; it is not
+ * with {@link #PROTOCOL_ERROR} (1002), invalid UTF-8 payload with
+ * {@link #INVALID_FRAME_PAYLOAD_DATA} (1007), a malformed frame with 1002, and an
+ * oversized message/frame with {@link #MESSAGE_TOO_BIG} (1009).
+ * <p>{@link #TRY_AGAIN_LATER} (1013) is the local queue-resource rejection code
+ * reported by {@link AbstractBufferedWebSocket#sendFrame(WebSocketFrame)}; it is not
  * sent as a close and does not end the session.
  * <p>Constants may be added in minor releases: exhaustive switches over this
  * enum should keep a default branch.
@@ -53,66 +53,70 @@ public enum CloseCode {
   /**
    * Normal closure (1000).
    */
-  NormalClosure(1000),
+  NORMAL_CLOSURE(1000),
   /**
    * Endpoint going away (1001).
    */
-  GoingAway(1001),
+  GOING_AWAY(1001),
   /**
    * Protocol error (1002).
    */
-  ProtocolError(1002),
+  PROTOCOL_ERROR(1002),
   /**
    * Unsupported data type (1003).
    */
-  UnsupportedData(1003),
+  UNSUPPORTED_DATA(1003),
   /**
    * No status received (1005); must not be sent on the wire.
    */
-  NoStatusRcvd(1005),
+  NO_STATUS_RCVD(1005),
   /**
    * Abnormal closure (1006); must not be sent on the wire.
    */
-  AbnormalClosure(1006),
+  ABNORMAL_CLOSURE(1006),
   /**
    * Invalid frame payload data, for example non-UTF-8 text (1007).
    */
-  InvalidFramePayloadData(1007),
+  INVALID_FRAME_PAYLOAD_DATA(1007),
   /**
    * Policy violation (1008).
    */
-  PolicyViolation(1008),
+  POLICY_VIOLATION(1008),
   /**
    * Message too big (1009).
    */
-  MessageTooBig(1009),
+  MESSAGE_TOO_BIG(1009),
   /**
    * Mandatory extension missing (1010).
    */
-  MandatoryExt(1010),
+  MANDATORY_EXT(1010),
   /**
    * Internal server error (1011).
    */
-  InternalServerError(1011),
+  INTERNAL_SERVER_ERROR(1011),
   /**
    * Try again later (1013); local queue-resource rejection, never sent as a close.
    */
-  TryAgainLater(1013),
+  TRY_AGAIN_LATER(1013),
   /**
    * TLS handshake failure (1015); must not be sent on the wire.
    */
-  TLSHandshake(1015);
+  TLS_HANDSHAKE(1015);
 
   // cached: values() clones the array on every call
+  /** values. */
   private static final CloseCode[] _values = CloseCode.values();
+
+  /** code. */
+  private final int code;
 
   /**
    * the close code for a wire value, or null for unknown values
    * @param value the wire close code
    * @return the matching constant, or {@code null} when unknown
    */
-  public static CloseCode find(int value) {
-    for (CloseCode code : _values) {
+  public static CloseCode find(final int value) {
+    for (final CloseCode code : _values) {
       if (code.getValue() == value) {
         return code;
       }
@@ -120,9 +124,7 @@ public enum CloseCode {
     return null;
   }
 
-  private final int code;
-
-  CloseCode(int code) {
+  CloseCode(final int code) {
     this.code = code;
   }
 

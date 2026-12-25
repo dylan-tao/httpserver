@@ -1,6 +1,6 @@
 package com.beeico.bixi.bench;
 
-import com.beeico.bixi.api.HttpsServer;
+import com.beeico.bixi.api.AbstractHttpsServer;
 
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
@@ -24,11 +24,11 @@ public class TlsBenchServer {
   static void main(String[] args) throws Exception {
     int port = args.length > 0 ? Integer.parseInt(args[0]) : 18443;
     var ctx = new com.beeico.bixi.testutil.SimpleSSLContext().get();
-    HttpsServer server = com.beeico.bixi.TestServers.createHttps(new InetSocketAddress("127.0.0.1", port), 1024);
+    AbstractHttpsServer server = com.beeico.bixi.TestServers.createHttps(new InetSocketAddress("127.0.0.1", port), 1024);
     server.setHttpsConfigurator(new com.beeico.bixi.api.HttpsConfigurator(ctx) {
 
       @Override
-      public void configure(com.beeico.bixi.api.HttpsParameters params) {
+      public void configure(com.beeico.bixi.api.AbstractHttpsParameters params) {
         // defaults: the bench cares about the write path, not the
         // handshake parameters (same shape as SSLSessionTest)
         super.configure(params);

@@ -1,10 +1,10 @@
 package com.beeico.bixi.http2;
 
-import com.beeico.bixi.api.HttpServer;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import com.beeico.bixi.api.AbstractHttpServer;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -21,9 +21,9 @@ import java.net.InetSocketAddress;
  */
 public class H2StreamZeroFrameTest {
 
-  private HttpServer server;
+  private AbstractHttpServer server;
 
-  @BeforeMethod
+  @BeforeEach
   void setUp() throws IOException {
     server = com.beeico.bixi.TestServers.createH2c(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext("/echo", exchange -> {
@@ -36,7 +36,7 @@ public class H2StreamZeroFrameTest {
     server.start();
   }
 
-  @AfterMethod
+  @AfterEach
   void tearDown() {
     if (server != null) {
       server.stop(0);
@@ -48,8 +48,8 @@ public class H2StreamZeroFrameTest {
     try (H2Client client = new H2Client(server.getAddress().getPort())) {
       client.writeRawFrame(H2Client.TYPE_DATA, 0, 0, new byte[] {'x'});
       var response = client.awaitResponse(1);
-      Assert.assertTrue(response.goaway(), "stream-0 DATA must be a connection error, not silently ignored");
-      Assert.assertEquals(client.goawayErrorCode, 0x1, "the GOAWAY must carry PROTOCOL_ERROR");
+      Assertions.assertTrue(response.goaway(), "stream-0 DATA must be a connection error, not silently ignored");
+      Assertions.assertEquals(client.goawayErrorCode, 0x1, "the GOAWAY must carry PROTOCOL_ERROR");
     }
   }
 
@@ -64,8 +64,8 @@ public class H2StreamZeroFrameTest {
       // connection-specific headers must be too
       int stream = client.sendRequest("GET", "/echo", true, "upgrade", "websocket");
       var response = client.awaitResponse(stream);
-      Assert.assertFalse(response.goaway(), "an h2 request carrying 'Upgrade' must stay stream-scoped");
-      Assert.assertEquals(response.rstErrorCode(), Integer.valueOf(H2Client.PROTOCOL_ERROR));
+      Assertions.assertFalse(response.goaway(), "an h2 request carrying 'Upgrade' must stay stream-scoped");
+      Assertions.assertEquals(response.rstErrorCode(), Integer.valueOf(H2Client.PROTOCOL_ERROR));
     }
   }
 
@@ -83,8 +83,8 @@ public class H2StreamZeroFrameTest {
       client.writeRawFrame(H2Client.TYPE_CONTINUATION, H2Client.FLAG_END_HEADERS, 1, new byte[0]);
 
       var response = client.awaitResponse(1);
-      Assert.assertTrue(response.goaway(), "a stream-0 WINDOW_UPDATE during a header block must be a connection error");
-      Assert.assertEquals(client.goawayErrorCode, 0x1, "the GOAWAY must carry PROTOCOL_ERROR");
+      Assertions.assertTrue(response.goaway(), "a stream-0 WINDOW_UPDATE during a header block must be a connection error");
+      Assertions.assertEquals(client.goawayErrorCode, 0x1, "the GOAWAY must carry PROTOCOL_ERROR");
     }
   }
 

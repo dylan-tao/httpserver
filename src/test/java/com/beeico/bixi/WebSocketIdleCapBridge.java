@@ -1,6 +1,6 @@
 package com.beeico.bixi;
 
-import com.beeico.bixi.api.HttpServer;
+import com.beeico.bixi.api.AbstractHttpServer;
 
 /**
  * package-bridge for WebSocketIdleCapTest (which lives in the websockets
@@ -12,12 +12,12 @@ import com.beeico.bixi.api.HttpServer;
 public class WebSocketIdleCapBridge {
 
   /** the ServerImpl behind an com.beeico.bixi.TestServers.create() instance */
-  private static ServerImpl impl(HttpServer server) {
+  private static ServerImpl impl(AbstractHttpServer server) {
     return ((HttpServerImpl) server).server;
   }
 
   /** run one production ConnectionCleanerTask sweep on demand */
-  public static void sweep(HttpServer server) {
+  public static void sweep(AbstractHttpServer server) {
     new ConnectionCleanerTask(impl(server)).run();
   }
 
@@ -27,7 +27,7 @@ public class WebSocketIdleCapBridge {
    * quiet time having passed. handed-off only - the caller's h1 filler
    * connections are aged separately so the two populations can be ordered
    */
-  public static long ageHandedOffConnections(HttpServer server, long ageMillis) {
+  public static long ageHandedOffConnections(AbstractHttpServer server, long ageMillis) {
     long now = System.currentTimeMillis();
     long n = 0;
     for (HttpConnection c : impl(server).allConnections()) {
@@ -44,7 +44,7 @@ public class WebSocketIdleCapBridge {
    * (no handoff, no h2) by {@code ageMillis}. counts only filler-type
    * connections; returns how many were aged
    */
-  public static long ageKeepAliveH1Connections(HttpServer server, long ageMillis) {
+  public static long ageKeepAliveH1Connections(AbstractHttpServer server, long ageMillis) {
     long now = System.currentTimeMillis();
     long n = 0;
     for (HttpConnection c : impl(server).allConnections()) {
@@ -57,7 +57,7 @@ public class WebSocketIdleCapBridge {
   }
 
   /** how many connections the server currently tracks */
-  public static int connectionCount(HttpServer server) {
+  public static int connectionCount(AbstractHttpServer server) {
     return impl(server).allConnections().size();
   }
 

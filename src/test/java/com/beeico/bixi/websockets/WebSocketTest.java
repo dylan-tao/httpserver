@@ -1,12 +1,12 @@
 package com.beeico.bixi.websockets;
 
 import com.beeico.bixi.LoggingFilter;
-import com.beeico.bixi.api.HttpContext;
+import com.beeico.bixi.api.AbstractHttpContext;
 import com.beeico.bixi.api.HttpHandler;
-import com.beeico.bixi.api.HttpServer;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import com.beeico.bixi.api.AbstractHttpServer;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -17,22 +17,17 @@ import java.util.logging.ConsoleHandler;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
-import static org.testng.Assert.fail;
+import static org.junit.jupiter.api.Assertions.fail;
 
 public class WebSocketTest {
 
-  static {
-    // System.setProperty("jdk.httpclient.HttpClient.log", "all");
-    // System.setProperty("jdk.internal.httpclient.websocket.debug", "true");
-  }
+  private static final int PORT = 9000;
 
-  private static final int port = 9000;
+  private static final String PATH = "/ws";
 
-  private static final String path = "/ws";
+  AbstractHttpServer server;
 
-  HttpServer server;
-
-  @BeforeMethod
+  @BeforeEach
   public void setUp() throws IOException {
     Logger logger = Logger.getLogger(WebSocketTest.class.getName());
     ConsoleHandler ch = new ConsoleHandler();
@@ -40,15 +35,15 @@ public class WebSocketTest {
     ch.setLevel(Level.ALL);
     logger.addHandler(ch);
 
-    server = com.beeico.bixi.TestServers.create(new InetSocketAddress(port), 0);
+    server = com.beeico.bixi.TestServers.create(new InetSocketAddress(PORT), 0);
     HttpHandler h = new EchoWebSocketHandler();
-    HttpContext c = server.createContext(path, h);
+    AbstractHttpContext c = server.createContext(PATH, h);
     c.addFilter(new LoggingFilter(logger));
     server.setExecutor(Executors.newCachedThreadPool());
     server.start();
   }
 
-  @AfterMethod
+  @AfterEach
   public void tearDown() {
     server.stop(0);
   }
@@ -56,7 +51,7 @@ public class WebSocketTest {
   @Test
   public void testEcho() throws InterruptedException {
     CountDownLatch latch = new CountDownLatch(1);
-    var client = TestWebSocketClient.of(9000, path, s -> {
+    var client = TestWebSocketClient.of(9000, PATH, s -> {
       if ("a_message".equals(s)) {
         latch.countDown();
       } else {

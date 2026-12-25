@@ -1,43 +1,16 @@
 package com.beeico.bixi.http2.hpack;
 
+/** HeaderField. */
 public class HeaderField {
 
+  /** name. */
   public String name;
 
+  /** value. */
   public String value;
 
+  /** normalizedName. */
   public String normalizedName;
-
-  public HeaderField() {}
-
-  public HeaderField(String name, String value) {
-    this.name = name;
-    this.value = value;
-    this.normalizedName = normalize(name);
-  }
-
-  public String getName() { return name; }
-
-  public void setName(String name) {
-    this.name = name;
-    this.normalizedName = normalize(name);
-  }
-
-  public void setName(String name, String normalizedName) {
-    this.name = name;
-    this.normalizedName = normalizedName;
-  }
-
-  public String getValue() { return value; }
-
-  public void setValue(String value) { this.value = value; }
-
-  @Override
-  public String toString() {
-    return name + ": " + value;
-  }
-
-  public boolean isPseudoHeader() { return name.startsWith(":"); }
 
   /**
    * first-char case caches shared by the decode path (normalize, upper)
@@ -49,12 +22,45 @@ public class HeaderField {
   private static final java.util.concurrent.ConcurrentHashMap<String, String> UPPER_CACHE =
       new java.util.concurrent.ConcurrentHashMap<>();
 
+  /** String. */
   private static final java.util.concurrent.ConcurrentHashMap<String, String> LOWER_CACHE =
       new java.util.concurrent.ConcurrentHashMap<>();
 
+  /** CASE_CACHE_MAX. */
   private static final int CASE_CACHE_MAX = 256;
 
-  public static String normalize(String value) {
+  /** HeaderField. */
+  public HeaderField() { /* no-op */ }
+
+  /** HeaderField. */
+  public HeaderField(final String name, final String value) {
+    this.name = name;
+    this.value = value;
+    this.normalizedName = normalize(name);
+  }
+
+  public String getName() { return name; }
+
+  /** setName. */
+  public void setName(final String name, final String normalizedName) {
+    this.name = name;
+    this.normalizedName = normalizedName;
+  }
+
+  public String getValue() { return value; }
+
+  public void setValue(final String value) { this.value = value; }
+
+  @Override
+  public String toString() {
+    return name + ": " + value;
+  }
+
+  /** isPseudoHeader. */
+  public boolean isPseudoHeader() { return name.startsWith(":"); }
+
+  /** normalize. */
+  public static String normalize(final String value) {
     return cachedCase(value, UPPER_CACHE, true);
   }
 
@@ -64,13 +70,13 @@ public class HeaderField {
    * mixed-case names such as {@code content-Type}, which is illegal on the
    * wire and rejected by strict peers.
    */
-  static String lowercase(String value) {
+  static String lowercase(final String value) {
     if (value == null || value.isEmpty()) {
       return value;
     }
     boolean already = true;
     for (int i = 0; i < value.length(); i++) {
-      char c = value.charAt(i);
+      final char c = value.charAt(i);
       if (c >= 'A' && c <= 'Z') {
         already = false;
         break;
@@ -79,34 +85,35 @@ public class HeaderField {
     if (already) {
       return value;
     }
-    String cached = LOWER_CACHE.get(value);
+    final String cached = LOWER_CACHE.get(value);
     if (cached != null) {
       return cached;
     }
-    String converted = value.toLowerCase(java.util.Locale.ROOT);
+    final String converted = value.toLowerCase(java.util.Locale.ROOT);
     if (LOWER_CACHE.size() < CASE_CACHE_MAX) {
       LOWER_CACHE.putIfAbsent(value, converted);
     }
     return converted;
   }
 
-  private static String cachedCase(String value, java.util.concurrent.ConcurrentHashMap<String, String> cache, boolean upper) {
+  private static String cachedCase(final String value, final java.util.concurrent.ConcurrentHashMap<String, String> cache,
+      final boolean upper) {
     if (value == null || value.isEmpty()) {
       return value;
     }
     // already in the target case for its first char: the whole string is
     // canonical (only the first char is ever transformed), so skip the
     // cache lookup entirely - steady-state names hit this path
-    char first = value.charAt(0);
-    char c0 = upper ? Character.toUpperCase(first) : Character.toLowerCase(first);
+    final char first = value.charAt(0);
+    final char c0 = upper ? Character.toUpperCase(first) : Character.toLowerCase(first);
     if (c0 == first) {
       return value;
     }
-    String cached = cache.get(value);
+    final String cached = cache.get(value);
     if (cached != null) {
       return cached;
     }
-    String converted = c0 + value.substring(1);
+    final String converted = c0 + value.substring(1);
     if (cache.size() < CASE_CACHE_MAX) {
       cache.putIfAbsent(value, converted);
     }
@@ -122,7 +129,7 @@ public class HeaderField {
    * @return how many entries were held
    */
   public static int clearCaseCaches() {
-    int held = UPPER_CACHE.size() + LOWER_CACHE.size();
+    final int held = UPPER_CACHE.size() + LOWER_CACHE.size();
     UPPER_CACHE.clear();
     LOWER_CACHE.clear();
     return held;
@@ -135,13 +142,13 @@ public class HeaderField {
    * names and the vast majority of response values are ASCII, so this
    * removes the per-field byte[] allocation on the h2 response path.
    */
-  public static int asciiInto(String value, byte[] scratch) {
-    int n = value.length();
+  public static int asciiInto(final String value, final byte[] scratch) {
+    final int n = value.length();
     if (n > scratch.length) {
       return -1;
     }
     for (int i = 0; i < n; i++) {
-      char c = value.charAt(i);
+      final char c = value.charAt(i);
       if (c > 0x7F) {
         return -1;
       }

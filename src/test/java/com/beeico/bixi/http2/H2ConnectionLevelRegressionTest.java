@@ -1,10 +1,10 @@
 package com.beeico.bixi.http2;
 
-import com.beeico.bixi.api.HttpServer;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import com.beeico.bixi.api.AbstractHttpServer;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -18,11 +18,11 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public class H2ConnectionLevelRegressionTest {
 
-  private HttpServer server;
+  private AbstractHttpServer server;
 
   private final AtomicInteger okRequests = new AtomicInteger();
 
-  @BeforeMethod
+  @BeforeEach
   void setUp() throws IOException {
     server = com.beeico.bixi.TestServers.createH2c(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext("/ok", ex -> {
@@ -38,7 +38,7 @@ public class H2ConnectionLevelRegressionTest {
     server.start();
   }
 
-  @AfterMethod
+  @AfterEach
   void tearDown() {
     if (server != null) {
       server.stop(0);
@@ -57,14 +57,14 @@ public class H2ConnectionLevelRegressionTest {
       int bad = client.sendRequest("GET", "/boom", true);
       var r = client.awaitResponse(bad);
       // the stream must fail with a definite 500, not hang
-      Assert.assertNull(r.rstErrorCode(), "uncommitted handler failure is answered with 500, not a reset");
-      Assert.assertEquals(r.status(), 500, "handler death before commit must answer 500");
-      Assert.assertFalse(r.goaway(), "a broken handler must not kill the connection");
+      Assertions.assertNull(r.rstErrorCode(), "uncommitted handler failure is answered with 500, not a reset");
+      Assertions.assertEquals(r.status(), 500, "handler death before commit must answer 500");
+      Assertions.assertFalse(r.goaway(), "a broken handler must not kill the connection");
       // the connection must still serve
       int ok = client.sendRequest("GET", "/ok", true);
       var okResp = client.awaitResponse(ok);
-      Assert.assertEquals(okResp.status(), 200, "connection must survive a broken handler");
-      Assert.assertFalse(okResp.goaway());
+      Assertions.assertEquals(okResp.status(), 200, "connection must survive a broken handler");
+      Assertions.assertFalse(okResp.goaway());
     }
   }
 
@@ -79,8 +79,8 @@ public class H2ConnectionLevelRegressionTest {
       // HEADERS len=4 flags=PRIORITY: too short for the 5 priority bytes
       client.writeRawFrame(H2Client.TYPE_HEADERS, 0x20, 1, new byte[] {0, 0, 0, 2});
       var r = client.awaitResponse(1);
-      Assert.assertTrue(r.goaway(), "a truncated frame must GOAWAY (connection error)");
-      Assert.assertEquals(client.goawayErrorCode, 0x6, "FRAME_SIZE_ERROR (RFC 7540 6.2)");
+      Assertions.assertTrue(r.goaway(), "a truncated frame must GOAWAY (connection error)");
+      Assertions.assertEquals(client.goawayErrorCode, 0x6, "FRAME_SIZE_ERROR (RFC 7540 6.2)");
     }
   }
 
@@ -93,8 +93,8 @@ public class H2ConnectionLevelRegressionTest {
     try (H2Client client = new H2Client(server.getAddress().getPort())) {
       client.writeRawFrame(H2Client.TYPE_HEADERS, 0x08, 1, new byte[0]);
       var r = client.awaitResponse(1);
-      Assert.assertTrue(r.goaway(), "an empty PADDED frame must GOAWAY");
-      Assert.assertEquals(client.goawayErrorCode, 0x6, "FRAME_SIZE_ERROR");
+      Assertions.assertTrue(r.goaway(), "an empty PADDED frame must GOAWAY");
+      Assertions.assertEquals(client.goawayErrorCode, 0x6, "FRAME_SIZE_ERROR");
     }
   }
 
@@ -123,8 +123,8 @@ public class H2ConnectionLevelRegressionTest {
       client.writeRawFrame(H2Client.TYPE_HEADERS, H2Client.FLAG_END_HEADERS | H2Client.FLAG_END_STREAM, 1,
           payload.toByteArray());
       var r = client.awaitResponse(1);
-      Assert.assertTrue(r.goaway(), "an overflowing varint must GOAWAY (COMPRESSION_ERROR)");
-      Assert.assertEquals(client.goawayErrorCode, 0x9, "COMPRESSION_ERROR (RFC 7541 5.1)");
+      Assertions.assertTrue(r.goaway(), "an overflowing varint must GOAWAY (COMPRESSION_ERROR)");
+      Assertions.assertEquals(client.goawayErrorCode, 0x9, "COMPRESSION_ERROR (RFC 7541 5.1)");
     }
   }
 
@@ -138,7 +138,7 @@ public class H2ConnectionLevelRegressionTest {
     try (H2Client client = new H2Client(server.getAddress().getPort())) {
       int s = client.sendRequest("GET", "/ok", true);
       var first = client.awaitResponse(s);
-      Assert.assertEquals(first.status(), 200);
+      Assertions.assertEquals(first.status(), 200);
       // two max increments push the stream send window over 2^31-1
       byte[] wu = new byte[4];
       wu[0] = 0x7F;
@@ -151,8 +151,8 @@ public class H2ConnectionLevelRegressionTest {
       // wedged in a flow-control park would stop serving them
       int ok = client.sendRequest("GET", "/ok", true);
       var okResp = client.awaitResponse(ok);
-      Assert.assertEquals(okResp.status(), 200, "connection must survive a window overflow");
-      Assert.assertFalse(okResp.goaway());
+      Assertions.assertEquals(okResp.status(), 200, "connection must survive a window overflow");
+      Assertions.assertFalse(okResp.goaway());
     }
   }
 
@@ -177,9 +177,9 @@ public class H2ConnectionLevelRegressionTest {
       int ok = client.sendRequest("GET", "/ok", true);
       var okResp = client.awaitResponse(ok);
       long ms = (System.nanoTime() - t0) / 1_000_000;
-      Assert.assertEquals(okResp.status(), 200);
-      Assert.assertFalse(okResp.goaway());
-      Assert.assertTrue(ms < 500, "response after an RST must flush promptly, took " + ms + "ms");
+      Assertions.assertEquals(okResp.status(), 200);
+      Assertions.assertFalse(okResp.goaway());
+      Assertions.assertTrue(ms < 500, "response after an RST must flush promptly, took " + ms + "ms");
     }
   }
 

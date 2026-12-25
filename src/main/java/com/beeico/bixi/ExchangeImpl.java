@@ -52,28 +52,40 @@ import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.UnaryOperator;
 
+/** ExchangeImpl. */
 class ExchangeImpl implements HttpsExchange, TunnelAwareExchange {
 
+  /** CONTENT_LENGTH. */
+  private static final String CONTENT_LENGTH = "Content-length";
+
+  /** reqHdrs. */
   HeaderMap reqHdrs;
 
+  /** rspHdrs. */
   HeaderMap rspHdrs;
 
+  /** req. */
   HttpRequestParser req;
 
+  /** method. */
   String method;
 
+  /** state. */
   private final ExchangeBundle state;
 
+  /** connection. */
   HttpConnection connection;
 
+  /** reqContentLen. */
   long reqContentLen;
 
-  /* raw streams which access the socket directly */
+  /** raw streams which access the socket directly */
   InputStream ris;
 
+  /** ros. */
   OutputStream ros;
 
-  /* close the underlying connection when this exchange finished */
+  /** close the underlying connection when this exchange finished */
   boolean close;
 
   /** the Date header value this exchange set (see sendResponseHeaders) */
@@ -85,56 +97,70 @@ class ExchangeImpl implements HttpsExchange, TunnelAwareExchange {
    */
   private DateHeaderCache.ClockValue frameworkClock;
 
+  /** AtomicBoolean. */
   private final AtomicBoolean closed = new AtomicBoolean();
 
-  boolean http10 = false;
+  /** http10. */
+  boolean http10;
 
+  /** HEAD. */
   private static final String HEAD = "HEAD";
 
+  /** CONNECT. */
   private static final String CONNECT = "CONNECT";
 
-  /*
+  /**
    * streams which take care of the HTTP protocol framing
    * and are passed up to higher layers
    */
   InputStream uis;
 
+  /** uos. */
   OutputStream uos;
 
-  FramedInputStream uisOrig; // uis may have be a user supplied wrapper
+  /** uisOrig. */
+  AbstractFramedInputStream uisOrig; // uis may have be a user supplied wrapper
 
+  /** uosOrig. */
   PlaceholderOutputStream uosOrig;
 
+  /** responseBody. */
   private ResponseBody responseBody;
 
+  /** requestBody. */
   private RequestBody requestBody;
 
   /** Stream identity the cached {@link #requestBody} was built for; h1 may swap it on upgrade. */
   private InputStream requestBodyStream;
 
-  /* true after response headers sent */
+  /** true after response headers sent */
   volatile boolean sentHeaders;
 
   /** exchange-scoped sendfile claim used only by the h1 ResponseBody implementation */
   private Path sendfilePath;
 
-  void setSendfilePath(Path file) { sendfilePath = file; }
+  /** rcode. */
+  int rcode = -1;
+
+  /** bodyWrappers. */
+  private List<UnaryOperator<OutputStream>> bodyWrappers;
+
+  /** principal. */
+  HttpPrincipal principal;
+
+  /** connectionUpgraded. */
+  boolean connectionUpgraded;
+
+  void setSendfilePath(final Path file) { sendfilePath = file; }
 
   Path claimSendfilePath() {
-    Path claimed = sendfilePath;
+    final Path claimed = sendfilePath;
     sendfilePath = null;
     return claimed;
   }
 
-  int rcode = -1;
-
-  private List<UnaryOperator<OutputStream>> bodyWrappers;
-
-  HttpPrincipal principal;
-
-  boolean connectionUpgraded = false;
-
-  ExchangeImpl(String m, RequestTarget target, HttpRequestParser req, long len, HttpConnection connection) throws IOException {
+  ExchangeImpl(final String m, final RequestTarget target, final HttpRequestParser req, final long len,
+      final HttpConnection connection) {
     this.req = req;
     // ownership swap: the parse table becomes request-owned and the
     // connection installs a fresh table for the next request. no per-request
@@ -170,8 +196,6 @@ class ExchangeImpl implements HttpsExchange, TunnelAwareExchange {
 
   @Override
   public HttpContextImpl getHttpContext() { return connection.getHttpContext(); }
-
-  private boolean isHeadRequest() { return HEAD.equals(getRequestMethod()); }
 
   private boolean isConnectRequest() { return CONNECT.equals(getRequestMethod()); }
 
@@ -254,7 +278,7 @@ class ExchangeImpl implements HttpsExchange, TunnelAwareExchange {
 
   @Override
   public RequestBody requestBody() {
-    InputStream in = getRequestBody();
+    final InputStream in = getRequestBody();
     RequestBody body = requestBody;
     if (body == null || requestBodyStream != in) {
       body = requestBody = RequestBody.of(in, reqContentLen);
@@ -263,7 +287,7 @@ class ExchangeImpl implements HttpsExchange, TunnelAwareExchange {
     return body;
   }
 
-  FramedInputStream getOriginalInputStream() { return uisOrig; }
+  AbstractFramedInputStream getOriginalInputStream() { return uisOrig; }
 
   /**
    * drain and close the request stream so the connection can be reused.
@@ -272,7 +296,7 @@ class ExchangeImpl implements HttpsExchange, TunnelAwareExchange {
    * tear down the connection after a perfectly good response
    */
   void drainOriginalInputStream() {
-    FramedInputStream is = getOriginalInputStream();
+    final AbstractFramedInputStream is = getOriginalInputStream();
     if (is != null && !is.isClosed()) {
       try {
         is.close();
@@ -313,6 +337,7 @@ class ExchangeImpl implements HttpsExchange, TunnelAwareExchange {
     return body;
   }
 
+  /** Http1ResponseBody. */
   private final class Http1ResponseBody extends AbstractResponseBody {
 
     @Override
@@ -321,7 +346,7 @@ class ExchangeImpl implements HttpsExchange, TunnelAwareExchange {
     }
 
     @Override
-    protected void commit(int status, long contentLength) throws IOException {
+    protected void commit(final int status, final long contentLength) throws IOException {
       commitResponse(status, contentLength);
     }
 
@@ -335,6 +360,8 @@ class ExchangeImpl implements HttpsExchange, TunnelAwareExchange {
       return isHeadRequest();
     }
 
+    private boolean isHeadRequest() { return HEAD.equals(getRequestMethod()); }
+
     @Override
     public ResponseBody streamed() throws IOException {
       // length 0 commits as chunked framing (or connection-close framing
@@ -345,13 +372,13 @@ class ExchangeImpl implements HttpsExchange, TunnelAwareExchange {
     }
 
     @Override
-    public void sendFile(Path file) throws IOException {
-      long len = Files.size(file);
+    public void sendFile(final Path file) throws IOException {
+      final long len = Files.size(file);
       if (len == 0) {
         // an empty file has a KNOWN length of zero: advertise Content-length: 0
         // instead of the contentLen==0 chunked convention, so GET and HEAD
         // answer the same bytes (h1 HEAD needs the header set explicitly)
-        getResponseHeaders().setNormalized("Content-length", "0");
+        getResponseHeaders().setNormalized(CONTENT_LENGTH, "0");
         commit(status(), -1);
         return;
       }
@@ -379,28 +406,27 @@ class ExchangeImpl implements HttpsExchange, TunnelAwareExchange {
   // hard-coded formatting for Date header, rather than using slower DateFormatter
 
   @Override
-  public void sendResponseHeaders(int rCode, long contentLen) throws IOException {
+  public void sendResponseHeaders(final int rCode, final long contentLen) throws IOException {
     responseBody().status(rCode).length(contentLen);
   }
 
   void commitResponse(int rCode, long contentLen) throws IOException {
-    final Logger logger = getServerImpl().getLogger();
     if (sentHeaders) {
       throw new IOException("headers already sent");
     }
-    long requestedContentLen = contentLen;
-    ResponseHeadPlan plan = ResponseHeadPlan.of(rCode, contentLen, getRequestMethod(), getProtocol());
+    final long requestedContentLen = contentLen;
+    final ResponseHeadPlan plan = ResponseHeadPlan.of(rCode, contentLen, getRequestMethod(), getProtocol());
     rCode = plan.status;
     contentLen = plan.contentLength;
     this.rcode = rCode;
-    PlaceholderOutputStream o = getPlaceholderResponseBody();
+    final PlaceholderOutputStream o = getPlaceholderResponseBody();
     // the status line is written as part of writeHeaders' single buffer:
     // if header validation fails nothing reaches the stream, so a
     // handler that catches and retries cannot emit a double status line
     boolean noContentToSend = false; // assume there is content
     boolean noContentLengthHeader = false; // must not be sent if set
 
-    Integer bufferSize = this.getAttribute(ExchangeAttributeKeys.SOCKET_WRITE_BUFFER);
+    final Integer bufferSize = this.getAttribute(ExchangeAttributeKeys.SOCKET_WRITE_BUFFER);
     if (bufferSize != null) {
       getConnection().getSocket().setOption(StandardSocketOptions.SO_SNDBUF, bufferSize);
     }
@@ -408,13 +434,14 @@ class ExchangeImpl implements HttpsExchange, TunnelAwareExchange {
     boolean flush = false;
 
     /* check for response type that is not allowed to send a body */
-    boolean informational = plan.informational;
+    final boolean informational = plan.informational;
 
+    final Logger logger = getServerImpl().getLogger();
     if (informational) {
       if (rCode == 101) {
         logger.log(Level.DEBUG, () -> "switching protocols");
         if (requestedContentLen != 0) {
-          String msg = "sendResponseHeaders: rCode = " + rCode + ": forcing contentLen = 0";
+          final String msg = "sendResponseHeaders: rCode = " + rCode + ": forcing contentLen = 0";
           logger.log(Level.WARNING, msg);
           contentLen = 0;
         }
@@ -423,7 +450,7 @@ class ExchangeImpl implements HttpsExchange, TunnelAwareExchange {
       noContentLengthHeader = true; // the Content-length header must not be set for interim responses as they cannot have a body
     } else if (rCode == 204 || rCode == 205 || rCode == 304) {
       if (requestedContentLen != -1) {
-        String msg = "sendResponseHeaders: rCode = " + rCode + ": forcing contentLen = -1";
+        final String msg = "sendResponseHeaders: rCode = " + rCode + ": forcing contentLen = -1";
         logger.log(Level.WARNING, msg);
       }
       contentLen = -1;
@@ -447,8 +474,8 @@ class ExchangeImpl implements HttpsExchange, TunnelAwareExchange {
       // returned: when the handler passed a known length and did not set
       // Content-length itself, mirror it (the 304 branch stays header-free;
       // 204/205 are cleared below)
-      if (plan.head && rCode != 304 && requestedContentLen > 0 && !rspHdrs.containsNormalized("Content-length")) {
-        rspHdrs.setNormalized("Content-length", ResponseHeadCache.contentLengthString(requestedContentLen));
+      if (plan.head && rCode != 304 && requestedContentLen > 0 && !rspHdrs.containsNormalized(CONTENT_LENGTH)) {
+        rspHdrs.setNormalized(CONTENT_LENGTH, ResponseHeadCache.contentLengthString(requestedContentLen));
       }
       noContentToSend = true;
       contentLen = 0;
@@ -478,7 +505,7 @@ class ExchangeImpl implements HttpsExchange, TunnelAwareExchange {
         } else {
           // the framework owns framing: a handler-set Content-length
           // next to our chunked framing is a CL/TE conflict
-          rspHdrs.removeNormalized("Content-length");
+          rspHdrs.removeNormalized(CONTENT_LENGTH);
           rspHdrs.setNormalized("Transfer-encoding", "chunked");
           bindResponseBody(o, new ChunkedOutputStream(this, ros));
         }
@@ -491,11 +518,11 @@ class ExchangeImpl implements HttpsExchange, TunnelAwareExchange {
         // next to our Content-length is a CL/TE conflict
         rspHdrs.removeNormalized("Transfer-encoding");
         if (!noContentLengthHeader) {
-          rspHdrs.setNormalized("Content-length", ResponseHeadCache.contentLengthString(contentLen));
+          rspHdrs.setNormalized(CONTENT_LENGTH, ResponseHeadCache.contentLengthString(contentLen));
         }
         // the sendfile attribute swaps the body stream for a
         // library-managed file transfer (kernel zero-copy on plain h1)
-        SendfileOutputStream sendfile = SendfileOutputStream.create(this, ros, contentLen);
+        final SendfileOutputStream sendfile = SendfileOutputStream.create(this, ros, contentLen);
         if (sendfile != null) {
           bindResponseBody(o, sendfile);
         } else {
@@ -534,14 +561,14 @@ class ExchangeImpl implements HttpsExchange, TunnelAwareExchange {
     getServerImpl().logReply(rCode, req.requestLine(), null);
   }
 
-  void writeHeaders(byte[] statusLine, HeaderMap map, OutputStream os) throws IOException {
+  void writeHeaders(final byte[] statusLine, final HeaderMap map, final OutputStream os) throws IOException {
     // assemble the status line and the whole head into ONE buffer and
     // write it once: a per-header 4-write pattern costs ~18 virtual
     // calls and ~9 byte[] allocations per response. ISO-8859-1 encodes
     // one byte per char, so the char counts size the buffer exactly.
     // including the status line here gives all-or-nothing semantics: a
     // validation failure leaves nothing on the wire
-    int total = ResponseHeadCache.headSize(statusLine, map);
+    final int total = ResponseHeadCache.headSize(statusLine, map);
     // per-connection scratch: the h1 response head is written on the
     // connection's single VT, so the assembly buffer is reused across
     // responses (this was a per-response allocation)
@@ -559,13 +586,13 @@ class ExchangeImpl implements HttpsExchange, TunnelAwareExchange {
     // raw slot scan of the parallel arrays: no entrySet wrappers and no
     // lambda captures. values were validated by ResponseHeadCache.headSize's pass
     for (int slot = map.nextEntry(0); slot >= 0; slot = map.nextEntry(slot + 1)) {
-      String key = map.keyAt(slot);
-      Object raw = map.rawValueAt(slot);
+      final String key = map.keyAt(slot);
+      final Object raw = map.rawValueAt(slot);
       if (raw instanceof String single) {
         pos = writeHeaderLine(buf, pos, key, single);
       } else if (raw instanceof List<?> list) {
-        for (int li = 0; li < list.size(); li++) {
-          pos = writeHeaderLine(buf, pos, key, (String) list.get(li));
+        for (final Object value : list) {
+          pos = writeHeaderLine(buf, pos, key, (String) value);
         }
       }
     }
@@ -582,20 +609,20 @@ class ExchangeImpl implements HttpsExchange, TunnelAwareExchange {
    * the same names every response: one arraycopy instead of the per-char
    * writeAscii loop)
    */
-  private int writeHeaderLine(byte[] head, int pos, String key, String val) {
-    byte[] encodedName = connection.cachedHeaderNameBytes(key);
+  private int writeHeaderLine(final byte[] head, int pos, final String key, final String val) {
+    final byte[] encodedName = connection.cachedHeaderNameBytes(key);
     if (encodedName != null) {
       System.arraycopy(encodedName, 0, head, pos, encodedName.length);
       pos += encodedName.length;
     } else {
-      int nameStart = pos;
+      final int nameStart = pos;
       pos = ResponseHeadCache.writeAscii(key, head, pos);
       connection.cacheHeaderNameBytes(key, head, nameStart, pos - nameStart);
     }
     head[pos++] = ':';
     head[pos++] = ' ';
     if (Objects.equals(val, frameworkDate) && frameworkClock != null) {
-      byte[] dateBytes = frameworkClock.dateAndTimeBytes();
+      final byte[] dateBytes = frameworkClock.dateAndTimeBytes();
       System.arraycopy(dateBytes, 0, head, pos, dateBytes.length);
       pos += dateBytes.length;
     } else {
@@ -624,7 +651,7 @@ class ExchangeImpl implements HttpsExchange, TunnelAwareExchange {
   }
 
   @Override
-  public void wrapResponseBody(UnaryOperator<OutputStream> wrapper) {
+  public void wrapResponseBody(final UnaryOperator<OutputStream> wrapper) {
     Objects.requireNonNull(wrapper, "null wrapper");
     if (sentHeaders) {
       uos = wrapper.apply(uos);
@@ -636,9 +663,9 @@ class ExchangeImpl implements HttpsExchange, TunnelAwareExchange {
     }
   }
 
-  private void bindResponseBody(PlaceholderOutputStream placeholder, OutputStream stream) {
+  private void bindResponseBody(final PlaceholderOutputStream placeholder, OutputStream stream) {
     if (bodyWrappers != null) {
-      for (UnaryOperator<OutputStream> wrapper : bodyWrappers) {
+      for (final UnaryOperator<OutputStream> wrapper : bodyWrappers) {
         stream = wrapper.apply(stream);
       }
     }
@@ -661,7 +688,7 @@ class ExchangeImpl implements HttpsExchange, TunnelAwareExchange {
   public HttpPrincipal getPrincipal() { return principal; }
 
   @Override
-  public void setPrincipal(HttpPrincipal principal) { this.principal = principal; }
+  public void setPrincipal(final HttpPrincipal principal) { this.principal = principal; }
 
 }
 
@@ -674,13 +701,15 @@ class ExchangeImpl implements HttpsExchange, TunnelAwareExchange {
  */
 class PlaceholderOutputStream extends java.io.OutputStream {
 
+  /** wrapped. */
   OutputStream wrapped;
 
-  PlaceholderOutputStream(OutputStream os) {
+  PlaceholderOutputStream(final OutputStream os) {
+    super();
     wrapped = os;
   }
 
-  void setWrappedStream(OutputStream os) { wrapped = os; }
+  void setWrappedStream(final OutputStream os) { wrapped = os; }
 
   boolean isWrapped() { return wrapped != null; }
 
@@ -691,19 +720,19 @@ class PlaceholderOutputStream extends java.io.OutputStream {
   }
 
   @Override
-  public void write(int b) throws IOException {
+  public void write(final int b) throws IOException {
     checkWrap();
     wrapped.write(b);
   }
 
   @Override
-  public void write(byte[] b) throws IOException {
+  public void write(final byte[] b) throws IOException {
     checkWrap();
     wrapped.write(b);
   }
 
   @Override
-  public void write(byte[] b, int off, int len) throws IOException {
+  public void write(final byte[] b, final int off, final int len) throws IOException {
     checkWrap();
     wrapped.write(b, off, len);
   }

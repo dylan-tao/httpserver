@@ -1,10 +1,10 @@
 package com.beeico.bixi;
 
-import com.beeico.bixi.api.HttpServer;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import com.beeico.bixi.api.AbstractHttpServer;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -22,14 +22,14 @@ import java.nio.charset.StandardCharsets;
  */
 public class Http1RegressionTest {
 
-  private HttpServer server;
+  private AbstractHttpServer server;
 
-  @BeforeMethod
+  @BeforeEach
   void setUp() throws IOException {
     server = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
   }
 
-  @AfterMethod
+  @AfterEach
   void tearDown() {
     if (server != null) {
       server.stop(0);
@@ -80,8 +80,8 @@ public class Http1RegressionTest {
         // reset due to the unread body): that is the correct outcome
       }
       String response = buf.toString(StandardCharsets.ISO_8859_1);
-      Assert.assertTrue(response.startsWith("HTTP/1.1 204"), "first response must arrive: " + response);
-      Assert.assertFalse(response.contains("SMUGGLED"), "a pipelined request inside the unread body must not be served");
+      Assertions.assertTrue(response.startsWith("HTTP/1.1 204"), "first response must arrive: " + response);
+      Assertions.assertFalse(response.contains("SMUGGLED"), "a pipelined request inside the unread body must not be served");
     }
   }
 
@@ -106,8 +106,8 @@ public class Http1RegressionTest {
           .getBytes(StandardCharsets.ISO_8859_1));
       socket.getOutputStream().flush();
       String head = readHead(socket.getInputStream());
-      Assert.assertTrue(head.startsWith("HTTP/1.1 200"), head);
-      Assert.assertEquals(readFully(socket.getInputStream(), 5), "hello", "the full response body must be delivered");
+      Assertions.assertTrue(head.startsWith("HTTP/1.1 200"), head);
+      Assertions.assertEquals(readFully(socket.getInputStream(), 5), "hello", "the full response body must be delivered");
       // the connection legitimately closes afterwards: the raw request
       // stream cannot be tracked for keep-alive reuse
     }
@@ -144,13 +144,13 @@ public class Http1RegressionTest {
       socket.getOutputStream().flush();
 
       String head1 = readHead(socket.getInputStream());
-      Assert.assertTrue(head1.startsWith("HTTP/1.1 200"), head1);
-      Assert.assertEquals(readFully(socket.getInputStream(), 2), "ok");
+      Assertions.assertTrue(head1.startsWith("HTTP/1.1 200"), head1);
+      Assertions.assertEquals(readFully(socket.getInputStream(), 2), "ok");
 
       // the pipelined GET must be served as a REQUEST, not drained as body
       String head2 = readHead(socket.getInputStream());
-      Assert.assertTrue(head2.startsWith("HTTP/1.1 200"), "pipelined request after skip() must be served, got: " + head2);
-      Assert.assertEquals(readFully(socket.getInputStream(), 2), "ok");
+      Assertions.assertTrue(head2.startsWith("HTTP/1.1 200"), "pipelined request after skip() must be served, got: " + head2);
+      Assertions.assertEquals(readFully(socket.getInputStream(), 2), "ok");
     }
   }
 
@@ -197,7 +197,7 @@ public class Http1RegressionTest {
       // the line trims to an empty request line: the server closes the
       // connection cleanly (EOF, no response, no unhandled exception)
       int n = socket.getInputStream().read();
-      Assert.assertEquals(n, -1, "connection must close cleanly on an all-spaces request line");
+      Assertions.assertEquals(n, -1, "connection must close cleanly on an all-spaces request line");
     }
   }
 
@@ -212,7 +212,7 @@ public class Http1RegressionTest {
           .write("GE\tT / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
       socket.getOutputStream().flush();
       String head = readHead(socket.getInputStream());
-      Assert.assertTrue(head.startsWith("HTTP/1.1 400"), "control char in method must be rejected, got: " + head);
+      Assertions.assertTrue(head.startsWith("HTTP/1.1 400"), "control char in method must be rejected, got: " + head);
     }
   }
 
@@ -227,7 +227,7 @@ public class Http1RegressionTest {
           .write("GET  / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
       socket.getOutputStream().flush();
       String head = readHead(socket.getInputStream());
-      Assert.assertTrue(head.startsWith("HTTP/1.1 400"), "empty request-target must be rejected, got: " + head);
+      Assertions.assertTrue(head.startsWith("HTTP/1.1 400"), "empty request-target must be rejected, got: " + head);
     }
   }
 
@@ -242,7 +242,7 @@ public class Http1RegressionTest {
           "GET / HTTP/1.1\r\nHost: x\r\nX-Bad: a\u0001b\r\nConnection: close\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
       socket.getOutputStream().flush();
       String head = readHead(socket.getInputStream());
-      Assert.assertTrue(head.startsWith("HTTP/1.1 400"), "control char in header value must be rejected, got: " + head);
+      Assertions.assertTrue(head.startsWith("HTTP/1.1 400"), "control char in header value must be rejected, got: " + head);
     }
   }
 
@@ -277,8 +277,8 @@ public class Http1RegressionTest {
       out.write("GET /trunc HTTP/1.1\r\nHost: x\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
       out.flush();
       String head = readHead(in);
-      Assert.assertTrue(head.startsWith("HTTP/1.1 200"), head);
-      Assert.assertEquals(readFully(in, 4), "1234");
+      Assertions.assertTrue(head.startsWith("HTTP/1.1 200"), head);
+      Assertions.assertEquals(readFully(in, 4), "1234");
       // the connection must close rather than serving the next request
       out.write("GET /ok HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
       out.flush();
@@ -292,7 +292,7 @@ public class Http1RegressionTest {
       } catch (SocketTimeoutException | SocketException ignored) {
         // closed with RST is acceptable; a served second response is not
       }
-      Assert.assertFalse(rest.toString(StandardCharsets.ISO_8859_1).contains("HTTP/1.1 200 OK"),
+      Assertions.assertFalse(rest.toString(StandardCharsets.ISO_8859_1).contains("HTTP/1.1 200 OK"),
           "connection must not be reused after a truncated response: " + rest);
     }
   }

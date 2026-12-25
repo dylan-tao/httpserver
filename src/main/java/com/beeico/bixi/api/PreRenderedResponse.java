@@ -14,20 +14,23 @@ import java.util.Objects;
  * <p>The contract is what makes that shortcut safe: the body is already in
  * memory (no I/O, no blocking) and its length is known up front, so the
  * server can reserve flow-control credit before writing a single DATA frame.
- * Use {@link HttpServer#createPreRendered(String, PreRenderedResponse)} to register
+ * Use {@link AbstractHttpServer#createPreRendered(String, PreRenderedResponse)} to register
  * one. Both headers and body are defensively copied on construction and on
  * access, so a published instance cannot be mutated by its creator or by a
  * request handler.
  */
 public final class PreRenderedResponse {
 
+  /** status. */
   private final int status;
 
+  /** headers. */
   private final HeaderMap headers;
 
+  /** body. */
   private final byte[] body;
 
-  private PreRenderedResponse(int status, HeaderMap headers, byte[] body) {
+  private PreRenderedResponse(final int status, final HeaderMap headers, final byte[] body) {
     this.status = status;
     this.headers = headers.snapshot();
     this.body = body.clone();
@@ -41,7 +44,7 @@ public final class PreRenderedResponse {
    * @return the immutable response
    * @throws java.lang.IllegalArgumentException if the status or body combination is invalid
    */
-  public static PreRenderedResponse of(int status, HeaderMap headers, String body) {
+  public static PreRenderedResponse of(final int status, final HeaderMap headers, final String body) {
     Objects.requireNonNull(body, "null body");
     return of(status, headers, body.getBytes(StandardCharsets.UTF_8));
   }
@@ -54,7 +57,7 @@ public final class PreRenderedResponse {
    * @return the immutable response
    * @throws java.lang.IllegalArgumentException if the status or body combination is invalid
    */
-  public static PreRenderedResponse of(int status, HeaderMap headers, byte[] body) {
+  public static PreRenderedResponse of(final int status, final HeaderMap headers, final byte[] body) {
     Objects.requireNonNull(headers, "null headers");
     Objects.requireNonNull(body, "null body");
     if (status < 100 || status > 599) {
@@ -112,7 +115,7 @@ public final class PreRenderedResponse {
    * Copy this response's headers into {@code target}.
    * @param target map to copy the headers into
    */
-  public void copyHeadersInto(HeaderMap target) {
+  public void copyHeadersInto(final HeaderMap target) {
     headers.copyInto(target);
   }
 

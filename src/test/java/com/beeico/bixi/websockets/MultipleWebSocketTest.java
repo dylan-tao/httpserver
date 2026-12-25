@@ -1,12 +1,12 @@
 package com.beeico.bixi.websockets;
 
 import com.beeico.bixi.LoggingFilter;
-import com.beeico.bixi.api.HttpContext;
+import com.beeico.bixi.api.AbstractHttpContext;
 import com.beeico.bixi.api.HttpHandler;
-import com.beeico.bixi.api.HttpServer;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import com.beeico.bixi.api.AbstractHttpServer;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -17,7 +17,7 @@ import java.util.logging.ConsoleHandler;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
-import static org.testng.Assert.fail;
+import static org.junit.jupiter.api.Assertions.fail;
 
 public class MultipleWebSocketTest {
 
@@ -26,15 +26,15 @@ public class MultipleWebSocketTest {
     System.setProperty("jdk.internal.httpclient.websocket.debug", "true");
   }
 
-  private static final int port = 9000;
+  private static final int PORT = 9000;
 
-  private static final String path = "/ws";
+  private static final String PATH = "/ws";
 
-  private static final String path2 = "/ws/sub";
+  private static final String PATH2 = "/ws/sub";
 
-  HttpServer server;
+  AbstractHttpServer server;
 
-  @BeforeMethod
+  @BeforeEach
   public void setUp() throws IOException {
     Logger logger = Logger.getLogger(WebSocketTest.class.getName());
     ConsoleHandler ch = new ConsoleHandler();
@@ -42,16 +42,16 @@ public class MultipleWebSocketTest {
     ch.setLevel(Level.ALL);
     logger.addHandler(ch);
 
-    server = com.beeico.bixi.TestServers.create(new InetSocketAddress(port), 0);
+    server = com.beeico.bixi.TestServers.create(new InetSocketAddress(PORT), 0);
     HttpHandler h = new EchoWebSocketHandler();
-    HttpContext c = server.createContext(path, h);
+    AbstractHttpContext c = server.createContext(PATH, h);
     c.addFilter(new LoggingFilter(logger));
-    HttpContext c2 = server.createContext(path2, h);
+    server.createContext(PATH2, h);
     server.setExecutor(Executors.newCachedThreadPool());
     server.start();
   }
 
-  @AfterMethod
+  @AfterEach
   public void tearDown() {
     server.stop(0);
   }
@@ -62,7 +62,7 @@ public class MultipleWebSocketTest {
     // thread: record what arrived and assert on the test thread
     var wrongMsg = new java.util.concurrent.atomic.AtomicReference<String>();
     CountDownLatch latch = new CountDownLatch(1);
-    var client = TestWebSocketClient.of(9000, path, s -> {
+    var client = TestWebSocketClient.of(9000, PATH, s -> {
       if ("a_message".equals(s)) {
         latch.countDown();
       } else {
@@ -71,7 +71,7 @@ public class MultipleWebSocketTest {
     }, null);
 
     CountDownLatch latch2 = new CountDownLatch(1);
-    var client2 = TestWebSocketClient.of(9000, path2, s -> {
+    var client2 = TestWebSocketClient.of(9000, PATH2, s -> {
       if ("a_message".equals(s)) {
         latch2.countDown();
       } else {
@@ -88,7 +88,7 @@ public class MultipleWebSocketTest {
     if (!latch2.await(5, TimeUnit.SECONDS)) {
       fail("did not receive message on client 2");
     }
-    org.testng.Assert.assertNull(wrongMsg.get(), "received wrong message: " + wrongMsg.get());
+    org.junit.jupiter.api.Assertions.assertNull(wrongMsg.get(), "received wrong message: " + wrongMsg.get());
   }
 
 }

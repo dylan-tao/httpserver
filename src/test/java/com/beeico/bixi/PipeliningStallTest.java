@@ -1,12 +1,9 @@
 package com.beeico.bixi;
 
-import com.beeico.bixi.api.HttpExchange;
-import com.beeico.bixi.api.HttpHandler;
-import com.beeico.bixi.api.HttpServer;
+import com.beeico.bixi.api.AbstractHttpServer;
 import com.beeico.bixi.testutil.RawClient;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Test;
 
-import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -29,9 +26,9 @@ import java.util.logging.Logger;
  */
 public class PipeliningStallTest {
 
-  private static final int msgCode = 200;
+  private static final int MSG_CODE = 200;
 
-  private static final String someContext = "/context";
+  private static final String SOME_CONTEXT = "/context";
 
   static class ServerThreadFactory implements ThreadFactory {
 
@@ -55,45 +52,41 @@ public class PipeliningStallTest {
   public void testSendResponse() throws Exception {
     System.out.println("testSendResponse()");
     InetAddress loopback = InetAddress.getLoopbackAddress();
-    HttpServer server = com.beeico.bixi.TestServers.create(new InetSocketAddress(loopback, 0), 0);
+    AbstractHttpServer server = com.beeico.bixi.TestServers.create(new InetSocketAddress(loopback, 0), 0);
     ExecutorService executor = Executors.newCachedThreadPool(new ServerThreadFactory());
     server.setExecutor(executor);
     try {
-      server.createContext(someContext, new HttpHandler() {
+      server.createContext(SOME_CONTEXT, exchange -> {
+        var length = exchange.getRequestHeaders().getFirst("Content-Length");
 
-        @Override
-        public void handle(HttpExchange exchange) throws IOException {
-          var length = exchange.getRequestHeaders().getFirst("Content-Length");
-
-          var msg = "hi";
-          var status = 200;
-          if (Integer.valueOf(length) > 4) {
-            msg = "oversized";
-            status = 413;
-          }
-
-          var bytes = msg.getBytes();
-
-          // -1 means no content, 0 means unknown content length
-          var contentLength = bytes.length == 0 ? -1 : bytes.length;
-
-          try (OutputStream os = exchange.getResponseBody()) {
-            exchange.sendResponseHeaders(status, contentLength);
-            os.write(bytes);
-          }
+        var msg = "hi";
+        var status = MSG_CODE;
+        if (Integer.valueOf(length) > 4) {
+          msg = "oversized";
+          status = 413;
         }
 
+        var bytes = msg.getBytes();
+
+        // -1 means no content, 0 means unknown content length
+        var contentLength = bytes.length == 0 ? -1 : bytes.length;
+
+        try (OutputStream os = exchange.getResponseBody()) {
+          exchange.sendResponseHeaders(status, contentLength);
+          os.write(bytes);
+        }
       });
       server.start();
       System.out.println("Server started at port " + server.getAddress().getPort());
 
-      RawClient.runRawSocketHttpClient(loopback, server.getAddress().getPort(), someContext, "I will send all of the data", -1);
+      RawClient.runRawSocketHttpClient(loopback, server.getAddress().getPort(), SOME_CONTEXT, "I will send all of the data",
+          -1);
       // the assertions below are what make a stall observable: without
       // them a regression of the pipelining hang could only manifest as an
       // unbounded suite hang (a client that discards the response sees none)
       String status = RawClient.lastStatusLine.get();
-      org.testng.Assert.assertNotNull(status, "no response head received (stall regression?)");
-      org.testng.Assert.assertTrue(status.startsWith("HTTP/1.1 200") || status.startsWith("HTTP/1.1 413"),
+      org.junit.jupiter.api.Assertions.assertNotNull(status, "no response head received (stall regression?)");
+      org.junit.jupiter.api.Assertions.assertTrue(status.startsWith("HTTP/1.1 200") || status.startsWith("HTTP/1.1 413"),
           "unexpected status line: " + status);
     } finally {
       System.out.println("shutting server down");
@@ -111,7 +104,7 @@ public class PipeliningStallTest {
    */
   @Test
   public void testPipelinedResponsesAllDeliveredInOrder() throws Exception {
-    HttpServer server = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    AbstractHttpServer server = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext("/pipe", ex -> {
       byte[] body = ("r" + ex.getRequestHeaders().getFirst("X-Id")).getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
       // consume the framed body so the next pipelined request is not misparsed
@@ -146,9 +139,9 @@ public class PipeliningStallTest {
         status++;
         at += "HTTP/1.1 200".length();
       }
-      org.testng.Assert.assertEquals(status, 4, "4 pipelined requests must yield 4 responses: " + text);
+      org.junit.jupiter.api.Assertions.assertEquals(status, 4, "4 pipelined requests must yield 4 responses: " + text);
       for (int i = 1; i <= 3; i++) {
-        org.testng.Assert.assertTrue(text.contains("r" + i), "response body r" + i + " missing: " + text);
+        org.junit.jupiter.api.Assertions.assertTrue(text.contains("r" + i), "response body r" + i + " missing: " + text);
       }
     } finally {
       server.stop(0);

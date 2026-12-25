@@ -43,6 +43,7 @@ public class TestWebSocketClient {
             return null;
           }
 
+          @Override
           public void onError(WebSocket webSocket, Throwable error) {
             if (onCloseCallback != null) {
               onCloseCallback.run();

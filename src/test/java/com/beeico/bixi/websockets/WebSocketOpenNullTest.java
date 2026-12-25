@@ -1,12 +1,12 @@
 package com.beeico.bixi.websockets;
 
-import com.beeico.bixi.api.Filter;
+import com.beeico.bixi.api.AbstractFilter;
 import com.beeico.bixi.api.HttpExchange;
-import com.beeico.bixi.api.HttpServer;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import com.beeico.bixi.api.AbstractHttpServer;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -26,28 +26,28 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 public class WebSocketOpenNullTest {
 
-  private HttpServer server;
+  private AbstractHttpServer server;
 
   private final AtomicReference<Throwable> filterCaught = new AtomicReference<>();
 
-  @BeforeMethod
+  @BeforeEach
   void setUp() throws IOException {
     filterCaught.set(null);
     server = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
-    var context = server.createContext("/ws", new WebSocketHandler() {
+    var context = server.createContext("/ws", new AbstractWebSocketHandler() {
 
       @Override
-      protected com.beeico.bixi.websockets.WebSocket openWebSocket(HttpExchange exchange) {
+      protected com.beeico.bixi.websockets.AbstractWebSocket openWebSocket(HttpExchange exchange) {
         // the user handler's own rejection of the handshake
         return null;
       }
 
     });
     // record anything escaping the handler through the chain
-    context.addFilter(new Filter() {
+    context.addFilter(new AbstractFilter() {
 
       @Override
-      public void doFilter(HttpExchange exchange, Filter.Chain chain) throws IOException {
+      public void doFilter(HttpExchange exchange, AbstractFilter.Chain chain) throws IOException {
         try {
           chain.doFilter(exchange);
         } catch (Throwable t) {
@@ -65,7 +65,7 @@ public class WebSocketOpenNullTest {
     server.start();
   }
 
-  @AfterMethod
+  @AfterEach
   void tearDown() {
     if (server != null) {
       server.stop(0);
@@ -85,12 +85,12 @@ public class WebSocketOpenNullTest {
       // the client sees the 101, then the tunnel ends (EOF): the
       // handshake completed, the null rejection ends it right after
       String head = readResponseHead(socket);
-      Assert.assertTrue(head.startsWith("HTTP/1.1 101"), "the 101 must be sent: " + head);
+      Assertions.assertTrue(head.startsWith("HTTP/1.1 101"), "the 101 must be sent: " + head);
       int trailing = socket.getInputStream().read();
-      Assert.assertEquals(trailing, -1, "the connection must close after the 101");
+      Assertions.assertEquals(trailing, -1, "the connection must close after the 101");
 
       // the teardown must be clean: no exception may escape to filters
-      Assert.assertNull(filterCaught.get(),
+      Assertions.assertNull(filterCaught.get(),
           "a null openWebSocket must not throw through the chain, caught: " + filterCaught.get());
     }
   }

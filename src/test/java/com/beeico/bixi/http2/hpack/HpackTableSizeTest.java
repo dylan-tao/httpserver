@@ -2,8 +2,8 @@ package com.beeico.bixi.http2.hpack;
 
 import com.beeico.bixi.http2.Http2ErrorCode;
 import com.beeico.bixi.http2.Http2Exception;
-import org.testng.Assert;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -30,7 +30,7 @@ public class HpackTableSizeTest {
     HpackContext ctx = new HpackContext(8192);
     List<HeaderField> out = new ArrayList<>();
     ctx.decodeInto(SIZE_UPDATE_8192, out);
-    Assert.assertTrue(out.isEmpty(), "a size update emits no fields");
+    Assertions.assertTrue(out.isEmpty(), "a size update emits no fields");
   }
 
   @Test
@@ -39,9 +39,9 @@ public class HpackTableSizeTest {
     List<HeaderField> out = new ArrayList<>();
     try {
       ctx.decodeInto(SIZE_UPDATE_8192, out);
-      Assert.fail("an 8192 update beyond the 4096 limit must be rejected");
+      Assertions.fail("an 8192 update beyond the 4096 limit must be rejected");
     } catch (Http2Exception e) {
-      Assert.assertEquals(e.getErrorCode(), Http2ErrorCode.COMPRESSION_ERROR);
+      Assertions.assertEquals(e.getErrorCode(), Http2ErrorCode.COMPRESSION_ERROR);
     }
   }
 
@@ -50,7 +50,7 @@ public class HpackTableSizeTest {
     HpackContext ctx = new HpackContext();
     List<HeaderField> out = new ArrayList<>();
     ctx.decodeInto(SIZE_UPDATE_4096, out);
-    Assert.assertTrue(out.isEmpty());
+    Assertions.assertTrue(out.isEmpty());
   }
 
 }

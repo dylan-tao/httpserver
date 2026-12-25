@@ -6,20 +6,21 @@ import java.util.Base64;
 import java.util.Objects;
 
 /** HTTP Basic authentication contract. */
-public abstract class BasicAuthenticator extends Authenticator {
+public abstract class AbstractBasicAuthenticator extends AbstractAuthenticator {
 
   /**
    * Realm sent in the {@code WWW-Authenticate} challenge.
    */
   protected final String realm;
 
+  /** charset. */
   private final Charset charset;
 
   /**
    * Creates an authenticator for the given realm using UTF-8 credentials.
    * @param realm non-empty realm without unescaped quotes
    */
-  public BasicAuthenticator(String realm) {
+  protected AbstractBasicAuthenticator(final String realm) {
     this(realm, StandardCharsets.UTF_8);
   }
 
@@ -28,7 +29,8 @@ public abstract class BasicAuthenticator extends Authenticator {
    * @param realm non-empty realm without unescaped quotes
    * @param charset charset used to decode the Base64 credentials
    */
-  public BasicAuthenticator(String realm, Charset charset) {
+  protected AbstractBasicAuthenticator(final String realm, final Charset charset) {
+    super();
     Objects.requireNonNull(realm, "null realm");
     Objects.requireNonNull(charset, "null charset");
     if (realm.isEmpty()) {
@@ -58,24 +60,24 @@ public abstract class BasicAuthenticator extends Authenticator {
   public abstract boolean checkCredentials(String username, String password);
 
   @Override
-  public AuthResult authenticate(HttpExchange exchange) {
+  public AuthResult authenticate(final HttpExchange exchange) {
     String challenge = "Basic realm=\"" + realm + "\"";
     if (!charset.equals(StandardCharsets.ISO_8859_1)) {
       challenge += ", charset=\"" + charset.name() + "\"";
     }
 
-    String authorization = exchange.getRequestHeaders().getFirstNormalized("Authorization");
+    final String authorization = exchange.getRequestHeaders().getFirstNormalized("Authorization");
     if (authorization == null || !authorization.regionMatches(true, 0, "Basic ", 0, 6)) {
       return retry(exchange, challenge);
     }
     try {
-      String decoded = new String(Base64.getDecoder().decode(authorization.substring(6)), charset);
-      int colon = decoded.indexOf(':');
+      final String decoded = new String(Base64.getDecoder().decode(authorization.substring(6)), charset);
+      final int colon = decoded.indexOf(':');
       if (colon < 0) {
         return retry(exchange, challenge);
       }
-      String username = decoded.substring(0, colon);
-      String password = decoded.substring(colon + 1);
+      final String username = decoded.substring(0, colon);
+      final String password = decoded.substring(colon + 1);
       if (checkCredentials(username, password)) {
         return new AuthResult.Authenticated(new HttpPrincipal(username, realm));
       }
@@ -85,7 +87,7 @@ public abstract class BasicAuthenticator extends Authenticator {
     }
   }
 
-  private static AuthResult retry(HttpExchange exchange, String challenge) {
+  private static AuthResult retry(final HttpExchange exchange, final String challenge) {
     // RFC 9110 11.6.1: the challenge belongs on the 401 response only; setting
     // it before the credential check leaked it onto every authenticated 200
     exchange.getResponseHeaders().setNormalized("Www-authenticate", challenge);

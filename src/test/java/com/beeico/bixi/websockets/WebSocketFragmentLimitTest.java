@@ -1,11 +1,11 @@
 package com.beeico.bixi.websockets;
 
 import com.beeico.bixi.api.HttpExchange;
-import com.beeico.bixi.api.HttpServer;
+import com.beeico.bixi.api.AbstractHttpServer;
 import com.beeico.bixi.api.ServerConfig;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -40,7 +40,7 @@ public class WebSocketFragmentLimitTest {
   /** one running server, the config it runs, and what its close path reported */
   private static final class Fixture {
 
-    private final HttpServer server;
+    private final AbstractHttpServer server;
 
     private final ServerConfig config;
 
@@ -55,14 +55,16 @@ public class WebSocketFragmentLimitTest {
       props.setProperty("webSocket.maxMessageSize", maxMessageSize);
       config = ServerConfig.from(props);
       server = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0, props);
-      server.createContext("/ws", new WebSocketHandler() {
+      server.createContext("/ws", new AbstractWebSocketHandler() {
 
         @Override
-        protected WebSocket openWebSocket(HttpExchange exchange) {
-          return new WebSocket(exchange) {
+        protected AbstractWebSocket openWebSocket(HttpExchange exchange) {
+          return new AbstractWebSocket(exchange) {
 
             @Override
-            protected void onOpen() {}
+            protected void onOpen() {
+              // no-op
+            }
 
             @Override
             protected void onClose(CloseCode code, String reason, boolean initiatedByRemote) {
@@ -71,7 +73,7 @@ public class WebSocketFragmentLimitTest {
             }
 
             @Override
-            protected void onMessage(WebSocketFrame message) {}
+            protected void onMessage(WebSocketFrame message) { /* no-op callback */ }
 
           };
         }
@@ -82,7 +84,7 @@ public class WebSocketFragmentLimitTest {
 
     /** the fragment cap this server enforces, read from its own config */
     int cap() {
-      return WebSocket.maxFragments(config);
+      return AbstractWebSocket.maxFragments(config);
     }
 
     /** an upgraded, hand-framed client against this server */
@@ -94,7 +96,7 @@ public class WebSocketFragmentLimitTest {
           + "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n")
               .getBytes(StandardCharsets.ISO_8859_1));
       out.flush();
-      Assert.assertTrue(readResponseHead(socket).startsWith("HTTP/1.1 101"), "the websocket handshake must succeed");
+      Assertions.assertTrue(readResponseHead(socket).startsWith("HTTP/1.1 101"), "the websocket handshake must succeed");
       return socket;
     }
 
@@ -108,11 +110,11 @@ public class WebSocketFragmentLimitTest {
       byte[] key = {1, 2, 3, 4};
       byte[] payload = {'x'};
       OutputStream out = socket.getOutputStream();
-      WebSocketFrame first = new WebSocketFrame(OpCode.Text, false, payload);
+      WebSocketFrame first = new WebSocketFrame(OpCode.TEXT, false, payload);
       first.setMaskingKey(key);
       first.write(out);
       for (int i = 1; i < frames; i++) {
-        WebSocketFrame fragment = new WebSocketFrame(OpCode.Continuation, false, payload);
+        WebSocketFrame fragment = new WebSocketFrame(OpCode.CONTINUATION, false, payload);
         fragment.setMaskingKey(key);
         fragment.write(out);
       }
@@ -129,7 +131,7 @@ public class WebSocketFragmentLimitTest {
 
   private Fixture generous;
 
-  @AfterMethod
+  @AfterEach
   void tearDown() {
     if (tight != null) {
       tight.stop();
@@ -152,11 +154,11 @@ public class WebSocketFragmentLimitTest {
       boolean sawClose = false;
       try {
         WebSocketFrame frame = WebSocketFrame.read(socket.getInputStream());
-        sawClose = frame.getOpCode() == OpCode.Close;
+        sawClose = frame.getOpCode() == OpCode.CLOSE;
         if (sawClose) {
           try {
             WebSocketFrame.read(socket.getInputStream());
-            Assert.fail("the connection must end after the Close frame");
+            Assertions.fail("the connection must end after the Close frame");
           } catch (java.io.EOFException | java.net.SocketException expected) {
             // the server closed
           }
@@ -164,11 +166,11 @@ public class WebSocketFragmentLimitTest {
       } catch (java.io.EOFException | java.net.SocketException expected) {
         // no Close frame was sent
       }
-      Assert.assertTrue(sawClose, "a protocol error must send a Close frame before closing");
-      Assert.assertTrue(tight.closed.await(5, TimeUnit.SECONDS),
+      Assertions.assertTrue(sawClose, "a protocol error must send a Close frame before closing");
+      Assertions.assertTrue(tight.closed.await(5, TimeUnit.SECONDS),
           "the fragment flood must close the connection instead of accumulating frames");
-      Assert.assertTrue(String.valueOf(tight.closeInfo.get()).contains("code=MessageTooBig"),
-          "the fragment-count cap must close with MessageTooBig, got: " + tight.closeInfo.get());
+      Assertions.assertTrue(String.valueOf(tight.closeInfo.get()).contains("code=MESSAGE_TOO_BIG"),
+          "the fragment-count cap must close with MESSAGE_TOO_BIG, got: " + tight.closeInfo.get());
     }
   }
 
@@ -181,12 +183,12 @@ public class WebSocketFragmentLimitTest {
   public void eachServerEnforcesItsOwnFragmentCap() throws Exception {
     tight = new Fixture("128kb");
     generous = new Fixture("4mb");
-    Assert.assertTrue(generous.cap() > tight.cap(),
+    Assertions.assertTrue(generous.cap() > tight.cap(),
         "a 4mb message cap must allow more fragments than a 128kb one, saw " + generous.cap() + " vs " + tight.cap());
 
     try (Socket loose = generous.connect()) {
       generous.flood(loose, tight.cap() + 1);
-      Assert.assertFalse(generous.closed.await(500, TimeUnit.MILLISECONDS),
+      Assertions.assertFalse(generous.closed.await(500, TimeUnit.MILLISECONDS),
           "the same flood is legitimate fragmentation for the server with the wider message cap");
       // still open: nothing to read, and the socket has not been torn down
       loose.setSoTimeout(1500);
@@ -196,12 +198,12 @@ public class WebSocketFragmentLimitTest {
       } catch (java.net.SocketTimeoutException noneArrived) {
         quiet = true;
       }
-      Assert.assertTrue(quiet, "the generous server must keep a connection its own cap allows");
+      Assertions.assertTrue(quiet, "the generous server must keep a connection its own cap allows");
     }
 
     try (Socket strict = tight.connect()) {
       tight.flood(strict, tight.cap() + 1);
-      Assert.assertTrue(tight.closed.await(5, TimeUnit.SECONDS),
+      Assertions.assertTrue(tight.closed.await(5, TimeUnit.SECONDS),
           "the tight server must still cut off what it alone has no room for");
     }
   }

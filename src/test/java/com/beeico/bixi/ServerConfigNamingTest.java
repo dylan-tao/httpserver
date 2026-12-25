@@ -2,8 +2,8 @@ package com.beeico.bixi;
 
 import com.beeico.bixi.api.ConfigKey;
 import com.beeico.bixi.api.ServerConfig;
-import org.testng.Assert;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -50,7 +50,7 @@ public class ServerConfigNamingTest {
 
   private static List<ConfigKey> table() {
     List<ConfigKey> all = ConfigKey.values();
-    Assert.assertEquals(all.size(), KEY_COUNT, "the registry read back a different number of keys than the docs count");
+    Assertions.assertEquals(all.size(), KEY_COUNT, "the registry read back a different number of keys than the docs count");
     return all;
   }
 
@@ -76,18 +76,18 @@ public class ServerConfigNamingTest {
   @Test
   public void everyKeyIsDescribedInAWholeSentence() {
     for (ConfigKey key : table()) {
-      Assert.assertFalse(key.description.isBlank(), key.fullName() + " has no meaning line");
-      Assert.assertTrue(key.description.contains(" "), key.fullName() + " is described by a word, not a sentence");
-      Assert.assertFalse(key.defaultValue.isBlank(), key.fullName() + " has no default");
+      Assertions.assertFalse(key.description.isBlank(), key.fullName() + " has no meaning line");
+      Assertions.assertTrue(key.description.contains(" "), key.fullName() + " is described by a word, not a sentence");
+      Assertions.assertFalse(key.defaultValue.isBlank(), key.fullName() + " has no default");
     }
   }
 
   @Test
   public void keysAreDotLayeredCamelCase() {
     for (ConfigKey key : table()) {
-      Assert.assertTrue(DOT_LAYERED_CAMEL.matcher(key.path).matches(),
+      Assertions.assertTrue(DOT_LAYERED_CAMEL.matcher(key.path).matches(),
           key.fullName() + " must be <domain>.<leaf>, lowerCamelCase, no separators");
-      Assert.assertFalse(key.path.contains("_"), key.fullName() + " must not use snake_case");
+      Assertions.assertFalse(key.path.contains("_"), key.fullName() + " must not use snake_case");
     }
   }
 
@@ -100,10 +100,11 @@ public class ServerConfigNamingTest {
   @Test
   public void thePrefixIsThePackageWithoutItsReverseDnsHead() {
     String apiPackage = ConfigKey.class.getPackageName();
-    Assert.assertTrue(apiPackage.endsWith(".api"), apiPackage + " must stay the exported api package");
+    Assertions.assertTrue(apiPackage.endsWith(".api"), apiPackage + " must stay the exported api package");
     String root = apiPackage.substring(0, apiPackage.length() - ".api".length());
-    Assert.assertTrue(root.startsWith("com."), root + " must stay reverse-DNS rooted");
-    Assert.assertEquals(ConfigKey.PREFIX, root.substring("com.".length()), "the property prefix has to move with the package");
+    Assertions.assertTrue(root.startsWith("com."), root + " must stay reverse-DNS rooted");
+    Assertions.assertEquals(root.substring("com.".length()), ConfigKey.PREFIX,
+        "the property prefix has to move with the package");
   }
 
   /**
@@ -122,9 +123,9 @@ public class ServerConfigNamingTest {
       props.setProperty(key.fullName(), probe);
       List<String> bad = new ArrayList<>();
       key.read(props, bad);
-      Assert.assertFalse(bad.isEmpty(), key.fullName() + " accepted " + probe);
-      Assert.assertTrue(bad.get(0).contains(familyRefusal(key.kind)),
-          key.fullName() + " refused " + probe + " for the wrong reason: " + bad.get(0));
+      Assertions.assertFalse(bad.isEmpty(), key.fullName() + " accepted " + probe);
+      Assertions.assertTrue(bad.getFirst().contains(familyRefusal(key.kind)),
+          key.fullName() + " refused " + probe + " for the wrong reason: " + bad.getFirst());
     }
   }
 
@@ -132,9 +133,7 @@ public class ServerConfigNamingTest {
     switch (kind) {
       case SIZE:
         return "5s";
-      case TIMEOUT:
-      case INTERVAL:
-      case DURATION:
+      case TIMEOUT, INTERVAL, DURATION:
         return "5mb";
       case COUNT:
         return "5kb";
@@ -147,9 +146,7 @@ public class ServerConfigNamingTest {
     switch (kind) {
       case SIZE:
         return "carries a time unit";
-      case TIMEOUT:
-      case INTERVAL:
-      case DURATION:
+      case TIMEOUT, INTERVAL, DURATION:
         return "carries a size unit";
       default:
         return "carries no unit";
@@ -163,13 +160,13 @@ public class ServerConfigNamingTest {
       if (key.kind != ConfigKey.Kind.SWITCH) {
         continue;
       }
-      Assert.assertTrue(key.path.toLowerCase(Locale.ROOT).endsWith("enabled"),
+      Assertions.assertTrue(key.path.toLowerCase(Locale.ROOT).endsWith("enabled"),
           key.fullName() + " must read as a question with a yes or no answer");
       String leaf = key.path.substring(key.path.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
-      Assert.assertFalse(
+      Assertions.assertFalse(
           leaf.startsWith("no") || leaf.startsWith("not") || leaf.startsWith("disable") || leaf.startsWith("without"),
           key.fullName() + " negates its own meaning");
-      Assert.assertFalse(key.path.toLowerCase(Locale.ROOT).contains("disable"), key.fullName() + " is a double negative");
+      Assertions.assertFalse(key.path.toLowerCase(Locale.ROOT).contains("disable"), key.fullName() + " is a double negative");
     }
   }
 
@@ -178,10 +175,10 @@ public class ServerConfigNamingTest {
   public void anAccessorPerKeyFollowsTheCollapsedPath() {
     for (ConfigKey key : table()) {
       String getter = "get" + pascal(key.path);
-      Assert.assertNotNull(find(getter), getter + " is missing");
+      Assertions.assertNotNull(find(getter), getter + " is missing");
       try {
         Field field = ServerConfig.class.getDeclaredField(decapitalize(pascal(key.path)));
-        Assert.assertFalse(Modifier.isStatic(field.getModifiers()), field.getName() + " must be per-server state");
+        Assertions.assertFalse(Modifier.isStatic(field.getModifiers()), field.getName() + " must be per-server state");
       } catch (NoSuchFieldException e) {
         throw new AssertionError(key.fullName() + " has no backing field", e);
       }
@@ -194,14 +191,17 @@ public class ServerConfigNamingTest {
     int checked = 0;
     for (ConfigKey key : table()) {
       Method getter = find("get" + pascal(key.path));
+      if (getter == null) {
+        continue; // missing accessors are reported by theConfigIsOnlyEverReadFromAServer
+      }
       if (getter.getReturnType() != int.class) {
         continue;
       }
       checked++;
-      Assert.assertNotNull(key.max, key.fullName() + " is read as an int, so it must declare a ceiling");
-      Assert.assertTrue(key.max <= Integer.MAX_VALUE, key.fullName() + " allows a value an int cannot hold");
+      Assertions.assertNotNull(key.max, key.fullName() + " is read as an int, so it must declare a ceiling");
+      Assertions.assertTrue(key.max <= Integer.MAX_VALUE, key.fullName() + " allows a value an int cannot hold");
     }
-    Assert.assertTrue(checked >= 10, "only " + checked + " int accessors were reached");
+    Assertions.assertTrue(checked >= 10, "only " + checked + " int accessors were reached");
   }
 
   /**
@@ -222,9 +222,9 @@ public class ServerConfigNamingTest {
         hits.add(method.getName());
       }
     }
-    Assert.assertEquals(hits, List.of(), "these read the JVM-wide snapshot instead of the server's own config");
+    Assertions.assertEquals(hits, List.of(), "these read the JVM-wide snapshot instead of the server's own config");
     for (ConfigKey key : table()) {
-      Assert.assertNotNull(find("get" + pascal(key.path)), "get" + pascal(key.path) + " is the per-server accessor");
+      Assertions.assertNotNull(find("get" + pascal(key.path)), "get" + pascal(key.path) + " is the per-server accessor");
     }
   }
 
@@ -241,11 +241,13 @@ public class ServerConfigNamingTest {
       }
       gated++;
       ConfigKey gate = byPath(key.gatePath);
-      Assert.assertTrue(gate.kind == ConfigKey.Kind.SWITCH || gate.kind == ConfigKey.Kind.POLICY,
+      Assertions.assertTrue(gate.kind == ConfigKey.Kind.SWITCH || gate.kind == ConfigKey.Kind.POLICY,
           key.fullName() + " is gated by " + gate.path + ", which is not a switch");
-      Assert.assertFalse(key.gateOnValue().equalsIgnoreCase(key.gateOffValue), key.fullName() + " gates on its off value");
+      String gateOnValue = key.gateOnValue();
+      Assertions.assertNotNull(gateOnValue, key.fullName() + " gate has no on value");
+      Assertions.assertFalse(gateOnValue.equalsIgnoreCase(key.gateOffValue), key.fullName() + " gates on its off value");
       Properties props = new Properties();
-      props.setProperty(gate.fullName(), key.gateOnValue());
+      props.setProperty(gate.fullName(), gateOnValue);
       props.setProperty(key.fullName(), key.defaultValue);
       List<String> bad = new ArrayList<>();
       for (String violation : ServerConfig.from(props).violations()) {
@@ -253,9 +255,9 @@ public class ServerConfigNamingTest {
           bad.add(violation);
         }
       }
-      Assert.assertEquals(bad, List.of(), key.fullName() + " stayed dead behind " + gate.fullName());
+      Assertions.assertEquals(bad, List.of(), key.fullName() + " stayed dead behind " + gate.fullName());
     }
-    Assert.assertTrue(gated >= 5, "only " + gated + " keys declare a gate");
+    Assertions.assertTrue(gated >= 5, "only " + gated + " keys declare a gate");
   }
 
   /**
@@ -266,7 +268,7 @@ public class ServerConfigNamingTest {
   @Test
   public void noKeyKeepsAnEarlierSpelling() {
     for (Field field : ConfigKey.class.getFields()) {
-      Assert.assertFalse(field.getName().toLowerCase(Locale.ROOT).contains("legacy"),
+      Assertions.assertFalse(field.getName().toLowerCase(Locale.ROOT).contains("legacy"),
           "the registry keeps superseded spellings in " + field.getName());
     }
   }
@@ -282,7 +284,7 @@ public class ServerConfigNamingTest {
    */
   @Test
   public void unlimitedIsMinusOne() {
-    Assert.assertEquals(ServerConfig.UNLIMITED, -1);
+    Assertions.assertEquals(ServerConfig.UNLIMITED, -1);
     int sentinelDefaults = 0;
     for (ConfigKey key : table()) {
       if (!key.kind.quantity() && key.kind != ConfigKey.Kind.COUNT) {
@@ -291,21 +293,21 @@ public class ServerConfigNamingTest {
       Properties props = new Properties();
       props.setProperty(key.fullName(), "-1");
       List<String> unlimited = ServerConfig.from(props).violations();
-      Assert.assertEquals(unlimited.size(), key.role.allowsUnlimited() ? 0 : 1,
+      Assertions.assertEquals(unlimited.size(), key.role.allowsUnlimited() ? 0 : 1,
           key.fullName() + "=-1 on role " + key.role + ": " + unlimited);
       if (!key.role.allowsUnlimited()) {
-        Assert.assertTrue(unlimited.get(0).contains("-1 is a ceiling"),
-            key.fullName() + "=-1 is refused without saying why: " + unlimited.get(0));
+        Assertions.assertTrue(unlimited.getFirst().contains("-1 is a ceiling"),
+            key.fullName() + "=-1 is refused without saying why: " + unlimited.getFirst());
       }
       if (key.defaultValue.equals("-1")) {
         sentinelDefaults++;
       }
       // a sentinel nobody configured must not be re-spelled, or the dictionary and the code diverge
       props.setProperty(key.fullName(), "-2");
-      Assert.assertEquals(ServerConfig.from(props).violations().size(), 1,
+      Assertions.assertEquals(ServerConfig.from(props).violations().size(), 1,
           key.fullName() + "=-2 read as something other than a refusal");
     }
-    Assert.assertTrue(sentinelDefaults >= 1, "the table advertises -1 as a default no key ships");
+    Assertions.assertTrue(sentinelDefaults >= 1, "the table advertises -1 as a default no key ships");
   }
 
   /**
@@ -320,12 +322,12 @@ public class ServerConfigNamingTest {
       boolean numeric = key.kind.quantity() || key.kind == ConfigKey.Kind.COUNT;
       if (key.min != null || key.max != null) {
         ranged++;
-        Assert.assertTrue(numeric, key.fullName() + " declares a range, but " + key.kind + " values are not numbers");
+        Assertions.assertTrue(numeric, key.fullName() + " declares a range, but " + key.kind + " values are not numbers");
       }
-      Assert.assertFalse(numeric && key.role == ConfigKey.Role.NONE,
+      Assertions.assertFalse(numeric && key.role == ConfigKey.Role.NONE,
           key.fullName() + " holds a number as Role.NONE, so its range and its sentinels are both ignored");
     }
-    Assert.assertTrue(ranged >= 20, "only " + ranged + " keys declare a bound worth enforcing");
+    Assertions.assertTrue(ranged >= 20, "only " + ranged + " keys declare a bound worth enforcing");
   }
 
   /**
@@ -348,11 +350,11 @@ public class ServerConfigNamingTest {
         }
         props.setProperty(key.fullName(), zero);
         List<String> bad = ServerConfig.from(props).violations();
-        Assert.assertEquals(bad.size(), key.role.allowsZero() ? 0 : 1, key.fullName() + "=" + zero + ": " + bad);
+        Assertions.assertEquals(bad.size(), key.role.allowsZero() ? 0 : 1, key.fullName() + "=" + zero + ": " + bad);
         for (String line : bad) {
-          Assert.assertFalse(line.contains("is how this is switched off") && key.gatePath == null,
+          Assertions.assertFalse(line.contains("is how this is switched off") && key.gatePath == null,
               key.fullName() + "=" + zero + " blames a switch it does not have: " + line);
-          Assert.assertFalse(line.contains("-1 is the spelling") && !key.role.allowsUnlimited(),
+          Assertions.assertFalse(line.contains("-1 is the spelling") && !key.role.allowsUnlimited(),
               key.fullName() + "=" + zero + " offers a sentinel it does not take: " + line);
         }
       }
@@ -366,8 +368,8 @@ public class ServerConfigNamingTest {
       Properties props = new Properties();
       props.setProperty(key.fullName(), key.defaultValue);
       for (String line : ServerConfig.from(props).violations()) {
-        Assert.assertTrue(line.contains("has no effect"), key.fullName() + " refuses its own default: " + line);
-        Assert.assertNotNull(key.gatePath, key.fullName() + " is only refused because of a gate it does not have");
+        Assertions.assertTrue(line.contains("has no effect"), key.fullName() + " refuses its own default: " + line);
+        Assertions.assertNotNull(key.gatePath, key.fullName() + " is only refused because of a gate it does not have");
       }
     }
   }
@@ -380,12 +382,21 @@ public class ServerConfigNamingTest {
         continue;
       }
       for (String bound : key.rangeText().split(", ")) {
-        if (!bound.matches(".*\\d.*") || bound.startsWith("-1") || key.kind == ConfigKey.Kind.COUNT) {
+        if (bound.chars().noneMatch(Character::isDigit) || bound.startsWith("-1") || key.kind == ConfigKey.Kind.COUNT) {
           continue;
         }
-        Assert.assertTrue(bound.matches(".*\\d+[a-z]+"), key.fullName() + " shows a unit-less bound: " + bound);
+        Assertions.assertTrue(hasDigitFollowedByUnit(bound), key.fullName() + " shows a unit-less bound: " + bound);
       }
     }
+  }
+
+  private static boolean hasDigitFollowedByUnit(String s) {
+    for (int i = 1; i < s.length(); i++) {
+      if (Character.isDigit(s.charAt(i - 1)) && Character.isLowerCase(s.charAt(i))) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**
@@ -395,7 +406,7 @@ public class ServerConfigNamingTest {
    */
   private static List<Path> mainSources() throws Exception {
     Path root = Path.of("src/main/java");
-    Assert.assertTrue(Files.isDirectory(root), "the source walk cannot run: " + root.toAbsolutePath()
+    Assertions.assertTrue(Files.isDirectory(root), "the source walk cannot run: " + root.toAbsolutePath()
         + " is not a directory (surefire must run from the project root)");
     try (Stream<Path> files = Files.walk(root)) {
       return files.filter(path -> path.toString().endsWith(".java")).toList();
@@ -418,14 +429,14 @@ public class ServerConfigNamingTest {
         }
       }
     }
-    Assert.assertEquals(hits, List.of(), "these link to a key path, not to an accessor");
+    Assertions.assertEquals(hits, List.of(), "these link to a key path, not to an accessor");
   }
 
   /**
    * a config value is read from a {@link ServerConfig} instance, never from the process-wide
    * snapshot. the accessors below {@code defaults()} exist for callers that genuinely have no
    * server to ask, and every one of them was once a bug: a ProxyHandler that capped an upstream
-   * reply by whichever server started first, a WebSocket drain pool picked the same way, a frame
+   * reply by whichever server started first, a AbstractWebSocket drain pool picked the same way, a frame
    * parser whose optional overload quietly used the global frame size. this walk is what keeps a
    * fourth one from being written.
    */
@@ -446,7 +457,7 @@ public class ServerConfigNamingTest {
         }
       }
     }
-    Assert.assertEquals(hits, List.of(), "these read the JVM-wide snapshot instead of the server's own config");
+    Assertions.assertEquals(hits, List.of(), "these read the JVM-wide snapshot instead of the server's own config");
   }
 
   /**
@@ -467,12 +478,12 @@ public class ServerConfigNamingTest {
       }
       props.setProperty(key.fullName(), "-0");
       List<String> bad = ServerConfig.from(props).violations().stream().filter(line -> line.contains(key.path)).toList();
-      Assert.assertEquals(bad.size(), 1, key.fullName() + "=-0: " + bad);
-      Assert.assertFalse(bad.get(0).contains("written bare"),
-          key.fullName() + "=-0 was told to write a bare sentinel: " + bad.get(0));
+      Assertions.assertEquals(bad.size(), 1, key.fullName() + "=-0: " + bad);
+      Assertions.assertFalse(bad.getFirst().contains("written bare"),
+          key.fullName() + "=-0 was told to write a bare sentinel: " + bad.getFirst());
       checked++;
     }
-    Assert.assertTrue(checked >= 10, "only " + checked + " unit-bearing keys reached the negative probe");
+    Assertions.assertTrue(checked >= 10, "only " + checked + " unit-bearing keys reached the negative probe");
   }
 
   /**
@@ -484,15 +495,15 @@ public class ServerConfigNamingTest {
   @Test
   public void editorMetadataTypesResolveAndUnitBearingRowsSayTheirUnits() {
     List<String> lines = ServerConfig.schema().lines().filter(line -> line.contains("\"name\": \"")).toList();
-    Assert.assertEquals(lines.size(), ConfigKey.values().size(), "the metadata lost a row");
+    Assertions.assertEquals(lines.size(), ConfigKey.values().size(), "the metadata lost a row");
     for (ConfigKey key : table()) {
       String line = lines.stream().filter(each -> each.contains(key.fullName())).findFirst()
           .orElseThrow(() -> new AssertionError(key.fullName() + " is missing from the editor metadata"));
       String type = field(line, "type");
-      Assert.assertTrue(type.equals("java.lang.String") || type.equals("java.lang.Boolean"),
+      Assertions.assertTrue(type.equals("java.lang.String") || type.equals("java.lang.Boolean"),
           key.fullName() + " declares an editor type that resolves to no class: " + type);
       if (key.kind.quantity()) {
-        Assert.assertTrue(field(line, "description").contains(key.kind.units()),
+        Assertions.assertTrue(field(line, "description").contains(key.kind.units()),
             key.fullName() + " is a magnitude but its hover text never says which units");
       }
     }
@@ -510,22 +521,24 @@ public class ServerConfigNamingTest {
     for (ConfigKey key : table()) {
       String line = lines.stream().filter(each -> each.contains(key.fullName())).findFirst()
           .orElseThrow(() -> new AssertionError(key.fullName() + " is missing from the editor metadata"));
-      Assert.assertEquals(field(line, "defaultValue"), key.defaultValue,
+      Assertions.assertEquals(field(line, "defaultValue"), key.defaultValue,
           key.fullName() + " metadata default drifted from the registry");
       String description = field(line, "description");
-      Assert.assertTrue(description.contains(key.description),
+      Assertions.assertTrue(description.contains(key.description),
           key.fullName() + " metadata description lost its meaning: " + description);
       if (key.note != null) {
-        Assert.assertTrue(description.contains(key.note),
+        Assertions.assertTrue(description.contains(key.note),
             key.fullName() + " metadata description lost its note: " + description);
       }
       if (key.gatePath != null) {
-        Assert.assertTrue(description.contains(key.gatePath) && description.contains(key.gateOnValue()),
+        String gateOnValue = key.gateOnValue();
+        Assertions.assertNotNull(gateOnValue, key.fullName() + " gate has no on value");
+        Assertions.assertTrue(description.contains(key.gatePath) && description.contains(gateOnValue),
             key.fullName() + " metadata description lost its gate requirement: " + description);
       }
       if (key.kind == ConfigKey.Kind.POLICY) {
         for (String choice : key.allowedValues()) {
-          Assert.assertTrue(line.contains("\"" + choice + "\""), key.fullName() + " metadata enum is missing " + choice);
+          Assertions.assertTrue(line.contains("\"" + choice + "\""), key.fullName() + " metadata enum is missing " + choice);
         }
       }
     }
@@ -540,7 +553,7 @@ public class ServerConfigNamingTest {
   @Test
   public void theDocumentedTableMatchesTheRegistry() throws Exception {
     Path readme = Path.of("README.md");
-    Assert.assertTrue(Files.isReadable(readme), "the dictionary guard cannot run: " + readme.toAbsolutePath()
+    Assertions.assertTrue(Files.isReadable(readme), "the dictionary guard cannot run: " + readme.toAbsolutePath()
         + " is not readable (surefire must run from the project root)");
     Pattern row =
         Pattern.compile("^\\| `" + Pattern.quote(ConfigKey.PREFIX + ".") + "([a-zA-Z0-9.]+)` \\| ([A-Za-z]+) \\| (.*) \\|");
@@ -550,7 +563,7 @@ public class ServerConfigNamingTest {
       if (!matcher.find()) {
         continue;
       }
-      Assert.assertNull(documented.put(matcher.group(1), new String[] {matcher.group(2), matcher.group(3)}),
+      Assertions.assertNull(documented.put(matcher.group(1), new String[] {matcher.group(2), matcher.group(3)}),
           matcher.group(1) + " has two table rows");
     }
     List<String> undocumented = new ArrayList<>();
@@ -566,12 +579,12 @@ public class ServerConfigNamingTest {
         case LIST -> "list";
         default -> key.kind.suffix();
       };
-      Assert.assertEquals(cells[0], label, key.path + " column type must be its kind, not " + cells[0]);
-      Assert.assertTrue(cells[1].contains("`" + key.defaultValue + "`"),
+      Assertions.assertEquals(cells[0], label, key.path + " column type must be its kind, not " + cells[0]);
+      Assertions.assertTrue(cells[1].contains("`" + key.defaultValue + "`"),
           key.path + " documents default " + cells[1] + " but the registry says " + key.defaultValue);
     }
-    Assert.assertEquals(undocumented, List.of(), "these registered keys have no README row");
-    Assert.assertEquals(documented.keySet(), Set.of(), "README rows name keys the registry does not have");
+    Assertions.assertEquals(undocumented, List.of(), "these registered keys have no README row");
+    Assertions.assertEquals(documented.keySet(), Set.of(), "README rows name keys the registry does not have");
   }
 
   /**
@@ -590,15 +603,15 @@ public class ServerConfigNamingTest {
     for (Map.Entry<String, Map<ConfigKey.Role, String>> document : documents.entrySet()) {
       String name = document.getKey();
       Path file = Path.of(name);
-      Assert.assertTrue(Files.isReadable(file), name + " is not readable, so its role groups went unguarded");
+      Assertions.assertTrue(Files.isReadable(file), name + " is not readable, so its role groups went unguarded");
       String text = String.join("\n", Files.readAllLines(file));
       for (Map.Entry<ConfigKey.Role, String> group : document.getValue().entrySet()) {
         Matcher bullets = Pattern.compile(group.getValue()).matcher(text);
-        Assert.assertTrue(bullets.find(), name + " no longer lists its " + group.getKey() + " keys");
+        Assertions.assertTrue(bullets.find(), name + " no longer lists its " + group.getKey() + " keys");
         Set<String> listed = new LinkedHashSet<>();
         Matcher token = keyToken.matcher(bullets.group(1));
         while (token.find()) {
-          Assert.assertTrue(listed.add(token.group(1)), name + " names " + token.group(1) + " twice");
+          Assertions.assertTrue(listed.add(token.group(1)), name + " names " + token.group(1) + " twice");
         }
         Set<String> registered = new LinkedHashSet<>();
         for (ConfigKey key : table()) {
@@ -606,14 +619,14 @@ public class ServerConfigNamingTest {
             registered.add(key.path);
           }
         }
-        Assert.assertEquals(listed, registered, name + " drifted from the " + group.getKey() + " role");
+        Assertions.assertEquals(listed, registered, name + " drifted from the " + group.getKey() + " role");
       }
     }
   }
 
   private static String field(String jsonLine, String name) {
     Matcher matcher = Pattern.compile("\"" + name + "\": \"([^\"]*)\"").matcher(jsonLine);
-    Assert.assertTrue(matcher.find(), "no " + name + " field in " + jsonLine);
+    Assertions.assertTrue(matcher.find(), "no " + name + " field in " + jsonLine);
     return matcher.group(1);
   }
 

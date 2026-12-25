@@ -1,7 +1,7 @@
 import com.beeico.bixi.api.AttributeKey;
 import com.beeico.bixi.api.AttributeStore;
 import com.beeico.bixi.api.HeaderMap;
-import com.beeico.bixi.api.HttpContext;
+import com.beeico.bixi.api.AbstractHttpContext;
 import com.beeico.bixi.api.HttpExchange;
 import com.beeico.bixi.api.HttpPrincipal;
 import com.beeico.bixi.api.RequestBody;
@@ -9,8 +9,9 @@ import com.beeico.bixi.api.RequestTarget;
 import com.beeico.bixi.api.ResponseBody;
 import com.beeico.bixi.api.ServerConfig;
 import com.beeico.bixi.internal.ExchangeBundle;
-import org.testng.annotations.DataProvider;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -31,12 +32,12 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-import static org.testng.Assert.assertEquals;
-import static org.testng.Assert.assertFalse;
-import static org.testng.Assert.assertNull;
-import static org.testng.Assert.assertSame;
-import static org.testng.Assert.assertThrows;
-import static org.testng.Assert.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class ApiSecondBatchTest {
 
@@ -212,8 +213,7 @@ public class ApiSecondBatchTest {
     assertEquals(connect.rawTarget(), "example.com:443");
   }
 
-  @DataProvider(name = "rawTargets")
-  public Object[][] rawTargets() {
+  public static Object[][] rawTargets() {
     return new Object[][] {{"/plain", null, null, "/plain", null, "/plain", null, "/plain"},
         {"http://example.com", "http", "example.com", "", null, "", null, "http://example.com"},
         {"https://example.com:8443/a%2Fb?q=1", "https", "example.com:8443", "/a%2Fb", "q=1", "/a/b", "q=1",
@@ -225,7 +225,9 @@ public class ApiSecondBatchTest {
         {"*", null, null, "*", null, "*", null, "*"}, {"/p?%41=%42", null, null, "/p", "%41=%42", "/p", "A=B", "/p?%41=%42"},};
   }
 
-  @Test(dataProvider = "rawTargets")
+  @ParameterizedTest
+
+  @MethodSource("rawTargets")
   public void testRequestTargetFormMatrix(String raw, String scheme, String authority, String rawPath, String rawQuery,
       String path, String query, String uri) {
     RequestTarget target = RequestTarget.ofRaw(raw);
@@ -289,8 +291,7 @@ public class ApiSecondBatchTest {
       exchange.close();
     });
     server.start();
-    try {
-      var client = HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY).build();
+    try (var client = HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY).build()) {
       var request = HttpRequest.newBuilder(URI.create("http://localhost:" + server.getAddress().getPort() + "/")).build();
       var response = client.send(request, HttpResponse.BodyHandlers.discarding());
       assertEquals(response.statusCode(), 200);
@@ -395,7 +396,7 @@ public class ApiSecondBatchTest {
   }
 
   @Test
-  public void testWriteBuffersFailureKeepsPositionsAcrossBuffers() throws IOException {
+  public void testWriteBuffersFailureKeepsPositionsAcrossBuffers() {
     ByteBuffer first = ByteBuffer.wrap("ok".getBytes(StandardCharsets.US_ASCII));
     byte[] payload = new byte[20000];
     Arrays.fill(payload, (byte) 'x');
@@ -431,14 +432,15 @@ public class ApiSecondBatchTest {
     assertThrows(IllegalArgumentException.class, () -> exchange.responseBody().status(600));
   }
 
-  @DataProvider(name = "connectUriForms")
-  public Object[][] connectUriForms() {
+  public static Object[][] connectUriForms() {
     return new Object[][] {{"example.com:443", "example.com", "443", "example.com:443"},
         {"proxy.internal:8080", "proxy.internal", "8080", "proxy.internal:8080"}, {"[::1]:80", null, null, "//[::1]:80"},
         {"[2001:db8::1]:8443", null, null, "//[2001:db8::1]:8443"}};
   }
 
-  @Test(dataProvider = "connectUriForms")
+  @ParameterizedTest
+
+  @MethodSource("connectUriForms")
   public void testConnectTargetUriCompatibility(String raw, String scheme, String port, String uri) {
     RequestTarget target = RequestTarget.ofRaw(raw);
     assertNull(target.scheme());
@@ -593,7 +595,7 @@ public class ApiSecondBatchTest {
     public String getProtocol() { return "HTTP/1.1"; }
 
     @Override
-    public HttpContext getHttpContext() { return null; }
+    public AbstractHttpContext getHttpContext() { return null; }
 
     @Override
     public InputStream getRequestBody() { return new ByteArrayInputStream(requestBody); }
@@ -620,10 +622,10 @@ public class ApiSecondBatchTest {
     public HttpPrincipal getPrincipal() { return null; }
 
     @Override
-    public void setPrincipal(HttpPrincipal principal) {}
+    public void setPrincipal(HttpPrincipal principal) { /* no-op callback */ }
 
     @Override
-    public void close() {}
+    public void close() { /* no-op callback */ }
 
   }
 

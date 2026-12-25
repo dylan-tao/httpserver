@@ -6,13 +6,14 @@ import java.util.Objects;
 /** TLS configuration callback. */
 public class HttpsConfigurator {
 
+  /** context. */
   private final SSLContext context;
 
   /**
    * Creates a configurator backed by the given TLS context.
    * @param context the SSL context used for handshakes
    */
-  public HttpsConfigurator(SSLContext context) {
+  public HttpsConfigurator(final SSLContext context) {
     this.context = Objects.requireNonNull(context, "null SSLContext");
   }
 
@@ -26,6 +27,6 @@ public class HttpsConfigurator {
    * Optional hook invoked before a TLS handshake; the default does nothing.
    * @param parameters handshake parameters that may be adjusted
    */
-  public void configure(HttpsParameters parameters) {}
+  public void configure(AbstractHttpsParameters parameters) { /* no-op callback */ }
 
 }

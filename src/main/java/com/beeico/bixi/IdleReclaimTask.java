@@ -30,9 +30,11 @@ import java.util.TimerTask;
  */
 class IdleReclaimTask extends TimerTask {
 
+  /** server. */
   private final ServerImpl server;
 
-  IdleReclaimTask(ServerImpl server) {
+  IdleReclaimTask(final ServerImpl server) {
+    super();
     this.server = server;
   }
 
@@ -60,7 +62,7 @@ class IdleReclaimTask extends TimerTask {
     }
   }
 
-  /**
+  /*
    * every condition is re-read at fire time. the request path cancels this task
    * when traffic resumes, but a request can also land between the cancel check
    * and the timer delivering the task, so the quiet clock and the busy registry
@@ -68,14 +70,14 @@ class IdleReclaimTask extends TimerTask {
    */
   /** {@return true if the pass ran to completion, false if it was skipped at its gate} */
   private boolean pass() {
-    long quiet = server.quietMillis();
+    final long quiet = server.quietMillis();
     if (quiet < server.idleReclaimQuietMillis() || !server.fullyIdle()) {
       return false;
     }
-    int cachesCleared = HeaderField.clearCaseCaches();
+    final int cachesCleared = HeaderField.clearCaseCaches();
     int handlersSwept = 0;
     int handlerResources = 0;
-    for (HttpHandler handler : server.registeredHandlers()) {
+    for (final HttpHandler handler : server.registeredHandlers()) {
       if (!(handler instanceof Reclaimable reclaimable)) {
         continue;
       }
@@ -94,14 +96,14 @@ class IdleReclaimTask extends TimerTask {
     // inside that window would be paused by a collection whose whole premise is that the
     // server has stopped working
     if (server.config().getIdleReclaimGcEnabled() && server.fullyIdle()) {
-      long gcPauseMillis = server.config().getIdleReclaimGcPauseDuration();
+      final long gcPauseMillis = server.config().getIdleReclaimGcPauseDuration();
       // minReturnSize is a Size key, so it already arrives in bytes: the figure an operator
       // writes as 64mb and the committed-heap growth this compares against are the same unit
       heap = IdleGcTrigger.reclaim(gcPauseMillis, server.config().getIdleReclaimMinReturnSize());
     }
-    IdleReclaimReport report =
+    final IdleReclaimReport report =
         new IdleReclaimReport(quiet, server.allConnections().size(), cachesCleared, handlersSwept, handlerResources, heap);
-    ServerListener listener = server.listener();
+    final ServerListener listener = server.listener();
     if (listener != null) {
       try {
         listener.idleReclaimed(report);

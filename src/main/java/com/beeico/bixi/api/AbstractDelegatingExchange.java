@@ -13,7 +13,7 @@ import java.util.function.UnaryOperator;
  * implementations only override the capability they actually change, so new
  * exchange APIs do not require another full forwarding table.</p>
  */
-public abstract class DelegatingExchange implements HttpExchange {
+public abstract class AbstractDelegatingExchange implements HttpExchange {
 
   /**
    * The wrapped exchange.
@@ -24,7 +24,7 @@ public abstract class DelegatingExchange implements HttpExchange {
    * Creates a decorator around the given exchange.
    * @param delegate exchange to forward to; must not be {@code null}
    */
-  protected DelegatingExchange(HttpExchange delegate) {
+  protected AbstractDelegatingExchange(final HttpExchange delegate) {
     this.delegate = Objects.requireNonNull(delegate, "null delegate");
   }
 
@@ -82,7 +82,7 @@ public abstract class DelegatingExchange implements HttpExchange {
   public String getProtocol() { return delegate.getProtocol(); }
 
   @Override
-  public HttpContext getHttpContext() { return delegate.getHttpContext(); }
+  public AbstractHttpContext getHttpContext() { return delegate.getHttpContext(); }
 
   @Override
   public ServerConfig config() {
@@ -90,7 +90,7 @@ public abstract class DelegatingExchange implements HttpExchange {
   }
 
   @Override
-  public HttpContext context() {
+  public AbstractHttpContext context() {
     return delegate.context();
   }
 
@@ -114,7 +114,7 @@ public abstract class DelegatingExchange implements HttpExchange {
   public int getResponseCode() { return delegate.getResponseCode(); }
 
   @Override
-  public void sendResponseHeaders(int rCode, long responseLength) throws IOException {
+  public void sendResponseHeaders(final int rCode, final long responseLength) throws IOException {
     delegate.sendResponseHeaders(rCode, responseLength);
   }
 
@@ -125,12 +125,12 @@ public abstract class DelegatingExchange implements HttpExchange {
   public InetSocketAddress getLocalAddress() { return delegate.getLocalAddress(); }
 
   @Override
-  public <T> T getAttribute(AttributeKey<T> key) {
+  public <T> T getAttribute(final AttributeKey<T> key) {
     return delegate.getAttribute(key);
   }
 
   @Override
-  public <T> void setAttribute(AttributeKey<T> key, T value) {
+  public <T> void setAttribute(final AttributeKey<T> key, final T value) {
     delegate.setAttribute(key, value);
   }
 
@@ -140,7 +140,7 @@ public abstract class DelegatingExchange implements HttpExchange {
   }
 
   @Override
-  public void wrapResponseBody(UnaryOperator<OutputStream> wrapper) {
+  public void wrapResponseBody(final UnaryOperator<OutputStream> wrapper) {
     delegate.wrapResponseBody(wrapper);
   }
 
@@ -148,7 +148,7 @@ public abstract class DelegatingExchange implements HttpExchange {
   public HttpPrincipal getPrincipal() { return delegate.getPrincipal(); }
 
   @Override
-  public void setPrincipal(HttpPrincipal principal) {
+  public void setPrincipal(final HttpPrincipal principal) {
     delegate.setPrincipal(principal);
   }
 

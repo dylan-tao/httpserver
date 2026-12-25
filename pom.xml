@@ -45,7 +45,7 @@
         <!-- maven plugin versions -->
         <maven-enforcer-plugin.version>3.6.3</maven-enforcer-plugin.version>
         <maven-compiler-plugin.version>3.16.0</maven-compiler-plugin.version>
-        <maven-surefire-plugin.version>3.5.6</maven-surefire-plugin.version>
+        <maven-surefire-plugin.version>3.5.2</maven-surefire-plugin.version>
         <maven-jar-plugin.version>3.5.1</maven-jar-plugin.version>
         <maven-source-plugin.version>3.4.0</maven-source-plugin.version>
         <maven-javadoc-plugin.version>3.12.0</maven-javadoc-plugin.version>
@@ -59,14 +59,14 @@
 
         <central-publishing-maven-plugin.version>0.12.0</central-publishing-maven-plugin.version>
         <!-- testing versions -->
-        <testng.version>7.10.2</testng.version>
+        <junit-jupiter.version>6.1.3</junit-jupiter.version>
     </properties>
 
     <dependencies>
         <dependency>
-            <groupId>org.testng</groupId>
-            <artifactId>testng</artifactId>
-            <version>${testng.version}</version>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <version>${junit-jupiter.version}</version>
             <scope>test</scope>
         </dependency>
     </dependencies>
@@ -108,20 +108,11 @@
                         <id>default-testCompile</id>
                         <configuration>
                             <!-- the test sources live in the same packages as
-                                 the main classes and need testng + JDK internal
+                                 the main classes and need JUnit Jupiter + JDK internal
                                  APIs: compile them on the CLASSPATH (unnamed
                                  module) instead of patching them into the named
                                  module, where those reads are illegal -->
                             <useModulePath>false</useModulePath>
-                            <!-- surefire >= 3.5 applies its default *Test include
-                                 filter to suite-listed classes too, silently dropping
-                                 the JDK-derived default-package tests that do not
-                                 carry the Test suffix (InputNotRead, ZeroLength...);
-                                 widen the filter so the testng.xml class list is
-                                 authoritative -->
-                            <includes>
-                                <include>**/*.java</include>
-                            </includes>
                         </configuration>
                     </execution>
                 </executions>
@@ -132,21 +123,11 @@
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>${maven-surefire-plugin.version}</version>
                 <configuration>
-                    <suiteXmlFiles>
-                        <suiteXmlFile>src/test/resources/testng.xml</suiteXmlFile>
-                    </suiteXmlFiles>
-                    <!-- the test sources compile onto the CLASSPATH (see the
-                         compiler config); keep surefire running them there
-                         too. without this, surefire >= 3.6 puts
-                         target/classes on the module path where the
-                         classpath-derived tests cannot read it -->
+                    <!-- JUnit Platform discovers @Test classes; the JDK-derived
+                         default-package tests do not carry the Test suffix
+                         (InputNotRead, ZeroLength...), so widen the include
+                         filter to cover all compiled test classes -->
                     <useModulePath>false</useModulePath>
-                    <!-- surefire >= 3.5 applies its default *Test include
-                         filter to suite-listed classes too, silently dropping
-                         the JDK-derived default-package tests that do not
-                         carry the Test suffix (InputNotRead, ZeroLength...);
-                         widen the filter so the testng.xml class list is
-                         authoritative -->
                     <includes>
                         <include>**/*.java</include>
                     </includes>
@@ -320,9 +301,21 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-pmd-plugin</artifactId>
                 <version>${maven-pmd-plugin.version}</version>
+                <dependencies>
+                    <dependency>
+                        <groupId>net.sourceforge.pmd</groupId>
+                        <artifactId>pmd-core</artifactId>
+                        <version>7.30.0</version>
+                    </dependency>
+                    <dependency>
+                        <groupId>net.sourceforge.pmd</groupId>
+                        <artifactId>pmd-java</artifactId>
+                        <version>7.30.0</version>
+                    </dependency>
+                </dependencies>
                 <configuration>
                     <rulesets>
-                        <ruleset>${project.basedir}/config/pmd-ruleset.xml</ruleset>
+                        <ruleset>${project.basedir}/config/beeico-pmd-ruleset.xml</ruleset>
                     </rulesets>
                     <!-- the plugin defaults this to ${maven.compiler.target}, which
                          this pom never sets, so PMD parsed at its own floor and
@@ -349,9 +342,7 @@
                 <artifactId>spotbugs-maven-plugin</artifactId>
                 <version>${spotbugs-maven-plugin.version}</version>
                 <configuration>
-                    <effort>Max</effort>
-                    <threshold>Medium</threshold>
-                    <excludeFilterFile>${project.basedir}/config/spotbugs-exclude.xml</excludeFilterFile>
+                    <includeFilterFile>${project.basedir}/config/beeico-spotbugs-ruleset.xml</includeFilterFile>
                     <failOnError>true</failOnError>
                 </configuration>
                 <executions>

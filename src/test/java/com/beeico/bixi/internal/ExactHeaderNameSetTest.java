@@ -1,8 +1,8 @@
 package com.beeico.bixi.internal;
 
 import com.beeico.bixi.api.internal.ExactHeaderNameSet;
-import org.testng.Assert;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
 
 import java.util.HashSet;
 import java.util.Set;
@@ -22,7 +22,7 @@ public class ExactHeaderNameSetTest {
   public void membersAreFound() {
     ExactHeaderNameSet set = ExactHeaderNameSet.of(MEMBERS);
     for (String member : MEMBERS) {
-      Assert.assertTrue(set.contains(member), member);
+      Assertions.assertTrue(set.contains(member), member);
     }
   }
 
@@ -30,7 +30,7 @@ public class ExactHeaderNameSetTest {
   public void ordinaryNonMembersAreRejected() {
     ExactHeaderNameSet set = ExactHeaderNameSet.of(MEMBERS);
     for (String other : new String[] {"host", "date", "content-length", ":method", "upgrade-insecure-requests", ""}) {
-      Assert.assertFalse(set.contains(other), other);
+      Assertions.assertFalse(set.contains(other), other);
     }
   }
 
@@ -53,10 +53,10 @@ public class ExactHeaderNameSetTest {
         candidate = probe;
       }
     }
-    Assert.assertNotNull(candidate, "no bit-overlapping probe found: the second gate went untested");
+    Assertions.assertNotNull(candidate, "no bit-overlapping probe found: the second gate went untested");
     ExactHeaderNameSet set = ExactHeaderNameSet.of(MEMBERS);
-    Assert.assertEquals(candidate.hashCode(), (mask & candidate.hashCode()), "the probe must slip past the mask test");
-    Assert.assertFalse(set.contains(candidate), "the exact lookup must still reject " + candidate);
+    Assertions.assertEquals(candidate.hashCode(), (mask & candidate.hashCode()), "the probe must slip past the mask test");
+    Assertions.assertFalse(set.contains(candidate), "the exact lookup must still reject " + candidate);
   }
 
   /**
@@ -66,10 +66,10 @@ public class ExactHeaderNameSetTest {
    */
   @Test
   public void emptySetRejectsTheZeroHashCodeProbe() {
-    Assert.assertEquals("".hashCode(), 0, "the empty string is the mask-piercing probe");
+    Assertions.assertEquals("".hashCode(), 0, "the empty string is the mask-piercing probe");
     ExactHeaderNameSet set = ExactHeaderNameSet.of();
-    Assert.assertFalse(set.contains(""));
-    Assert.assertFalse(set.contains("anything"));
+    Assertions.assertFalse(set.contains(""));
+    Assertions.assertFalse(set.contains("anything"));
   }
 
   @Test
@@ -79,29 +79,29 @@ public class ExactHeaderNameSetTest {
     for (String value : set.values()) {
       seen.add(value);
     }
-    Assert.assertEquals(seen, Set.of(MEMBERS));
-    Assert.assertEquals(ExactHeaderNameSet.of("only").values().iterator().next(), "only");
-    Assert.assertFalse(ExactHeaderNameSet.of().values().iterator().hasNext());
+    Assertions.assertEquals(seen, Set.of(MEMBERS));
+    Assertions.assertEquals(ExactHeaderNameSet.of("only").values().iterator().next(), "only");
+    Assertions.assertFalse(ExactHeaderNameSet.of().values().iterator().hasNext());
   }
 
   /** the validation sets are consulted with HPACK-normalised lowercase names */
   @Test
   public void matchingIsExactNotCaseInsensitive() {
     ExactHeaderNameSet set = ExactHeaderNameSet.of(MEMBERS);
-    Assert.assertFalse(set.contains("Connection"), "case folding is the caller's job");
-    Assert.assertTrue(set.contains("connection"));
+    Assertions.assertFalse(set.contains("Connection"), "case folding is the caller's job");
+    Assertions.assertTrue(set.contains("connection"));
   }
 
   @Test
   public void duplicateMembersCollapse() {
     ExactHeaderNameSet set = ExactHeaderNameSet.of(":method", ":method", ":path");
-    Assert.assertTrue(set.contains(":method"));
-    Assert.assertTrue(set.contains(":path"));
+    Assertions.assertTrue(set.contains(":method"));
+    Assertions.assertTrue(set.contains(":path"));
     Set<String> seen = new HashSet<>();
     for (String value : set.values()) {
       seen.add(value);
     }
-    Assert.assertEquals(seen, Set.of(":method", ":path"));
+    Assertions.assertEquals(seen, Set.of(":method", ":path"));
   }
 
 }

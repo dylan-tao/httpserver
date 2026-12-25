@@ -1,9 +1,9 @@
 package com.beeico.bixi.extras;
 
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -20,12 +20,12 @@ public class MultipartHardeningTest {
 
   private Path storage;
 
-  @BeforeMethod
+  @BeforeEach
   void setUp() throws java.io.IOException {
     storage = Files.createTempDirectory("multipart-test");
   }
 
-  @AfterMethod
+  @AfterEach
   void tearDown() throws java.io.IOException {
     try (var walk = Files.walk(storage)) {
       for (var p : walk.sorted(java.util.Comparator.reverseOrder()).toList()) {
@@ -59,9 +59,9 @@ public class MultipartHardeningTest {
     var result = MultipartFormParser.parse("UTF-8", "multipart/form-data; boundary=b", new ByteArrayInputStream(body), storage);
     List<MultipartFormParser.Part> f1 = result.get("f1");
     List<MultipartFormParser.Part> f2 = result.get("f2");
-    Assert.assertEquals(new String(Files.readAllBytes(f1.get(0).file().toPath())), "FIRST");
-    Assert.assertEquals(new String(Files.readAllBytes(f2.get(0).file().toPath())), "SECOND");
-    Assert.assertNotEquals(f1.get(0).file(), f2.get(0).file(), "same-named parts need distinct files");
+    Assertions.assertEquals(new String(Files.readAllBytes(f1.getFirst().file().toPath())), "FIRST");
+    Assertions.assertEquals(new String(Files.readAllBytes(f2.getFirst().file().toPath())), "SECOND");
+    Assertions.assertNotEquals(f1.getFirst().file(), f2.getFirst().file(), "same-named parts need distinct files");
   }
 
   /** a body cut off mid-part-data must throw, not return the partial map */
@@ -71,9 +71,9 @@ public class MultipartHardeningTest {
     try {
       MultipartFormParser.parse("UTF-8", "multipart/form-data; boundary=b",
           new ByteArrayInputStream(full.getBytes(StandardCharsets.UTF_8)), storage);
-      Assert.fail("a truncated multipart body must throw");
+      Assertions.fail("a truncated multipart body must throw");
     } catch (IOException expected) {
-      Assert.assertTrue(expected.getMessage().contains("truncated"),
+      Assertions.assertTrue(expected.getMessage().contains("truncated"),
           "message should name the truncation: " + expected.getMessage());
     }
   }
@@ -85,9 +85,9 @@ public class MultipartHardeningTest {
     try {
       MultipartFormParser.parse("UTF-8", "multipart/form-data; boundary=b",
           new ByteArrayInputStream(full.getBytes(StandardCharsets.UTF_8)), storage);
-      Assert.fail("a truncated multipart body must throw");
+      Assertions.fail("a truncated multipart body must throw");
     } catch (IOException expected) {
-      Assert.assertTrue(expected.getMessage().contains("truncated"),
+      Assertions.assertTrue(expected.getMessage().contains("truncated"),
           "message should name the truncation: " + expected.getMessage());
     }
   }
@@ -100,7 +100,7 @@ public class MultipartHardeningTest {
   public void testQuotedSemicolonFilename() throws IOException {
     byte[] body = multipart("b", file("f", "a;b.txt", "X"));
     var result = MultipartFormParser.parse("UTF-8", "multipart/form-data; boundary=b", new ByteArrayInputStream(body), storage);
-    Assert.assertEquals(result.get("f").get(0).filename(), "a;b.txt");
+    Assertions.assertEquals(result.get("f").getFirst().filename(), "a;b.txt");
   }
 
   /**
@@ -112,7 +112,7 @@ public class MultipartHardeningTest {
     byte[] body = multipart("REAL", field("k", "v"));
     var result = MultipartFormParser.parse("UTF-8", "multipart/form-data; xboundary=WRONG; BOUNDARY=REAL",
         new ByteArrayInputStream(body), storage);
-    Assert.assertEquals(result.get("k").get(0).data(), "v");
+    Assertions.assertEquals(result.get("k").getFirst().data(), "v");
   }
 
   /** an endless part header line must be rejected, not OOM the JVM */
@@ -124,7 +124,7 @@ public class MultipartHardeningTest {
     try {
       MultipartFormParser.parse("UTF-8", "multipart/form-data; boundary=b",
           new ByteArrayInputStream(head.toString().getBytes(StandardCharsets.UTF_8)), storage);
-      Assert.fail("an oversized part header line must be rejected");
+      Assertions.fail("an oversized part header line must be rejected");
     } catch (IOException expected) {
       // capped: either the line limit or the truncation at EOF
     }
@@ -144,13 +144,13 @@ public class MultipartHardeningTest {
         + "Content-Type: text/plain\r\n\r\n" + "partial-content-without-closing-boundary").getBytes(StandardCharsets.UTF_8);
     try {
       MultipartFormParser.parse("UTF-8", "multipart/form-data; boundary=b", new ByteArrayInputStream(body), storage);
-      Assert.fail("the truncated body must be rejected");
+      Assertions.fail("the truncated body must be rejected");
     } catch (IOException expected) {
       // truncated multipart body - but the file was already created
     }
     try (var left = Files.list(storage)) {
       var leftovers = left.toList();
-      Assert.assertTrue(leftovers.isEmpty(), "an aborted parse must delete its already-created files: " + leftovers);
+      Assertions.assertTrue(leftovers.isEmpty(), "an aborted parse must delete its already-created files: " + leftovers);
     }
   }
 
@@ -165,8 +165,8 @@ public class MultipartHardeningTest {
   public void testForgedBoundaryPrefixInsideDataStaysData() throws IOException {
     byte[] body = ("--b\r\n" + field("a", "before\r\n--bXtra\r\nafter") + "\r\n--b--\r\n").getBytes(StandardCharsets.UTF_8);
     var result = MultipartFormParser.parse("UTF-8", "multipart/form-data; boundary=b", new ByteArrayInputStream(body), storage);
-    Assert.assertEquals(result.size(), 1, "the forged line must not split the part: " + result.keySet());
-    Assert.assertEquals(result.get("a").get(0).data(), "before\r\n--bXtra\r\nafter");
+    Assertions.assertEquals(result.size(), 1, "the forged line must not split the part: " + result.keySet());
+    Assertions.assertEquals(result.get("a").getFirst().data(), "before\r\n--bXtra\r\nafter");
   }
 
   /**
@@ -182,10 +182,10 @@ public class MultipartHardeningTest {
     byte[] body = ("x\r\n--bQ\r\n--b\r\n" + "Content-Disposition: form-data; name=\"real\"\r\n\r\nv\r\n--b--\r\n")
         .getBytes(StandardCharsets.UTF_8);
     var result = MultipartFormParser.parse("UTF-8", "multipart/form-data; boundary=b", new ByteArrayInputStream(body), storage);
-    Assert.assertFalse(result.containsKey("phantom"),
+    Assertions.assertFalse(result.containsKey("phantom"),
         "the preamble forged boundary must not create a part: " + result.keySet());
-    Assert.assertEquals(result.size(), 1, String.valueOf(result.keySet()));
-    Assert.assertEquals(result.get("real").get(0).data(), "v");
+    Assertions.assertEquals(result.size(), 1, String.valueOf(result.keySet()));
+    Assertions.assertEquals(result.get("real").getFirst().data(), "v");
   }
 
   /** the charset arrives on the client's Content-Type: an unknown one is a 4xx input error, not a 500 */
@@ -195,9 +195,9 @@ public class MultipartHardeningTest {
     try {
       MultipartFormParser.parse("no-such-charset!!", "multipart/form-data; boundary=b", new ByteArrayInputStream(body),
           storage);
-      Assert.fail("an unsupported charset must be rejected as input, not crash");
+      Assertions.fail("an unsupported charset must be rejected as input, not crash");
     } catch (IOException expected) {
-      Assert.assertTrue(expected.getMessage().contains("charset"), expected.getMessage());
+      Assertions.assertTrue(expected.getMessage().contains("charset"), expected.getMessage());
     }
   }
 
@@ -216,9 +216,9 @@ public class MultipartHardeningTest {
     try {
       MultipartFormParser.parse("UTF-8", "multipart/form-data; boundary=never-found", new ByteArrayInputStream(preamble),
           storage);
-      Assert.fail("a preamble above the total cap must be rejected");
+      Assertions.fail("a preamble above the total cap must be rejected");
     } catch (IOException e) {
-      Assert.assertTrue(e.getMessage().contains("exceeds the configured maximum"),
+      Assertions.assertTrue(e.getMessage().contains("exceeds the configured maximum"),
           "the total-bytes cap must trip during the preamble, not the EOF at the end: " + e.getMessage());
     }
   }

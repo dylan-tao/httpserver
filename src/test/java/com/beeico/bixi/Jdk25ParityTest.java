@@ -1,15 +1,15 @@
 package com.beeico.bixi;
 
 import com.beeico.bixi.api.HttpExchange;
-import com.beeico.bixi.api.HttpServer;
+import com.beeico.bixi.api.AbstractHttpServer;
 import com.beeico.bixi.api.HttpsConfigurator;
-import com.beeico.bixi.api.HttpsParameters;
-import com.beeico.bixi.api.HttpsServer;
+import com.beeico.bixi.api.AbstractHttpsParameters;
+import com.beeico.bixi.api.AbstractHttpsServer;
 import com.beeico.bixi.testutil.SimpleSSLContext;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLParameters;
@@ -24,18 +24,18 @@ import java.util.Arrays;
  * End-to-end regressions for the JDK 25 parity hardening: request validation
  * (tchar header names, header block budget, "//" URIs), atomic response
  * header writes (a handler retry must not emit a second status line),
- * early-returning stop(), and legacy HttpsParameters configurators.
+ * early-returning stop(), and legacy AbstractHttpsParameters configurators.
  */
 public class Jdk25ParityTest {
 
-  private HttpServer server;
+  private AbstractHttpServer server;
 
-  @BeforeMethod
+  @BeforeEach
   void setUp() throws IOException {
     server = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
   }
 
-  @AfterMethod
+  @AfterEach
   void tearDown() {
     server.stop(0);
   }
@@ -83,7 +83,7 @@ public class Jdk25ParityTest {
     server.createContext("/", ex -> respond(ex, "ok"));
     server.start();
     byte[] r = rawExchange("GET //foo HTTP/1.1\r\nHost: b\r\nConnection: close\r\n\r\n".getBytes());
-    Assert.assertTrue(statusLine(r).startsWith("HTTP/1.1 400"), "expected 400, got: " + statusLine(r));
+    Assertions.assertTrue(statusLine(r).startsWith("HTTP/1.1 400"), "expected 400, got: " + statusLine(r));
   }
 
   /**
@@ -95,7 +95,7 @@ public class Jdk25ParityTest {
     server.createContext("/", ex -> respond(ex, "ok"));
     server.start();
     byte[] r = rawExchange("GET / HTTP/9.9\r\nHost: b\r\nConnection: close\r\n\r\n".getBytes());
-    Assert.assertTrue(statusLine(r).startsWith("HTTP/1.1 505"), "expected 505, got: " + statusLine(r));
+    Assertions.assertTrue(statusLine(r).startsWith("HTTP/1.1 505"), "expected 505, got: " + statusLine(r));
   }
 
   /**
@@ -107,7 +107,7 @@ public class Jdk25ParityTest {
     server.createContext("/", ex -> respond(ex, "ok"));
     server.start();
     byte[] r = rawExchange("\r\n\r\n\r\n\r\n\r\n\r\nGET / HTTP/1.1\r\nHost: b\r\nConnection: close\r\n\r\n".getBytes());
-    Assert.assertTrue(r.length == 0 || statusLine(r).startsWith("HTTP/1.1 400"), "expected 400, got: " + statusLine(r));
+    Assertions.assertTrue(r.length == 0 || statusLine(r).startsWith("HTTP/1.1 400"), "expected 400, got: " + statusLine(r));
   }
 
   /**
@@ -126,7 +126,7 @@ public class Jdk25ParityTest {
     });
     server.start();
     byte[] r = rawExchange("CONNECT example.com:-1 HTTP/1.1\r\nHost: x\r\n\r\n".getBytes());
-    Assert.assertTrue(statusLine(r).startsWith("HTTP/1.1 400"), "expected 400, got: " + statusLine(r));
+    Assertions.assertTrue(statusLine(r).startsWith("HTTP/1.1 400"), "expected 400, got: " + statusLine(r));
   }
 
   @Test
@@ -134,7 +134,7 @@ public class Jdk25ParityTest {
     server.createContext("/", ex -> respond(ex, "ok"));
     server.start();
     byte[] r = rawExchange("GET / HTTP/1.1\r\nHost: b\r\nFoo Bar: 1\r\nConnection: close\r\n\r\n".getBytes());
-    Assert.assertTrue(statusLine(r).startsWith("HTTP/1.1 400"), "expected 400, got: " + statusLine(r));
+    Assertions.assertTrue(statusLine(r).startsWith("HTTP/1.1 400"), "expected 400, got: " + statusLine(r));
   }
 
   @Test
@@ -149,7 +149,8 @@ public class Jdk25ParityTest {
     }
     sb.append("Connection: close\r\n\r\n");
     byte[] r = rawExchange(sb.toString().getBytes());
-    Assert.assertTrue(r.length == 0 || statusLine(r).startsWith("HTTP/1.1 431"), "expected rejection, got: " + statusLine(r));
+    Assertions.assertTrue(r.length == 0 || statusLine(r).startsWith("HTTP/1.1 431"),
+        "expected rejection, got: " + statusLine(r));
   }
 
   @Test
@@ -159,12 +160,10 @@ public class Jdk25ParityTest {
     // 9KB request line: over the 8KB line budget but below the parser's
     // 2x-line-budget buffer - the case that must classify as 414, not 431
     StringBuilder sb = new StringBuilder("GET /");
-    for (int i = 0; i < 9000; i++) {
-      sb.append('x');
-    }
+    sb.append("x".repeat(9000));
     sb.append(" HTTP/1.1\r\nHost: b\r\nConnection: close\r\n\r\n");
     byte[] r = rawExchange(sb.toString().getBytes());
-    Assert.assertTrue(statusLine(r).startsWith("HTTP/1.1 414"), "expected 414, got: " + statusLine(r));
+    Assertions.assertTrue(statusLine(r).startsWith("HTTP/1.1 414"), "expected 414, got: " + statusLine(r));
   }
 
   @Test
@@ -175,12 +174,10 @@ public class Jdk25ParityTest {
     // "one header line too large" the name path answers, so the reply is 431
     // and not a demoted 400 (the README states 431 for either overflow)
     StringBuilder sb = new StringBuilder("GET / HTTP/1.1\r\nHost: b\r\nX-Big: ");
-    for (int i = 0; i < 9 * 1024; i++) {
-      sb.append('v');
-    }
+    sb.append("v".repeat(9 * 1024));
     sb.append("\r\nConnection: close\r\n\r\n");
     byte[] r = rawExchange(sb.toString().getBytes());
-    Assert.assertTrue(statusLine(r).startsWith("HTTP/1.1 431"), "expected 431, got: " + statusLine(r));
+    Assertions.assertTrue(statusLine(r).startsWith("HTTP/1.1 431"), "expected 431, got: " + statusLine(r));
   }
 
   @Test
@@ -208,17 +205,17 @@ public class Jdk25ParityTest {
       responses++;
       idx += "HTTP/1.1 200".length();
     }
-    Assert.assertEquals(responses, 30, "expected 30 pipelined 200 responses, got " + responses + " in: " + text);
+    Assertions.assertEquals(responses, 30, "expected 30 pipelined 200 responses, got " + responses + " in: " + text);
     // a wrong URI memo hit would still return 200 but with the wrong
     // handler's body. verify the bodies appear in request order (ok0..ok9 x3).
     java.util.regex.Matcher m = java.util.regex.Pattern.compile("ok(\\d+)").matcher(text);
     int body = 0;
     while (m.find()) {
-      Assert.assertEquals(Integer.parseInt(m.group(1)), body % 10,
+      Assertions.assertEquals(Integer.parseInt(m.group(1)), body % 10,
           "response " + body + " carries the wrong handler's body: " + text);
       body++;
     }
-    Assert.assertEquals(body, 30, "expected 30 response bodies, got " + body + ": " + text);
+    Assertions.assertEquals(body, 30, "expected 30 response bodies, got " + body + ": " + text);
   }
 
   @Test
@@ -229,7 +226,7 @@ public class Jdk25ParityTest {
       // must remain and sendResponseHeaders must emit exactly one head
       try {
         ex.getResponseHeaders().set("X-Foo", "v\r\ninjected");
-        Assert.fail("CRLF injection must be rejected");
+        Assertions.fail("CRLF injection must be rejected");
       } catch (IllegalArgumentException expected) {
         // expected
       }
@@ -245,28 +242,28 @@ public class Jdk25ParityTest {
       if (line.startsWith("HTTP/1.1 200"))
         statusLines++;
     }
-    Assert.assertEquals(statusLines, 1, "retry must not emit a second status line: " + new String(r));
+    Assertions.assertEquals(statusLines, 1, "retry must not emit a second status line: " + new String(r));
   }
 
   @Test
-  public void stopReturnsEarlyWhenIdle() throws Exception {
+  public void stopReturnsEarlyWhenIdle() {
     server.createContext("/", ex -> respond(ex, "ok"));
     server.start();
     long t0 = System.nanoTime();
     server.stop(3);
     long ms = (System.nanoTime() - t0) / 1_000_000;
-    Assert.assertTrue(ms < 2500, "stop(3) should return early when idle, took " + ms + "ms");
+    Assertions.assertTrue(ms < 2500, "stop(3) should return early when idle, took " + ms + "ms");
   }
 
   @Test
   public void sslConfiguratorApplied() throws Exception {
     SSLContext ctx = new SimpleSSLContext().get();
-    HttpsServer https = com.beeico.bixi.TestServers.createHttps(new InetSocketAddress("127.0.0.1", 0), 0);
+    AbstractHttpsServer https = com.beeico.bixi.TestServers.createHttps(new InetSocketAddress("127.0.0.1", 0), 0);
     try {
       https.setHttpsConfigurator(new HttpsConfigurator(ctx) {
 
         @Override
-        public void configure(HttpsParameters params) {
+        public void configure(AbstractHttpsParameters params) {
           SSLParameters ssl = new SSLParameters();
           ssl.setCipherSuites(new String[] {"TLS_AES_256_GCM_SHA384"});
           params.setSSLParameters(ssl);
@@ -279,7 +276,7 @@ public class Jdk25ParityTest {
 
       // a client restricted to a cipher the legacy config did NOT
       // enable must fail: the config was applied, not ignored
-      Assert.assertThrows(IOException.class, () -> handshake(ctx, port, "TLS_AES_128_GCM_SHA256"));
+      Assertions.assertThrows(IOException.class, () -> handshake(ctx, port, "TLS_AES_128_GCM_SHA256"));
       // a client offering the legacy-configured cipher succeeds
       handshake(ctx, port, "TLS_AES_256_GCM_SHA384");
     } finally {

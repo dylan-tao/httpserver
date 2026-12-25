@@ -1,9 +1,9 @@
 package com.beeico.bixi.extras;
 
-import com.beeico.bixi.api.HttpServer;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.Test;
+import com.beeico.bixi.api.AbstractHttpServer;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -23,13 +23,13 @@ import java.util.concurrent.atomic.AtomicBoolean;
  */
 public class ProxyUpgrade101Test {
 
-  private HttpServer front;
+  private AbstractHttpServer front;
 
-  private HttpServer backend;
+  private AbstractHttpServer backend;
 
   private ServerSocket rawUpstream;
 
-  @AfterMethod
+  @AfterEach
   void tearDown() throws IOException {
     if (front != null) {
       front.stop(0);
@@ -58,8 +58,8 @@ public class ProxyUpgrade101Test {
 
     String response = sendProxyRequest(
         "GET / HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nConnection: close\r\n\r\n");
-    Assert.assertTrue(response.startsWith("HTTP/1.1 501"), "upgrade must be refused, got: " + response);
-    Assert.assertFalse(hit.get(), "an upgrade request must not be forwarded upstream");
+    Assertions.assertTrue(response.startsWith("HTTP/1.1 501"), "upgrade must be refused, got: " + response);
+    Assertions.assertFalse(hit.get(), "an upgrade request must not be forwarded upstream");
   }
 
   @Test
@@ -78,8 +78,8 @@ public class ProxyUpgrade101Test {
 
     String response = sendProxyRequest("GET / HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade, close\r\n"
         + "Upgrade: h2c\r\nHTTP2-Settings: AAMAAABkAAQAAP__\r\n\r\n");
-    Assert.assertTrue(response.startsWith("HTTP/1.1 200"), "h2c offer must be ignored, not refused: " + response);
-    Assert.assertTrue(hit.get(), "the request must reach the upstream as a plain h1 request");
+    Assertions.assertTrue(response.startsWith("HTTP/1.1 200"), "h2c offer must be ignored, not refused: " + response);
+    Assertions.assertTrue(hit.get(), "the request must reach the upstream as a plain h1 request");
   }
 
   @Test
@@ -100,7 +100,7 @@ public class ProxyUpgrade101Test {
     startFront(rawUpstream.getLocalPort());
 
     String response = sendProxyRequest("GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
-    Assert.assertTrue(response.startsWith("HTTP/1.1 502"), "upstream 101 must surface as 502, got: " + response);
+    Assertions.assertTrue(response.startsWith("HTTP/1.1 502"), "upstream 101 must surface as 502, got: " + response);
   }
 
   private void startFront(int upstreamPort) throws IOException {

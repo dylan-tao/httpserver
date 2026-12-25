@@ -4,10 +4,10 @@ import javax.net.ssl.SSLParameters;
 import java.net.InetSocketAddress;
 
 /** TLS configuration view passed to a {@link HttpsConfigurator}. */
-public abstract class HttpsParameters {
+public abstract class AbstractHttpsParameters {
 
   /** Creates handshake parameters for subclassing. */
-  public HttpsParameters() {}
+  protected AbstractHttpsParameters() { /* no-op */ }
 
   /**
    * Returns the address of the connecting client.

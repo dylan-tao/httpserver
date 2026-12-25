@@ -4,8 +4,8 @@ import com.beeico.bixi.TestServers;
 import com.beeico.bixi.api.ServerBuilder;
 import com.beeico.bixi.api.ServerConfig;
 import com.beeico.bixi.api.ServerListener;
-import org.testng.Assert;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -53,10 +53,10 @@ public class H2ListenerRejectionTest {
       try (H2Client client = new H2Client(server.address().getPort())) {
         int stream = client.sendRawRequest(":method", "GET", ":scheme", "http", ":path", "/echo");
         var response = client.awaitResponse(stream);
-        Assert.assertEquals(response.status(), 400);
+        Assertions.assertEquals(response.status(), 400);
       }
-      Assert.assertEquals(recorder.started, List.of(new Started("GET", "/echo", "HTTP/2")), "started events");
-      Assert.assertEquals(recorder.completed, List.of(new Completed("GET", "/echo", 400)), "completed events");
+      Assertions.assertEquals(recorder.started, List.of(new Started("GET", "/echo", "HTTP/2")), "started events");
+      Assertions.assertEquals(recorder.completed, List.of(new Completed("GET", "/echo", 400)), "completed events");
     } finally {
       server.stop();
     }

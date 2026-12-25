@@ -1,13 +1,17 @@
 package com.beeico.bixi;
 
+import java.util.concurrent.TimeUnit;
+
+import org.junit.jupiter.api.Timeout;
+
 import com.beeico.bixi.api.ServerBuilder;
 import com.beeico.bixi.api.ServerConfig;
 import com.beeico.bixi.api.ServerLifecycle;
 import com.beeico.bixi.extras.StaticFileResponder;
 import com.beeico.bixi.testutil.Await;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -81,7 +85,7 @@ public class SendfileOutputStreamStallTest {
     server.start();
   }
 
-  @AfterMethod
+  @AfterEach
   void tearDown() throws IOException {
     if (server != null) {
       server.stop();
@@ -120,7 +124,7 @@ public class SendfileOutputStreamStallTest {
 
   private static void assertDeclaredLength(String head, long len) {
     // HeaderMap folds names on output, so match case-insensitively
-    Assert.assertTrue(head.toLowerCase(Locale.ROOT).contains("content-length: " + len),
+    Assertions.assertTrue(head.toLowerCase(Locale.ROOT).contains("content-length: " + len),
         "declared length missing from: " + head);
   }
 
@@ -144,27 +148,29 @@ public class SendfileOutputStreamStallTest {
    * exchange for the handler: without it the client gets a Content-length and
    * zero bytes
    */
-  @Test(timeOut = 40_000)
+  @Test
+  @Timeout(value = 40_000, unit = TimeUnit.MILLISECONDS)
   public void serveHelperDeliversTheWholeFile() throws Exception {
     start(30);
     try (Socket socket = request("GET", "/serve")) {
       String head = readHead(socket.getInputStream());
-      Assert.assertTrue(head.startsWith("HTTP/1.1 200"), "expected 200, got: " + head);
+      Assertions.assertTrue(head.startsWith("HTTP/1.1 200"), "expected 200, got: " + head);
       assertDeclaredLength(head, BODY_BYTES);
-      Assert.assertEquals(drain(socket.getInputStream(), BODY_BYTES), BODY_BYTES, "the whole file must reach the client");
-      Assert.assertNull(served.get(), "the transfer must complete without a server-side error");
+      Assertions.assertEquals(drain(socket.getInputStream(), BODY_BYTES), BODY_BYTES, "the whole file must reach the client");
+      Assertions.assertNull(served.get(), "the transfer must complete without a server-side error");
     }
   }
 
   /** the bare API route is documented too, and must behave identically */
-  @Test(timeOut = 40_000)
+  @Test
+  @Timeout(value = 40_000, unit = TimeUnit.MILLISECONDS)
   public void directSendFileDeliversTheWholeFile() throws Exception {
     start(30);
     try (Socket socket = request("GET", "/direct")) {
       String head = readHead(socket.getInputStream());
       assertDeclaredLength(head, BODY_BYTES);
-      Assert.assertEquals(drain(socket.getInputStream(), BODY_BYTES), BODY_BYTES, "the whole file must reach the client");
-      Assert.assertNull(served.get(), "the transfer must complete without a server-side error");
+      Assertions.assertEquals(drain(socket.getInputStream(), BODY_BYTES), BODY_BYTES, "the whole file must reach the client");
+      Assertions.assertNull(served.get(), "the transfer must complete without a server-side error");
     }
   }
 
@@ -173,20 +179,21 @@ public class SendfileOutputStreamStallTest {
    * content, and the connection stays reusable - a leaked body would shift
    * the next response
    */
-  @Test(timeOut = 40_000)
+  @Test
+  @Timeout(value = 40_000, unit = TimeUnit.MILLISECONDS)
   public void headRequestDeclaresLengthAndSendsNoBody() throws Exception {
     start(30);
     try (Socket socket = request("HEAD", "/serve")) {
       String head = readHead(socket.getInputStream());
-      Assert.assertTrue(head.startsWith("HTTP/1.1 200"), "expected 200, got: " + head);
+      Assertions.assertTrue(head.startsWith("HTTP/1.1 200"), "expected 200, got: " + head);
       assertDeclaredLength(head, BODY_BYTES);
       socket.getOutputStream().write("GET /ok HTTP/1.1\r\nHost: sendfile.test\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
       socket.getOutputStream().flush();
       String next = readHead(socket.getInputStream());
-      Assert.assertTrue(next.startsWith("HTTP/1.1 200"), "the pipelined response head came back as: " + next);
+      Assertions.assertTrue(next.startsWith("HTTP/1.1 200"), "the pipelined response head came back as: " + next);
       byte[] buf = new byte[16];
       int n = socket.getInputStream().read(buf);
-      Assert.assertEquals(new String(buf, 0, n, StandardCharsets.UTF_8), "ok",
+      Assertions.assertEquals(new String(buf, 0, n, StandardCharsets.UTF_8), "ok",
           "HEAD must not leak body bytes into the next response");
     }
   }
@@ -196,29 +203,31 @@ public class SendfileOutputStreamStallTest {
    * park loop must give up within the idle budget and close the connection
    * instead of holding a handler thread and an open file indefinitely
    */
-  @Test(timeOut = 40_000)
+  @Test
+  @Timeout(value = 40_000, unit = TimeUnit.MILLISECONDS)
   public void stalledClientIsDisconnectedWithinTheIdleBudget() throws Exception {
     start(1);
     try (Socket socket = request("GET", "/serve")) {
       InputStream in = socket.getInputStream();
-      Assert.assertTrue(readHead(in).startsWith("HTTP/1.1 200"), "expected a 200 head before stalling");
+      Assertions.assertTrue(readHead(in).startsWith("HTTP/1.1 200"), "expected a 200 head before stalling");
       long began = System.currentTimeMillis();
       // nothing further is read: the send buffer fills and the transfer
       // parks, so the observable end of the guard is the handler error
-      Assert.assertTrue(Await.until(8_000, () -> served.get() != null),
+      Assertions.assertTrue(Await.until(8_000, () -> served.get() != null),
           "the stall guard never fired: the park loop is unbounded");
       long elapsed = System.currentTimeMillis() - began;
-      Assert.assertTrue(elapsed < 8_000, "the stall must be bounded by the idle budget, took " + elapsed + "ms");
+      Assertions.assertTrue(elapsed < 8_000, "the stall must be bounded by the idle budget, took " + elapsed + "ms");
       IOException error = served.get();
-      Assert.assertTrue(error.getMessage().contains("stopped reading"), "unexpected stall diagnosis: " + error.getMessage());
+      Assertions.assertTrue(error.getMessage().contains("stopped reading"),
+          "unexpected stall diagnosis: " + error.getMessage());
       // the guard closed the exchange: the kernel may still hold a prefix of
       // the body, but the declared length is never met
-      Assert.assertTrue(drain(in, BODY_BYTES) < BODY_BYTES, "a stalled transfer must not deliver the whole declared body");
+      Assertions.assertTrue(drain(in, BODY_BYTES) < BODY_BYTES, "a stalled transfer must not deliver the whole declared body");
     }
 
     // a stalled sendfile must not wedge the server
     try (Socket socket = request("GET", "/ok")) {
-      Assert.assertTrue(readHead(socket.getInputStream()).startsWith("HTTP/1.1 200"),
+      Assertions.assertTrue(readHead(socket.getInputStream()).startsWith("HTTP/1.1 200"),
           "the server must stay healthy after a stall");
     }
   }
@@ -229,7 +238,8 @@ public class SendfileOutputStreamStallTest {
    * must break and close. the stall budget here is 60s, so only the
    * short-file branch can end this transfer
    */
-  @Test(timeOut = 40_000)
+  @Test
+  @Timeout(value = 40_000, unit = TimeUnit.MILLISECONDS)
   public void fileShorterThanDeclaredLengthStopsTheTransfer() throws Exception {
     start(60);
     try (Socket socket = request("GET", "/serve")) {
@@ -243,14 +253,15 @@ public class SendfileOutputStreamStallTest {
       long began = System.currentTimeMillis();
       long received = drain(socket.getInputStream(), BODY_BYTES);
       long elapsed = System.currentTimeMillis() - began;
-      Assert.assertTrue(received < BODY_BYTES, "the body must stay truncated, got " + received + " of " + BODY_BYTES);
-      Assert.assertTrue(elapsed < 8_000, "a truncated file must end the transfer at once, took " + elapsed + "ms");
+      Assertions.assertTrue(received < BODY_BYTES, "the body must stay truncated, got " + received + " of " + BODY_BYTES);
+      Assertions.assertTrue(elapsed < 8_000, "a truncated file must end the transfer at once, took " + elapsed + "ms");
     } catch (SocketTimeoutException expected) {
       throw new AssertionError("a file shorter than the declared length kept the transfer parked", expected);
     }
     IOException error = served.get();
-    Assert.assertNotNull(error, "the truncated file must surface as an IO error");
-    Assert.assertTrue(error.getMessage().contains("shorter than the declared"), "unexpected diagnosis: " + error.getMessage());
+    Assertions.assertNotNull(error, "the truncated file must surface as an IO error");
+    Assertions.assertTrue(error.getMessage().contains("shorter than the declared"),
+        "unexpected diagnosis: " + error.getMessage());
   }
 
   /**
@@ -259,12 +270,13 @@ public class SendfileOutputStreamStallTest {
    * transfer spans seconds, so a guard that measured total request time (or
    * stopped stamping activity) would kill this client mid-body
    */
-  @Test(timeOut = 60_000)
+  @Test
+  @Timeout(value = 60_000, unit = TimeUnit.MILLISECONDS)
   public void slowReaderSurvivesItsOwnPace() throws Exception {
     start(1);
     try (Socket socket = request("GET", "/serve")) {
       String head = readHead(socket.getInputStream());
-      Assert.assertTrue(head.startsWith("HTTP/1.1 200"), "expected a 200 head, got: " + head);
+      Assertions.assertTrue(head.startsWith("HTTP/1.1 200"), "expected a 200 head, got: " + head);
       InputStream in = socket.getInputStream();
       byte[] buf = new byte[256 * 1024];
       long received = 0;
@@ -280,8 +292,8 @@ public class SendfileOutputStreamStallTest {
         Thread.sleep(100);
       }
       long elapsed = System.currentTimeMillis() - began;
-      Assert.assertEquals(received, BODY_BYTES, "a continuously reading client must receive the whole body");
-      Assert.assertTrue(elapsed > 1_000,
+      Assertions.assertEquals(received, BODY_BYTES, "a continuously reading client must receive the whole body");
+      Assertions.assertTrue(elapsed > 1_000,
           "the transfer must outlive the 1s stall budget to prove anything, took " + elapsed + "ms");
     }
   }

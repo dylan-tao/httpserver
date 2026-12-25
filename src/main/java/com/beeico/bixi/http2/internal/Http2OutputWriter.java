@@ -31,56 +31,46 @@ import java.util.function.Consumer;
  */
 final class Http2OutputWriter extends OutputStream {
 
+  /** SOFT_QUEUE_BYTES. */
   private static final long SOFT_QUEUE_BYTES = 8L * 1024 * 1024;
 
+  /** HARD_QUEUE_BYTES. */
   private static final long HARD_QUEUE_BYTES = 128L * 1024 * 1024;
 
+  /** MAX_POOLED_CHUNKS. */
   private static final int MAX_POOLED_CHUNKS = 4;
 
+  /** Chunk. */
   private static final Chunk FLUSH_MARKER = new Chunk(null, true);
 
+  /** Chunk. */
   private static final Chunk SHRINK_MARKER = new Chunk(null, false);
 
-  private static final class Chunk {
-
-    byte[] data;
-
-    int len;
-
-    boolean flush;
-
-    CompletableFuture<Void> barrier;
-
-    Chunk(byte[] data, boolean flush) {
-      this.data = data;
-      this.flush = flush;
-    }
-
-    Chunk(byte[] data, int len, boolean flush, CompletableFuture<Void> barrier) {
-      this.data = data;
-      this.len = len;
-      this.flush = flush;
-      this.barrier = barrier;
-    }
-
-  }
-
+  /** sink. */
   private final OutputStream sink;
 
+  /** chunkSize. */
   private final int chunkSize;
 
+  /** onFailure. */
   private final Consumer<IOException> onFailure;
 
+  /** ReentrantLock. */
   private final ReentrantLock lock = new ReentrantLock();
 
+  /** newCondition. */
   private final Condition notEmpty = lock.newCondition();
 
+  /** newCondition. */
   private final Condition notFull = lock.newCondition();
 
+  /** queue. */
   private final ArrayDeque<Chunk> queue = new ArrayDeque<>();
 
+  /** pool. */
   private final ArrayDeque<Chunk> pool = new ArrayDeque<>();
 
+  /** single. */
   private final byte[] single = new byte[1];
 
   /** current producer staging chunk, guarded by {@link #lock} */
@@ -89,30 +79,64 @@ final class Http2OutputWriter extends OutputStream {
   /** bytes currently owned by the queue/writer, guarded by {@link #lock} */
   private long queuedBytes;
 
+  /** stopping. */
   private boolean stopping;
 
+  /** closed. */
   private boolean closed;
 
+  /** failure. */
   private IOException failure;
 
+  /** writerThread. */
   private final Thread writerThread;
 
-  Http2OutputWriter(OutputStream sink, int chunkSize, Consumer<IOException> onFailure) {
+  /** Chunk. */
+  private static final class Chunk {
+
+    /** data. */
+    final byte[] data;
+
+    /** len. */
+    int len;
+
+    /** flush. */
+    boolean flush;
+
+    /** barrier. */
+    CompletableFuture<Void> barrier;
+
+    Chunk(final byte[] data, final boolean flush) {
+      this.data = data;
+      this.flush = flush;
+    }
+
+    Chunk(final byte[] data, final int len, final boolean flush, final CompletableFuture<Void> barrier) {
+      this.data = data;
+      this.len = len;
+      this.flush = flush;
+      this.barrier = barrier;
+    }
+
+  }
+
+  Http2OutputWriter(final OutputStream sink, final int chunkSize, final Consumer<IOException> onFailure) {
+    super();
     this.sink = sink;
-    this.chunkSize = Math.max(32768, Math.min(chunkSize + 16, 65536));
+    this.chunkSize = (int) Math.clamp((long) chunkSize + 16, 32_768L, 65_536L);
     this.onFailure = onFailure;
     this.writerThread = Thread.ofVirtual().name("beeico-bixi-h2-writer").unstarted(this::run);
     this.writerThread.start();
   }
 
   @Override
-  public void write(int b) throws IOException {
+  public void write(final int b) throws IOException {
     single[0] = (byte) b;
     write(single, 0, 1);
   }
 
   @Override
-  public void write(byte[] b, int off, int len) throws IOException {
+  public void write(final byte[] b, int off, final int len) throws IOException {
     if ((off | len) < 0 || len > b.length - off) {
       throw new IndexOutOfBoundsException();
     }
@@ -127,13 +151,13 @@ final class Http2OutputWriter extends OutputStream {
         if (current == null) {
           current = borrowChunkLocked();
         }
-        int space = current.data.length - current.len;
+        final int space = current.data.length - current.len;
         if (space == 0) {
           enqueueLocked(current);
           current = null;
           continue;
         }
-        int n = Math.min(space, remaining);
+        final int n = Math.min(space, remaining);
         System.arraycopy(b, off, current.data, current.len, n);
         current.len += n;
         off += n;
@@ -171,19 +195,19 @@ final class Http2OutputWriter extends OutputStream {
    * above its soft byte budget. Used for DATA payloads only; control/header frames must never block
    * the reader thread.
    */
-  void awaitCapacity(long bytes) throws IOException {
+  void awaitCapacity(final long bytes) throws IOException {
     if (bytes <= 0) {
       return;
     }
     lock.lock();
     try {
-      long limit = Math.max(SOFT_QUEUE_BYTES, bytes);
+      final long limit = Math.max(SOFT_QUEUE_BYTES, bytes);
       while (!closed && failure == null && queuedBytes + bytes > limit) {
         try {
           notFull.await();
         } catch (InterruptedException e) {
           Thread.currentThread().interrupt();
-          InterruptedIOException interrupted = new InterruptedIOException("interrupted waiting for http2 write capacity");
+          final InterruptedIOException interrupted = new InterruptedIOException("interrupted waiting for http2 write capacity");
           interrupted.initCause(e);
           throw interrupted;
         }
@@ -198,9 +222,8 @@ final class Http2OutputWriter extends OutputStream {
    * Enqueue a flush barrier and wait until every byte queued before it reached the sink (and the
    * sink flush completed). Used by graceful connection close and the bounded GOAWAY best-effort.
    */
-  @SuppressWarnings("PMD.PreserveStackTrace")
   void flushAndWait() throws IOException {
-    CompletableFuture<Void> barrier = enqueueBarrier();
+    final CompletableFuture<Void> barrier = enqueueBarrier();
     if (barrier == null) {
       return;
     }
@@ -208,9 +231,11 @@ final class Http2OutputWriter extends OutputStream {
       barrier.get();
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
-      throw new InterruptedIOException("interrupted waiting for http2 writer flush");
+      final InterruptedIOException interrupted = new InterruptedIOException("interrupted waiting for http2 writer flush");
+      interrupted.initCause(e);
+      throw interrupted;
     } catch (ExecutionException e) {
-      Throwable cause = e.getCause();
+      final Throwable cause = e.getCause();
       if (cause instanceof IOException io) {
         throw io;
       }
@@ -219,9 +244,8 @@ final class Http2OutputWriter extends OutputStream {
   }
 
   /** Enqueue a flush barrier and wait at most {@code timeoutMillis}; false on timeout */
-  @SuppressWarnings("PMD.PreserveStackTrace")
-  boolean awaitFlush(long timeoutMillis) throws IOException {
-    CompletableFuture<Void> barrier = enqueueBarrier();
+  boolean awaitFlush(final long timeoutMillis) throws IOException {
+    final CompletableFuture<Void> barrier = enqueueBarrier();
     if (barrier == null) {
       return true;
     }
@@ -234,7 +258,7 @@ final class Http2OutputWriter extends OutputStream {
       Thread.currentThread().interrupt();
       return false;
     } catch (ExecutionException e) {
-      Throwable cause = e.getCause();
+      final Throwable cause = e.getCause();
       if (cause instanceof IOException io) {
         throw io;
       }
@@ -259,7 +283,7 @@ final class Http2OutputWriter extends OutputStream {
    * Stop accepting new frames, discard queued buffers and wake blocked producers. Idempotent.
    */
   void shutdown() {
-    List<Chunk> drained;
+    final List<Chunk> drained;
     lock.lock();
     try {
       if (stopping) {
@@ -278,8 +302,8 @@ final class Http2OutputWriter extends OutputStream {
     } finally {
       lock.unlock();
     }
-    IOException closedFailure = new IOException("http2 output closed");
-    for (Chunk c : drained) {
+    final IOException closedFailure = new IOException("http2 output closed");
+    for (final Chunk c : drained) {
       if (c.barrier != null) {
         c.barrier.completeExceptionally(closedFailure);
       }
@@ -290,7 +314,7 @@ final class Http2OutputWriter extends OutputStream {
   }
 
   private CompletableFuture<Void> enqueueBarrier() throws IOException {
-    CompletableFuture<Void> barrier = new CompletableFuture<>();
+    final CompletableFuture<Void> barrier = new CompletableFuture<>();
     lock.lock();
     try {
       if (failure != null) {
@@ -322,7 +346,7 @@ final class Http2OutputWriter extends OutputStream {
   }
 
   private Chunk borrowChunkLocked() {
-    Chunk c = pool.pollFirst();
+    final Chunk c = pool.pollFirst();
     if (c == null) {
       return new Chunk(new byte[chunkSize], false);
     }
@@ -332,7 +356,7 @@ final class Http2OutputWriter extends OutputStream {
     return c;
   }
 
-  private void enqueueLocked(Chunk c) throws IOException {
+  private void enqueueLocked(final Chunk c) throws IOException {
     if (queuedBytes + c.len > HARD_QUEUE_BYTES) {
       throw new IOException("http2 outbound queue limit exceeded");
     }
@@ -341,7 +365,7 @@ final class Http2OutputWriter extends OutputStream {
     notEmpty.signal();
   }
 
-  private void releaseChunkLocked(Chunk c) {
+  private void releaseChunkLocked(final Chunk c) {
     queuedBytes -= c.len;
     notFull.signalAll();
     if (c.data == null) {
@@ -357,51 +381,59 @@ final class Http2OutputWriter extends OutputStream {
 
   private void run() {
     for (;;) {
-      Chunk c;
-      lock.lock();
-      try {
-        while (queue.isEmpty() && !stopping) {
-          try {
-            notEmpty.await();
-          } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return;
-          }
-        }
-        if (queue.isEmpty()) {
-          return;
-        }
-        c = queue.pollFirst();
-      } finally {
-        lock.unlock();
+      final Chunk c = awaitNextChunk();
+      if (c == null) {
+        return;
       }
-
       if (c == SHRINK_MARKER) {
         shrinkNow();
         continue;
       }
-      try {
-        if (c.data != null && c.len > 0) {
-          sink.write(c.data, 0, c.len);
-        }
-        if (c.flush) {
-          sink.flush();
-        }
-        if (c.barrier != null) {
-          c.barrier.complete(null);
-        }
-      } catch (IOException | RuntimeException e) {
-        IOException failure = e instanceof IOException io ? io : new IOException(e);
-        fail(failure, c);
+      if (!writeChunk(c)) {
         return;
       }
-
       lock.lock();
       try {
         releaseChunkLocked(c);
       } finally {
         lock.unlock();
       }
+    }
+  }
+
+  private Chunk awaitNextChunk() {
+    lock.lock();
+    try {
+      while (queue.isEmpty() && !stopping) {
+        try {
+          notEmpty.await();
+        } catch (InterruptedException e) {
+          Thread.currentThread().interrupt();
+          return null;
+        }
+      }
+      return queue.pollFirst();
+    } finally {
+      lock.unlock();
+    }
+  }
+
+  private boolean writeChunk(final Chunk c) {
+    try {
+      if (c.data != null && c.len > 0) {
+        sink.write(c.data, 0, c.len);
+      }
+      if (c.flush) {
+        sink.flush();
+      }
+      if (c.barrier != null) {
+        c.barrier.complete(null);
+      }
+      return true;
+    } catch (IOException | RuntimeException e) {
+      final IOException ioFailure = e instanceof IOException io ? io : new IOException(e);
+      fail(ioFailure, c);
+      return false;
     }
   }
 
@@ -424,8 +456,8 @@ final class Http2OutputWriter extends OutputStream {
     }
   }
 
-  private void fail(IOException error, Chunk inFlight) {
-    List<Chunk> drained;
+  private void fail(final IOException error, final Chunk inFlight) {
+    final List<Chunk> drained;
     lock.lock();
     try {
       if (failure == null) {
@@ -445,7 +477,7 @@ final class Http2OutputWriter extends OutputStream {
     } finally {
       lock.unlock();
     }
-    for (Chunk c : drained) {
+    for (final Chunk c : drained) {
       if (c.barrier != null) {
         c.barrier.completeExceptionally(error);
       }

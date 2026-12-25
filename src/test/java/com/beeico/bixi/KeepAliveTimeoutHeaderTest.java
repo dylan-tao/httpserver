@@ -1,8 +1,8 @@
 package com.beeico.bixi;
 
-import com.beeico.bixi.api.HttpServer;
-import org.testng.Assert;
-import org.testng.annotations.Test;
+import com.beeico.bixi.api.AbstractHttpServer;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -27,40 +27,40 @@ public class KeepAliveTimeoutHeaderTest {
   /** a window shorter than the unit the header speaks has nothing true left to say */
   @Test
   public void subSecondWindowAdvertisesNoTimeout() throws Exception {
-    Assert.assertNull(keepAliveValue("500ms"),
+    Assertions.assertNull(keepAliveValue("500ms"),
         "a sub-second idle window must omit Keep-Alive rather than advertise a timeout it cannot honor");
   }
 
   /** omitting the advisory does not drop persistence itself */
   @Test
   public void subSecondWindowStillPersistsTheConnection() throws Exception {
-    Assert.assertTrue(rawHead("500ms").contains("Connection: keep-alive"),
+    Assertions.assertTrue(rawHead("500ms").contains("Connection: keep-alive"),
         "an HTTP/1.0 keep-alive response stays persistent with no timeout to advertise");
   }
 
   /** the ordinary window is advertised as itself, so the rounding is not silently rewriting real values */
   @Test
   public void ordinaryWindowAdvertisesItsOwnSeconds() throws Exception {
-    Assert.assertEquals(seconds("30s"), 30, "connection.idleDuration=30s must read back as timeout=30");
+    Assertions.assertEquals(seconds("30s"), 30, "connection.idleDuration=30s must read back as timeout=30");
   }
 
   /** the rounding direction: a partial second is rounded down, never up onto a socket already closed */
   @Test
   public void partialSecondIsRoundedDown() throws Exception {
-    Assert.assertEquals(seconds("1500ms"), 1, "a window of 1.5s may not advertise the 2s it cannot honor");
-    Assert.assertEquals(seconds("60s"), 60, "an exact window is advertised exactly");
+    Assertions.assertEquals(seconds("1500ms"), 1, "a window of 1.5s may not advertise the 2s it cannot honor");
+    Assertions.assertEquals(seconds("60s"), 60, "an exact window is advertised exactly");
   }
 
   /** a duration no connection will ever live through is still a number a client can use */
   @Test
   public void oversizedWindowDoesNotWrapIntoANegativeTimeout() throws Exception {
-    Assert.assertTrue(seconds("25000d") > 0, "the seconds conversion must saturate instead of wrapping negative");
+    Assertions.assertTrue(seconds("25000d") > 0, "the seconds conversion must saturate instead of wrapping negative");
   }
 
   private static int seconds(String idleDuration) throws IOException {
     String value = keepAliveValue(idleDuration);
-    Assert.assertNotNull(value, "an idle window of a second or more must advertise its own seconds");
-    Assert.assertTrue(value.startsWith("timeout="), "the Keep-Alive parameter is timeout: " + value);
+    Assertions.assertNotNull(value, "an idle window of a second or more must advertise its own seconds");
+    Assertions.assertTrue(value.startsWith("timeout="), "the Keep-Alive parameter is timeout: " + value);
     return Integer.parseInt(value.substring("timeout=".length()));
   }
 
@@ -81,7 +81,7 @@ public class KeepAliveTimeoutHeaderTest {
   private static String rawHead(String idleDuration) throws IOException {
     java.util.Properties props = new java.util.Properties();
     props.setProperty("connection.idleDuration", idleDuration);
-    HttpServer server = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0, props);
+    AbstractHttpServer server = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0, props);
     server.createContext("/", exchange -> {
       exchange.sendResponseHeaders(200, 2);
       try (OutputStream os = exchange.getResponseBody()) {

@@ -1,10 +1,10 @@
 package com.beeico.bixi.http2;
 
-import com.beeico.bixi.api.HttpServer;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import com.beeico.bixi.api.AbstractHttpServer;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -17,7 +17,7 @@ import java.nio.charset.StandardCharsets;
  * (beeico.bixi.request.maxBodySize, set to 1MB for the test JVM):
  * 1. h1 + declared Content-Length -> 413 response (RequestRejectedException)
  * 2. h1 + chunked (no declared length) -> the incremental cap in
- * FramedInputStream kills the exchange mid-body (5xx/connection
+ * AbstractFramedInputStream kills the exchange mid-body (5xx/connection
  * close, NOT a 413 - the framing is already desynced at that point)
  * 3. h2 + declared content-length -> 413 via rejectStream at dispatch
  * 4. h2 + DATA without declared length -> RST_STREAM ENHANCE_YOUR_CALM
@@ -28,9 +28,9 @@ public class RequestBodyCapTest {
 
   private static final int CAP = 1024 * 1024; // must match the surefire property
 
-  private HttpServer server;
+  private AbstractHttpServer server;
 
-  @BeforeMethod
+  @BeforeEach
   void setUp() throws IOException {
     server = com.beeico.bixi.TestServers.createH2c(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext("/echo", exchange -> {
@@ -42,7 +42,7 @@ public class RequestBodyCapTest {
     });
   }
 
-  @AfterMethod
+  @AfterEach
   void tearDown() {
     if (server != null) {
       server.stop(0);
@@ -62,7 +62,7 @@ public class RequestBodyCapTest {
           .getBytes(StandardCharsets.ISO_8859_1));
       socket.getOutputStream().flush();
       String head = readHead(socket.getInputStream());
-      Assert.assertTrue(head.startsWith("HTTP/1.1 413"), "declared over-cap Content-Length must get 413, got: " + head);
+      Assertions.assertTrue(head.startsWith("HTTP/1.1 413"), "declared over-cap Content-Length must get 413, got: " + head);
     }
   }
 
@@ -100,8 +100,9 @@ public class RequestBodyCapTest {
         return;
       }
       if (head != null) {
-        Assert.assertFalse(head.startsWith("HTTP/1.1 200"), "an over-cap chunked body must not be served, got: " + head);
-        Assert.assertFalse(head.startsWith("HTTP/1.1 413"), "the incremental h1 path kills the exchange, it cannot answer 413");
+        Assertions.assertFalse(head.startsWith("HTTP/1.1 200"), "an over-cap chunked body must not be served, got: " + head);
+        Assertions.assertFalse(head.startsWith("HTTP/1.1 413"),
+            "the incremental h1 path kills the exchange, it cannot answer 413");
       }
       // the connection must be dead: drain the error-response body (a 500
       // before commit is allowed, a 413 is not) and read to EOF with no second
@@ -114,7 +115,7 @@ public class RequestBodyCapTest {
         // RST instead of FIN is the other acceptable kill signal
         return;
       }
-      Assert.assertFalse(rest.contains("HTTP/1.1 "), "no smuggled second response on the connection: " + rest);
+      Assertions.assertFalse(rest.contains("HTTP/1.1 "), "no smuggled second response on the connection: " + rest);
     }
   }
 
@@ -128,9 +129,9 @@ public class RequestBodyCapTest {
     try (H2Client client = new H2Client(server.getAddress().getPort())) {
       int stream = client.sendRequest("POST", "/echo", false, "content-length", String.valueOf(CAP * 2));
       var response = client.awaitResponse(stream);
-      Assert.assertFalse(response.goaway(), "a per-stream cap must not kill the connection");
-      Assert.assertNull(response.rstErrorCode(), "declared-length rejection is a 413 response, not a RST");
-      Assert.assertEquals(response.status(), 413, "declared over-cap content-length must get 413");
+      Assertions.assertFalse(response.goaway(), "a per-stream cap must not kill the connection");
+      Assertions.assertNull(response.rstErrorCode(), "declared-length rejection is a 413 response, not a RST");
+      Assertions.assertEquals(response.status(), 413, "declared over-cap content-length must get 413");
     }
   }
 
@@ -163,14 +164,14 @@ public class RequestBodyCapTest {
         sent += chunk.length;
       }
       var response = client.awaitResponse(stream);
-      Assert.assertFalse(response.goaway(), "the incremental cap must stay stream-scoped");
-      Assert.assertNotNull(response.rstErrorCode(), "the incremental cap must RST the stream");
-      Assert.assertEquals(response.rstErrorCode().intValue(), 0x0b,
+      Assertions.assertFalse(response.goaway(), "the incremental cap must stay stream-scoped");
+      Assertions.assertNotNull(response.rstErrorCode(), "the incremental cap must RST the stream");
+      Assertions.assertEquals(response.rstErrorCode().intValue(), 0x0b,
           "the incremental h2 cap uses ENHANCE_YOUR_CALM (RFC 7540 6.5.2 DoS mitigation)");
       // the connection must survive for other streams
       int ok = client.sendRequest("GET", "/echo", true);
       var okResponse = client.awaitResponse(ok);
-      Assert.assertEquals(okResponse.status(), 200, "connection must stay usable after a stream cap reset");
+      Assertions.assertEquals(okResponse.status(), 200, "connection must stay usable after a stream cap reset");
     }
   }
 
@@ -190,7 +191,7 @@ public class RequestBodyCapTest {
 
   private static String readHead(InputStream in) throws IOException {
     String head = readHeadOrNull(in);
-    Assert.assertNotNull(head, "connection closed before the response head");
+    Assertions.assertNotNull(head, "connection closed before the response head");
     return head;
   }
 

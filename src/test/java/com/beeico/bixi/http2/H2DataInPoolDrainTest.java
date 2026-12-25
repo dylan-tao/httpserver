@@ -1,10 +1,10 @@
 package com.beeico.bixi.http2;
 
-import com.beeico.bixi.api.HttpServer;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import com.beeico.bixi.api.AbstractHttpServer;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.lang.reflect.Field;
@@ -27,15 +27,15 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public class H2DataInPoolDrainTest {
 
-  private HttpServer server;
+  private AbstractHttpServer server;
 
-  @BeforeMethod
+  @BeforeEach
   void setUp() throws IOException {
     server = com.beeico.bixi.TestServers.createH2c(new InetSocketAddress("127.0.0.1", 0), 0);
     server.start();
   }
 
-  @AfterMethod
+  @AfterEach
   void tearDown() {
     if (server != null) {
       server.stop(0);
@@ -82,7 +82,7 @@ public class H2DataInPoolDrainTest {
 
       release.countDown();
       var response = client.awaitResponse(stream);
-      Assert.assertEquals(response.status(), 200, "the blind handler must respond");
+      Assertions.assertEquals(response.status(), 200, "the blind handler must respond");
 
       // the drain runs on the close path right after the response flush:
       // watch the pool until the two frames land (bounded). with an empty
@@ -97,12 +97,11 @@ public class H2DataInPoolDrainTest {
         }
         Thread.sleep(20);
       }
-      Assert.assertTrue(seen >= 2,
+      Assertions.assertTrue(seen >= 2,
           "the close path must return the abandoned queued DATA buffers to the pool (peak observed=" + seen + ")");
     }
   }
 
-  @SuppressWarnings("unchecked")
   private static int poolSize() throws Exception {
     Field f = com.beeico.bixi.http2.frame.DataFrameBodyPool.class.getDeclaredField("BUCKETS");
     f.setAccessible(true);
@@ -114,7 +113,6 @@ public class H2DataInPoolDrainTest {
     return retained;
   }
 
-  @SuppressWarnings("unchecked")
   private static void drainPool() throws Exception {
     Field f = com.beeico.bixi.http2.frame.DataFrameBodyPool.class.getDeclaredField("BUCKETS");
     f.setAccessible(true);

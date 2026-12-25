@@ -3,9 +3,11 @@ package com.beeico.bixi.http2.frame;
 import java.io.IOException;
 import java.io.OutputStream;
 
-public class PushPromiseFrame extends BaseFrame {
+/** PushPromiseFrame. */
+public class PushPromiseFrame extends AbstractBaseFrame {
 
-  public PushPromiseFrame(FrameHeader header) {
+  /** PushPromiseFrame. */
+  public PushPromiseFrame(final FrameHeader header) {
     super(header);
   }
 
@@ -20,7 +22,7 @@ public class PushPromiseFrame extends BaseFrame {
     throw new UnsupportedOperationException("PUSH_PROMISE frames are parse-only (server push is disabled)");
   }
 
-  static BaseFrame parse(byte[] body, FrameHeader frameHeader) {
+  static AbstractBaseFrame parse(final FrameHeader frameHeader) {
     return new PushPromiseFrame(frameHeader);
   }
 

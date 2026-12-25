@@ -43,7 +43,7 @@ public interface RequestBody {
    * @param contentLength declared content length, or {@code -1} when unknown
    * @return the request body view
    */
-  static RequestBody of(InputStream in, long contentLength) {
+  static RequestBody of(final InputStream in, final long contentLength) {
     Objects.requireNonNull(in, "null request body stream");
     return new DefaultRequestBody(in, contentLength);
   }
@@ -53,14 +53,16 @@ public interface RequestBody {
    */
   final class DefaultRequestBody implements RequestBody {
 
+    /** in. */
     private final InputStream in;
 
+    /** contentLength. */
     private final long contentLength;
 
     /** lazily allocated: most exchanges never call transferTo/discard */
     private byte[] bulkScratch;
 
-    DefaultRequestBody(InputStream in, long contentLength) {
+    DefaultRequestBody(final InputStream in, final long contentLength) {
       this.in = in;
       this.contentLength = contentLength;
     }
@@ -71,20 +73,20 @@ public interface RequestBody {
     }
 
     @Override
-    public int read(ByteBuffer dst) throws IOException {
+    public int read(final ByteBuffer dst) throws IOException {
       Objects.requireNonNull(dst, "null destination buffer");
       if (!dst.hasRemaining()) {
         return 0;
       }
       if (dst.hasArray()) {
-        int n = in.read(dst.array(), dst.arrayOffset() + dst.position(), dst.remaining());
+        final int n = in.read(dst.array(), dst.arrayOffset() + dst.position(), dst.remaining());
         if (n > 0) {
           dst.position(dst.position() + n);
         }
         return n;
       }
-      byte[] scratch = new byte[Math.min(8192, dst.remaining())];
-      int n = in.read(scratch, 0, scratch.length);
+      final byte[] scratch = new byte[Math.min(8192, dst.remaining())];
+      final int n = in.read(scratch, 0, scratch.length);
       if (n > 0) {
         dst.put(scratch, 0, n);
       }
@@ -92,9 +94,9 @@ public interface RequestBody {
     }
 
     @Override
-    public long transferTo(OutputStream out) throws IOException {
+    public long transferTo(final OutputStream out) throws IOException {
       Objects.requireNonNull(out, "null output stream");
-      byte[] scratch = bulkScratch();
+      final byte[] scratch = bulkScratch();
       long total = 0;
       int n;
       while ((n = in.read(scratch)) >= 0) {
@@ -108,10 +110,7 @@ public interface RequestBody {
 
     @Override
     public void discard() throws IOException {
-      byte[] scratch = bulkScratch();
-      while (in.read(scratch) >= 0) {
-        // drain to EOF
-      }
+      in.transferTo(java.io.OutputStream.nullOutputStream());
     }
 
     private byte[] bulkScratch() {

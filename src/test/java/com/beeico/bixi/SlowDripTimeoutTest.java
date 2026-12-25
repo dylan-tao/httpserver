@@ -3,8 +3,8 @@ package com.beeico.bixi;
 import com.beeico.bixi.api.ServerBuilder;
 import com.beeico.bixi.api.ServerConfig;
 import com.beeico.bixi.api.ServerLifecycle;
-import org.testng.Assert;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -55,14 +55,14 @@ public class SlowDripTimeoutTest {
         // well under request.timeout: lastActivityTime stays fresh
         Thread.sleep(150);
       }
-      Assert.assertTrue(closed,
+      Assertions.assertTrue(closed,
           "a slow-drip client (sent " + byteNo + " bytes) must not hold the connection past request.timeout");
 
       // the socket must be dead: no response should ever arrive. The
       // server may abort with RST (unread request bytes) or a clean EOF.
       InputStream in = socket.getInputStream();
       try {
-        Assert.assertEquals(in.read(), -1, "connection must be closed after the timeout");
+        Assertions.assertEquals(in.read(), -1, "connection must be closed after the timeout");
       } catch (IOException resetExpected) {
         // RST on a connection closed with unread inbound data: fine
       }
@@ -103,7 +103,7 @@ public class SlowDripTimeoutTest {
       out.write("GET /slow HTTP/1.1\r\nHost: x\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
       out.flush();
       String head = readHead(in);
-      Assert.assertTrue(head.startsWith("HTTP/1.1 200"), "first request must succeed: " + head);
+      Assertions.assertTrue(head.startsWith("HTTP/1.1 200"), "first request must succeed: " + head);
 
       // park for 1.5s: now = request-start + 2.7s (> timeout) but only
       // last-activity + 1.5s. If the clock leaked, the cleaner closed us.
@@ -113,7 +113,7 @@ public class SlowDripTimeoutTest {
       out.write("GET /slow HTTP/1.1\r\nHost: x\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
       out.flush();
       String head2 = readHead(in);
-      Assert.assertTrue(head2.startsWith("HTTP/1.1 200"),
+      Assertions.assertTrue(head2.startsWith("HTTP/1.1 200"),
           "a completed keep-alive connection must not be closed by the previous request's clock: " + head2);
     } finally {
       server.close();

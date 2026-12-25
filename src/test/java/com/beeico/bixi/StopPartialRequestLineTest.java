@@ -1,10 +1,10 @@
 package com.beeico.bixi;
 
-import com.beeico.bixi.api.HttpServer;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import com.beeico.bixi.api.AbstractHttpServer;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -26,9 +26,9 @@ import java.nio.charset.StandardCharsets;
  */
 public class StopPartialRequestLineTest {
 
-  private HttpServer server;
+  private AbstractHttpServer server;
 
-  @BeforeMethod
+  @BeforeEach
   void setUp() throws IOException {
     server = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext("/", exchange -> {
@@ -40,7 +40,7 @@ public class StopPartialRequestLineTest {
     server.start();
   }
 
-  @AfterMethod
+  @AfterEach
   void tearDown() {
     if (server != null) {
       server.stop(0);
@@ -70,7 +70,7 @@ public class StopPartialRequestLineTest {
       long start = System.currentTimeMillis();
       server.stop(2);
       long elapsed = System.currentTimeMillis() - start;
-      Assert.assertTrue(elapsed >= 1500,
+      Assertions.assertTrue(elapsed >= 1500,
           "stop(2) must wait out its delay for a connection mid-request-line parse (returned in " + elapsed + "ms)");
     }
   }
@@ -87,7 +87,7 @@ public class StopPartialRequestLineTest {
       long start = System.currentTimeMillis();
       server.stop(2);
       long elapsed = System.currentTimeMillis() - start;
-      Assert.assertTrue(elapsed < 1500, "stop(2) must early-exit for fully idle connections (took " + elapsed + "ms)");
+      Assertions.assertTrue(elapsed < 1500, "stop(2) must early-exit for fully idle connections (took " + elapsed + "ms)");
     }
   }
 

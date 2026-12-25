@@ -1,11 +1,11 @@
 package com.beeico.bixi.http2;
 
 import com.beeico.bixi.api.HttpExchange;
-import com.beeico.bixi.api.HttpServer;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import com.beeico.bixi.api.AbstractHttpServer;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -20,9 +20,9 @@ import java.nio.charset.StandardCharsets;
  */
 public class MultiFrameTrailerTest {
 
-  private HttpServer server;
+  private AbstractHttpServer server;
 
-  @BeforeMethod
+  @BeforeEach
   void setUp() throws IOException {
     server = com.beeico.bixi.TestServers.createH2c(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext("/echo", MultiFrameTrailerTest::echo);
@@ -30,7 +30,7 @@ public class MultiFrameTrailerTest {
     server.start();
   }
 
-  @AfterMethod
+  @AfterEach
   void tearDown() {
     if (server != null) {
       server.stop(0);
@@ -54,16 +54,16 @@ public class MultiFrameTrailerTest {
       client.writeRawFrame(H2Client.TYPE_CONTINUATION, H2Client.FLAG_END_HEADERS, stream, third);
 
       var response = client.awaitResponse(stream);
-      Assert.assertFalse(response.goaway(), "multi-frame trailer must not trigger GOAWAY");
-      Assert.assertNull(response.rstErrorCode(), "stream must not be reset");
-      Assert.assertEquals(response.status(), 200, "request must complete normally");
-      Assert.assertEquals(new String(response.data(), StandardCharsets.UTF_8), "hello");
+      Assertions.assertFalse(response.goaway(), "multi-frame trailer must not trigger GOAWAY");
+      Assertions.assertNull(response.rstErrorCode(), "stream must not be reset");
+      Assertions.assertEquals(response.status(), 200, "request must complete normally");
+      Assertions.assertEquals(new String(response.data(), StandardCharsets.UTF_8), "hello");
 
       // the connection survives: a new stream is served
       int stream2 = client.sendRequest("GET", "/echo", true);
       var response2 = client.awaitResponse(stream2);
-      Assert.assertFalse(response2.goaway());
-      Assert.assertEquals(response2.status(), 200);
+      Assertions.assertFalse(response2.goaway());
+      Assertions.assertEquals(response2.status(), 200);
     }
   }
 
@@ -92,15 +92,15 @@ public class MultiFrameTrailerTest {
       client.writeRawFrame(H2Client.TYPE_CONTINUATION, H2Client.FLAG_END_HEADERS, stream, second);
 
       var response = client.awaitResponse(stream);
-      Assert.assertFalse(response.goaway(), "trailer completing after stream close must not GOAWAY");
-      Assert.assertEquals(response.status(), 200, "request must complete normally");
+      Assertions.assertFalse(response.goaway(), "trailer completing after stream close must not GOAWAY");
+      Assertions.assertEquals(response.status(), 200, "request must complete normally");
 
       // the connection survives: a new stream is served (an inHeaders
       // flag wedged true would make this request kill the connection)
       int stream2 = client.sendRequest("GET", "/echo", true);
       var response2 = client.awaitResponse(stream2);
-      Assert.assertFalse(response2.goaway());
-      Assert.assertEquals(response2.status(), 200);
+      Assertions.assertFalse(response2.goaway());
+      Assertions.assertEquals(response2.status(), 200);
     }
   }
 
@@ -123,7 +123,7 @@ public class MultiFrameTrailerTest {
   private static void quickClose(HttpExchange exchange) throws IOException {
     try {
       Thread.sleep(50);
-    } catch (InterruptedException ignored) {}
+    } catch (InterruptedException ignored) { /* best-effort close; failure is not actionable */ }
     exchange.sendResponseHeaders(200, -1);
     exchange.close();
   }

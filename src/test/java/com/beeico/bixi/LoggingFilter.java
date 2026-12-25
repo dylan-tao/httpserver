@@ -1,7 +1,7 @@
 package com.beeico.bixi;
 
-import com.beeico.bixi.api.Filter;
-import com.beeico.bixi.api.HttpContext;
+import com.beeico.bixi.api.AbstractFilter;
+import com.beeico.bixi.api.AbstractHttpContext;
 import com.beeico.bixi.api.HttpExchange;
 
 import java.io.IOException;
@@ -9,13 +9,13 @@ import java.text.DateFormat;
 import java.util.Date;
 import java.util.logging.Logger;
 
-public class LoggingFilter extends Filter {
+public class LoggingFilter extends AbstractFilter {
 
   private final Logger logger;
 
   private final DateFormat df;
 
-  public LoggingFilter(Logger logger) throws IOException {
+  public LoggingFilter(Logger logger) {
     df = DateFormat.getDateTimeInstance();
     this.logger = logger;
   }
@@ -23,7 +23,7 @@ public class LoggingFilter extends Filter {
   /**
    * The filter's implementation, which is invoked by the server
    */
-  public void doFilter(HttpExchange t, Filter.Chain chain) throws IOException {
+  public void doFilter(HttpExchange t, AbstractFilter.Chain chain) throws IOException {
     chain.doFilter(t);
     String s = df.format(new Date());
     s = s + " " + t.getRequestMethod() + " " + t.target().rawTarget() + " ";
@@ -31,12 +31,16 @@ public class LoggingFilter extends Filter {
     logger.info(s);
   }
 
-  public void init(HttpContext ctx) {}
+  public void init(AbstractHttpContext ctx) {
+    // no-op
+  }
 
   public String description() {
     return "Request logger";
   }
 
-  public void destroy(HttpContext c) {}
+  public void destroy(AbstractHttpContext c) {
+    // no-op
+  }
 
 }

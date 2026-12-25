@@ -1,11 +1,11 @@
 package com.beeico.bixi;
 
 import com.beeico.bixi.api.HttpExchange;
-import com.beeico.bixi.api.HttpServer;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import com.beeico.bixi.api.AbstractHttpServer;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -24,17 +24,17 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public class ContextRegistryCacheTest {
 
-  private HttpServer server;
+  private AbstractHttpServer server;
 
   private HttpClient client;
 
-  @BeforeMethod
+  @BeforeEach
   void setUp() throws IOException {
     server = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
     client = HttpClient.newHttpClient();
   }
 
-  @AfterMethod
+  @AfterEach
   void tearDown() {
     server.stop(0);
   }
@@ -53,7 +53,7 @@ public class ContextRegistryCacheTest {
 
     // prime the lookup path before /foo exists: the prefix match "/"
     // must not be cached for /foo (only exact matches are cached)
-    Assert.assertEquals(get(foo), "root");
+    Assertions.assertEquals(get(foo), "root");
 
     // register the more specific context; subsequent lookups must see it
     server.createContext("/foo", ex -> {
@@ -61,10 +61,10 @@ public class ContextRegistryCacheTest {
       respond(ex, "foo");
     });
 
-    Assert.assertEquals(get(foo), "foo");
-    Assert.assertEquals(get(foo), "foo");
-    Assert.assertEquals(rootHits.get(), 1, "the priming request is the only one hitting /");
-    Assert.assertEquals(fooHits.get(), 2, "both post-add requests must hit the new context");
+    Assertions.assertEquals(get(foo), "foo");
+    Assertions.assertEquals(get(foo), "foo");
+    Assertions.assertEquals(rootHits.get(), 1, "the priming request is the only one hitting /");
+    Assertions.assertEquals(fooHits.get(), 2, "both post-add requests must hit the new context");
   }
 
   static void respond(HttpExchange ex, String body) throws IOException {
@@ -76,7 +76,7 @@ public class ContextRegistryCacheTest {
 
   String get(URI uri) throws Exception {
     HttpResponse<String> r = client.send(HttpRequest.newBuilder(uri).GET().build(), HttpResponse.BodyHandlers.ofString());
-    Assert.assertEquals(r.statusCode(), 200);
+    Assertions.assertEquals(r.statusCode(), 200);
     return r.body();
   }
 

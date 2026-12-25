@@ -9,6 +9,28 @@ import com.beeico.bixi.http2.internal.Http2Connection;
  */
 final class ConnectionLifecycle {
 
+  /** Object. */
+  private final Object closeLock = new Object();
+
+  /** closed. */
+  private volatile boolean closed;
+
+  /** inRequest. */
+  private volatile boolean inRequest;
+
+  /** requestStartedAt. */
+  private volatile long requestStartedAt;
+
+  /** streamsHandedOff. */
+  private volatile boolean streamsHandedOff;
+
+  /** drainingAt. */
+  private volatile long drainingAt;
+
+  /** http2. */
+  private volatile Http2Connection http2;
+
+  /** State. */
   enum State {
     IDLE,
     IN_REQUEST,
@@ -29,20 +51,6 @@ final class ConnectionLifecycle {
     }
 
   }
-
-  private final Object closeLock = new Object();
-
-  private volatile boolean closed;
-
-  private volatile boolean inRequest;
-
-  private volatile long requestStartedAt;
-
-  private volatile boolean streamsHandedOff;
-
-  private volatile long drainingAt;
-
-  private volatile Http2Connection http2;
 
   boolean isClosed() { return closed; }
 
@@ -67,16 +75,12 @@ final class ConnectionLifecycle {
     requestStartedAt = 0;
   }
 
-  void beginRequestClock() {
-    requestStartedAt = System.currentTimeMillis();
-  }
-
   void endRequestClock() {
     requestStartedAt = 0;
   }
 
-  long requestAgeMillis(long now) {
-    long started = requestStartedAt;
+  long requestAgeMillis(final long now) {
+    final long started = requestStartedAt;
     return started == 0 ? 0 : now - started;
   }
 
@@ -102,7 +106,7 @@ final class ConnectionLifecycle {
     return http2;
   }
 
-  void attachHttp2(Http2Connection connection) {
+  void attachHttp2(final Http2Connection connection) {
     this.http2 = connection;
   }
 

@@ -1,10 +1,10 @@
 package com.beeico.bixi.extras;
 
 import com.beeico.bixi.api.HttpExchange;
-import com.beeico.bixi.api.HttpServer;
+import com.beeico.bixi.api.AbstractHttpServer;
 import com.beeico.bixi.extras.ProxyHandler.HostPort;
-import org.testng.Assert;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -44,7 +44,7 @@ public class ConnectTunnelTest {
         }
       });
 
-      HttpServer proxy = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
+      AbstractHttpServer proxy = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
       proxy.createContext("/", new ProxyHandler(new HostPort("127.0.0.1", upstream.getLocalPort(), "http")) {
 
         @Override
@@ -65,7 +65,7 @@ public class ConnectTunnelTest {
         out.flush();
 
         String head = readResponseHead(client);
-        Assert.assertTrue(head.startsWith("HTTP/1.1 200"), "the tunnel must be established: " + head);
+        Assertions.assertTrue(head.startsWith("HTTP/1.1 200"), "the tunnel must be established: " + head);
 
         // tunnel payload, then the client half-closes: it is done sending,
         // but the upstream response has not even started
@@ -82,10 +82,10 @@ public class ConnectTunnelTest {
             bos.write(buf, 0, n);
           }
         } catch (SocketTimeoutException e) {
-          Assert.fail("the tunnel must deliver the trailing upstream payload after the client half-close");
+          Assertions.fail("the tunnel must deliver the trailing upstream payload after the client half-close");
         }
         String received = bos.toString(StandardCharsets.ISO_8859_1);
-        Assert.assertTrue(received.contains(TRAILING),
+        Assertions.assertTrue(received.contains(TRAILING),
             "the upstream response must not be truncated by the client's half-close, received: " + received);
       } finally {
         proxy.stop(0);
@@ -122,7 +122,7 @@ public class ConnectTunnelTest {
       // the drain bound is this proxy server's own setting, not a process-wide knob a test flips
       java.util.Properties props = new java.util.Properties();
       props.setProperty("proxy.tunnelSilenceDuration", TEST_DRAIN_SILENCE_MILLIS + "ms");
-      HttpServer proxy = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0, props);
+      AbstractHttpServer proxy = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0, props);
       proxy.createContext("/", new ProxyHandler(new HostPort("127.0.0.1", upstream.getLocalPort(), "http")) {
 
         @Override
@@ -138,7 +138,7 @@ public class ConnectTunnelTest {
         out.write(("CONNECT localhost:" + upstream.getLocalPort() + " HTTP/1.1\r\nHost: localhost\r\n\r\n")
             .getBytes(StandardCharsets.ISO_8859_1));
         out.flush();
-        Assert.assertTrue(readResponseHead(client).startsWith("HTTP/1.1 200"), "the tunnel must be established");
+        Assertions.assertTrue(readResponseHead(client).startsWith("HTTP/1.1 200"), "the tunnel must be established");
 
         out.write("hello-upstream".getBytes(StandardCharsets.ISO_8859_1));
         out.flush();
@@ -154,7 +154,7 @@ public class ConnectTunnelTest {
           bos.write(buf, 0, n);
         }
         long elapsed = System.currentTimeMillis() - start;
-        Assert.assertTrue(elapsed < 10_000,
+        Assertions.assertTrue(elapsed < 10_000,
             "the silent-upstream drain must be bounded by the read timeout, took " + elapsed + "ms");
       } finally {
         proxy.stop(0);

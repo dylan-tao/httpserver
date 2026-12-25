@@ -26,57 +26,65 @@
 package com.beeico.bixi;
 
 import com.beeico.bixi.api.AuthFilter;
-import com.beeico.bixi.api.Authenticator;
-import com.beeico.bixi.api.Filter;
-import com.beeico.bixi.api.HttpContext;
+import com.beeico.bixi.api.AbstractAuthenticator;
+import com.beeico.bixi.api.AbstractFilter;
+import com.beeico.bixi.api.AbstractHttpContext;
 import com.beeico.bixi.api.HttpHandler;
-import com.beeico.bixi.api.HttpServer;
+import com.beeico.bixi.api.AbstractHttpServer;
 
-import java.lang.System.Logger;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * HttpContext represents a mapping between a protocol (http or https) together
+ * AbstractHttpContext represents a mapping between a protocol (http or https) together
  * with a root URI path
  * to a {@link HttpHandler} which is invoked to handle requests destined
- * for the protocol/path on the associated HttpServer.
+ * for the protocol/path on the associated AbstractHttpServer.
  * <p>
- * HttpContext instances are created by
- * {@link HttpServer#createContext(String,String,HttpHandler,Object)}
+ * AbstractHttpContext instances are created by
+ * {@link AbstractHttpServer#createContext(String,HttpHandler)}
  * <p>
  */
-class HttpContextImpl extends HttpContext {
+class HttpContextImpl extends AbstractHttpContext {
 
+  /** path. */
   private final String path;
 
+  /** protocol. */
   private final String protocol;
 
+  /** server. */
   private final ServerImpl server;
 
+  /** authfilter. */
   private final AuthFilter authfilter;
 
+  /** String. */
   private final Map<String, Object> attributes = new ConcurrentHashMap<>();
 
-  /* system middleware, not visible to applications */
-  private final List<Filter> sfilters;
+  /** system middleware, not visible to applications */
+  private final List<AbstractFilter> sfilters;
 
-  /* user middleware, set by applications */
-  private final List<Filter> ufilters = new ArrayList<>();
+  /** user middleware, set by applications */
+  private final List<AbstractFilter> ufilters = new ArrayList<>();
 
   /** volatile cache of !ufilters.isEmpty() so the hot path avoids the monitor */
   private volatile boolean hasUserFilters;
 
-  private volatile Authenticator authenticator;
+  /** authenticator. */
+  private volatile AbstractAuthenticator authenticator;
 
+  /** handler. */
   private volatile HttpHandler handler;
 
   /** cached chain over the current snapshot */
-  private volatile Filter.Chain pipelineChain;
+  private volatile AbstractFilter.Chain pipelineChain;
 
+  /** pipelineHandler. */
   private volatile HttpHandler pipelineHandler;
 
   /**
@@ -84,29 +92,29 @@ class HttpContextImpl extends HttpContext {
    * rebuilt only when the handler or the user middleware list changes;
    * concurrent exchanges share one chain instance.
    */
-  Filter.Chain getFilterChain() {
-    HttpHandler h = handler;
-    Filter.Chain cached = pipelineChain;
+  AbstractFilter.Chain getFilterChain() {
+    final HttpHandler h = handler;
+    final AbstractFilter.Chain cached = pipelineChain;
     if (cached != null && pipelineHandler == h) {
       return cached;
     }
     return rebuildPipeline(h);
   }
 
-  private synchronized Filter.Chain rebuildPipeline(HttpHandler h) {
-    Filter.Chain cached = pipelineChain;
+  private synchronized AbstractFilter.Chain rebuildPipeline(final HttpHandler h) {
+    final AbstractFilter.Chain cached = pipelineChain;
     if (cached != null && pipelineHandler == h) {
       return cached;
     }
-    Filter[] snapshot = new Filter[sfilters.size() + ufilters.size()];
+    final AbstractFilter[] snapshot = new AbstractFilter[sfilters.size() + ufilters.size()];
     int index = 0;
-    for (Filter filter : sfilters) {
+    for (final AbstractFilter filter : sfilters) {
       snapshot[index++] = filter;
     }
-    for (Filter filter : ufilters) {
+    for (final AbstractFilter filter : ufilters) {
       snapshot[index++] = filter;
     }
-    Filter.Chain chain = new Filter.Chain(snapshot, h);
+    final AbstractFilter.Chain chain = new AbstractFilter.Chain(snapshot, h);
     pipelineChain = chain;
     pipelineHandler = h;
     return chain;
@@ -118,10 +126,8 @@ class HttpContextImpl extends HttpContext {
 
   /** Appends user middleware and invalidates the cached pipeline. */
   @Override
-  public synchronized void addFilter(Filter filter) {
-    if (filter == null) {
-      throw new NullPointerException("null filter");
-    }
+  public synchronized void addFilter(final AbstractFilter filter) {
+    Objects.requireNonNull(filter, "null filter");
     ufilters.add(filter);
     hasUserFilters = true;
     invalidatePipeline();
@@ -140,7 +146,8 @@ class HttpContextImpl extends HttpContext {
   /**
    * constructor is package private.
    */
-  HttpContextImpl(String protocol, String path, HttpHandler cb, ServerImpl server) {
+  HttpContextImpl(final String protocol, final String path, final HttpHandler cb, final ServerImpl server) {
+    super();
     if (path == null || protocol == null || path.isEmpty() || path.charAt(0) != '/') {
       throw new IllegalArgumentException("Illegal value for path or protocol");
     }
@@ -163,10 +170,8 @@ class HttpContextImpl extends HttpContext {
   public HttpHandler getHandler() { return handler; }
 
   @Override
-  public void setHandler(HttpHandler h) {
-    if (h == null) {
-      throw new NullPointerException("Null handler parameter");
-    }
+  public void setHandler(final HttpHandler h) {
+    Objects.requireNonNull(h, "Null handler parameter");
     if (handler != null) {
       throw new IllegalArgumentException("handler already set");
     }
@@ -186,7 +191,7 @@ class HttpContextImpl extends HttpContext {
    * @return this context's server
    */
   @Override
-  public HttpServer getServer() { return server.getWrapper(); }
+  public AbstractHttpServer getServer() { return server.getWrapper(); }
 
   ServerImpl getServerImpl() { return server; }
 
@@ -198,7 +203,7 @@ class HttpContextImpl extends HttpContext {
 
   /**
    * returns a mutable Map, which can be used to pass
-   * configuration and other data to Filter modules
+   * configuration and other data to AbstractFilter modules
    * and to the context's exchange handler.
    * <p>
    * Every attribute stored in this Map will be visible to
@@ -208,16 +213,12 @@ class HttpContextImpl extends HttpContext {
   public Map<String, Object> getAttributes() { return attributes; }
 
   @Override
-  public Authenticator setAuthenticator(Authenticator auth) {
-    Authenticator old = authenticator;
+  public void setAuthenticator(final AbstractAuthenticator auth) {
     authenticator = auth;
     authfilter.setAuthenticator(auth);
-    return old;
   }
 
   @Override
-  public Authenticator getAuthenticator() { return authenticator; }
-
-  Logger getLogger() { return server.getLogger(); }
+  public AbstractAuthenticator getAuthenticator() { return authenticator; }
 
 }

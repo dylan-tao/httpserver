@@ -23,9 +23,9 @@
 
 import com.beeico.bixi.api.HttpExchange;
 import com.beeico.bixi.api.HttpHandler;
-import com.beeico.bixi.api.HttpServer;
+import com.beeico.bixi.api.AbstractHttpServer;
 import com.beeico.bixi.testutil.URIBuilder;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -41,7 +41,7 @@ import java.util.logging.Logger;
 import java.util.logging.SimpleFormatter;
 import java.util.logging.StreamHandler;
 
-import static org.testng.Assert.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 
 public class ZeroLengthOutputStream
@@ -53,7 +53,7 @@ public class ZeroLengthOutputStream
 
     @Test
     void test() throws IOException, InterruptedException {
-        HttpServer httpServer = startHttpServer();
+        AbstractHttpServer httpServer = startHttpServer();
         int port = httpServer.getAddress().getPort();
         try {
             URL url = URIBuilder.newBuilder()
@@ -74,14 +74,14 @@ public class ZeroLengthOutputStream
     /**
      * Http Server
      */
-    HttpServer startHttpServer() throws IOException {
+    AbstractHttpServer startHttpServer() throws IOException {
         Handler outHandler = new StreamHandler(System.out,
                                  new SimpleFormatter());
         outHandler.setLevel(Level.FINEST);
         LOGGER.setLevel(Level.FINEST);
         LOGGER.addHandler(outHandler);
         InetAddress loopback = InetAddress.getLoopbackAddress();
-        HttpServer httpServer = com.beeico.bixi.TestServers.create(new InetSocketAddress(loopback, 0), 0);
+        AbstractHttpServer httpServer = com.beeico.bixi.TestServers.create(new InetSocketAddress(loopback, 0), 0);
         httpServer.createContext("/flis/", new MyHandler());
         httpServer.start();
         return httpServer;

@@ -1,9 +1,11 @@
 package com.beeico.bixi;
 
+import org.junit.jupiter.api.Timeout;
+
 import com.beeico.bixi.api.ServerBuilder;
 import com.beeico.bixi.api.ServerLifecycle;
-import org.testng.Assert;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.net.Socket;
@@ -21,7 +23,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public class HandlerExceptionStressTest {
 
-  @Test(timeOut = 60_000)
+  @Test
+  @Timeout(value = 60_000, unit = TimeUnit.MILLISECONDS)
   public void handlerFailuresUnderConcurrentLoadDoNotLeakOrHang() throws Exception {
     ServerLifecycle server = ServerBuilder.http().port(0).context("/boom", ex -> {
       throw new IllegalStateException("boom");
@@ -68,16 +71,16 @@ public class HandlerExceptionStressTest {
           }
         });
       }
-      Assert.assertTrue(done.await(40, TimeUnit.SECONDS), "stress clients must finish in time");
+      Assertions.assertTrue(done.await(40, TimeUnit.SECONDS), "stress clients must finish in time");
       pool.shutdownNow();
-      Assert.assertEquals(failures.get(), 0, "every exchange must end with its expected status and no hang");
-      Assert.assertEquals(ok.get(), threads * iterations);
+      Assertions.assertEquals(failures.get(), 0, "every exchange must end with its expected status and no hang");
+      Assertions.assertEquals(ok.get(), threads * iterations);
       HttpServerImpl impl = (HttpServerImpl) server;
       long deadline = System.currentTimeMillis() + 5000;
       while (impl.server.connectionCount().get() > 0 && System.currentTimeMillis() < deadline) {
         Thread.sleep(20);
       }
-      Assert.assertEquals(impl.server.connectionCount().get(), 0, "failed exchanges must not leak connections");
+      Assertions.assertEquals(impl.server.connectionCount().get(), 0, "failed exchanges must not leak connections");
     } finally {
       server.stop();
     }

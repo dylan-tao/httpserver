@@ -105,6 +105,9 @@ public class FileServerHandler implements HttpHandler {
       rmap.set("Content-Type", "text/html");
       t.sendResponseHeaders(200, 0);
       String[] list = f.list();
+      if (list == null) {
+        list = new String[0];
+      }
       OutputStream os = t.getResponseBody();
       PrintStream p = new PrintStream(os);
       p.println("<h2>Directory listing for: " + path + "</h2>");

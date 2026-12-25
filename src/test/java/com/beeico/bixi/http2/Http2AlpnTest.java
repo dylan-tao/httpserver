@@ -2,9 +2,9 @@ package com.beeico.bixi.http2;
 
 import com.beeico.bixi.api.HttpExchange;
 import com.beeico.bixi.api.HttpsConfigurator;
-import com.beeico.bixi.api.HttpsServer;
+import com.beeico.bixi.api.AbstractHttpsServer;
 import com.beeico.bixi.testutil.SimpleSSLContext;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Test;
 
 import javax.net.ssl.SSLContext;
 import java.io.IOException;
@@ -19,8 +19,8 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import static org.testng.Assert.assertEquals;
-import static org.testng.Assert.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * End-to-end coverage of the ALPN path: the JDK HttpClient offers "h2" in the
@@ -64,7 +64,7 @@ public class Http2AlpnTest {
   @Test
   public void testAlpnNegotiatesH2OverTls() throws Exception {
     SSLContext ctx = new SimpleSSLContext().get();
-    HttpsServer server = com.beeico.bixi.TestServers.createHttps(new InetSocketAddress("127.0.0.1", 0), 0);
+    AbstractHttpsServer server = com.beeico.bixi.TestServers.createHttps(new InetSocketAddress("127.0.0.1", 0), 0);
     server.setHttpsConfigurator(new HttpsConfigurator(ctx));
     AtomicInteger h2Count = new AtomicInteger();
     server.createContext("/alpn", ex -> handle(ex, h2Count, new AtomicInteger()));
@@ -93,7 +93,7 @@ public class Http2AlpnTest {
   @Test
   public void testAlpnFallsBackToHttp1OverTls() throws Exception {
     SSLContext ctx = new SimpleSSLContext().get();
-    HttpsServer server = com.beeico.bixi.TestServers.createHttps(new InetSocketAddress("127.0.0.1", 0), 0);
+    AbstractHttpsServer server = com.beeico.bixi.TestServers.createHttps(new InetSocketAddress("127.0.0.1", 0), 0);
     server.setHttpsConfigurator(new HttpsConfigurator(ctx));
     AtomicInteger h1Count = new AtomicInteger();
     server.createContext("/alpn", ex -> handle(ex, new AtomicInteger(), h1Count));
@@ -119,7 +119,7 @@ public class Http2AlpnTest {
   @Test
   public void testAlpnNoIntersectionFailsHandshake() throws Exception {
     SSLContext ctx = new SimpleSSLContext().get();
-    HttpsServer server = com.beeico.bixi.TestServers.createHttps(new InetSocketAddress("127.0.0.1", 0), 0);
+    AbstractHttpsServer server = com.beeico.bixi.TestServers.createHttps(new InetSocketAddress("127.0.0.1", 0), 0);
     server.setHttpsConfigurator(new HttpsConfigurator(ctx));
     server.createContext("/alpn", ex -> ex.sendResponseHeaders(204, -1));
     server.start();
@@ -131,7 +131,7 @@ public class Http2AlpnTest {
       socket.setSSLParameters(params);
       try {
         socket.startHandshake();
-        org.testng.Assert.fail("handshake must fail when no ALPN protocol matches");
+        org.junit.jupiter.api.Assertions.fail("handshake must fail when no ALPN protocol matches");
       } catch (javax.net.ssl.SSLException expected) {
         // fatal no_application_protocol alert
       }
@@ -147,7 +147,7 @@ public class Http2AlpnTest {
   @Test
   public void testAlpnH2Multiplexing() throws Exception {
     SSLContext ctx = new SimpleSSLContext().get();
-    HttpsServer server = com.beeico.bixi.TestServers.createHttps(new InetSocketAddress("127.0.0.1", 0), 0);
+    AbstractHttpsServer server = com.beeico.bixi.TestServers.createHttps(new InetSocketAddress("127.0.0.1", 0), 0);
     server.setHttpsConfigurator(new HttpsConfigurator(ctx));
     AtomicInteger h2Count = new AtomicInteger();
     server.createContext("/alpn", ex -> handle(ex, h2Count, new AtomicInteger()));

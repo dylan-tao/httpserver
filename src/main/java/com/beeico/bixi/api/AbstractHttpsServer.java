@@ -1,10 +1,12 @@
 package com.beeico.bixi.api;
 
 /** HTTPS server entry point. */
-public abstract class HttpsServer extends HttpServer {
+public abstract class AbstractHttpsServer extends AbstractHttpServer {
 
   /** Creates an HTTPS server for subclassing. */
-  public HttpsServer() {}
+  protected AbstractHttpsServer() {
+    super();
+  }
 
   /**
    * Installs the configurator used for TLS handshakes.

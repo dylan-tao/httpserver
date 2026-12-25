@@ -1,10 +1,10 @@
 package com.beeico.bixi;
 
-import com.beeico.bixi.api.HttpServer;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import com.beeico.bixi.api.AbstractHttpServer;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -33,14 +33,14 @@ import java.util.concurrent.TimeUnit;
  */
 public class ActiveExchangeDrainTest {
 
-  private HttpServer server;
+  private AbstractHttpServer server;
 
   private CountDownLatch release;
 
   /** set by the /hold handler the moment it is parked: the drain window is only observable through it */
   private volatile boolean handlerParked;
 
-  @BeforeMethod
+  @BeforeEach
   public void setUp() throws IOException {
     release = new CountDownLatch(1);
     handlerParked = false;
@@ -69,7 +69,7 @@ public class ActiveExchangeDrainTest {
     server.start();
   }
 
-  @AfterMethod
+  @AfterEach
   public void tearDown() {
     if (server != null) {
       release.countDown();
@@ -96,8 +96,8 @@ public class ActiveExchangeDrainTest {
       while (!handlerParked && System.currentTimeMillis() < deadline) {
         Thread.sleep(10);
       }
-      Assert.assertTrue(handlerParked, "the request never reached the handler");
-      Assert.assertTrue(awaitCounter(1, 5000), "the parked exchange is not counted as in-flight - the increment is lost");
+      Assertions.assertTrue(handlerParked, "the request never reached the handler");
+      Assertions.assertTrue(awaitCounter(1, 5000), "the parked exchange is not counted as in-flight - the increment is lost");
       Thread releaser = new Thread(() -> {
         try {
           Thread.sleep(700);
@@ -112,13 +112,13 @@ public class ActiveExchangeDrainTest {
       long start = System.currentTimeMillis();
       server.stop(6);
       long elapsed = System.currentTimeMillis() - start;
-      Assert.assertTrue(elapsed >= 300,
+      Assertions.assertTrue(elapsed >= 300,
           "stop(6) returned before the in-flight exchange finished (" + elapsed + "ms) - the increment was lost");
-      Assert.assertTrue(elapsed < 5500,
+      Assertions.assertTrue(elapsed < 5500,
           "stop(6) slept its full delay after the exchange completed (" + elapsed + "ms) - the counter never reached zero");
       String response = readAll(socket.getInputStream());
-      Assert.assertTrue(response.endsWith("fin"), "the drained response was truncated: " + response);
-      Assert.assertTrue(response.contains("200"), "the drained response lost its status line: " + response);
+      Assertions.assertTrue(response.endsWith("fin"), "the drained response was truncated: " + response);
+      Assertions.assertTrue(response.contains("200"), "the drained response lost its status line: " + response);
     }
   }
 
@@ -133,17 +133,17 @@ public class ActiveExchangeDrainTest {
       OutputStream out = socket.getOutputStream();
       out.write("GET /quick HTTP/1.1\r\nHost: a.b\r\nConnection: close\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
       out.flush();
-      Assert.assertTrue(readAll(socket.getInputStream()).endsWith("ok"));
+      Assertions.assertTrue(readAll(socket.getInputStream()).endsWith("ok"));
     }
     // the decrement lands on the connection's virtual thread after the response
     // bytes were already observable to the client: wait for it to be visible
     // rather than guessing a settle time, otherwise stop() has no reason to
     // take the early exit yet
-    Assert.assertTrue(awaitCounter(0, 5000), "the completed exchange never released its count");
+    Assertions.assertTrue(awaitCounter(0, 5000), "the completed exchange never released its count");
     long start = System.currentTimeMillis();
     server.stop(4);
     long elapsed = System.currentTimeMillis() - start;
-    Assert.assertTrue(elapsed < 3500, "stop(4) waited out the delay after an exchange completed (" + elapsed + "ms)");
+    Assertions.assertTrue(elapsed < 3500, "stop(4) waited out the delay after an exchange completed (" + elapsed + "ms)");
   }
 
   /** poll the in-flight counter until it reads {@code expected}, or report the timeout */

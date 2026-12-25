@@ -1,0 +1,633 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ruleset name="Beeico PMD Checker Ruleset"
+    xmlns="http://pmd.sourceforge.net/ruleset/2.0.0"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://pmd.sourceforge.net/ruleset/2.0.0 https://pmd.sourceforge.io/ruleset_2_0_0.xsd">
+    <description>
+        Whitelist (include-only) PMD: 7.30.0 ruleset aligned with the rules actually enabled
+        in SonarQube for IDE 13.5.0.95773 (sonar-java 9.0.0: "Sonar way" 608 with
+        sonarlint.xml overrides S1220/S1659/S2143 off, S1698 on => 606 active).
+        Bidirectional TF-IDF mapping (title+tags+description with domain synonyms);
+        a PMD rule is included when it has an equivalent(E, &gt;=0.45) or
+        approximate(A, &gt;=0.30) Sonar way rule in either direction.
+        Each line lists mapped Sonar way keys with grade; [FWD] marks forward-only,
+        [CAND] marks manually reviewed &lt;0.30 rules with genuine semantic equivalence
+        (see config/sonar-below030-candidates.txt); [MINE] marks high-value rules mined
+        from the full rule set (see config/sonar-mining-candidates.txt for reasons);
+        [FUTURE] marks rules not covering the current scenario but valuable in future
+        scenarios (see config/rules-future-scenario.txt). 16 design-idiom / PMD-limit
+        / SpotBugs-covered rules are excluded (EXCLUDE_FP_PMD).
+        To activate, point maven-pmd-plugin rulesets at this file.
+    </description>
+
+    <!-- errorprone -->
+    <!-- Sonar way: S1170(A), S2440(A), S2696(A), S2885(A), S3010(A) -->
+    <rule ref="category/java/errorprone.xml/AssignmentToNonFinalStatic"/>
+    <!-- Sonar way: S3011(A) [MINE] -->
+    <rule ref="category/java/errorprone.xml/AvoidAccessibilityAlteration"/>
+    <!-- Sonar way: S1751(A) [FWD] -->
+    <rule ref="category/java/errorprone.xml/AvoidBranchingStatementAsLastInLoop"/>
+    <!-- Sonar way: S1111(E), S1113(E), S1174(A), S1175(E) -->
+    <rule ref="category/java/errorprone.xml/AvoidCallingFinalize"/>
+    <!-- Sonar way: S2111(E), S2129(E), S9351(E) -->
+    <rule ref="category/java/errorprone.xml/AvoidDecimalLiteralsInBigDecimalConstructor"/>
+    <!-- Sonar way: S1192(E), S9361(A), S9433(A) -->
+    <rule ref="category/java/errorprone.xml/AvoidDuplicateLiterals">
+        <properties>
+            <!-- PMD 7 AST: MethodCall/@MethodName, qualifier child @Image; suppress assertions/log/toString and enum bodies -->
+            <property name="violationSuppressXPath" value="ancestor::MethodCall[contains(@MethodName, 'Assertions') or contains(@MethodName, 'Exceptions') or contains(@MethodName, 'Avers') or contains(@MethodName, 'Chains') or ends-with(@MethodName, 'log') or ends-with(@MethodName, 'toString') or *[contains(@Image, 'Assertions') or contains(@Image, 'Exceptions') or contains(@Image, 'Avers') or contains(@Image, 'Chains')]] | ancestor::EnumDeclaration" />
+            <property name="maxDuplicateLiterals" value="4" />
+            <property name="minimumLength" value="3" />
+            <property name="skipAnnotations" value="true" />
+            <property name="exceptionList" value="required" />
+        </properties>
+    </rule>
+    <!-- Sonar way: S1700(A) [CAND] -->
+    <rule ref="category/java/errorprone.xml/AvoidFieldNameMatchingTypeName"/>
+    <!-- Sonar way: S2761(E) -->
+    <rule ref="category/java/errorprone.xml/AvoidMultipleUnaryOperators"/>
+    <!-- Sonar way: S1314(E) -->
+    <rule ref="category/java/errorprone.xml/AvoidUsingOctalValues"/>
+    <!-- Sonar way: S1695(A), S2447(A), S2789(A), S4201(A), S4682(E), S9390(A) [FWD] -->
+    <rule ref="category/java/errorprone.xml/BrokenNullCheck"/>
+    <!-- Sonar way: S1185(A), S2188(A), S2388(A), S8444(A), S8447(A) [FWD] -->
+    <rule ref="category/java/errorprone.xml/CallSuperFirst"/>
+    <!-- Sonar way: S1185(A), S2188(A), S2388(A), S8444(A), S8447(A) -->
+    <rule ref="category/java/errorprone.xml/CallSuperLast"/>
+    <!-- PMD 7.30.0 new -->
+    <rule ref="category/java/errorprone.xml/IdenticalConditionalBranches"/>
+    <!-- PMD 7.30.0 new -->
+    <rule ref="category/java/errorprone.xml/LongLiteralEndingWithLowercaseL"/>
+    <!-- Sonar way: S2674(A) [CAND] -->
+    <rule ref="category/java/errorprone.xml/UnusedReturnValue"/>
+    <!-- Sonar way: S1197(A), S3020(E), S3631(A), S3878(A), S9439(A) -->
+    <rule ref="category/java/errorprone.xml/ClassCastExceptionWithToArray" message="[Likely error] Convert collections to arrays with toArray(new T[0]) instead of toArray() to avoid ClassCastException; prefer com.beeico.core.collect.Arrays.newArray(Collection)."/>
+    <!-- Sonar way: S1174(A), S1182(E), S2157(E), S2225(A), S2975(E) [FWD] -->
+    <rule ref="category/java/errorprone.xml/CloneMethodMustBePublic"/>
+    <!-- Sonar way: S1182(E), S2157(E), S2225(A), S2975(E) -->
+    <rule ref="category/java/errorprone.xml/CloneMethodMustImplementCloneable"/>
+    <!-- Sonar way: S1182(E), S2157(E), S2225(A), S2975(E) [FWD] -->
+    <rule ref="category/java/errorprone.xml/CloneMethodReturnTypeMustMatchClassName"/>
+    <!-- Sonar way: S2114(A), S2175(A) -->
+    <rule ref="category/java/errorprone.xml/CollectionTypeMismatch"/>
+    <!-- Sonar way: S9147(A) -->
+    <rule ref="category/java/errorprone.xml/ComparisonWithNaN"/>
+    <!-- Sonar way: S3878(E), S5669(A) -->
+    <rule ref="category/java/errorprone.xml/ConfusingArgumentToVarargsMethod"/>
+    <!-- Sonar way: S1161(A), S2160(A), S2638(A), S8447(A) [FWD] -->
+    <rule ref="category/java/errorprone.xml/ConstructorCallsOverridableMethod"/>
+    <!-- Sonar way: S2187(E), S2925(A), S3577(A), S5786(A), S5790(A), S5810(A), S5967(A) [FWD] -->
+    <rule ref="category/java/errorprone.xml/DetachedTestCase"/>
+    <!-- Sonar way: S1215(A) -->
+    <rule ref="category/java/errorprone.xml/DoNotCallGarbageCollectionExplicitly">
+        <properties>
+            <!-- IdleGcTrigger.ask() is the deliberate idle-heap-reclaim trigger -->
+            <property name="violationSuppressXPath" value="ancestor::MethodDeclaration[@Name='ask' and ancestor::ClassDeclaration[@SimpleName='IdleGcTrigger']]" />
+        </properties>
+    </rule>
+    <!-- Sonar way: S1181(A), S2166(A) [FWD] -->
+    <rule ref="category/java/errorprone.xml/DoNotExtendJavaLangThrowable"/>
+    <!-- Sonar way: S5324(A) -->
+    <rule ref="category/java/errorprone.xml/DoNotHardCodeSDCard"/>
+    <!-- Sonar way: future-scenario value (not covering current scenario) [FUTURE] -->
+    <rule ref="category/java/errorprone.xml/DoNotTerminateVM"/>
+    <!-- Sonar way: S1143(A), S1163(E) -->
+    <rule ref="category/java/errorprone.xml/DoNotThrowExceptionInFinally"/>
+    <!-- Sonar way: S1191(E) -->
+    <rule ref="category/java/errorprone.xml/UnsupportedJdkApiUsage"/>
+    <!-- Sonar way: S9148(A), S9386(A) -->
+    <rule ref="category/java/errorprone.xml/DontUseFloatTypeForLoopIndices"/>
+    <!-- Sonar way: S1111(E), S1113(A), S1174(A), S1175(E), S1186(A) [FWD] -->
+    <rule ref="category/java/errorprone.xml/EmptyFinalizer"/>
+    <!-- Sonar way: S1168(A), S1201(A), S1695(A), S1698(A), S2097(A), S2160(A), S2204(A), S2225(A), S2447(A), S2789(A), S4201(A), S4454(E), S4682(A), S6218(A), S9362(A), S9390(E) -->
+    <rule ref="category/java/errorprone.xml/EqualsNull"/>
+    <!-- Sonar way: S1111(E), S1113(A), S1174(A), S1175(E) [FWD] -->
+    <rule ref="category/java/errorprone.xml/FinalizeDoesNotCallSuperFinalize"/>
+    <!-- Sonar way: S1111(E), S1113(A), S1174(A), S1175(E) [FWD] -->
+    <rule ref="category/java/errorprone.xml/FinalizeOnlyCallsSuperFinalize"/>
+    <!-- Sonar way: S1111(E), S1113(A), S1174(A), S1175(E) [FWD] -->
+    <rule ref="category/java/errorprone.xml/FinalizeOverloaded"/>
+    <!-- Sonar way: S1111(A), S1113(A), S1174(E), S1175(E) -->
+    <rule ref="category/java/errorprone.xml/FinalizeShouldBeProtected"/>
+    <!-- Sonar way: S1301(A), S1479(A) -->
+    <rule ref="category/java/errorprone.xml/ImplicitSwitchFallThrough"/>
+    <!-- Sonar way: S2133(A), S9437(A) -->
+    <rule ref="category/java/errorprone.xml/InstantiationToGetClass"/>
+    <!-- Sonar way: S3457(A), S9413(A) -->
+    <rule ref="category/java/errorprone.xml/InvalidLogMessageFormat"/>
+    <!-- Sonar way: S1994(A) [MINE] -->
+    <rule ref="category/java/errorprone.xml/JumbledIncrementer"/>
+    <!-- Sonar way: S116(A), S1223(A), S1700(E), S3416(A) -->
+    <rule ref="category/java/errorprone.xml/MethodWithSameNameAsEnclosingClass"/>
+    <!-- Sonar way: S1695(A), S2447(A), S2789(A), S4201(A), S4454(A), S4682(E), S9390(A) -->
+    <rule ref="category/java/errorprone.xml/MisplacedNullCheck"/>
+    <!-- Sonar way: S1948(A), S2055(A), S6219(E) -->
+    <rule ref="category/java/errorprone.xml/MissingSerialVersionUID"/>
+
+    <!-- Sonar way: S106(A), S9436(E) -->
+    <rule ref="category/java/errorprone.xml/MoreThanOneLogger"/>
+    <!-- Sonar way: S1219(E), S128(A), S1301(A), S1479(A), S6205(A), S6208(A), S9364(A) -->
+    <rule ref="category/java/errorprone.xml/NonCaseLabelInSwitch"/>
+    <!-- Sonar way: S1948(E), S2055(E), S2061(A), S2065(E), S2066(E), S2118(E), S2441(A), S6209(A), S6219(A) -->
+    <rule ref="category/java/errorprone.xml/NonSerializableClass"/>
+    <!-- Sonar way: S2390(A), S2696(A), S2885(A), S3010(A) -->
+    <rule ref="category/java/errorprone.xml/NonStaticInitializer"/>
+    <!-- Sonar way: S1185(A), S1201(A), S1206(A), S2160(A), S9362(E) -->
+    <rule ref="category/java/errorprone.xml/OverrideBothEqualsAndHashCodeOnComparable"/>
+    <!-- Sonar way: S1161(A), S1185(A), S1201(A), S1206(A), S2160(E), S2204(A), S2638(A), S3551(A), S9362(A) -->
+    <rule ref="category/java/errorprone.xml/OverrideBothEqualsAndHashcode"/>
+    <!-- Sonar way: S1182(E), S2157(E), S2225(A), S2975(E) [FWD] -->
+    <rule ref="category/java/errorprone.xml/ProperCloneImplementation"/>
+    <!-- Sonar way: S3416(A), S9436(E) [FWD] -->
+    <rule ref="category/java/errorprone.xml/ProperLogger">
+        <properties>
+            <property name="staticLoggerName" value="log" />
+            <property name="loggerName" value="log" />
+            <property name="loggerClass" value="Logger" />
+        </properties>
+    </rule>
+    <!-- Sonar way: future-scenario value (not covering current scenario) [FUTURE] -->
+    <rule ref="category/java/errorprone.xml/ReplaceJavaUtilCalendar"/>
+    <!-- Sonar way: S2110(A), S2718(A), S3986(A), S5917(A) -->
+    <rule ref="category/java/errorprone.xml/ReplaceJavaUtilDate"/>
+    <!-- Sonar way: S1155(A), S1168(E), S1695(A), S2225(A) -->
+    <rule ref="category/java/errorprone.xml/ReturnEmptyCollectionRatherThanNull">
+        <properties>
+            <!-- Map.get/remove contract requires null for absent keys -->
+            <property name="violationSuppressXPath" value="ancestor::ClassDeclaration[@SimpleName='HeaderMap'] | ancestor::MethodDeclaration[@Name='cachedHeaderNameBytes' and ancestor::ClassDeclaration[@SimpleName='HttpConnection']]" />
+        </properties>
+    </rule>
+    <!-- Sonar way: S1143(E), S1163(E) -->
+    <rule ref="category/java/errorprone.xml/ReturnFromFinallyBlock"/>
+    <!-- Sonar way: S3986(A) [MINE] -->
+    <rule ref="category/java/errorprone.xml/SimpleDateFormatNeedsLocale" message="[Convention] SimpleDateFormat is not thread-safe; use JDK 8 DateTimeFormatter or com.beeico.boot.local.DateTime for common patterns."/>
+    <!-- Sonar way: S9437(A) -->
+    <rule ref="category/java/errorprone.xml/SingleMethodSingleton"/>
+    <!-- Sonar way: S6832(A), S9437(A) -->
+    <rule ref="category/java/errorprone.xml/SingletonClassReturningNewInstance"/>
+    <!-- Sonar way: S1317(E), S3063(A), S7158(A) [FWD] -->
+    <rule ref="category/java/errorprone.xml/StringBufferInstantiationWithChar"/>
+    <!-- Sonar way: S1201(A), S1698(A), S2160(E), S2204(A), S4454(A), S6218(A) -->
+    <rule ref="category/java/errorprone.xml/SuspiciousEqualsMethodName">
+        <properties>
+            <property name="violationSuppressXPath" value="ancestor::ClassDeclaration[@SimpleName='Objects']" />
+        </properties>
+    </rule>
+    <!-- Sonar way: S1221(A), S9362(A) -->
+    <rule ref="category/java/errorprone.xml/SuspiciousHashcodeMethodName"/>
+    <!-- Sonar way: S1314(E), S6070(A), S9359(E) -->
+    <rule ref="category/java/errorprone.xml/SuspiciousOctalEscape"/>
+    <!-- Sonar way: S1607(A), S2187(E), S2188(A), S2699(A), S2925(A), S3577(E), S5961(A), S5967(A), S5973(A), S5976(A), S9427(A) -->
+    <rule ref="category/java/errorprone.xml/TestClassWithoutTestCases"/>
+    <!-- Sonar way: S1125(A), S3346(A), S3415(A), S5779(A), S5785(E), S5833(A), S5838(A), S5841(A), S5853(A), S5958(A), S9427(A) -->
+    <rule ref="category/java/errorprone.xml/UnnecessaryBooleanAssertion"/>
+    <!-- Sonar way: S1157(A), S1219(A) -->
+    <rule ref="category/java/errorprone.xml/UnnecessaryCaseChange" message="[Performance] Avoid toUpperCase()/toLowerCase().equals() for case-insensitive comparison; use com.beeico.core.Objects.equalsIgnoreCase."/>
+    <!-- Sonar way: S5445(A) -->
+    <rule ref="category/java/errorprone.xml/UnnecessaryConversionTemporary"/>
+    <!-- Sonar way: S1201(A), S1698(A), S2160(A), S4454(E), S4682(A), S6218(A), S9390(E) -->
+    <rule ref="category/java/errorprone.xml/UnusedNullCheckInEquals"/>
+    <!-- Sonar way: S9436(E) [FWD] [FUTURE] -->
+    <rule ref="category/java/errorprone.xml/UseCorrectExceptionLogging"/>
+    <!-- Sonar way: S1157(A), S1158(E), S1201(A), S1210(A), S1698(A), S2200(A), S4351(A), S4973(A), S9350(A), S9351(A), S9394(E) -->
+    <rule ref="category/java/errorprone.xml/UseEqualsToCompareStrings" message="[Likely error] Avoid == for String equality; use com.beeico.core.Objects.equals(Object, Object)."/>
+    <!-- Sonar way: S1157(A) [CAND] -->
+    <rule ref="category/java/errorprone.xml/UseLocaleWithCaseConversions"/>
+    <!-- Not an EJB rule: guards Class#getClassLoader() in favor of TCCL -->
+    <rule ref="category/java/errorprone.xml/UseProperClassLoader">
+        <properties>
+            <!-- TCCL null fallback in static resource loader is intentional -->
+            <property name="violationSuppressXPath" value="self::MethodCall[ancestor::MethodDeclaration[@Name='loadTables' and ancestor::ClassDeclaration[@SimpleName='HuffmanCodec']]]" />
+        </properties>
+    </rule>
+
+    <!-- bestpractices -->
+    <!-- Sonar way: S3038(E), S5993(E) -->
+    <rule ref="category/java/bestpractices.xml/AbstractClassWithoutAbstractMethod"/>
+    <!-- Sonar way: S9428(E) -->
+    <rule ref="category/java/bestpractices.xml/AvoidMessageDigestField"/>
+    <!-- Sonar way: S1141(A), S1193(A), S2147(A), S2737(A), S4970(A), S5779(A), S8714(A) -->
+    <rule ref="category/java/bestpractices.xml/AvoidReassigningCatchVariables"/>
+    <!-- Sonar way: S1264(A), S1643(A), S1751(A), S1994(A), S2252(A), S3012(A), S4838(A) [FWD] -->
+    <rule ref="category/java/bestpractices.xml/AvoidReassigningLoopVariables"/>
+    <!-- Sonar way: S1317(A), S3033(A), S3063(A) [FWD] -->
+    <rule ref="category/java/bestpractices.xml/AvoidStringBufferField" priority="2">
+        <properties>
+            <!-- cust custom XPathRule: only static StringBuffer/StringBuilder fields -->
+            <property name="violationSuppressXPath" value="ancestor::FieldDeclaration[not(pmd-java:modifiers() = 'static')]" />
+        </properties>
+    </rule>
+    <!-- Sonar way: S1313(E), S2068(A), S9133(A) -->
+    <rule ref="category/java/bestpractices.xml/AvoidUsingHardCodedIP" message="[Best practice] Avoid hard-coded IP addresses; manage them via configuration files or set defaults with @Value('${defaultValue:1000}')."/>
+    <!-- Sonar way: S2232(A), S2695(A) -->
+    <rule ref="category/java/bestpractices.xml/CheckResultSet"/>
+    <!-- Sonar way: S1214(A) -->
+    <rule ref="category/java/bestpractices.xml/ConstantsInInterface"/>
+    <!-- Sonar way: S131(A), S4524(E) -->
+    <rule ref="category/java/bestpractices.xml/DefaultLabelNotLastInSwitch"/>
+    <!-- Sonar way: S3599(E) -->
+    <rule ref="category/java/bestpractices.xml/DoubleBraceInitialization"/>
+    <!-- PMD 7.30.0 new -->
+    <rule ref="category/java/bestpractices.xml/EnumComparison"/>
+    <!-- Sonar way: S131(A) [FWD] -->
+    <rule ref="category/java/bestpractices.xml/ExhaustiveSwitchHasDefault"/>
+    <!-- Sonar way: S1264(E), S135(A), S1643(A), S1751(E), S1994(A), S2251(A), S2252(A), S3012(E), S4838(A), S5413(A), S9411(E) -->
+    <rule ref="category/java/bestpractices.xml/ForLoopCanBeForeach"/>
+    <!-- Sonar way: S1264(E), S135(A), S1643(A), S1751(E), S1994(E), S2251(A), S2252(A), S3012(A), S4838(A), S5413(A), S9411(A) [FWD] -->
+    <rule ref="category/java/bestpractices.xml/ForLoopVariableCount">
+        <properties>
+            <property name="maximumVariables" value="2" />
+        </properties>
+    </rule>
+    <!-- Sonar way: S9436(E) [FWD] -->
+    <rule ref="category/java/bestpractices.xml/GuardLogStatement"/>
+    <!-- Sonar way: S4276(A), S9357(A) -->
+    <rule ref="category/java/bestpractices.xml/ImplicitFunctionalInterface"/>
+    <!-- Sonar way: S2187(A), S5786(E), S5790(A), S5810(E) -->
+    <rule ref="category/java/bestpractices.xml/JUnitJupiterTestShouldBePackagePrivate"/>
+    <!-- PMD 7.30.0 new -->
+    <rule ref="category/java/bestpractices.xml/LabeledStatement"/>
+    <!-- Sonar way: S1161(E), S1185(A), S2160(A), S2638(A) [FWD] -->
+    <rule ref="category/java/bestpractices.xml/MissingOverride"/>
+    <!-- Sonar way: S1219(A), S1301(A), S131(A), S1479(A) [FWD] -->
+    <rule ref="category/java/bestpractices.xml/NonExhaustiveSwitch"/>
+    <!-- PMD 7.30.0 new -->
+    <rule ref="category/java/bestpractices.xml/OnDemandImport"/>
+    <!-- Sonar way: S1163(A) [FWD] -->
+    <rule ref="category/java/bestpractices.xml/PreserveStackTrace">
+        <properties>
+            <!-- Reflective/exception unwrapping rethrows the original cause, preserving its stack -->
+            <property name="violationSuppressXPath" value="ancestor::MethodDeclaration[(ancestor::ClassDeclaration[@SimpleName='ServerFactoryBootstrap'] and @Name='invoke') or (ancestor::ClassDeclaration[@SimpleName='Http2OutputWriter'] and (@Name='flushAndWait' or @Name='awaitFlush'))]" />
+        </properties>
+    </rule>
+    <!-- Sonar way: S1158(A) [FWD] -->
+    <rule ref="category/java/bestpractices.xml/PrimitiveWrapperInstantiation" message="[Convention] Avoid primitive wrapper constructors; use com.beeico.base.constant.NumericLiteral constants or the wrapper's valueOf method."/>
+    <!-- Sonar way: future-scenario value (not covering current scenario) [FUTURE] -->
+    <rule ref="category/java/bestpractices.xml/RelianceOnDefaultCharset"/>
+    <!-- Sonar way: S1150(E), S1849(A), S2272(A), S4348(E) -->
+    <rule ref="category/java/bestpractices.xml/ReplaceEnumerationWithIterator"/>
+    <!-- Sonar way: future-scenario value (not covering current scenario) [FUTURE] -->
+    <rule ref="category/java/bestpractices.xml/ReplaceHashtableWithMap" message="[Convention] Avoid Hashtable; use the thread-safe com.beeico.core.collect.Maps.newConcurrentMap() instead."/>
+    <!-- Sonar way: S9411(A) [FWD] -->
+    <rule ref="category/java/bestpractices.xml/ReplaceJavaUtilVector"/>
+    <!-- Sonar way: S2186(A), S2699(A), S2970(A), S3415(A), S5779(A), S5785(A), S5833(A), S5838(E), S5841(A), S5853(A), S5958(A), S5960(A), S6103(A), S8715(A), S9427(E) -->
+    <rule ref="category/java/bestpractices.xml/SimplifiableTestAssertion"/>
+    <!-- Sonar way: S2186(A), S2699(E), S8715(E) -->
+    <rule ref="category/java/bestpractices.xml/UnitTestAssertionsShouldIncludeMessage"/>
+    <!-- Sonar way: S2186(A), S2187(A), S2699(A), S3415(A), S5785(A), S5833(A), S5838(A), S5841(A), S5853(A), S5958(A), S8715(A), S9427(E) [FWD] -->
+    <rule ref="category/java/bestpractices.xml/UnitTestShouldIncludeAssert"/>
+    <!-- Sonar way: S2188(A), S8715(A) [FWD] -->
+    <rule ref="category/java/bestpractices.xml/UnitTestShouldUseAfterAnnotation"/>
+    <!-- Sonar way: S5967(A), S8715(A) [FWD] -->
+    <rule ref="category/java/bestpractices.xml/UnitTestShouldUseBeforeAnnotation"/>
+    <!-- Sonar way: S2186(A), S2187(A), S2188(A), S2924(A), S2925(A), S3577(A), S5777(E), S5790(A), S5967(E), S5973(A), S5976(A), S8715(A), S8745(A), S9388(A), S9427(A) -->
+    <rule ref="category/java/bestpractices.xml/UnitTestShouldUseTestAnnotation"/>
+    <!-- Sonar way: S3020(A), S3631(A), S3878(E), S9439(E) -->
+    <rule ref="category/java/bestpractices.xml/UnnecessaryVarargsArrayCreation"/>
+    <!-- Sonar way: S1172(E), S2326(E), S4977(A) -->
+    <rule ref="category/java/bestpractices.xml/UnusedFormalParameter"/>
+    <!-- PMD 7.30.0 new -->
+    <rule ref="category/java/bestpractices.xml/UnusedLabel"/>
+    <!-- Sonar way: S1065(A), S1117(A), S117(A), S1172(A), S1450(A), S1481(E), S1854(A), S2326(A), S4065(A) -->
+    <rule ref="category/java/bestpractices.xml/UnusedLocalVariable"/>
+    <!-- Sonar way: S1068(A), S1144(A), S1450(A), S3985(A), S5969(A) -->
+    <rule ref="category/java/bestpractices.xml/UnusedPrivateField"/>
+    <!-- Sonar way: S1065(A), S1068(E), S1144(E), S1172(A), S1450(A), S1481(A), S2326(A), S3398(A), S3985(E) -->
+    <rule ref="category/java/bestpractices.xml/UnusedPrivateMethod">
+        <properties>
+            <property name="ignoredAnnotations" value="java.lang.Deprecated, jakarta.annotation.PostConstruct, jakarta.annotation.PreDestroy, javax.annotation.PostConstruct, javax.annotation.PreDestroy, lombok.EqualsAndHashCode.Include" />
+        </properties>
+    </rule>
+    <!-- Sonar way: S108(A), S1155(E), S1168(A), S1186(A), S1319(A), S1596(A), S2094(A), S2114(A), S2175(A), S3706(A), S5329(A) -->
+    <rule ref="category/java/bestpractices.xml/UseCollectionIsEmpty" message="[Convention] Avoid size() == 0 for emptiness checks; use com.beeico.core.Objects.isEmpty(Collection)."/>
+    <!-- Sonar way: S1640(E), S2786(A), S3066(E) -->
+    <rule ref="category/java/bestpractices.xml/UseEnumCollections"/>
+    <!-- Sonar way: S4719(E) -->
+    <rule ref="category/java/bestpractices.xml/UseStandardCharsets" message="[Performance] Avoid Charset.forName('UTF_8') which scans the internal charset cache; use com.beeico.base.enumerate.EncodingType.UTF_8."/>
+    <!-- Sonar way: S1125(A), S1264(A), S1751(A), S2252(E) [FWD] -->
+    <rule ref="category/java/bestpractices.xml/WhileLoopWithLiteralBoolean"/>
+
+    <!-- design -->
+    <!-- Sonar way: S3038(E), S5993(E) [FWD] -->
+    <rule ref="category/java/design.xml/AbstractClassWithoutAnyMethod"/>
+    <!-- Sonar way: S112(E), S1193(A), S1695(A), S5779(A) -->
+    <rule ref="category/java/errorprone.xml/AvoidCatchingGenericException">
+        <properties>
+            <!-- Boundary/transport catch-all guards: the listed methods must never let an
+                 unexpected exception escape their executor, filter, or protocol boundary. -->
+            <property name="violationSuppressXPath" value="ancestor::MethodDeclaration[(ancestor::ClassDeclaration[@SimpleName='ConnectionAcceptor'] and @Name='submitAccepted') or (ancestor::ClassDeclaration[@SimpleName='Http1ConnectionRunner'] and @Name='run') or (ancestor::ClassDeclaration[@SimpleName='Http2ConnectionRunner'] and (@Name='runCore' or @Name='handleStream')) or (ancestor::ClassDeclaration[@SimpleName='SendfileOutputStream'] and @Name='close') or (ancestor::ClassDeclaration[@SimpleName='ServerImpl'] and @Name='doFilterTracked') or (ancestor::ClassDeclaration[@SimpleName='AbstractFilter'] and @Name='doFilter') or (ancestor::ClassDeclaration[@SimpleName='ServerBuilder'] and @Name='build') or (ancestor::ClassDeclaration[@SimpleName='MultipartFormParser'] and @Name='parse') or (ancestor::ClassDeclaration[@SimpleName='ProxyHandler'] and (@Name='handle' or @Name='dial' or @Name='dialTls')) or (ancestor::RecordDeclaration[@SimpleName='FrameHeader'] and @Name='debug') or (ancestor::ClassDeclaration[@SimpleName='HpackContext'] and @Name='decodeInto') or (ancestor::ClassDeclaration[@SimpleName='Http2Connection'] and @Name='sendKeepalivePing') or (ancestor::ClassDeclaration[@SimpleName='Http2OutputWriter'] and (@Name='writeChunk' or @Name='shrinkNow')) or (ancestor::ClassDeclaration[@SimpleName='Http2Stream'] and @Name='runRequest') or (ancestor::ClassDeclaration[@SimpleName='DataIn'] and @Name='read') or (ancestor::ClassDeclaration[@SimpleName='AbstractBufferedWebSocket'] and (@Name='doClose' or @Name='sendFrames'))]" />
+            <property name="typesThatShouldNotBeCaught" value="java.lang.Exception" />
+        </properties>
+    </rule>
+    <!-- Sonar way: S112(A), S1141(A), S1163(A), S1193(A), S2147(A), S2737(A), S4970(A), S5778(A) [FWD] -->
+    <rule ref="category/java/design.xml/AvoidRethrowingException"/>
+    <!-- Sonar way: S112(A), S1193(A), S4970(A) [FWD] -->
+    <rule ref="category/java/design.xml/AvoidThrowingNewInstanceOfSameException"/>
+    <!-- Sonar way: S1695(E), S2447(A), S2789(A) -->
+    <rule ref="category/java/design.xml/AvoidThrowingNullPointerException">
+        <properties>
+        </properties>
+    </rule>
+    <!-- Sonar way: S112(A), S3984(A) -->
+    <rule ref="category/java/design.xml/AvoidThrowingRawExceptionTypes"/>
+    <!-- Sonar way: S2445(A), S9438(A) [FWD] -->
+    <rule ref="category/java/design.xml/ClassWithOnlyPrivateConstructorsShouldBeFinal"/>
+    <!-- Sonar way: S2166(A) -->
+    <rule ref="category/java/design.xml/DoNotExtendJavaLangError"/>
+    <!-- Sonar way: S1128(A), S8445(A) [FWD] -->
+    <rule ref="category/java/design.xml/ExcessiveImports">
+        <properties>
+            <property name="minimum" value="60" />
+        </properties>
+    </rule>
+    <!-- Sonar way: S4977(A) [FWD] -->
+    <rule ref="category/java/design.xml/ExcessiveParameterList"/>
+    <!-- Sonar way: S1170(E), S2696(A), S3010(A), S4968(A) -->
+    <rule ref="category/java/design.xml/FinalFieldCouldBeStatic"/>
+    <!-- Sonar way: S6206(A) -->
+    <rule ref="category/java/design.xml/ImmutableField">
+        <properties>
+            <property name="violationSuppressXPath" value="ancestor::FieldDeclaration/ModifierList/Annotation[pmd-java:typeIs('lombok.Setter') or pmd-java:typeIs('lombok.Getter') or pmd-java:typeIs('lombok.RequiredArgsConstructor') or pmd-java:typeIs('lombok.AllArgsConstructor') or pmd-java:typeIs('lombok.Value') or pmd-java:typeIs('lombok.NoArgsConstructor') or pmd-java:typeIs('jakarta.annotation.Resource') or pmd-java:typeIs('jakarta.inject.Inject')] | self::VariableId[@Name='maxConcurrentStreams' and ancestor::ClassDeclaration[@SimpleName='Http2Connection']]" />
+        </properties>
+    </rule>
+    <!-- PMD 7.30.0 new -->
+    <rule ref="category/java/design.xml/InternalApiUsage"/>
+    <!-- Sonar way: S4512(A), S6831(A) [FWD] -->
+    <rule ref="category/java/design.xml/InvalidJavaBean">
+        <properties>
+            <property name="ensureSerialization" value="false" />
+            <property name="packages" value="com.beeico" />
+        </properties>
+    </rule>
+    <!-- Sonar way: S1170(A), S2386(A), S2696(A), S2885(A) -->
+    <rule ref="category/java/design.xml/MutableStaticState"/>
+    <!-- PMD 7.30.0 new -->
+    <rule ref="category/java/design.xml/ProtectedMemberInFinalClass"/>
+    <!-- Sonar way: S112(A), S1130(A), S4970(A) -->
+    <rule ref="category/java/design.xml/SignatureDeclareThrowsException"/>
+    <!-- Sonar way: S1126(A) [CAND] -->
+    <rule ref="category/java/design.xml/SimplifiedTernary"/>
+    <!-- Sonar way: S1125(A), S1126(A), S1940(A), S2447(A), S5411(A) -->
+    <rule ref="category/java/design.xml/SimplifyBooleanExpressions"/>
+    <!-- Sonar way: S1125(A), S1126(A), S1940(E), S2447(A), S5411(A) -->
+    <rule ref="category/java/design.xml/SimplifyBooleanReturns"/>
+    <!-- Sonar way: S4201(E) -->
+    <rule ref="category/java/design.xml/SimplifyConditional"/>
+    <!-- Sonar way: S1450(A) [MINE] -->
+    <rule ref="category/java/design.xml/SingularField"/>
+    <!-- Sonar way: S1118(E) -->
+    <rule ref="category/java/design.xml/InstantiableUtilityClass"/>
+    <!-- Sonar way: S1161(E), S1185(E), S2160(A), S2638(E), S3551(A) -->
+    <rule ref="category/java/design.xml/UselessOverridingMethod"/>
+
+    <!-- codestyle -->
+    <!-- Sonar way: S7409(A) -->
+    <rule ref="category/java/codestyle.xml/AvoidUsingNativeCode"/>
+    <!-- Sonar way: S1125(A), S1940(A), S2447(A), S5411(A) [FWD] -->
+    <rule ref="category/java/codestyle.xml/BooleanGetMethodName">
+        <properties>
+            <!-- ServerConfig get*Enabled() is the public configuration getter convention -->
+            <property name="violationSuppressXPath" value="self::MethodDeclaration[ancestor::ClassDeclaration[@SimpleName='ServerConfig'] and starts-with(@Name,'get') and ends-with(@Name,'Enabled')]" />
+        </properties>
+    </rule>
+    <!-- PMD 7.30.0 new -->
+    <rule ref="category/java/codestyle.xml/CStyleArrayDeclaration"/>
+    <!-- Sonar way: S1185(A), S2188(A), S2388(A), S8444(E), S8447(A) -->
+    <rule ref="category/java/codestyle.xml/CallSuperInConstructor"/>
+    <!-- Sonar way: S100(A), S101(A), S114(A), S119(A), S120(A), S3577(A), S6830(A) [FWD] -->
+    <rule ref="category/java/codestyle.xml/ClassNamingConventions">
+        <properties>
+            <!-- UpperCamelCase: no consecutive capitals; digits allowed after any letter (Http2, H2, Rfc7541) -->
+            <property name="classPattern" value="^[A-Z](?!.*[A-Z]{2})[A-Za-z0-9]*[a-z]$" />
+            <property name="interfacePattern" value="^[A-Z](?!.*[A-Z]{2})[A-Za-z0-9]*[a-z]$" />
+            <property name="enumPattern" value="^[A-Z](?!.*[A-Z]{2})[A-Za-z0-9]*[a-z]$" />
+            <property name="annotationPattern" value="^[A-Z](?!.*[A-Z]{2})[A-Za-z0-9]*[a-z]$" />
+            <property name="utilityClassPattern" value="^[A-Z](?!.*[A-Z]{2})[A-Za-z0-9]*[a-z]$" />
+            <property name="testClassPattern" value="^[A-Z](?!.*[A-Z]{2})[A-Za-z0-9]*Test$" />
+            <property name="abstractClassPattern" value="^(Abstract)[A-Z](?!.*[A-Z]{2})[A-Za-z0-9]*[a-z]$" />
+        </properties>
+    </rule>
+    <!-- Sonar way: S2681(A) -->
+    <rule ref="category/java/codestyle.xml/ControlStatementBraces"/>
+    <!-- Sonar way: S108(A), S1116(A) -->
+    <rule ref="category/java/codestyle.xml/EmptyControlStatement"/>
+    <!-- Sonar way: S100(A), S101(A), S114(A), S115(A), S119(A), S120(A), S3577(A), S6830(A) -->
+    <rule ref="category/java/codestyle.xml/FieldNamingConventions">
+        <properties>
+            <property name="publicConstantPattern" value="^[A-Z][A-Z_0-9]*$" />
+            <property name="constantPattern" value="^[A-Z][A-Z_0-9]*$" />
+            <property name="enumConstantPattern" value="^[A-Z][A-Z_0-9]*$" />
+            <property name="finalFieldPattern" value="^[a-z](?!.*[A-Z]{2})[a-zA-Z0-9]*[a-z0-9]$" />
+            <property name="staticFieldPattern" value="^[a-z](?!.*[A-Z]{2})[a-zA-Z0-9]*[a-z0-9]$" />
+            <property name="defaultFieldPattern" value="^[a-z](?!.*[A-Z]{2})[a-zA-Z0-9]*[a-z0-9]$" />
+            <property name="exclusions" value="log,logger,serialVersionUID,serialPersistentFields,_values,t,_closeCode,_closeReason,_payloadLength,_payloadString,trackedFileCount,restrictedHeaders,prohibitedHeaderFields,requiredHeaderFields,pseudoHeadersIn" />
+        </properties>
+    </rule>
+    <!-- Sonar way: S3038(A), S4977(A) [FWD] -->
+    <rule ref="category/java/codestyle.xml/FinalParameterInAbstractMethod"/>
+    <!-- Sonar way: S1264(E), S127(A), S135(A), S1643(A), S1751(E), S1994(E), S2251(A), S2252(E), S3012(A), S4838(E), S5413(A), S9142(A), S9411(A) -->
+    <rule ref="category/java/codestyle.xml/ForLoopShouldBeWhileLoop"/>
+    <!-- Sonar way: S100(A), S101(A), S117(A), S119(E), S4977(A) [FWD] -->
+    <rule ref="category/java/codestyle.xml/FormalParameterNamingConventions"/>
+    <!-- Sonar way: S1611(A) [FWD] -->
+    <rule ref="category/java/codestyle.xml/LambdaCanBeMethodReference"/>
+    <rule ref="category/java/codestyle.xml/LinguisticNaming">
+        <properties>
+            <property name="ignoredAnnotations" value="java.lang.Override" />
+            <property name="checkBooleanMethod" value="true" />
+            <property name="checkGetters" value="true" />
+            <property name="checkSetters" value="true" />
+            <property name="checkPrefixedTransformMethods" value="true" />
+            <property name="checkTransformMethods" value="false" />
+            <property name="booleanMethodPrefixes" value="is,has,can,exist,equal" />
+            <property name="transformMethodNames" value="to,of" />
+            <property name="checkFields" value="true" />
+            <property name="checkVariables" value="true" />
+            <property name="booleanFieldPrefixes" value="is,has,can,exist,equal" />
+        </properties>
+    </rule>
+    <!-- Sonar way: S1117(A), S117(A), S1170(A), S1450(A), S1481(A), S4065(A), S4968(A), S5164(A), S9021(A), S9438(A) -->
+    <rule ref="category/java/codestyle.xml/LocalVariableCouldBeFinal"/>
+    <!-- Sonar way: S100(A), S101(A), S117(A) [FWD] -->
+    <rule ref="category/java/codestyle.xml/LocalVariableNamingConventions"/>
+    <!-- Sonar way: S2127(A) -->
+    <rule ref="category/java/codestyle.xml/LongVariable">
+        <properties>
+            <property name="violationSuppressXPath" value="./ancestor::MethodDeclaration[ModifierList/Annotation[@SimpleName='Override']]" />
+            <property name="minimum" value="36" />
+        </properties>
+    </rule>
+    <!-- Sonar way: S1172(A), S9438(A) -->
+    <rule ref="category/java/codestyle.xml/MethodArgumentCouldBeFinal"/>
+    <!-- Sonar way: S100(A), S101(A), S114(A), S119(A), S120(A), S3577(A), S6830(A) -->
+    <rule ref="category/java/codestyle.xml/MethodNamingConventions"/>
+    <!-- Sonar way: S1124(A) [MINE] -->
+    <rule ref="category/java/codestyle.xml/ModifierOrder"/>
+    <!-- Sonar way: S120(A), S1598(A), S4032(A), S4602(A) -->
+    <rule ref="category/java/codestyle.xml/NoPackage"/>
+    <!-- Sonar way: S120(A), S4032(A) [FWD] -->
+    <rule ref="category/java/codestyle.xml/PackageCase"/>
+    <!-- Sonar way: S2178(A) [FWD] -->
+    <rule ref="category/java/codestyle.xml/ShortClassName">
+        <properties>
+            <property name="minimum" value="3" />
+            <property name="violationSuppressXPath" value="ancestor::MethodDeclaration[ModifierList/Annotation[@SimpleName='Override']]" />
+        </properties>
+    </rule>
+    <!-- Sonar way: S2178(A) [FWD] -->
+    <rule ref="category/java/codestyle.xml/ShortMethodName">
+        <properties>
+            <property name="violationSuppressXPath" value="self::MethodDeclaration[ModifierList/Annotation[@SimpleName='Override']]" />
+            <property name="minimum" value="2" />
+        </properties>
+    </rule>
+    <!-- Sonar way: S2209(A), S8445(A) -->
+    <rule ref="category/java/codestyle.xml/TooManyStaticImports" priority="3">
+        <properties>
+            <property name="maximumStaticImports" value="6" />
+            <property name="violationSuppressXPath" value="ancestor::CompilationUnit[InterfaceDeclaration or ClassDeclaration[pmd-java:modifiers() = 'final']]" />
+        </properties>
+    </rule>
+    <!-- Sonar way: S100(A), S101(A), S114(A), S117(A), S119(E), S120(A), S2234(A), S4977(A) -->
+    <rule ref="category/java/codestyle.xml/TypeParameterNamingConventions"/>
+    <!-- PMD 7.30.0 new -->
+    <rule ref="category/java/codestyle.xml/UnnecessaryBlock"/>
+    <!-- Sonar way: S2153(E) -->
+    <rule ref="category/java/codestyle.xml/UnnecessaryBoxing"/>
+    <!-- Sonar way: S1128(E), S8445(A) -->
+    <rule ref="category/java/codestyle.xml/UnnecessaryImport"/>
+    <!-- PMD 7.30.0 new -->
+    <rule ref="category/java/codestyle.xml/UnnecessaryInterfaceDeclaration"/>
+    <!-- Sonar way: S5993(A) [CAND] -->
+    <rule ref="category/java/codestyle.xml/UnnecessaryModifier"/>
+    <!-- Sonar way: S1128(A), S2185(A) -->
+    <rule ref="category/java/codestyle.xml/UnnecessaryReturn"/>
+    <!-- Sonar way: S1116(A) [FWD] -->
+    <rule ref="category/java/codestyle.xml/UnnecessarySemicolon"/>
+    <!-- Sonar way: S1197(A), S3020(A), S3631(A), S3878(A), S9439(A) -->
+    <rule ref="category/java/codestyle.xml/UseShortArrayInitializer"/>
+    <!-- Sonar way: standalone value (no Sonar way equivalent) [MINE] -->
+    <rule ref="category/java/codestyle.xml/UseUnderscoresInNumericLiterals"/>
+    <!-- Sonar way: S1110(E), S1611(A) -->
+    <rule ref="category/java/codestyle.xml/UselessParentheses"/>
+    <!-- Sonar way: S9434(E) -->
+    <rule ref="category/java/codestyle.xml/UselessQualifiedThis"/>
+    <!-- Sonar way: S1488(A) -->
+    <rule ref="category/java/codestyle.xml/VariableCanBeInlined"/>
+    <rule ref="category/java/codestyle.xml/VariableDeclarationUsageDistance"/>
+
+    <!-- multithreading -->
+    <!-- Sonar way: S3014(E), S6901(A) -->
+    <rule ref="category/java/multithreading.xml/AvoidThreadGroup"/>
+    <!-- Sonar way: S1217(E), S2134(E), S2186(A), S3014(A), S6906(A) -->
+    <rule ref="category/java/multithreading.xml/DontCallThreadRun"/>
+    <!-- Sonar way: S2168(E), S3064(E) -->
+    <rule ref="category/java/multithreading.xml/DoubleCheckedLocking"/>
+    <!-- Sonar way: S2885(A) [FWD] -->
+    <rule ref="category/java/multithreading.xml/NonThreadSafeSingleton"/>
+    <!-- PMD 7.30.0 new -->
+    <rule ref="category/java/multithreading.xml/OverridingThreadRun"/>
+    <!-- Sonar way: future-scenario value (not covering current scenario) [FUTURE] -->
+    <rule ref="category/java/multithreading.xml/UnsynchronizedStaticFormatter" message="[Multi-threading] java.text.Format is not thread-safe; guard the static Format with synchronized or use com.beeico.core.Strings.tpl (placeholders '{}')."/>
+    <!-- Sonar way: S2236(E), S2273(E), S2446(E) -->
+    <rule ref="category/java/multithreading.xml/UseNotifyAllInsteadOfNotify"/>
+
+    <!-- performance -->
+    <!-- Sonar way: S1317(E), S3024(E), S3063(A), S9394(A) -->
+    <rule ref="category/java/performance.xml/AppendCharacterWithChar"/>
+    <!-- Sonar way: S3012(A), S3020(A), S3631(A), S3878(A), S9403(A), S9439(A) -->
+    <rule ref="category/java/performance.xml/AvoidArrayLoops"/>
+    <!-- Sonar way: S2110(A), S2718(A), S8688(A) -->
+    <rule ref="category/java/performance.xml/AvoidCalendarDateCreation"/>
+    <!-- Sonar way: S2674(A), S3631(A), S3706(A), S9130(A) -->
+    <rule ref="category/java/performance.xml/AvoidFileStream"/>
+    <!-- Sonar way: S2111(E), S2129(E), S2167(A), S9346(A), S9351(E) -->
+    <rule ref="category/java/performance.xml/BigIntegerInstantiation"/>
+    <!-- Sonar way: S3024(A) [MINE] -->
+    <rule ref="category/java/performance.xml/ConsecutiveAppendsShouldReuse"/>
+    <!-- Sonar way: S1125(A), S1192(A), S5663(A), S9386(A), S9433(A) -->
+    <rule ref="category/java/performance.xml/ConsecutiveLiteralAppends"/>
+    <!-- Sonar way: S3033(E), S7158(A) [FWD] -->
+    <rule ref="category/java/performance.xml/InefficientEmptyStringCheck" message="[Performance] Avoid trim().length() == 0 and trim().isEmpty() for whitespace checks; use com.beeico.core.Strings.containsWhitespace(String)."/>
+    <!-- Sonar way: S3033(A) [FWD] -->
+    <rule ref="category/java/performance.xml/InefficientStringBuffering"/>
+    <!-- Sonar way: S1317(E), S3033(A), S3063(A), S7158(A) [FWD] -->
+    <rule ref="category/java/performance.xml/InsufficientStringBufferDeclaration"/>
+    <!-- Sonar way: S3020(A), S3631(A) [FWD] -->
+    <rule ref="category/java/performance.xml/OptimizableToArrayCall" message="[Performance] Avoid toArray(new String[list.size()]); prefer com.beeico.core.collect.Arrays.newArray() or toArray(new String[0]) so the JVM can optimize allocation and copying."/>
+    <!-- Sonar way: S1153(A), S1643(A), S1858(A) [FWD] -->
+    <!-- Restored: deterministic default-value initializer cleanup (23 sites fixed) -->
+    <rule ref="category/java/performance.xml/RedundantFieldInitializer"/>
+    <rule ref="category/java/performance.xml/StringInstantiation"/>
+    <!-- Sonar way: S1153(E), S1317(A), S1643(A), S1858(E), S2116(A), S2121(A), S2225(A), S3033(A), S3039(A), S3063(A), S3457(A), S4973(A), S5361(A), S5663(A), S7158(A), S9433(A) -->
+    <rule ref="category/java/performance.xml/StringToString"/>
+    <!-- Sonar way: S1301(A), S1479(A), S3923(A), S6880(A) -->
+    <rule ref="category/java/performance.xml/TooFewBranchesForSwitch"/>
+    <!-- Sonar way: S3012(A), S3020(A), S3631(E), S3878(A), S5413(A), S9411(A), S9439(A) -->
+    <rule ref="category/java/performance.xml/UseArraysAsList" message="[Performance] Avoid manual loops to convert an array to a List; use com.beeico.core.collect.Lists.newArrayList(T...)."/>
+    <!-- Sonar way: future-scenario value (not covering current scenario) [FUTURE] -->
+    <rule ref="category/java/performance.xml/UseIOStreamsWithApacheCommonsFileItem"/>
+    <!-- Sonar way: S2692(E), S6915(E), S9394(A) -->
+    <rule ref="category/java/performance.xml/UseIndexOfChar"/>
+    <!-- Sonar way: S1153(A), S1317(E), S3024(A), S3033(A), S3063(A), S7158(A) -->
+    <rule ref="category/java/performance.xml/UseStringBufferForStringAppends"/>
+    <!-- Sonar way: S1317(E), S3033(A), S3063(A), S7158(A) [FWD] -->
+    <rule ref="category/java/performance.xml/UseStringBufferLength"/>
+    <!-- Sonar way: S1153(E), S1317(A), S1643(A), S1858(A), S2225(A), S3024(A), S3033(A), S3039(A), S3063(A), S5361(A), S7158(A) [FWD] -->
+    <rule ref="category/java/performance.xml/UselessStringValueOf"/>
+
+    <!-- documentation -->
+    <rule ref="category/java/documentation.xml/CommentContent">
+        <properties>
+            <property name="forbiddenRegex" value="idiot|习|jerk|艹|fuck|草" />
+        </properties>
+    </rule>
+    <!-- Sonar way: S7476(A), S8491(A), S9355(A) [FWD] -->
+    <rule ref="category/java/documentation.xml/CommentRequired">
+        <properties>
+            <property name="methodWithOverrideCommentRequirement" value="ignored" />
+            <property name="accessorCommentRequirement" value="ignored" />
+            <property name="classCommentRequirement" value="required" />
+            <property name="publicMethodCommentRequirement" value="required" />
+            <property name="protectedMethodCommentRequirement" value="ignored" />
+            <property name="enumCommentRequirement" value="ignored" />
+            <property name="fieldCommentRequirement" value="required" />
+            <property name="serialVersionUIDCommentRequired" value="ignored" />
+            <property name="serialPersistentFieldsCommentRequired" value="ignored" />
+        </properties>
+    </rule>
+    <!-- Sonar way: S8491(E), S9355(E) -->
+    <rule ref="category/java/documentation.xml/DanglingJavadoc"/>
+    <!-- Sonar way: S1116(A), S1186(A) [FWD] -->
+    <rule ref="category/java/documentation.xml/UncommentedEmptyConstructor"/>
+    <!-- Sonar way: S1186(A), S7479(A) [MINE] -->
+    <rule ref="category/java/documentation.xml/UncommentedEmptyMethodBody"/>
+
+    <!-- security -->
+    <!-- Sonar way: S2068(E), S6288(A), S6418(A), S6437(A), S9133(A) -->
+    <rule ref="category/java/security.xml/HardCodedCryptoKey"/>
+    <!-- Sonar way: S6432(A) [CAND] -->
+    <rule ref="category/java/security.xml/InsecureCryptoIv"/>
+
+    <!-- 编码规范：确定性风格/日志/抑制规则（零命中，防回归） -->
+    <rule ref="category/java/codestyle.xml/AvoidDollarSigns"/>
+    <rule ref="category/java/codestyle.xml/ExtendsObject"/>
+    <rule ref="category/java/errorprone.xml/IdempotentOperations"/>
+    <rule ref="category/java/codestyle.xml/IdenticalCatchBranches"/>
+    <rule ref="category/java/design.xml/LogicInversion"/>
+    <rule ref="category/java/errorprone.xml/UnconditionalIfStatement"/>
+    <rule ref="category/java/codestyle.xml/UnnecessaryAnnotationValueElement"/>
+    <rule ref="category/java/codestyle.xml/UnnecessaryCast"/>
+    <rule ref="category/java/codestyle.xml/UseDiamondOperator"/>
+    <rule ref="category/java/bestpractices.xml/AvoidPrintStackTrace"/>
+    <rule ref="category/java/bestpractices.xml/SystemPrintln"/>
+    <rule ref="category/java/bestpractices.xml/UnnecessaryWarningSuppression"/>
+    <rule ref="category/java/codestyle.xml/PrematureDeclaration"/>
+    <rule ref="category/java/codestyle.xml/ConfusingTernary"/>
+    <rule ref="category/java/design.xml/AvoidUncheckedExceptionsInSignatures">
+        <properties>
+        </properties>
+    </rule>
+    <rule ref="category/java/codestyle.xml/FieldDeclarationsShouldBeAtStartOfClass"/>
+</ruleset>
+

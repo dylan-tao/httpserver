@@ -25,13 +25,15 @@
  */
 
 import com.beeico.bixi.api.AttributeKey;
-import com.beeico.bixi.api.Filter;
+import com.beeico.bixi.api.AbstractFilter;
 import com.beeico.bixi.api.HttpExchange;
 import com.beeico.bixi.api.HttpHandler;
-import com.beeico.bixi.api.HttpServer;
-import org.testng.annotations.BeforeTest;
-import org.testng.annotations.DataProvider;
-import org.testng.annotations.Test;
+import com.beeico.bixi.api.AbstractHttpServer;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -52,10 +54,11 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import static java.net.http.HttpClient.Builder.NO_PROXY;
-import static org.testng.Assert.assertEquals;
-import static org.testng.Assert.assertNotEquals;
-import static org.testng.Assert.expectThrows;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 public class FilterTest {
 
   static final Class<NullPointerException> NPE = NullPointerException.class;
@@ -71,7 +74,7 @@ public class FilterTest {
 
   static final Logger logger = Logger.getLogger(FilterTest.class.getName());
 
-  @BeforeTest
+  @BeforeAll
   public void setup() {
     if (ENABLE_LOGGING) {
       ConsoleHandler ch = new ConsoleHandler();
@@ -83,56 +86,56 @@ public class FilterTest {
 
   @Test
   public void testNull() {
-    expectThrows(NPE, () -> Filter.beforeHandler(null, e -> e.getResponseHeaders().set("X-Foo", "Bar")));
-    expectThrows(NPE, () -> Filter.beforeHandler("Some description", null));
+    assertThrows(NPE, () -> AbstractFilter.beforeHandler(null, e -> e.getResponseHeaders().set("X-Foo", "Bar")));
+    assertThrows(NPE, () -> AbstractFilter.beforeHandler("Some description", null));
 
-    expectThrows(NPE, () -> Filter.afterHandler("Some description", null));
-    expectThrows(NPE, () -> Filter.afterHandler(null, HttpExchange::getResponseCode));
+    assertThrows(NPE, () -> AbstractFilter.afterHandler("Some description", null));
+    assertThrows(NPE, () -> AbstractFilter.afterHandler(null, HttpExchange::getResponseCode));
 
-    expectThrows(NPE, () -> Filter.adaptRequest("Some description", null));
-    expectThrows(NPE, () -> Filter.adaptRequest(null, r -> r.with("Foo", List.of("Bar"))));
+    assertThrows(NPE, () -> AbstractFilter.adaptRequest("Some description", null));
+    assertThrows(NPE, () -> AbstractFilter.adaptRequest(null, r -> r.with("Foo", List.of("Bar"))));
   }
 
   @Test
   public void testDescription() {
     var desc = "Some description";
 
-    var beforeFilter = Filter.beforeHandler(desc, HttpExchange::getRequestBody);
-    assertEquals(desc, beforeFilter.description());
+    var beforeFilter = AbstractFilter.beforeHandler(desc, HttpExchange::getRequestBody);
+    assertEquals(beforeFilter.description(), desc);
 
-    var afterFilter = Filter.afterHandler(desc, HttpExchange::getResponseCode);
-    assertEquals(desc, afterFilter.description());
+    var afterFilter = AbstractFilter.afterHandler(desc, HttpExchange::getResponseCode);
+    assertEquals(afterFilter.description(), desc);
 
-    var adaptFilter = Filter.adaptRequest(desc, r -> r.with("Foo", List.of("Bar")));
-    assertEquals(desc, adaptFilter.description());
+    var adaptFilter = AbstractFilter.adaptRequest(desc, r -> r.with("Foo", List.of("Bar")));
+    assertEquals(adaptFilter.description(), desc);
   }
 
-  @DataProvider
   public static Object[][] throwingFilters() {
-    return new Object[][] {{Filter.beforeHandler("before RE", e -> {
+    return new Object[][] {{AbstractFilter.beforeHandler("before RE", e -> {
       throw new RuntimeException();
-    }), 500, null}, {Filter.beforeHandler("before AE", e -> {
+    }), 500, null}, {AbstractFilter.beforeHandler("before AE", e -> {
       throw new AssertionError();
     }), -1, IOE},
 
-        {Filter.afterHandler("after RE", e -> {
+        {AbstractFilter.afterHandler("after RE", e -> {
           throw new RuntimeException();
-        }), 200, null}, {Filter.afterHandler("after AE", e -> {
+        }), 200, null}, {AbstractFilter.afterHandler("after AE", e -> {
           throw new AssertionError();
         }), 200, null},};
   }
 
-  @Test(dataProvider = "throwingFilters")
-  public void testException(Filter filter, int expectedStatus, Class<Exception> exception) throws Exception {
+  @ParameterizedTest
+
+  @MethodSource("throwingFilters")
+  public void testException(AbstractFilter filter, int expectedStatus, Class<Exception> exception) throws Exception {
     var handler = new EchoHandler();
     var server = com.beeico.bixi.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
     server.createContext("/", handler).addFilter(filter);
     server.start();
-    try {
-      var client = HttpClient.newBuilder().proxy(NO_PROXY).build();
+    try (var client = HttpClient.newBuilder().proxy(NO_PROXY).build()) {
       var request = HttpRequest.newBuilder(uri(server, "")).build();
       if (exception != null) {
-        expectThrows(exception, () -> client.send(request, HttpResponse.BodyHandlers.ofString()));
+        assertThrows(exception, () -> client.send(request, HttpResponse.BodyHandlers.ofString()));
       } else {
         var response = client.send(request, HttpResponse.BodyHandlers.ofString());
         assertEquals(response.statusCode(), expectedStatus);
@@ -148,12 +151,11 @@ public class FilterTest {
   @Test
   public void testBeforeHandler() throws Exception {
     var handler = new EchoHandler();
-    var filter = Filter.beforeHandler("Add x-foo response header", e -> e.getResponseHeaders().set("x-foo", "bar"));
+    var filter = AbstractFilter.beforeHandler("Add x-foo response header", e -> e.getResponseHeaders().set("x-foo", "bar"));
     var server = com.beeico.bixi.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
     server.createContext("/", handler).addFilter(filter);
     server.start();
-    try {
-      var client = HttpClient.newBuilder().proxy(NO_PROXY).build();
+    try (var client = HttpClient.newBuilder().proxy(NO_PROXY).build()) {
       var request = HttpRequest.newBuilder(uri(server, "")).build();
       var response = client.send(request, HttpResponse.BodyHandlers.ofString());
       assertEquals(response.statusCode(), 200);
@@ -167,15 +169,15 @@ public class FilterTest {
   @Test
   public void testBeforeHandlerRepeated() throws Exception {
     var handler = new EchoHandler();
-    var filter1 = Filter.beforeHandler("Add x-foo response header", e -> e.getResponseHeaders().set("x-foo", "bar"));
-    var filter2 = Filter.beforeHandler("Update x-foo response header", e -> e.getResponseHeaders().set("x-foo", "barbar"));
+    var filter1 = AbstractFilter.beforeHandler("Add x-foo response header", e -> e.getResponseHeaders().set("x-foo", "bar"));
+    var filter2 =
+        AbstractFilter.beforeHandler("Update x-foo response header", e -> e.getResponseHeaders().set("x-foo", "barbar"));
     var server = com.beeico.bixi.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
     var context = server.createContext("/", handler);
     context.addFilter(filter1);
     context.addFilter(filter2);
     server.start();
-    try {
-      var client = HttpClient.newBuilder().proxy(NO_PROXY).build();
+    try (var client = HttpClient.newBuilder().proxy(NO_PROXY).build()) {
       var request = HttpRequest.newBuilder(uri(server, "")).build();
       var response = client.send(request, HttpResponse.BodyHandlers.ofString());
       assertEquals(response.statusCode(), 200);
@@ -189,7 +191,7 @@ public class FilterTest {
   @Test
   public void testBeforeHandlerSendResponse() throws Exception {
     var handler = new NoResponseHandler();
-    var filter = Filter.beforeHandler("Add x-foo response header and send response", e -> {
+    var filter = AbstractFilter.beforeHandler("Add x-foo response header and send response", e -> {
       try (InputStream is = e.getRequestBody(); OutputStream os = e.getResponseBody()) {
         is.readAllBytes();
         e.getResponseHeaders().set("x-foo", "bar");
@@ -204,8 +206,7 @@ public class FilterTest {
     var server = com.beeico.bixi.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
     server.createContext("/", handler).addFilter(filter);
     server.start();
-    try {
-      var client = HttpClient.newBuilder().proxy(NO_PROXY).build();
+    try (var client = HttpClient.newBuilder().proxy(NO_PROXY).build()) {
       var request = HttpRequest.newBuilder(uri(server, "")).build();
       var response = client.send(request, HttpResponse.BodyHandlers.ofString());
       assertEquals(response.statusCode(), 200);
@@ -220,12 +221,11 @@ public class FilterTest {
   public void testAfterHandler() throws Exception {
     var handler = new EchoHandler();
     var respCode = new CompletableFuture<Integer>();
-    var filter = Filter.afterHandler("Log response code", e -> respCode.complete(e.getResponseCode()));
+    var filter = AbstractFilter.afterHandler("Log response code", e -> respCode.complete(e.getResponseCode()));
     var server = com.beeico.bixi.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
     server.createContext("/", handler).addFilter(filter);
     server.start();
-    try {
-      var client = HttpClient.newBuilder().proxy(NO_PROXY).build();
+    try (var client = HttpClient.newBuilder().proxy(NO_PROXY).build()) {
       var request = HttpRequest.newBuilder(uri(server, "")).build();
       var response = client.send(request, HttpResponse.BodyHandlers.ofString());
       assertEquals(response.statusCode(), 200);
@@ -240,15 +240,14 @@ public class FilterTest {
     var handler = new EchoHandler();
     var attr = new CompletableFuture<String>();
     final var value = "some value";
-    var filter1 = Filter.afterHandler("Set attribute", e -> e.setAttribute(ATTR, value));
-    var filter2 = Filter.afterHandler("Read attribute", e -> attr.complete(e.getAttribute(ATTR)));
+    var filter1 = AbstractFilter.afterHandler("Set attribute", e -> e.setAttribute(ATTR, value));
+    var filter2 = AbstractFilter.afterHandler("Read attribute", e -> attr.complete(e.getAttribute(ATTR)));
     var server = com.beeico.bixi.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
     var context = server.createContext("/", handler);
     context.addFilter(filter2);
     context.addFilter(filter1);
     server.start();
-    try {
-      var client = HttpClient.newBuilder().proxy(NO_PROXY).build();
+    try (var client = HttpClient.newBuilder().proxy(NO_PROXY).build()) {
       var request = HttpRequest.newBuilder(uri(server, "")).build();
       var response = client.send(request, HttpResponse.BodyHandlers.ofString());
       assertEquals(response.statusCode(), 200);
@@ -262,7 +261,7 @@ public class FilterTest {
   public void testAfterHandlerSendResponse() throws Exception {
     var handler = new NoResponseHandler();
     var respCode = new CompletableFuture<Integer>();
-    var filter = Filter.afterHandler("Log response code and send response", e -> {
+    var filter = AbstractFilter.afterHandler("Log response code and send response", e -> {
       try (InputStream is = e.getRequestBody(); OutputStream os = e.getResponseBody()) {
         is.readAllBytes();
         var resp = "hello world".getBytes(StandardCharsets.UTF_8);
@@ -277,8 +276,7 @@ public class FilterTest {
     var server = com.beeico.bixi.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
     server.createContext("/", handler).addFilter(filter);
     server.start();
-    try {
-      var client = HttpClient.newBuilder().proxy(NO_PROXY).build();
+    try (var client = HttpClient.newBuilder().proxy(NO_PROXY).build()) {
       var request = HttpRequest.newBuilder(uri(server, "")).build();
       var response = client.send(request, HttpResponse.BodyHandlers.ofString());
       assertEquals(response.statusCode(), 200);
@@ -292,15 +290,15 @@ public class FilterTest {
   public void testBeforeAndAfterHandler() throws Exception {
     var handler = new EchoHandler();
     var respCode = new CompletableFuture<Integer>();
-    var beforeFilter = Filter.beforeHandler("Add x-foo response header", e -> e.getResponseHeaders().set("x-foo", "bar"));
-    var afterFilter = Filter.afterHandler("Log response code", e -> respCode.complete(e.getResponseCode()));
+    var beforeFilter =
+        AbstractFilter.beforeHandler("Add x-foo response header", e -> e.getResponseHeaders().set("x-foo", "bar"));
+    var afterFilter = AbstractFilter.afterHandler("Log response code", e -> respCode.complete(e.getResponseCode()));
     var server = com.beeico.bixi.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
     var context = server.createContext("/", handler);
     context.addFilter(beforeFilter);
     context.addFilter(afterFilter);
     server.start();
-    try {
-      var client = HttpClient.newBuilder().proxy(NO_PROXY).build();
+    try (var client = HttpClient.newBuilder().proxy(NO_PROXY).build()) {
       var request = HttpRequest.newBuilder(uri(server, "")).build();
       var response = client.send(request, HttpResponse.BodyHandlers.ofString());
       assertEquals(response.statusCode(), 200);
@@ -316,15 +314,14 @@ public class FilterTest {
   public void testInspectRequest() throws Exception {
     var handler = new EchoHandler();
     var inspectedURI = new AtomicReference<URI>();
-    var filter = Filter.adaptRequest("Inspect request URI", r -> {
+    var filter = AbstractFilter.adaptRequest("Inspect request URI", r -> {
       inspectedURI.set(r.target().toURI());
       return r;
     });
     var server = com.beeico.bixi.TestServers.create(new InetSocketAddress(LOOPBACK_ADDR, 0), 10);
     server.createContext("/", handler).addFilter(filter);
     server.start();
-    try {
-      var client = HttpClient.newBuilder().proxy(NO_PROXY).build();
+    try (var client = HttpClient.newBuilder().proxy(NO_PROXY).build()) {
       var request = HttpRequest.newBuilder(uri(server, "foo/bar")).build();
       var response = client.send(request, HttpResponse.BodyHandlers.ofString());
       assertEquals(response.statusCode(), 200);
@@ -343,11 +340,11 @@ public class FilterTest {
   @Test
   public void testAdaptRequest() throws Exception {
     var handler = new CompareStateAndEchoHandler();
-    var captureFilter = Filter.beforeHandler("capture exchange", e -> {
+    var captureFilter = AbstractFilter.beforeHandler("capture exchange", e -> {
       e.setAttribute(ATTR, "bar");
       originalExchange = e;
     });
-    var adaptFilter = Filter.adaptRequest("Add x-foo request header", r -> {
+    var adaptFilter = AbstractFilter.adaptRequest("Add x-foo request header", r -> {
       // Confirm request state is unchanged
       assertEquals(r.getRequestHeaders(), originalExchange.getRequestHeaders());
       assertEquals(r.target().toURI(), originalExchange.target().toURI());
@@ -359,8 +356,7 @@ public class FilterTest {
     context.addFilter(captureFilter);
     context.addFilter(adaptFilter);
     server.start();
-    try {
-      var client = HttpClient.newBuilder().proxy(NO_PROXY).build();
+    try (var client = HttpClient.newBuilder().proxy(NO_PROXY).build()) {
       var request = HttpRequest.newBuilder(uri(server, "")).build();
       var response = client.send(request, HttpResponse.BodyHandlers.ofString());
       assertEquals(response.statusCode(), 200);
@@ -372,7 +368,7 @@ public class FilterTest {
 
   // --- infra ---
 
-  static URI uri(HttpServer server, String path) {
+  static URI uri(AbstractHttpServer server, String path) {
     return URI.create("http://localhost:%s/%s".formatted(server.getAddress().getPort(), path));
   }
 
@@ -420,7 +416,11 @@ public class FilterTest {
 
       try (InputStream is = exchange.getRequestBody(); OutputStream os = exchange.getResponseBody()) {
         is.readAllBytes();
-        var resp = exchange.getRequestHeaders().get("x-foo").get(0).getBytes(StandardCharsets.UTF_8);
+        List<String> fooValues = exchange.getRequestHeaders().get("x-foo");
+        if (fooValues == null) {
+          throw new AssertionError("x-foo header missing in filter test exchange");
+        }
+        var resp = fooValues.getFirst().getBytes(StandardCharsets.UTF_8);
         exchange.sendResponseHeaders(200, resp.length);
         os.write(resp);
       }
@@ -434,7 +434,7 @@ public class FilterTest {
   static class NoResponseHandler implements HttpHandler {
 
     @Override
-    public void handle(HttpExchange exchange) throws IOException {}
+    public void handle(HttpExchange exchange) { /* no-op callback */ }
 
   }
 

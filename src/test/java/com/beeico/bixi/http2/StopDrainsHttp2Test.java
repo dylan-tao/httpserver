@@ -4,8 +4,8 @@ import com.beeico.bixi.TestServers;
 import com.beeico.bixi.api.ServerBuilder;
 import com.beeico.bixi.api.ServerConfig;
 import com.beeico.bixi.api.ServerLifecycle;
-import org.testng.Assert;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
@@ -49,18 +49,18 @@ public class StopDrainsHttp2Test {
     Thread stopping = new Thread(() -> server.stop(Duration.ofSeconds(30)));
     try (var client = new H2Client(server.address().getPort())) {
       client.sendRequest("GET", "/hold", true);
-      Assert.assertTrue(entered.await(5, TimeUnit.SECONDS), "the held stream never started");
+      Assertions.assertTrue(entered.await(5, TimeUnit.SECONDS), "the held stream never started");
       stopping.start();
 
       // opened inside the drain window, on the SAME connection
       int stream = client.sendRequest("GET", "/echo", true);
       var response = client.awaitResponse(stream);
-      Assert.assertEquals(response.status(), 200,
+      Assertions.assertEquals(response.status(), 200,
           "a stream arriving during the graceful drain must still be served, not kill the connection");
 
       release.countDown();
       stopping.join(10000);
-      Assert.assertFalse(stopping.isAlive(), "stop() must return once the drain window ends");
+      Assertions.assertFalse(stopping.isAlive(), "stop() must return once the drain window ends");
     } finally {
       release.countDown();
     }

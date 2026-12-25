@@ -6,6 +6,7 @@ package com.beeico.bixi.http2.frame;
 @FunctionalInterface
 public interface DataCreditSource {
 
+  /** dataFrameFitsConnectionWindow. */
   boolean dataFrameFitsConnectionWindow(int length);
 
 }

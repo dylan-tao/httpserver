@@ -1,8 +1,8 @@
 package com.beeico.bixi.internal;
 
 import com.beeico.bixi.api.HeaderMap;
-import org.testng.Assert;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
 
 /**
  * direct coverage for {@link HeaderMap#normalize(String)}, the folding every
@@ -17,22 +17,22 @@ public class HeaderNameNormalizationTest {
 
   @Test
   public void foldsFirstCharUpAndEverythingElseDown() {
-    Assert.assertEquals(HeaderMap.normalize("content-type"), "Content-type");
-    Assert.assertEquals(HeaderMap.normalize("CONTENT-TYPE"), "Content-type");
-    Assert.assertEquals(HeaderMap.normalize("x-custom-Header"), "X-custom-header");
-    Assert.assertEquals(HeaderMap.normalize("sec-Websocket-Key"), "Sec-websocket-key");
+    Assertions.assertEquals(HeaderMap.normalize("content-type"), "Content-type");
+    Assertions.assertEquals(HeaderMap.normalize("CONTENT-TYPE"), "Content-type");
+    Assertions.assertEquals(HeaderMap.normalize("x-custom-Header"), "X-custom-header");
+    Assertions.assertEquals(HeaderMap.normalize("sec-Websocket-Key"), "Sec-websocket-key");
   }
 
   @Test
   public void alreadyCanonicalNamesAreReturnedAsIs() {
     String key = "Content-type";
-    Assert.assertSame(HeaderMap.normalize(key), key, "a name needing no change must not be copied");
+    Assertions.assertSame(HeaderMap.normalize(key), key, "a name needing no change must not be copied");
   }
 
   @Test
   public void equalContentFromDistinctObjectsAgrees() {
     for (int i = 0; i < 80; i++) {
-      Assert.assertEquals(HeaderMap.normalize(String.valueOf("x-custom-Header".toCharArray())), "X-custom-header",
+      Assertions.assertEquals(HeaderMap.normalize(String.valueOf("x-custom-Header".toCharArray())), "X-custom-header",
           "variant " + i);
     }
   }
@@ -40,27 +40,27 @@ public class HeaderNameNormalizationTest {
   /** multi-word and dash-heavy names: only index 0 may change case upward */
   @Test
   public void onlyTheFirstCharacterIsUpperCased() {
-    Assert.assertEquals(HeaderMap.normalize("a-very-long-header-name"), "A-very-long-header-name");
-    Assert.assertEquals(HeaderMap.normalize("if-none-match"), "If-none-match");
-    Assert.assertEquals(HeaderMap.normalize("aPpEnD-KEY"), "Append-key");
+    Assertions.assertEquals(HeaderMap.normalize("a-very-long-header-name"), "A-very-long-header-name");
+    Assertions.assertEquals(HeaderMap.normalize("if-none-match"), "If-none-match");
+    Assertions.assertEquals(HeaderMap.normalize("aPpEnD-KEY"), "Append-key");
   }
 
   @Test
   public void illegalNamesAreRejectedEveryTime() {
     for (int attempt = 0; attempt < 3; attempt++) {
-      Assert.assertThrows(IllegalArgumentException.class, () -> HeaderMap.normalize("bad name"));
-      Assert.assertThrows(IllegalArgumentException.class, () -> HeaderMap.normalize("bad\rname"));
-      Assert.assertThrows(IllegalArgumentException.class, () -> HeaderMap.normalize("bad\nname"));
-      Assert.assertThrows(IllegalArgumentException.class, () -> HeaderMap.normalize("bad:name"));
+      Assertions.assertThrows(IllegalArgumentException.class, () -> HeaderMap.normalize("bad name"));
+      Assertions.assertThrows(IllegalArgumentException.class, () -> HeaderMap.normalize("bad\rname"));
+      Assertions.assertThrows(IllegalArgumentException.class, () -> HeaderMap.normalize("bad\nname"));
+      Assertions.assertThrows(IllegalArgumentException.class, () -> HeaderMap.normalize("bad:name"));
     }
   }
 
   @Test
   public void pseudoHeadersAndEmptyNamesPassThrough() {
-    Assert.assertEquals(HeaderMap.normalize(":status"), ":status");
-    Assert.assertEquals(HeaderMap.normalize(":method"), ":method");
-    Assert.assertEquals(HeaderMap.normalize(""), "");
-    Assert.assertThrows(NullPointerException.class, () -> HeaderMap.normalize(null));
+    Assertions.assertEquals(HeaderMap.normalize(":status"), ":status");
+    Assertions.assertEquals(HeaderMap.normalize(":method"), ":method");
+    Assertions.assertEquals(HeaderMap.normalize(""), "");
+    Assertions.assertThrows(NullPointerException.class, () -> HeaderMap.normalize(null));
   }
 
   /** the map must key on the same folding, from either entry point */
@@ -68,9 +68,9 @@ public class HeaderNameNormalizationTest {
   public void mapLookupUsesTheSameFoldingAsDirectCalls() {
     HeaderMap headers = new HeaderMap(8);
     headers.set("content-Length", "12");
-    Assert.assertEquals(headers.getFirst("CONTENT-LENGTH"), "12");
-    Assert.assertEquals(headers.getFirst(HeaderMap.normalize("content-length")), "12");
-    Assert.assertEquals(headers.getFirst("Content-length"), "12");
+    Assertions.assertEquals(headers.getFirst("CONTENT-LENGTH"), "12");
+    Assertions.assertEquals(headers.getFirst(HeaderMap.normalize("content-length")), "12");
+    Assertions.assertEquals(headers.getFirst("Content-length"), "12");
   }
 
 }

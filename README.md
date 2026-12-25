@@ -118,16 +118,16 @@ public class Test {
 
 | 包 | 内容 |
 |---|---|
-| `com.beeico.bixi.api` | 自有 API：`HttpServer`、`HttpsServer`、`ServerLifecycle`、`ServerBuilder`、`ServerOptions`、`ServerConfig`、`HeaderMap`、`ResponseDescriptor`、`Filter`、`AuthFilter`、认证与 exchange 类型 |
+| `com.beeico.bixi.api` | 自有 API：`AbstractHttpServer`、`AbstractHttpsServer`、`ServerLifecycle`、`ServerBuilder`、`ServerOptions`、`ServerConfig`、`HeaderMap`、`ResponseDescriptor`、`AbstractFilter`、`AuthFilter`、认证与 exchange 类型 |
 | `com.beeico.bixi.extras` | 工具：`StaticFileResponder`（零拷贝）、`FormParser`、`MultipartFormParser`、`QueryParameters`、`CharsetExtractor`、`ProxyHandler` |
-| `com.beeico.bixi.websockets` | RFC 6455：`WebSocketHandler`、`WebSocket`、`BufferedWebSocket`、`WebSocketFrame`、`CloseFrame`、`CloseCode`、`OpCode`、`WebSocketHandshake`、`WebSocketState`、`WebSocketException` |
+| `com.beeico.bixi.websockets` | RFC 6455：`AbstractWebSocketHandler`、`AbstractWebSocket`、`AbstractBufferedWebSocket`、`WebSocketFrame`、`CloseFrame`、`CloseCode`、`OpCode`、`WebSocketHandshake`、`WebSocketState`、`WebSocketException` |
 | `com.beeico.bixi.http2` | h2 类型：`Http2ErrorCode`（错误码枚举）、`Http2Exception` |
 
 `com.beeico.bixi`、`com.beeico.bixi.internal`、`com.beeico.bixi.api.internal`、`com.beeico.bixi.http2.frame`、`com.beeico.bixi.http2.hpack`、`com.beeico.bixi.http2.internal` 均为非导出实现包；`HttpConnection`、`Http2ExchangeImpl`、`HttpServerImpl`、`HttpsServerImpl` 等实现类不构成 API。
 
 ### 认证（AuthFilter）
 
-自有 `Authenticator` 作为 middleware 挂到 context：
+自有 `AbstractAuthenticator` 作为 middleware 挂到 context：
 
 ```java
 ServerBuilder.http()
@@ -136,7 +136,7 @@ ServerBuilder.http()
     .build();
 ```
 
-`AuthFilter` 继承自有 `Filter`：通过认证后直接把 `Principal` 设置到 exchange 上，业务 handler 可用 `getPrincipal()` 读取。认证失败时按自有 `Authenticator` 语义返回重试响应（如 401 + WWW-Authenticate）。
+`AuthFilter` 继承自有 `AbstractFilter`：通过认证后直接把 `Principal` 设置到 exchange 上，业务 handler 可用 `getPrincipal()` 读取。认证失败时按自有 `AbstractAuthenticator` 语义返回重试响应（如 401 + WWW-Authenticate）。
 
 ### 表单解析（extras）
 
@@ -187,7 +187,7 @@ StaticFileResponder.serve(exchange, path, "application/octet-stream");
 
 ## WebSocket
 
-继承 `WebSocketHandler` 并注册端点：
+继承 `AbstractWebSocketHandler` 并注册端点：
 
 ```java
 HttpHandler h = new EchoWebSocketHandler();
@@ -198,7 +198,7 @@ HttpContext c = server.createContext("/ws", h);
 
 ### 回调契约（WebSocket）
 
-`WebSocketHandler.openWebSocket(exchange)` 返回你的 `WebSocket` 子类实例，四个回调：
+`WebSocketHandler.openWebSocket(exchange)` 返回你的 `AbstractWebSocket` 子类实例，四个回调：
 
 | 回调 | 必须覆写 | 线程 | 说明 |
 |---|---|---|---|
@@ -207,7 +207,7 @@ HttpContext c = server.createContext("/ws", h);
 | `onMessage(WebSocketFrame)` | **是** | 连接 VT | 完整消息（分片已聚合；控制帧走 `onPong`） |
 | `onPong(pong)` | 否 | 连接 VT | 心跳响应 |
 
-发送 API：`send(String)` / `send(byte[])` / `sendFrame(frame)` / `ping(payload)` / `isOpen()`。**单一写者纪律**：回调之外的线程发送需自行串行化（或用 `BufferedWebSocket`，其内部队列 + drain 线程代管并发发送，背压上限 `webSocket.maxBufferedSize`）。
+发送 API：`send(String)` / `send(byte[])` / `sendFrame(frame)` / `ping(payload)` / `isOpen()`。**单一写者纪律**：回调之外的线程发送需自行串行化（或用 `AbstractBufferedWebSocket`，其内部队列 + drain 线程代管并发发送，背压上限 `webSocket.maxBufferedSize`）。
 
 工具类型：`WebSocketFrame.binary2Text/text2Binary`（UTF-8 编解码）、`CloseFrame`（关闭帧构造/解析）、`CloseCode`（RFC 6455 关闭码枚举，`find(int)` 反查）、`OpCode`（帧类型，`isControlFrame()`）。静态谓词 `WebSocketHandler.isWebsocketRequested(headers)` 供自定义升级路由复用握手检测。
 
@@ -228,7 +228,7 @@ HttpContext c = server.createContext("/ws", h);
 3. 缩写按单词：Http、Tls、Hpack、Id、Ip。
 4. 静态工厂优先用产品名 + of；只有多路径创建才用 Factory。
 5. 导出包 public 类改名视为破坏性变更。
-6. 测试类与被测类同名，并同步 `testng.xml`。
+6. 测试类与被测类同名（JUnit Jupiter 自动发现，无需维护套件 XML）。
 
 配置键：`<域>.<叶子>` 两段 lowerCamelCase，后缀 `Size` / `Count` / `Timeout` / `Interval` / `Duration` / `Enabled`（外加 `Policy` 与列表）是校验器；没有别名表，没有旧名翻译。
 
@@ -269,7 +269,7 @@ JDK 自带类型名（如 `SSLContext`、`SSLSession`）与 `com.sun.net.httpser
 - **默认值本身按同一语法书写**，注册表里每个键的默认值都通过它自己的文法回读。
 - **硬区间不被静默夹紧**，越界即启动失败：`connection.bufferSize ≥ 512b`、`http2.maxFrameSize ∈ [16384b, 16777215b]`、`http2.connectionWindowSize ≥ 65535b`、`http2.initialWindowSize ≥ 1b`、`http2.headerTableSize ≥ 0b`、`connection.drainSize ≥ 0b`、`idleReclaim.minReturnSize ≥ 0b`。
 - **字节上限是 `long`**：`form.maxSize`、`form.maxMultipartFieldSize`、`webSocket.maxBufferedSize`、`webSocket.maxFrameSize`、`webSocket.maxMessageSize`。`connection.bufferSize` 是 `int`——它直接用于 `new byte[]` 分配，不是上限而是尺寸。
-- **取值必须能兑现，否则启动即报错**：服务器构造时调用 `ServerConfig.validate()`（`ServerBuilder.build()` 与 `HttpServer` 直接创建走同一条路），一次列出全部问题，每条都打印含域名前缀的全名并给出该键支持的单位、区间、默认值与用途。静态初始化本身仍不会抛异常，拒绝只记录到 `violations()`。
+- **取值必须能兑现，否则启动即报错**：服务器构造时调用 `ServerConfig.validate()`（`ServerBuilder.build()` 与 `AbstractHttpServer` 直接创建走同一条路），一次列出全部问题，每条都打印含域名前缀的全名并给出该键支持的单位、区间、默认值与用途。静态初始化本身仍不会抛异常，拒绝只记录到 `violations()`。
 - **校验只覆盖 `beeico.bixi.` 命名空间**：本库只读这个前缀下的键，前缀下写错的键名会报错并给出最像的键；前缀外的系统属性一律不属于本库配置面，不会被读取，只让对应设置保持默认。
 
 `ServerConfig.describe()` 打印的就是这张表：每个键的 accepts / range / default / meaning / needs。`ServerConfig.schema()` 输出同源的 JSON（Spring Boot 配置元数据形状）。这份 JSON 是**构建期生成、不入库**的：`pom.xml` 里 `exec-maven-plugin` 的 `config-editor-metadata` 绑定到 `process-classes`，用 JDK 单文件源码模式跑 `src/generator/java/ConfigurationMetadata.java`，把 `schema()` 写到 `target/classes/META-INF/spring-configuration-metadata.json` 再随 jar 打包，因此 IDE 在 `.properties` 里能直接补全键名、类型、单位化默认值与 policy 枚举。生成器不在任何 test 生命周期里，也不属于源码根。`ServerConfigNamingTest` 按 `ConfigKey` 注册表守门：后缀与校验器必须配对、键名里不得再出现单位、访问器名等于路径折叠，新增键自动被覆盖。
@@ -463,7 +463,7 @@ HTTP/2 连接级发送窗口（服务端→客户端方向）初始为 65535 字
 
 ## 测试与合规
 
-- 测试套件以 `src/test/resources/testng.xml` 与 CI 为准
+- 测试由 JUnit Jupiter 6.1.3 驱动，Maven Surefire 自动发现执行，与 CI 为准
 - 额外的代理、WebSocket、HTTP/2 合规测试
 - HTTP/2 通过 [h2spec](https://github.com/summerwind/h2spec) v2.6.0 回归（`src/test/bench/run_h2spec.sh` 已接入 CI）：146 项中 145 项通过；唯一例外是 3.5/2 无效连接前言——本服务器的双协议端口对非 HTTP/2 前言按 HTTP/1.1 返回 400（h2spec 假定纯 h2 端点），其余普通 handler 路径与预渲染 reader 内联路径均通过
 
@@ -488,7 +488,7 @@ HTTP/2 连接级发送窗口（服务端→客户端方向）初始为 65535 字
 - **h2 畸形请求只影响单条流**：连接级首部字段、伪头部顺序错误、重复的必需伪头部或第二个 `:authority`、非 origin-form 的 `:path`、`TE` 非 `trailers`、冲突的 `Content-Length`，都只 RST 该流，不影响同一连接上的其它复用流。
 - **h2 完全禁用推送**：服务端通告 `SETTINGS_ENABLE_PUSH=0`；客户端 `ENABLE_PUSH=1` 或 `PUSH_PROMISE` 帧按连接错误处理。跳过 `PUSH_PROMISE` 而不解码其头部块会让后续每个请求的 HPACK 动态表错位，所以只能终止连接。
 - **WebSocket 握手法更严**：升级必须是 HTTP/1.1 GET；跨多行 `Connection` 的 `upgrade` token 被接受；越界关闭码以 1002 回应而非写回线上（RFC 6455 4.2.1、7.4.1）。
-- **`Authenticator` 返回 `null` 的处理**：`AuthFilter` 将其视为拒绝请求，返回 `401` 且不调用后续 handler/链，不会产生零字节响应，连接仍可复用。
+- **`AbstractAuthenticator` 返回 `null` 的处理**：`AuthFilter` 将其视为拒绝请求，返回 `401` 且不调用后续 handler/链，不会产生零字节响应，连接仍可复用。
 - **h2 的 `request.timeout` 同时按流计**：连接活动时钟每帧都会刷新，只凭它，一个持续发帧却把某条流停在 handler 里的对端就能无限占住工作线程；因此超时限同时检查该流自身年龄，到点的流被回收并关闭连接。
 - **请求行与头块按字面解析**：HTTP 版本只接受 `1.0` / `1.1`，其余返回 505；无冒号的头行、冒号前有空白的头名、非法 TCHAR 头名都是 400；obs-fold 折行按 RFC 9112 5.2 折叠成单个空格，且首行之前出现的 obs-fold 直接拒绝；目标以 `//` 开头返回 400；请求行之前的前导空行最多 4 个，再多是占用连接的把戏。
 - **`Expect: 100-continue` 只在 h1 翻译**：h1 在读取请求体前发出 `100 Continue`；h2 能用 `sendResponseHeaders` 发任意 1xx interim 响应，但不会把 h2 的 `Expect` 头翻译成 100，等 100 的客户端要用自己的超时。

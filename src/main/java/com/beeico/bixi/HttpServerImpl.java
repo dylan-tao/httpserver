@@ -25,10 +25,10 @@
 
 package com.beeico.bixi;
 
-import com.beeico.bixi.api.HttpContext;
+import com.beeico.bixi.api.AbstractHttpContext;
 import com.beeico.bixi.api.HttpHandler;
 import com.beeico.bixi.api.HttpsConfigurator;
-import com.beeico.bixi.api.HttpsServer;
+import com.beeico.bixi.api.AbstractHttpsServer;
 import com.beeico.bixi.api.ServerConfig;
 import com.beeico.bixi.api.ServerListener;
 import com.beeico.bixi.api.ServerOptions;
@@ -39,39 +39,44 @@ import java.time.Duration;
 import java.util.concurrent.Executor;
 
 /** Shared implementation for both server facades; {@link HttpsServerImpl} only picks the protocol. */
-class HttpServerImpl extends HttpsServer {
+class HttpServerImpl extends AbstractHttpsServer {
 
+  /** server. */
   final ServerImpl server;
 
-  HttpServerImpl(InetSocketAddress addr, int backlog) throws IOException {
+  HttpServerImpl(final InetSocketAddress addr, final int backlog) throws IOException {
     this(addr, backlog, ServerOptions.defaults());
   }
 
-  HttpServerImpl(InetSocketAddress addr, int backlog, ServerOptions options) throws IOException {
+  HttpServerImpl(final InetSocketAddress addr, final int backlog, final ServerOptions options) throws IOException {
     this(addr, backlog, options, ServerConfig.defaults(), "http");
   }
 
-  HttpServerImpl(InetSocketAddress addr, int backlog, ServerOptions options, ServerConfig config) throws IOException {
+  HttpServerImpl(final InetSocketAddress addr, final int backlog, final ServerOptions options, final ServerConfig config)
+      throws IOException {
     this(addr, backlog, options, config, null, "http");
   }
 
-  HttpServerImpl(InetSocketAddress addr, int backlog, ServerOptions options, ServerConfig config, ServerListener listener)
-      throws IOException {
+  HttpServerImpl(final InetSocketAddress addr, final int backlog, final ServerOptions options, final ServerConfig config,
+      final ServerListener listener) throws IOException {
     this(addr, backlog, options, config, listener, "http");
   }
 
-  protected HttpServerImpl(InetSocketAddress addr, int backlog, ServerOptions options, ServerConfig config, String protocol)
-      throws IOException {
+  /** HttpServerImpl. */
+  protected HttpServerImpl(final InetSocketAddress addr, final int backlog, final ServerOptions options,
+      final ServerConfig config, final String protocol) throws IOException {
     this(addr, backlog, options, config, null, protocol);
   }
 
-  protected HttpServerImpl(InetSocketAddress addr, int backlog, ServerOptions options, ServerConfig config,
-      ServerListener listener, String protocol) throws IOException {
+  /** HttpServerImpl. */
+  protected HttpServerImpl(final InetSocketAddress addr, final int backlog, final ServerOptions options,
+      final ServerConfig config, final ServerListener listener, final String protocol) throws IOException {
+    super();
     server = new ServerImpl(this, protocol, addr, backlog, options, config, listener);
   }
 
   @Override
-  public void setHttpsConfigurator(HttpsConfigurator config) {
+  public void setHttpsConfigurator(final HttpsConfigurator config) {
     server.setHttpsConfigurator(config);
   }
 
@@ -79,7 +84,7 @@ class HttpServerImpl extends HttpsServer {
   public HttpsConfigurator getHttpsConfigurator() { return server.getHttpsConfigurator(); }
 
   @Override
-  public void bind(InetSocketAddress addr, int backlog) throws IOException {
+  public void bind(final InetSocketAddress addr, final int backlog) throws IOException {
     server.bind(addr, backlog);
   }
 
@@ -89,7 +94,7 @@ class HttpServerImpl extends HttpsServer {
   }
 
   @Override
-  public void setExecutor(Executor executor) {
+  public void setExecutor(final Executor executor) {
     server.setExecutor(executor);
   }
 
@@ -97,7 +102,7 @@ class HttpServerImpl extends HttpsServer {
   public Executor getExecutor() { return server.getExecutor(); }
 
   @Override
-  public void stop(int delay) {
+  public void stop(final int delay) {
     server.stop(delay);
   }
 
@@ -107,7 +112,7 @@ class HttpServerImpl extends HttpsServer {
   }
 
   @Override
-  public void stop(Duration delay) {
+  public void stop(final Duration delay) {
     server.stop(delay);
   }
 
@@ -120,29 +125,29 @@ class HttpServerImpl extends HttpsServer {
   }
 
   @Override
-  public HttpContextImpl createContext(String path, HttpHandler handler) {
+  public HttpContextImpl createContext(final String path, final HttpHandler handler) {
     return server.createContext(path, handler);
   }
 
   @Override
-  public HttpContextImpl createContext(String path) {
+  public HttpContextImpl createContext(final String path) {
     return server.createContext(path);
   }
 
   @Override
-  public HttpContextImpl createPreRendered(String path, com.beeico.bixi.api.PreRenderedResponse response) {
+  public HttpContextImpl createPreRendered(final String path, final com.beeico.bixi.api.PreRenderedResponse response) {
     java.util.Objects.requireNonNull(path, "null path parameter");
     java.util.Objects.requireNonNull(response, "null response parameter");
     return server.createPreRendered(path, response, preRenderedHandler(response));
   }
 
   @Override
-  public void removeContext(String path) throws IllegalArgumentException {
+  public void removeContext(final String path) {
     server.removeContext(path);
   }
 
   @Override
-  public void removeContext(HttpContext context) throws IllegalArgumentException {
+  public void removeContext(final AbstractHttpContext context) {
     server.removeContext(context);
   }
 

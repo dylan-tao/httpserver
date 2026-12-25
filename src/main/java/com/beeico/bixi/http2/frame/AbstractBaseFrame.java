@@ -4,23 +4,28 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 
-public abstract class BaseFrame {
+/** AbstractBaseFrame. */
+public abstract class AbstractBaseFrame {
 
+  /** header. */
   private final FrameHeader header;
 
-  public BaseFrame(FrameHeader header) {
+  /** AbstractBaseFrame. */
+  protected AbstractBaseFrame(final FrameHeader header) {
     this.header = header;
   }
 
   public FrameHeader getHeader() { return header; }
 
+  /** writeTo. */
   public abstract void writeTo(OutputStream os) throws IOException;
 
+  /** encode. */
   public byte[] encode() {
-    ByteArrayOutputStream bos = new ByteArrayOutputStream();
+    final ByteArrayOutputStream bos = new ByteArrayOutputStream();
     try {
       writeTo(bos);
-    } catch (IOException ignore) {}
+    } catch (IOException ignore) { /* best-effort close; failure is not actionable */ }
     // parse-only frames (HEADERS/CONTINUATION/PUSH_PROMISE/PRIORITY/unknown)
     // fail loudly in writeTo: nothing serializes a parsed frame, because every
     // outbound frame is constructed directly at its send site

@@ -12,28 +12,38 @@ import java.util.Objects;
  */
 public final class RequestTarget {
 
+  /** rawTarget. */
   private final String rawTarget;
 
+  /** scheme. */
   private final String scheme;
 
+  /** authority. */
   private final String authority;
 
+  /** rawPath. */
   private final String rawPath;
 
+  /** rawQuery. */
   private final String rawQuery;
 
+  /** path. */
   private final String path;
 
+  /** query. */
   private final String query;
 
+  /** uri. */
   private volatile URI uri;
 
+  /** rawTargetView. */
   private volatile String rawTargetView;
 
+  /** uriFailure. */
   private volatile IllegalArgumentException uriFailure;
 
-  private RequestTarget(String rawTarget, String scheme, String authority, String rawPath, String rawQuery, String path,
-      String query, URI uri) {
+  private RequestTarget(final String rawTarget, final String scheme, final String authority, final String rawPath,
+      final String rawQuery, final String path, final String query, final URI uri) {
     this.rawTarget = rawTarget;
     this.scheme = scheme;
     this.authority = authority;
@@ -49,7 +59,7 @@ public final class RequestTarget {
    * @param uri the request URI
    * @return the immutable target
    */
-  public static RequestTarget from(URI uri) {
+  public static RequestTarget from(final URI uri) {
     Objects.requireNonNull(uri, "null uri");
     // URI.getPath() already percent-decodes; apply the same dot-segment
     // normalisation as the other constructors so h1 routing cannot be
@@ -64,15 +74,15 @@ public final class RequestTarget {
    * @return the immutable target
    * @throws java.lang.NullPointerException if {@code rawTarget} is {@code null}
    */
-  public static RequestTarget ofRaw(String rawTarget) {
+  public static RequestTarget ofRaw(final String rawTarget) {
     Objects.requireNonNull(rawTarget, "null raw target");
-    int schemeEnd = rawTarget.indexOf("://");
+    final int schemeEnd = rawTarget.indexOf("://");
     if (schemeEnd > 0 && isScheme(rawTarget.substring(0, schemeEnd))) {
-      String scheme = rawTarget.substring(0, schemeEnd);
-      int authorityStart = schemeEnd + 3;
+      final String scheme = rawTarget.substring(0, schemeEnd);
+      final int authorityStart = schemeEnd + 3;
       int pathStart = authorityStart;
       while (pathStart < rawTarget.length()) {
-        char c = rawTarget.charAt(pathStart);
+        final char c = rawTarget.charAt(pathStart);
         if (c == '/' || c == '?') {
           break;
         }
@@ -86,25 +96,26 @@ public final class RequestTarget {
     return ofWire(rawTarget, null, null, rawTarget);
   }
 
-  private static RequestTarget ofWire(String rawTarget, String scheme, String authority, String pathAndQuery) {
+  private static RequestTarget ofWire(final String rawTarget, final String scheme, final String authority,
+      final String pathAndQuery) {
     String rawPath = pathAndQuery;
     String rawQuery = null;
-    int q = pathAndQuery.indexOf('?');
+    final int q = pathAndQuery.indexOf('?');
     if (q >= 0) {
       rawPath = pathAndQuery.substring(0, q);
       rawQuery = pathAndQuery.substring(q + 1);
     }
-    String path = decodePath(rawPath);
-    String query = rawQuery == null || rawQuery.indexOf('%') < 0 ? rawQuery : decodeQuery(rawQuery);
+    final String path = decodePath(rawPath);
+    final String query = rawQuery == null || rawQuery.indexOf('%') < 0 ? rawQuery : decodeQuery(rawQuery);
     return new RequestTarget(rawTarget, scheme, authority, rawPath, rawQuery, path, query, null);
   }
 
-  private static boolean isScheme(String value) {
+  private static boolean isScheme(final String value) {
     if (value.isEmpty() || !Character.isLetter(value.charAt(0))) {
       return false;
     }
     for (int i = 1; i < value.length(); i++) {
-      char c = value.charAt(i);
+      final char c = value.charAt(i);
       if (!Character.isLetterOrDigit(c) && c != '+' && c != '-' && c != '.') {
         return false;
       }
@@ -112,8 +123,8 @@ public final class RequestTarget {
     return true;
   }
 
-  private static boolean isAuthorityForm(String target) {
-    int colon = target.lastIndexOf(':');
+  private static boolean isAuthorityForm(final String target) {
+    final int colon = target.lastIndexOf(':');
     if (colon <= 0 || colon == target.length() - 1) {
       return false;
     }
@@ -136,20 +147,20 @@ public final class RequestTarget {
    * @param query raw query, or {@code null}
    * @return the immutable target
    */
-  public static RequestTarget ofComponents(String scheme, String authority, String path, String query) {
+  public static RequestTarget ofComponents(final String scheme, final String authority, final String path, final String query) {
     // honor the same decoded-view contract as from()/ofRaw(): h2 supplies
     // the raw :path/:query on the wire, so routing must decode them or the
     // same request routes differently over h1 and h2 (e.g. %2F, %20)
-    String decodedPath = decodePath(path);
-    String decodedQuery = query == null || query.indexOf('%') < 0 ? query : decodeQuery(query);
+    final String decodedPath = decodePath(path);
+    final String decodedQuery = query == null || query.indexOf('%') < 0 ? query : decodeQuery(query);
     return new RequestTarget(null, scheme, authority, path, query, decodedPath, decodedQuery, null);
   }
 
-  private static String decodePath(String rawPath) {
+  private static String decodePath(final String rawPath) {
     if (rawPath == null || rawPath.isEmpty()) {
       return rawPath;
     }
-    String decoded;
+    final String decoded;
     if (rawPath.indexOf('%') < 0) {
       decoded = rawPath;
     } else {
@@ -169,54 +180,63 @@ public final class RequestTarget {
     return removeDotSegments(decoded);
   }
 
-  private static String removeDotSegments(String path) {
+  private static String removeDotSegments(final String path) {
     if (path == null || path.indexOf('.') < 0 || path.indexOf('/') < 0) {
       return path;
     }
     String in = path;
-    StringBuilder out = new StringBuilder(path.length());
+    final StringBuilder out = new StringBuilder(path.length());
     while (!in.isEmpty()) {
-      if (in.startsWith("../")) {
-        in = in.substring(3);
-      } else if (in.startsWith("./")) {
-        in = in.substring(2);
-      } else if (in.startsWith("/./")) {
-        in = in.substring(2);
-      } else if (in.equals("/.")) {
-        in = "/";
-      } else if (in.startsWith("/../")) {
-        in = in.substring(3);
-        removeLastSegment(out);
-      } else if (in.equals("/..")) {
-        in = "/";
-        removeLastSegment(out);
-      } else if (in.equals(".") || in.equals("..")) {
-        in = "";
-      } else {
-        int start = in.charAt(0) == '/' ? 1 : 0;
-        int next = in.indexOf('/', start);
-        if (next < 0) {
-          out.append(in);
-          in = "";
-        } else {
-          out.append(in, 0, next);
-          in = in.substring(next);
-        }
-      }
+      final String reduced = consumeDotPrefix(in, out);
+      in = reduced != null ? reduced : consumePlainSegment(in, out);
     }
     return out.toString();
   }
 
-  private static void removeLastSegment(StringBuilder out) {
-    int slash = out.lastIndexOf("/");
-    if (slash >= 0) {
-      out.setLength(slash);
-    } else {
-      out.setLength(0);
+  private static String consumeDotPrefix(final String in, final StringBuilder out) {
+    if (in.startsWith("../")) {
+      return in.substring(3);
     }
+    if (in.startsWith("./")) {
+      return in.substring(2);
+    }
+    if (in.startsWith("/./")) {
+      return in.substring(2);
+    }
+    if (in.equals("/.")) {
+      return "/";
+    }
+    if (in.startsWith("/../")) {
+      removeLastSegment(out);
+      return in.substring(3);
+    }
+    if (in.equals("/..")) {
+      removeLastSegment(out);
+      return "/";
+    }
+    if (in.equals(".") || in.equals("..")) {
+      return "";
+    }
+    return null;
   }
 
-  private static String decodeQuery(String rawQuery) {
+  private static String consumePlainSegment(final String in, final StringBuilder out) {
+    final int start = in.charAt(0) == '/' ? 1 : 0;
+    final int next = in.indexOf('/', start);
+    if (next < 0) {
+      out.append(in);
+      return "";
+    }
+    out.append(in, 0, next);
+    return in.substring(next);
+  }
+
+  private static void removeLastSegment(final StringBuilder out) {
+    final int slash = out.lastIndexOf("/");
+    out.setLength(Math.max(slash, 0));
+  }
+
+  private static String decodeQuery(final String rawQuery) {
     if (rawQuery == null || rawQuery.indexOf('%') < 0) {
       return rawQuery;
     }
@@ -232,7 +252,7 @@ public final class RequestTarget {
    * @return the raw target
    */
   public String rawTarget() {
-    String raw = rawTarget;
+    final String raw = rawTarget;
     if (raw != null) {
       return raw;
     }
@@ -317,7 +337,7 @@ public final class RequestTarget {
         throw failure;
       }
       try {
-        URI built;
+        final URI built;
         if (rawTarget != null) {
           built = new URI(rawTarget);
         } else if (rawPath != null && rawPath.startsWith("/")) {
@@ -325,41 +345,53 @@ public final class RequestTarget {
           // URI from raw components so percent-encoding survives (the
           // multi-arg constructor takes decoded values and would turn %2F
           // into a path separator and %26 into a query separator)
-          StringBuilder raw = new StringBuilder();
-          if (scheme != null) {
-            raw.append(scheme).append(':');
-          }
-          if (authority != null) {
-            raw.append("//").append(authority);
-          }
-          raw.append(rawPath);
-          if (rawQuery != null) {
-            raw.append('?').append(rawQuery);
-          }
-          try {
-            built = new URI(raw.toString());
-          } catch (URISyntaxException invalidRaw) {
-            built = new URI(scheme, authority, path, query, null);
-          }
+          built = buildRawUri(rawComponents(), scheme, authority, path, query);
         } else {
           built = new URI(scheme, authority, path, query, null);
         }
         uri = built;
         return built;
       } catch (URISyntaxException e) {
-        if (authority != null && scheme == null && rawPath == null) {
-          try {
-            URI built = new URI(null, authority, null, null, null);
-            uri = built;
-            return built;
-          } catch (URISyntaxException ignored) {
-            // fall through to the original failure
-          }
-        }
-        failure = new IllegalArgumentException("invalid request target: " + rawTarget, e);
-        uriFailure = failure;
-        throw failure;
+        uri = fallbackAuthorityOrThrow(e);
+        return uri;
       }
+    }
+  }
+
+  private StringBuilder rawComponents() {
+    final StringBuilder raw = new StringBuilder();
+    if (scheme != null) {
+      raw.append(scheme).append(':');
+    }
+    if (authority != null) {
+      raw.append("//").append(authority);
+    }
+    raw.append(rawPath);
+    if (rawQuery != null) {
+      raw.append('?').append(rawQuery);
+    }
+    return raw;
+  }
+
+  private URI fallbackAuthorityOrThrow(final URISyntaxException e) {
+    if (authority != null && scheme == null && rawPath == null) {
+      try {
+        return new URI(null, authority, null, null, null);
+      } catch (URISyntaxException ignored) {
+        // fall through to the original failure
+      }
+    }
+    final IllegalArgumentException failure = new IllegalArgumentException("invalid request target: " + rawTarget, e);
+    uriFailure = failure;
+    throw failure;
+  }
+
+  private static URI buildRawUri(final StringBuilder raw, final String scheme, final String authority, final String path,
+      final String query) throws URISyntaxException {
+    try {
+      return new URI(raw.toString());
+    } catch (URISyntaxException invalidRaw) {
+      return new URI(scheme, authority, path, query, null);
     }
   }
 

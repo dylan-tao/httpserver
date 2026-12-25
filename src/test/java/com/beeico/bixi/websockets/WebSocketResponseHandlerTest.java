@@ -4,9 +4,9 @@ import com.beeico.bixi.HttpStatusCode;
 import com.beeico.bixi.StubHttpExchange;
 import com.beeico.bixi.api.HeaderMap;
 import com.beeico.bixi.api.HttpExchange;
-import org.testng.Assert;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -14,7 +14,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 
-import static org.testng.Assert.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /*
  * #%L
@@ -53,11 +53,11 @@ public class WebSocketResponseHandlerTest {
 
   HeaderMap headers;
 
-  WebSocketHandler handler;
+  AbstractWebSocketHandler handler;
 
   HttpExchange exchange;
 
-  @BeforeMethod
+  @BeforeEach
   public void setUp() {
     this.headers = new HeaderMap();
     this.headers.add("upgrade", "websocket");
@@ -70,7 +70,7 @@ public class WebSocketResponseHandlerTest {
     exchange = new TestHttpExchange(headers, new HeaderMap());
   }
 
-  private static class TestWebsocketHandler extends WebSocketHandler {
+  private static class TestWebsocketHandler extends AbstractWebSocketHandler {
 
     @Override
     protected String supportsProtocol(String protocol) {
@@ -79,23 +79,23 @@ public class WebSocketResponseHandlerTest {
     }
 
     @Override
-    protected WebSocket openWebSocket(HttpExchange exchange) {
+    protected AbstractWebSocket openWebSocket(HttpExchange exchange) {
       return new TestWebSocket(exchange);
     }
 
-    private static class TestWebSocket extends WebSocket {
+    private static class TestWebSocket extends AbstractWebSocket {
 
       TestWebSocket(HttpExchange exchange) {
         super(exchange);
       }
 
-      protected void onClose(CloseCode code, String reason, boolean initiatedByRemote) {}
+      protected void onClose(CloseCode code, String reason, boolean initiatedByRemote) { /* no-op callback */ }
 
       @Override
-      protected void onMessage(WebSocketFrame message) throws WebSocketException {}
+      protected void onMessage(WebSocketFrame message) throws WebSocketException { /* no-op callback */ }
 
       @Override
-      protected void onPong(WebSocketFrame pong) throws WebSocketException {}
+      protected void onPong(WebSocketFrame pong) throws WebSocketException { /* no-op callback */ }
 
     }
 
@@ -144,7 +144,7 @@ public class WebSocketResponseHandlerTest {
       return;
     }
     if (expected == null && value != null) {
-      Assert.fail(key + " should not have a value " + value);
+      Assertions.fail(key + " should not have a value " + value);
     }
     assertEquals(value, expected);
   }
@@ -171,7 +171,7 @@ public class WebSocketResponseHandlerTest {
 
     handler.handle(exchange);
 
-    assertEquals(HttpStatusCode.HTTP_BAD_REQUEST, exchange.getResponseCode());
+    assertEquals(exchange.getResponseCode(), HttpStatusCode.HTTP_BAD_REQUEST);
   }
 
   @Test
@@ -193,58 +193,58 @@ public class WebSocketResponseHandlerTest {
     this.headers.set("sec-websocket-version", "12");
     handler.handle(exchange);
     // RFC 6455 4.2.2: unsupported version -> 426 Upgrade Required + supported version
-    assertEquals(426, exchange.getResponseCode());
+    assertEquals(exchange.getResponseCode(), 426);
     testResponseHeader(WebSocketHandshake.HEADER_WEBSOCKET_VERSION, WebSocketHandshake.HEADER_WEBSOCKET_VERSION_VALUE);
   }
 
   @Test
   public void testSetMaskingKeyThrowsExceptionMaskingKeyLengthIsNotFour() {
-    WebSocketFrame webSocketFrame = new WebSocketFrame(OpCode.Text, true, new byte[0]);
+    WebSocketFrame webSocketFrame = new WebSocketFrame(OpCode.TEXT, true, new byte[0]);
     for (int maskingKeyLength = 0; maskingKeyLength < 10; maskingKeyLength++) {
       if (maskingKeyLength == 4)
         continue;
       try {
         webSocketFrame.setMaskingKey(new byte[maskingKeyLength]);
-        Assert.fail("IllegalArgumentException expected but not thrown");
+        Assertions.fail("IllegalArgumentException expected but not thrown");
       } catch (IllegalArgumentException e) {
-
+        // expected: invalid masking key length
       }
     }
   }
 
   @Test
   public void testIsMasked() {
-    WebSocketFrame webSocketFrame = new WebSocketFrame(OpCode.Text, true, new byte[0]);
-    Assert.assertFalse(webSocketFrame.isMasked(), "isMasked should return true if masking key is not set.");
+    WebSocketFrame webSocketFrame = new WebSocketFrame(OpCode.TEXT, true, new byte[0]);
+    Assertions.assertFalse(webSocketFrame.isMasked(), "isMasked should return true if masking key is not set.");
 
     webSocketFrame.setMaskingKey(new byte[4]);
-    Assert.assertTrue(webSocketFrame.isMasked(), "isMasked should return true if correct masking key is set.");
+    Assertions.assertTrue(webSocketFrame.isMasked(), "isMasked should return true if correct masking key is set.");
 
   }
 
   @Test
   public void testWriteWhenNotMasked() throws IOException {
     ByteArrayOutputStream byteArrayOutputStream = new ByteArrayOutputStream();
-    WebSocketFrame webSocketFrame = new WebSocketFrame(OpCode.Text, true, "payload".getBytes());
+    WebSocketFrame webSocketFrame = new WebSocketFrame(OpCode.TEXT, true, "payload".getBytes());
     webSocketFrame.write(byteArrayOutputStream);
     byte[] writtenBytes = byteArrayOutputStream.toByteArray();
-    Assert.assertEquals(9, writtenBytes.length);
-    Assert.assertEquals(-127, writtenBytes[0], "Header byte incorrect.");
-    Assert.assertEquals(7, writtenBytes[1], "Payload length byte incorrect.");
-    Assert.assertEquals(new byte[] {-127, 7, 112, 97, 121, 108, 111, 97, 100}, writtenBytes);
+    Assertions.assertEquals(writtenBytes.length, 9);
+    Assertions.assertEquals(writtenBytes[0], -127, "Header byte incorrect.");
+    Assertions.assertEquals(writtenBytes[1], 7, "Payload length byte incorrect.");
+    Assertions.assertArrayEquals(writtenBytes, new byte[] {-127, 7, 112, 97, 121, 108, 111, 97, 100});
   }
 
   @Test
   public void testWriteWhenMasked() throws IOException {
     ByteArrayOutputStream byteArrayOutputStream = new ByteArrayOutputStream();
-    WebSocketFrame webSocketFrame = new WebSocketFrame(OpCode.Binary, true, "payload".getBytes());
+    WebSocketFrame webSocketFrame = new WebSocketFrame(OpCode.BINARY, true, "payload".getBytes());
     webSocketFrame.setMaskingKey(new byte[] {12, 45, 33, 32});
     webSocketFrame.write(byteArrayOutputStream);
     byte[] writtenBytes = byteArrayOutputStream.toByteArray();
-    Assert.assertEquals(13, writtenBytes.length);
-    Assert.assertEquals(-126, writtenBytes[0], "Header byte incorrect.");
-    Assert.assertEquals(-121, writtenBytes[1], "Payload length byte incorrect.");
-    Assert.assertEquals(new byte[] {-126, -121, 12, 45, 33, 32, 124, 76, 88, 76, 99, 76, 69}, writtenBytes);
+    Assertions.assertEquals(writtenBytes.length, 13);
+    Assertions.assertEquals(writtenBytes[0], -126, "Header byte incorrect.");
+    Assertions.assertEquals(writtenBytes[1], -121, "Payload length byte incorrect.");
+    Assertions.assertArrayEquals(writtenBytes, new byte[] {-126, -121, 12, 45, 33, 32, 124, 76, 88, 76, 99, 76, 69});
   }
 
   /**
@@ -252,23 +252,29 @@ public class WebSocketResponseHandlerTest {
    * oversized Ping frame makes every compliant peer fail the connection,
    * so writing one must be rejected outright
    */
-  @Test(expectedExceptions = IllegalArgumentException.class)
+  @Test
   public void testWriteWhenNotMaskedPayloadLengthGreaterThan125() throws IOException {
-    WebSocketFrame webSocketFrame = new WebSocketFrame(OpCode.Ping, true, new byte[257]);
-    webSocketFrame.write(new ByteArrayOutputStream());
+    Assertions.assertThrows(IllegalArgumentException.class, () -> {
+      WebSocketFrame webSocketFrame = new WebSocketFrame(OpCode.PING, true, new byte[257]);
+      webSocketFrame.write(new ByteArrayOutputStream());
+    });
   }
 
-  @Test(expectedExceptions = IllegalArgumentException.class)
+  @Test
   public void testWriteWhenMaskedPayloadLengthGreaterThan125() throws IOException {
-    WebSocketFrame webSocketFrame = new WebSocketFrame(OpCode.Ping, false, new byte[257]);
-    webSocketFrame.setMaskingKey(new byte[] {19, 25, 79, 11});
-    webSocketFrame.write(new ByteArrayOutputStream());
+    Assertions.assertThrows(IllegalArgumentException.class, () -> {
+      WebSocketFrame webSocketFrame = new WebSocketFrame(OpCode.PING, false, new byte[257]);
+      webSocketFrame.setMaskingKey(new byte[] {19, 25, 79, 11});
+      webSocketFrame.write(new ByteArrayOutputStream());
+    });
   }
 
-  @Test(expectedExceptions = IllegalArgumentException.class)
+  @Test
   public void testWriteWhenNotMaskedPayloadLengthGreaterThan65535() throws IOException {
-    WebSocketFrame webSocketFrame = new WebSocketFrame(OpCode.Ping, true, new byte[65536]);
-    webSocketFrame.write(new ByteArrayOutputStream());
+    Assertions.assertThrows(IllegalArgumentException.class, () -> {
+      WebSocketFrame webSocketFrame = new WebSocketFrame(OpCode.PING, true, new byte[65536]);
+      webSocketFrame.write(new ByteArrayOutputStream());
+    });
   }
 
 }

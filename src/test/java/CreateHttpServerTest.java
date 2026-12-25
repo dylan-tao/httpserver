@@ -24,28 +24,28 @@
 /*
  */
 
-import com.beeico.bixi.api.HttpServer;
-import org.testng.annotations.Test;
+import com.beeico.bixi.api.AbstractHttpServer;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 
-import static org.testng.Assert.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class CreateHttpServerTest {
 
   @Test
   public void TestCreate() throws IOException {
     var server = com.beeico.bixi.TestServers.create();
-    assertTrue(server instanceof HttpServer);
+    assertTrue(server instanceof AbstractHttpServer);
   }
 
   @Test
   public void TestCreateWithParameters() throws IOException {
     var addr = new InetSocketAddress(InetAddress.getLoopbackAddress(), 0);
     var server = com.beeico.bixi.TestServers.create(addr, 123);
-    assertTrue(server instanceof HttpServer);
+    assertTrue(server instanceof AbstractHttpServer);
   }
 
 }

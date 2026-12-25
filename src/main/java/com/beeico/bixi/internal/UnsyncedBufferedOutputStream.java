@@ -11,8 +11,10 @@ import java.nio.channels.GatheringByteChannel;
  */
 public class UnsyncedBufferedOutputStream extends FilterOutputStream {
 
+  /** EMPTY. */
   private static final byte[] EMPTY = new byte[0];
 
+  /** bufferSize. */
   private final int bufferSize;
 
   /**
@@ -27,8 +29,10 @@ public class UnsyncedBufferedOutputStream extends FilterOutputStream {
   /** reusable writev views: this stream has a single owning writer */
   private final ByteBuffer[] gatherBuffers = new ByteBuffer[2];
 
+  /** gatherHead. */
   private ByteBuffer gatherHead;
 
+  /** gatherBody. */
   private ByteBuffer gatherBody;
 
   /**
@@ -52,7 +56,7 @@ public class UnsyncedBufferedOutputStream extends FilterOutputStream {
    * typical response is written with a single flush, small enough for many
    * connections
    */
-  public UnsyncedBufferedOutputStream(OutputStream out, int size) {
+  public UnsyncedBufferedOutputStream(final OutputStream out, final int size) {
     if (size <= 0) {
       throw new IllegalArgumentException("buffer size " + size);
     }
@@ -66,13 +70,13 @@ public class UnsyncedBufferedOutputStream extends FilterOutputStream {
    * resource the wrapped stream writes to (the socket), and all writes
    * stay on this stream's owning thread
    */
-  public void setGatherTarget(GatheringByteChannel channel) { this.gather = channel; }
+  public void setGatherTarget(final GatheringByteChannel channel) { this.gather = channel; }
 
   /**
    * wrap an externally owned buffer (e.g. from a pool). the caller remains
    * responsible for its lifecycle and may reclaim it with detachBuffer()
    */
-  public UnsyncedBufferedOutputStream(OutputStream out, byte[] buffer) {
+  public UnsyncedBufferedOutputStream(final OutputStream out, final byte[] buffer) {
     super(out);
     if (buffer == null || buffer.length == 0) {
       throw new IllegalArgumentException("empty buffer");
@@ -87,7 +91,7 @@ public class UnsyncedBufferedOutputStream extends FilterOutputStream {
    * empty replacement buffer
    */
   public byte[] detachBuffer() {
-    byte[] b = buf;
+    final byte[] b = buf;
     buf = EMPTY;
     count = 0;
     return b;
@@ -110,16 +114,16 @@ public class UnsyncedBufferedOutputStream extends FilterOutputStream {
    * the next power of two plus the long arithmetic avoids overflow for a
    * pathologically large configured size.
    */
-  private void ensureCapacity(int needed) {
+  private void ensureCapacity(final int needed) {
     if (needed <= buf.length) {
       return;
     }
-    byte[] old = buf;
-    int pending = count;
+    final byte[] old = buf;
+    final int pending = count;
     long grown = Math.max(UnsyncedBufferedInputStream.STAGING_BUFFER_SIZE, (long) needed);
     grown = Math.max(grown, (long) old.length * 2);
-    int size = (int) Math.min(bufferSize, 1L << (64 - Long.numberOfLeadingZeros(grown - 1)));
-    byte[] next = new byte[size];
+    final int size = (int) Math.min(bufferSize, 1L << (64 - Long.numberOfLeadingZeros(grown - 1)));
+    final byte[] next = new byte[size];
     if (pending > 0) {
       System.arraycopy(old, 0, next, 0, pending);
     }
@@ -135,7 +139,7 @@ public class UnsyncedBufferedOutputStream extends FilterOutputStream {
    * matching flushBuffer's contract: the connection dies with the
    * exception either way
    */
-  private void gatherPendingPlus(byte[] b, int off, int len) throws IOException {
+  private void gatherPendingPlus(final byte[] b, final int off, final int len) throws IOException {
     if (gatherHead == null || gatherHead.array() != buf) {
       gatherHead = ByteBuffer.wrap(buf);
     }
@@ -146,11 +150,11 @@ public class UnsyncedBufferedOutputStream extends FilterOutputStream {
     gatherBody.clear().limit(off + len).position(off);
     gatherBuffers[0] = gatherHead;
     gatherBuffers[1] = gatherBody;
-    ByteBuffer head = gatherHead;
-    ByteBuffer body = gatherBody;
+    final ByteBuffer head = gatherHead;
+    final ByteBuffer body = gatherBody;
     long parkNanos = 0;
     while (head.hasRemaining() || body.hasRemaining()) {
-      long n = gather.write(gatherBuffers);
+      final long n = gather.write(gatherBuffers);
       if (n > 0) {
         parkNanos = 0;
         if (!head.hasRemaining()) {
@@ -174,7 +178,7 @@ public class UnsyncedBufferedOutputStream extends FilterOutputStream {
    * @throws IOException if an I/O error occurs.
    */
   @Override
-  public void write(int b) throws IOException {
+  public void write(final int b) throws IOException {
     if (count >= buf.length) {
       flushBuffer();
       ensureCapacity(1);
@@ -198,7 +202,7 @@ public class UnsyncedBufferedOutputStream extends FilterOutputStream {
    * @throws IndexOutOfBoundsException {@inheritDoc}
    */
   @Override
-  public void write(byte[] b, int off, int len) throws IOException {
+  public void write(final byte[] b, final int off, final int len) throws IOException {
     // compare against the configured size, not buf.length: the buffer is
     // allocated lazily and may still be empty here
     if (len >= bufferSize) {

@@ -2,10 +2,10 @@ package com.beeico.bixi.http2;
 
 import com.beeico.bixi.TestServers;
 import com.beeico.bixi.api.HeaderMap;
-import com.beeico.bixi.api.HttpServer;
+import com.beeico.bixi.api.AbstractHttpServer;
 import com.beeico.bixi.api.PreRenderedResponse;
-import org.testng.Assert;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -36,38 +36,41 @@ public class PreRenderedResponseTest {
     byte[] handedOut = pr.body();
     handedOut[0] = 'Y';
 
-    Assert.assertEquals(pr.status(), 200);
-    Assert.assertEquals(pr.headers().getFirst("Content-Type"), "text/plain");
-    Assert.assertEquals(new String(pr.body(), StandardCharsets.UTF_8), "hello");
-    Assert.assertEquals(pr.bodyLength(), 5);
+    Assertions.assertEquals(pr.status(), 200);
+    Assertions.assertEquals(pr.headers().getFirst("Content-Type"), "text/plain");
+    Assertions.assertEquals(new String(pr.body(), StandardCharsets.UTF_8), "hello");
+    Assertions.assertEquals(pr.bodyLength(), 5);
   }
 
-  @Test(expectedExceptions = NullPointerException.class)
+  @Test
   public void nullResponseRejected() throws Exception {
-    HttpServer server = TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
-    server.createPreRendered("/x", null);
+    Assertions.assertThrows(NullPointerException.class, () -> {
+      AbstractHttpServer server = TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
+      server.createPreRendered("/x", null);
+    });
   }
 
-  @Test(expectedExceptions = NullPointerException.class)
+  @Test
   public void nullPathRejected() throws Exception {
-    HttpServer server = TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
-    server.createPreRendered(null, PreRenderedResponse.of(200, HeaderMap.of(), "x"));
+    Assertions.assertThrows(NullPointerException.class, () -> {
+      AbstractHttpServer server = TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
+      server.createPreRendered(null, PreRenderedResponse.of(200, HeaderMap.of(), "x"));
+    });
   }
 
   /** h1 (and the generic path) must serve a pre-registered response correctly. */
   @Test
   public void servesOverHttp1() throws Exception {
-    HttpServer server = TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    AbstractHttpServer server = TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createPreRendered("/hello", PreRenderedResponse.of(200, HeaderMap.of("Content-Type", "text/plain"), "pre-rendered"));
     server.start();
-    try {
-      HttpClient client = HttpClient.newHttpClient();
+    try (HttpClient client = HttpClient.newHttpClient()) {
       HttpRequest request = HttpRequest.newBuilder()
           .uri(URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/hello")).GET().build();
       HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
-      Assert.assertEquals(response.statusCode(), 200);
-      Assert.assertEquals(response.body(), "pre-rendered");
-      Assert.assertEquals(response.headers().firstValue("Content-Type").orElse(null), "text/plain");
+      Assertions.assertEquals(response.statusCode(), 200);
+      Assertions.assertEquals(response.body(), "pre-rendered");
+      Assertions.assertEquals(response.headers().firstValue("Content-Type").orElse(null), "text/plain");
     } finally {
       server.stop(0);
     }
@@ -76,15 +79,15 @@ public class PreRenderedResponseTest {
   /** h2 must serve the same response through the ordinary handler path. */
   @Test
   public void servesOverHttp2() throws Exception {
-    HttpServer server = TestServers.createH2c(new InetSocketAddress("127.0.0.1", 0), 0);
+    AbstractHttpServer server = TestServers.createH2c(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createPreRendered("/hello", PreRenderedResponse.of(201, HeaderMap.of("Content-Type", "text/plain"), "h2-pre"));
     server.start();
     try (H2Client client = new H2Client(server.getAddress().getPort())) {
       int stream = client.sendRequest("GET", "/hello", true);
       var response = client.awaitResponse(stream);
-      Assert.assertNull(response.rstErrorCode(), "unexpected RST");
-      Assert.assertEquals(response.status(), 201);
-      Assert.assertEquals(new String(response.data(), StandardCharsets.UTF_8), "h2-pre");
+      Assertions.assertNull(response.rstErrorCode(), "unexpected RST");
+      Assertions.assertEquals(response.status(), 201);
+      Assertions.assertEquals(new String(response.data(), StandardCharsets.UTF_8), "h2-pre");
     } finally {
       server.stop(0);
     }
@@ -93,16 +96,15 @@ public class PreRenderedResponseTest {
   /** An empty body means no response body (status-only response). */
   @Test
   public void emptyBodyIsNoBody() throws Exception {
-    HttpServer server = TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    AbstractHttpServer server = TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createPreRendered("/empty", PreRenderedResponse.of(204, HeaderMap.of(), ""));
     server.start();
-    try {
-      HttpClient client = HttpClient.newHttpClient();
+    try (HttpClient client = HttpClient.newHttpClient()) {
       HttpRequest request = HttpRequest.newBuilder()
           .uri(URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/empty")).GET().build();
       HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
-      Assert.assertEquals(response.statusCode(), 204);
-      Assert.assertEquals(response.body(), "");
+      Assertions.assertEquals(response.statusCode(), 204);
+      Assertions.assertEquals(response.body(), "");
     } finally {
       server.stop(0);
     }
@@ -115,7 +117,7 @@ public class PreRenderedResponseTest {
    */
   @Test
   public void headRequestOmitsBodyAndKeepsHttp1ConnectionAlive() throws Exception {
-    HttpServer server = TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    AbstractHttpServer server = TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createPreRendered("/hello", PreRenderedResponse.of(200, HeaderMap.of(), "pre-rendered"));
     server.start();
     try (Socket socket = new Socket("127.0.0.1", server.getAddress().getPort())) {
@@ -125,15 +127,15 @@ public class PreRenderedResponseTest {
       out.write("HEAD /hello HTTP/1.1\r\nHost: x\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
       out.flush();
       String head = readHead(in);
-      Assert.assertTrue(head.startsWith("HTTP/1.1 200"), head);
+      Assertions.assertTrue(head.startsWith("HTTP/1.1 200"), head);
       // pipeline the next request on the same connection: the server must
       // still be reading it after the body-less HEAD response
       out.write("GET /hello HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
       out.flush();
       String next = new String(in.readAllBytes(), StandardCharsets.ISO_8859_1);
-      Assert.assertTrue(next.startsWith("HTTP/1.1 200"),
+      Assertions.assertTrue(next.startsWith("HTTP/1.1 200"),
           "connection must be reusable after a HEAD pre-rendered response: " + next);
-      Assert.assertTrue(next.contains("pre-rendered"), next);
+      Assertions.assertTrue(next.contains("pre-rendered"), next);
     } finally {
       server.stop(0);
     }
@@ -141,20 +143,20 @@ public class PreRenderedResponseTest {
 
   /** h2 also keeps the connection usable after a HEAD on a pre-rendered context */
   @Test
-  public void headRequestOverHttp2SuppressesBody() throws Exception {
-    HttpServer server = TestServers.createH2c(new InetSocketAddress("127.0.0.1", 0), 0);
+  public void headRequestOverHttp2SuppressesBody() throws IOException {
+    AbstractHttpServer server = TestServers.createH2c(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createPreRendered("/hello", PreRenderedResponse.of(200, HeaderMap.of(), "pre-rendered"));
     server.start();
     try (H2Client client = new H2Client(server.getAddress().getPort())) {
       int head = client.sendRequest("HEAD", "/hello", true);
       var hr = client.awaitResponse(head);
-      Assert.assertNull(hr.rstErrorCode(), "unexpected RST on HEAD");
-      Assert.assertEquals(hr.status(), 200);
-      Assert.assertEquals(hr.data().length, 0, "HEAD over h2 must not emit DATA");
+      Assertions.assertNull(hr.rstErrorCode(), "unexpected RST on HEAD");
+      Assertions.assertEquals(hr.status(), 200);
+      Assertions.assertEquals(hr.data().length, 0, "HEAD over h2 must not emit DATA");
       int get = client.sendRequest("GET", "/hello", true);
       var gr = client.awaitResponse(get);
-      Assert.assertEquals(gr.status(), 200);
-      Assert.assertEquals(new String(gr.data(), StandardCharsets.UTF_8), "pre-rendered");
+      Assertions.assertEquals(gr.status(), 200);
+      Assertions.assertEquals(new String(gr.data(), StandardCharsets.UTF_8), "pre-rendered");
     } finally {
       server.stop(0);
     }
@@ -182,19 +184,18 @@ public class PreRenderedResponseTest {
    */
   @Test
   public void repeatedServesReturnTheSameBytes() throws Exception {
-    HttpServer server = TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    AbstractHttpServer server = TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
     PreRenderedResponse pr = PreRenderedResponse.of(200, HeaderMap.of("Content-Type", "text/plain"), "shared-body");
     server.createPreRendered("/shared", pr);
     server.start();
-    try {
-      HttpClient client = HttpClient.newHttpClient();
+    try (HttpClient client = HttpClient.newHttpClient()) {
       HttpRequest request = HttpRequest.newBuilder()
           .uri(URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/shared")).GET().build();
       for (int i = 0; i < 2; i++) {
         HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
-        Assert.assertEquals(response.body(), "shared-body", "serve " + i);
+        Assertions.assertEquals(response.body(), "shared-body", "serve " + i);
       }
-      Assert.assertEquals(new String(pr.body(), StandardCharsets.UTF_8), "shared-body");
+      Assertions.assertEquals(new String(pr.body(), StandardCharsets.UTF_8), "shared-body");
     } finally {
       server.stop(0);
     }

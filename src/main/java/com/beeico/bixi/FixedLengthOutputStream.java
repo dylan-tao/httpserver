@@ -40,13 +40,16 @@ import java.util.Objects;
 
 class FixedLengthOutputStream extends FilterOutputStream {
 
+  /** remaining. */
   private long remaining;
 
-  private boolean closed = false;
+  /** closed. */
+  private boolean closed;
 
+  /** t. */
   ExchangeImpl t;
 
-  FixedLengthOutputStream(ExchangeImpl t, OutputStream src, long len) {
+  FixedLengthOutputStream(final ExchangeImpl t, final OutputStream src, final long len) {
     if (len < 0) {
       throw new IllegalArgumentException("Content-length: " + len);
     }
@@ -56,7 +59,7 @@ class FixedLengthOutputStream extends FilterOutputStream {
   }
 
   @Override
-  public void write(int b) throws IOException {
+  public void write(final int b) throws IOException {
     if (closed) {
       throw new IOException("stream closed");
     }
@@ -68,7 +71,7 @@ class FixedLengthOutputStream extends FilterOutputStream {
   }
 
   @Override
-  public void write(byte[] b, int off, int len) throws IOException {
+  public void write(final byte[] b, final int off, final int len) throws IOException {
     Objects.checkFromIndexSize(off, len, b.length);
     if (len == 0) {
       return;

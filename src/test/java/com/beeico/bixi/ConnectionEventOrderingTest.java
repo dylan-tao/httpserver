@@ -2,7 +2,7 @@ package com.beeico.bixi;
 
 import com.beeico.bixi.api.ServerBuilder;
 import com.beeico.bixi.api.ServerListener;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Test;
 
 import java.io.InputStream;
 import java.net.InetSocketAddress;
@@ -10,8 +10,8 @@ import java.net.Socket;
 import java.util.ArrayList;
 import java.util.List;
 
-import static org.testng.Assert.assertEquals;
-import static org.testng.Assert.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * a listener must never see connectionClosed before connectionOpened for
@@ -56,7 +56,7 @@ public class ConnectionEventOrderingTest {
       try (Socket s = new Socket("127.0.0.1", server.address().getPort())) {
         ServerImpl impl = ((HttpServerImpl) server).server;
         long deadline = System.currentTimeMillis() + 5000;
-        while (impl.allConnections().size() < 1) {
+        while (impl.allConnections().isEmpty()) {
           assertTrue(System.currentTimeMillis() < deadline, "connection was not registered");
           Thread.sleep(20);
         }
@@ -93,9 +93,8 @@ public class ConnectionEventOrderingTest {
         s.setSoTimeout(5000);
         s.getOutputStream().write("GET /echo HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n".getBytes());
         InputStream in = s.getInputStream();
-        while (in.read() != -1) {
-          // drain to the connection close
-        }
+        // drain to the connection close
+        in.transferTo(java.io.OutputStream.nullOutputStream());
       }
       assertEquals(recorder.events.size(), 2, "exactly one open/close pair: " + recorder.events);
       assertTrue(recorder.events.get(0).startsWith("open:"), "open must precede close: " + recorder.events);

@@ -1,10 +1,10 @@
 package com.beeico.bixi;
 
-import com.beeico.bixi.api.HttpServer;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import com.beeico.bixi.api.AbstractHttpServer;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -24,11 +24,11 @@ import java.nio.charset.StandardCharsets;
  */
 public class TruncatedHeaderBlockTest {
 
-  private HttpServer server;
+  private AbstractHttpServer server;
 
   private int port;
 
-  @BeforeMethod
+  @BeforeEach
   void setUp() throws IOException {
     server = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext("/", exchange -> {
@@ -43,7 +43,7 @@ public class TruncatedHeaderBlockTest {
     port = server.getAddress().getPort();
   }
 
-  @AfterMethod
+  @AfterEach
   void tearDown() {
     if (server != null) {
       server.stop(0);
@@ -62,7 +62,7 @@ public class TruncatedHeaderBlockTest {
       socket.shutdownOutput();
 
       String response = readAll(socket);
-      Assert.assertTrue(response.startsWith("HTTP/1.1 400"),
+      Assertions.assertTrue(response.startsWith("HTTP/1.1 400"),
           "an EOF-truncated header block must be rejected with 400, got: " + oneLine(response));
     }
   }
@@ -76,11 +76,10 @@ public class TruncatedHeaderBlockTest {
       out.write("GET / HTTP/1.1\r\nHost: x\r\n\r\n".getBytes(StandardCharsets.ISO_8859_1));
       out.flush();
 
-      // read the status line only: the connection stays keep-alive, so
-      // there is no EOF to wait for (the truncated case's400 carries
-      // Connection: close and DOES end with EOF)
+      // Read only the status line: this connection stays keep-alive, so no EOF
+      // arrives, unlike the truncated case whose 400 response closes the socket
       String statusLine = readLine(socket);
-      Assert.assertTrue(statusLine.startsWith("HTTP/1.1 200"), "a complete request must be served, got: " + statusLine);
+      Assertions.assertTrue(statusLine.startsWith("HTTP/1.1 200"), "a complete request must be served, got: " + statusLine);
     }
   }
 

@@ -1,7 +1,7 @@
 package com.beeico.bixi.internal;
 
-import org.testng.Assert;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -95,8 +95,8 @@ public class ActivityTrackingChannelTest {
     AtomicInteger stamps = new AtomicInteger();
     GatheringByteChannel slice = ActivityTrackingChannel.of(channel, stamps::incrementAndGet);
 
-    Assert.assertEquals(slice.write(ByteBuffer.wrap(new byte[9])), 7, "the delegate count is passed through");
-    Assert.assertEquals(stamps.get(), 1, "one write is one stamp, however many bytes it moved");
+    Assertions.assertEquals(slice.write(ByteBuffer.wrap(new byte[9])), 7, "the delegate count is passed through");
+    Assertions.assertEquals(stamps.get(), 1, "one write is one stamp, however many bytes it moved");
   }
 
   /**
@@ -111,18 +111,18 @@ public class ActivityTrackingChannelTest {
     AtomicInteger stamps = new AtomicInteger();
     GatheringByteChannel slice = ActivityTrackingChannel.of(channel, stamps::incrementAndGet);
 
-    Assert.assertEquals(slice.write(ByteBuffer.wrap(new byte[4])), 0);
-    Assert.assertEquals(stamps.get(), 0, "no progress must not count as activity");
-    Assert.assertEquals(slice.write(new ByteBuffer[] {ByteBuffer.wrap(new byte[4])}), 0L);
-    Assert.assertEquals(stamps.get(), 0);
+    Assertions.assertEquals(slice.write(ByteBuffer.wrap(new byte[4])), 0);
+    Assertions.assertEquals(stamps.get(), 0, "no progress must not count as activity");
+    Assertions.assertEquals(slice.write(new ByteBuffer[] {ByteBuffer.wrap(new byte[4])}), 0L);
+    Assertions.assertEquals(stamps.get(), 0);
   }
 
   @Test
   public void nullStampIsTolerated() throws IOException {
     FakeChannel channel = new FakeChannel();
     GatheringByteChannel slice = ActivityTrackingChannel.of(channel, null);
-    Assert.assertEquals(slice.write(ByteBuffer.wrap(new byte[3])), 7);
-    Assert.assertEquals(slice.write(new ByteBuffer[] {ByteBuffer.allocate(3)}), 7L);
+    Assertions.assertEquals(slice.write(ByteBuffer.wrap(new byte[3])), 7);
+    Assertions.assertEquals(slice.write(new ByteBuffer[] {ByteBuffer.allocate(3)}), 7L);
   }
 
   /** the response head + body writev passes a window into a reused array */
@@ -132,39 +132,38 @@ public class ActivityTrackingChannelTest {
     AtomicInteger stamps = new AtomicInteger();
     GatheringByteChannel slice = ActivityTrackingChannel.of(channel, stamps::incrementAndGet);
 
-    ByteBuffer[] bufs =
-        new ByteBuffer[] {ByteBuffer.allocate(1), ByteBuffer.allocate(2), ByteBuffer.allocate(3), ByteBuffer.allocate(4)};
-    Assert.assertEquals(slice.write(bufs, 1, 2), 7L);
-    Assert.assertEquals(channel.calls, List.of("gathered:2,3,"), "offset/length must reach the delegate unchanged");
-    Assert.assertEquals(stamps.get(), 1, "a multi-buffer write is a single activity event");
+    ByteBuffer[] bufs = {ByteBuffer.allocate(1), ByteBuffer.allocate(2), ByteBuffer.allocate(3), ByteBuffer.allocate(4)};
+    Assertions.assertEquals(slice.write(bufs, 1, 2), 7L);
+    Assertions.assertEquals(channel.calls, List.of("gathered:2,3,"), "offset/length must reach the delegate unchanged");
+    Assertions.assertEquals(stamps.get(), 1, "a multi-buffer write is a single activity event");
   }
 
   @Test
   public void fullArrayWriteRoutesThroughTheWindowedCall() throws IOException {
     FakeChannel channel = new FakeChannel();
     GatheringByteChannel slice = ActivityTrackingChannel.of(channel, () -> {});
-    ByteBuffer[] bufs = new ByteBuffer[] {ByteBuffer.allocate(5), ByteBuffer.allocate(6)};
-    Assert.assertEquals(slice.write(bufs), 7L);
-    Assert.assertEquals(channel.calls, List.of("gathered:5,6,"));
+    ByteBuffer[] bufs = {ByteBuffer.allocate(5), ByteBuffer.allocate(6)};
+    Assertions.assertEquals(slice.write(bufs), 7L);
+    Assertions.assertEquals(channel.calls, List.of("gathered:5,6,"));
   }
 
   @Test
   public void closeIsDeliberatelyInert() throws IOException {
     FakeChannel channel = new FakeChannel();
     GatheringByteChannel slice = ActivityTrackingChannel.of(channel, () -> {});
-    Assert.assertTrue(slice.isOpen());
+    Assertions.assertTrue(slice.isOpen());
     slice.close();
-    Assert.assertTrue(channel.open, "the slice borrows the socket: closing it here would race the exchange lifecycle");
-    Assert.assertTrue(slice.isOpen());
-    Assert.assertEquals(slice.write(ByteBuffer.allocate(1)), 7, "the wrapper stays usable after close()");
+    Assertions.assertTrue(channel.open, "the slice borrows the socket: closing it here would race the exchange lifecycle");
+    Assertions.assertTrue(slice.isOpen());
+    Assertions.assertEquals(slice.write(ByteBuffer.allocate(1)), 7, "the wrapper stays usable after close()");
   }
 
   @Test
-  public void openStateFollowsTheDelegate() throws IOException {
+  public void openStateFollowsTheDelegate() {
     FakeChannel channel = new FakeChannel();
     GatheringByteChannel slice = ActivityTrackingChannel.of(channel, () -> {});
     channel.close();
-    Assert.assertFalse(slice.isOpen(), "isOpen must reflect the delegate, not the wrapper");
+    Assertions.assertFalse(slice.isOpen(), "isOpen must reflect the delegate, not the wrapper");
   }
 
   /**
@@ -176,13 +175,13 @@ public class ActivityTrackingChannelTest {
     PlainChannel plain = new PlainChannel();
     AtomicInteger stamps = new AtomicInteger();
     GatheringByteChannel slice = ActivityTrackingChannel.of(plain, stamps::incrementAndGet);
-    ByteBuffer[] bufs = new ByteBuffer[] {ByteBuffer.allocate(2), ByteBuffer.allocate(2)};
-    Assert.assertThrows(ClassCastException.class, () -> slice.write(bufs, 0, bufs.length));
-    Assert.assertEquals(stamps.get(), 0);
+    ByteBuffer[] bufs = {ByteBuffer.allocate(2), ByteBuffer.allocate(2)};
+    Assertions.assertThrows(ClassCastException.class, () -> slice.write(bufs, 0, bufs.length));
+    Assertions.assertEquals(stamps.get(), 0);
     // the single-buffer path needs no gathering ability
-    Assert.assertEquals(slice.write(ByteBuffer.allocate(2)), 2);
-    Assert.assertEquals(stamps.get(), 1);
-    Assert.assertTrue(plain.open);
+    Assertions.assertEquals(slice.write(ByteBuffer.allocate(2)), 2);
+    Assertions.assertEquals(stamps.get(), 1);
+    Assertions.assertTrue(plain.open);
   }
 
   @Test
@@ -191,8 +190,8 @@ public class ActivityTrackingChannelTest {
     GatheringByteChannel slice = ActivityTrackingChannel.of(channel, () -> {});
     ByteBuffer buf = ByteBuffer.allocate(9);
     slice.write(buf);
-    Assert.assertEquals(channel.accepted, List.of(7));
-    Assert.assertEquals(buf.position(), 7, "the slice must not fabricate progress the socket did not report");
+    Assertions.assertEquals(channel.accepted, List.of(7));
+    Assertions.assertEquals(buf.position(), 7, "the slice must not fabricate progress the socket did not report");
   }
 
   /** write-in-flight callbacks bracket every write call so the watchdog sees it */
@@ -202,9 +201,9 @@ public class ActivityTrackingChannelTest {
     List<String> events = new ArrayList<>();
     GatheringByteChannel slice =
         ActivityTrackingChannel.of(channel, () -> events.add("stamp"), () -> events.add("begin"), () -> events.add("end"));
-    ByteBuffer[] bufs = new ByteBuffer[] {ByteBuffer.allocate(3), ByteBuffer.allocate(4)};
+    ByteBuffer[] bufs = {ByteBuffer.allocate(3), ByteBuffer.allocate(4)};
     slice.write(bufs, 0, bufs.length);
-    Assert.assertEquals(events, List.of("begin", "stamp", "end"));
+    Assertions.assertEquals(events, List.of("begin", "stamp", "end"));
   }
 
   /** the marker must clear even when the socket write fails, or the watchdog fires on dead sockets */
@@ -231,13 +230,13 @@ public class ActivityTrackingChannelTest {
       public boolean isOpen() { return true; }
 
       @Override
-      public void close() {}
+      public void close() { /* no-op callback */ }
 
     };
     AtomicInteger ends = new AtomicInteger();
     GatheringByteChannel slice = ActivityTrackingChannel.of(failing, () -> {}, () -> {}, ends::incrementAndGet);
-    Assert.assertThrows(IOException.class, () -> slice.write(ByteBuffer.allocate(4)));
-    Assert.assertEquals(ends.get(), 1, "writeEnd must run in finally");
+    Assertions.assertThrows(IOException.class, () -> slice.write(ByteBuffer.allocate(4)));
+    Assertions.assertEquals(ends.get(), 1, "writeEnd must run in finally");
   }
 
 }

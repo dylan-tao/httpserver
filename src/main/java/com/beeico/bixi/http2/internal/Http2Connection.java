@@ -5,7 +5,7 @@ import com.beeico.bixi.api.ServerConfig;
 import com.beeico.bixi.api.internal.HeaderEntryTable;
 import com.beeico.bixi.http2.Http2ErrorCode;
 import com.beeico.bixi.http2.Http2Exception;
-import com.beeico.bixi.http2.frame.BaseFrame;
+import com.beeico.bixi.http2.frame.AbstractBaseFrame;
 import com.beeico.bixi.http2.frame.ContinuationFrame;
 import com.beeico.bixi.http2.frame.DataCreditSource;
 import com.beeico.bixi.http2.frame.FrameFlag;
@@ -41,14 +41,19 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
 
+/** Http2Connection. */
 public class Http2Connection implements DataCreditSource {
 
+  /** PREFACE. */
   static final String PREFACE = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
 
+  /** PARTIAL_PREFACE. */
   static final String PARTIAL_PREFACE = "\r\nSM\r\n\r\n";
 
-  final private InputStream inputStream;
+  /** inputStream. */
+  private final InputStream inputStream;
 
+  /** outputStream. */
   final OutputStream outputStream;
 
   /** asynchronous frame writer owning the socket output stream */
@@ -57,7 +62,8 @@ public class Http2Connection implements DataCreditSource {
   // volatile: the reader advances it, but the cleaner's sendGoAway (a lower
   // last-stream-id than already processed would make the client re-open
   // streams whose work it must NOT discard) reads it cross-thread
-  private volatile int lastSeenStreamId = 0;
+  /** lastSeenStreamId. */
+  private volatile int lastSeenStreamId;
 
   /**
    * stream registry. a ConcurrentHashMap (not the custom open-addressing map):
@@ -80,53 +86,26 @@ public class Http2Connection implements DataCreditSource {
    */
   private static final int CLOSED_STREAM_RING_SIZE = 256;
 
+  /** CLOSED_STREAM_RING_MASK. */
   private static final int CLOSED_STREAM_RING_MASK = CLOSED_STREAM_RING_SIZE - 1;
 
+  /** CLOSED_SERVER_RST. */
   private static final int CLOSED_SERVER_RST = 1;
 
+  /** CLOSED_REMOTE_ENDED. */
   private static final int CLOSED_REMOTE_ENDED = 2;
 
+  /** CLOSED_PEER_RST. */
   private static final int CLOSED_PEER_RST = 4;
 
+  /** CLOSED_FLAGS_MASK. */
   private static final int CLOSED_FLAGS_MASK = 7;
 
+  /** closedStreamRing. */
   private final long[] closedStreamRing = new long[CLOSED_STREAM_RING_SIZE];
 
+  /** Object. */
   private final Object closedStreamRingLock = new Object();
-
-  void recordClosedStream(int streamId, boolean serverRstSent, boolean peerRst, boolean remoteEnded) {
-    long entry = ((long) streamId << 3) | (serverRstSent ? CLOSED_SERVER_RST : 0) | (peerRst ? CLOSED_PEER_RST : 0)
-        | (remoteEnded ? CLOSED_REMOTE_ENDED : 0);
-    synchronized (closedStreamRingLock) {
-      closedStreamRing[(streamId >>> 1) & CLOSED_STREAM_RING_MASK] = entry;
-    }
-  }
-
-  private void markClosedStreamPeerReset(int streamId) {
-    int slot = (streamId >>> 1) & CLOSED_STREAM_RING_MASK;
-    synchronized (closedStreamRingLock) {
-      long entry = closedStreamRing[slot];
-      if ((entry >>> 3) == streamId) {
-        closedStreamRing[slot] = entry | CLOSED_PEER_RST | CLOSED_REMOTE_ENDED;
-      } else {
-        closedStreamRing[slot] = ((long) streamId << 3) | CLOSED_PEER_RST | CLOSED_REMOTE_ENDED;
-      }
-    }
-  }
-
-  /** flags of a recently closed stream, or -1 when the tombstone was evicted/never recorded */
-  private long closedStreamInfo(int streamId) {
-    synchronized (closedStreamRingLock) {
-      long entry = closedStreamRing[(streamId >>> 1) & CLOSED_STREAM_RING_MASK];
-      return ((entry >>> 3) == (long) streamId) ? (entry & CLOSED_FLAGS_MASK) : -1L;
-    }
-  }
-
-  /** send a stream-level RST for an unregistered stream and remember that we did */
-  private void resetClosedStream(Http2ErrorCode errorCode, int streamId) throws IOException {
-    recordClosedStream(streamId, true, false, true);
-    sendResetStream(errorCode, streamId);
-  }
 
   /**
    * small ring of boxed stream ids for registry lookups. CHM needs an
@@ -136,34 +115,8 @@ public class Http2Connection implements DataCreditSource {
    */
   private final Integer[] recentStreamIdBoxes = new Integer[16];
 
+  /** recentStreamIdBoxCursor. */
   private int recentStreamIdBoxCursor;
-
-  private Integer boxStreamIdForRegistry(int streamId) {
-    for (Integer boxed : recentStreamIdBoxes) {
-      if (boxed != null && boxed == streamId) {
-        return boxed;
-      }
-    }
-    Integer boxed = streamId;
-    recentStreamIdBoxes[recentStreamIdBoxCursor] = boxed;
-    recentStreamIdBoxCursor = (recentStreamIdBoxCursor + 1) & (recentStreamIdBoxes.length - 1);
-    return boxed;
-  }
-
-  /**
-   * the credit probe the parser runs before it allocates a DATA body, and it reads the connection
-   * window only. That is the window this same reader thread debits, so the answer cannot go stale
-   * between the probe and the debit.
-   * <p>A short STREAM window is deliberately not judged here. Stream level flow control is a stream
-   * error (RFC 7540 5.1, 6.9.1): {@link Http2Stream} turns it into one RST_STREAM when it debits, and a
-   * peer whose stream is over the limit is still entitled to a WINDOW_UPDATE that reopens it before that
-   * debit happens. Refusing at the header would answer a stream's misbehaviour by killing the whole
-   * connection - every other multiplexed stream with it - on an observation the stream may invalidate.
-   */
-  @Override
-  public boolean dataFrameFitsConnectionWindow(int length) {
-    return receiveWindow.get() >= length;
-  }
 
   /**
    * header block assembly state - touched only by the reader thread. a
@@ -172,22 +125,23 @@ public class Http2Connection implements DataCreditSource {
    */
   // long accumulator: with maxHeaderBlockSize near the int ceiling the
   // CONTINUATION flood counter must not wrap negative past the limit check
-  private long headerBlockBytes = 0;
+  private long headerBlockBytes;
 
+  /** headerBlockFragments. */
   private final List<byte[]> headerBlockFragments = new ArrayList<>();
 
   /**
    * END_STREAM flag of a trailer HEADERS that is still being completed by
    * CONTINUATION frames
    */
-  private boolean pendingTrailerEndStream = false;
+  private boolean pendingTrailerEndStream;
 
   /**
    * END_STREAM flag of a NEW stream's HEADERS that is still being completed
    * by CONTINUATION frames: CONTINUATION cannot carry the flag, so it must
    * be remembered and re-applied when the block completes
    */
-  private boolean pendingEndStream = false;
+  private boolean pendingEndStream;
 
   /**
    * the peer's GOAWAY(NO_ERROR) boundary: it will not open new streams
@@ -227,8 +181,7 @@ public class Http2Connection implements DataCreditSource {
    * responses allocate nothing.
    */
   final com.beeico.bixi.http2.hpack.HpackContext.EncodedHeaderBlock[] headerBlockPool =
-      new com.beeico.bixi.http2.hpack.HpackContext.EncodedHeaderBlock[] {
-          new com.beeico.bixi.http2.hpack.HpackContext.EncodedHeaderBlock(1024),
+      {new com.beeico.bixi.http2.hpack.HpackContext.EncodedHeaderBlock(1024),
           new com.beeico.bixi.http2.hpack.HpackContext.EncodedHeaderBlock(1024),
           new com.beeico.bixi.http2.hpack.HpackContext.EncodedHeaderBlock(1024),
           new com.beeico.bixi.http2.hpack.HpackContext.EncodedHeaderBlock(1024)};
@@ -269,7 +222,169 @@ public class Http2Connection implements DataCreditSource {
   private final java.util.concurrent.ConcurrentLinkedDeque<byte[]> streamBufferPool =
       new java.util.concurrent.ConcurrentLinkedDeque<>();
 
+  /** AtomicInteger. */
   private final java.util.concurrent.atomic.AtomicInteger pooledBufferCount = new java.util.concurrent.atomic.AtomicInteger();
+
+  /** MAX_POOLED_STREAM_BUFFERS. */
+  private static final int MAX_POOLED_STREAM_BUFFERS = 2;
+
+  /** SettingsMap. */
+  private final SettingsMap remoteSettings = new SettingsMap();
+
+  /**
+   * cached peer SETTINGS_MAX_FRAME_SIZE (default 16384), updated on SETTINGS
+   * receipt: the DATA write path reads it per chunk, and a settings-map
+   * lookup per write was measurable overhead
+   */
+  private volatile int remoteMaxFrameSize = 16_384;
+
+  /** SettingsMap. */
+  private final SettingsMap localSettings = new SettingsMap();
+
+  /** handler. */
+  private final StreamHandler handler;
+
+  /** httpConnection. */
+  final ConnectionStateSource httpConnection;
+
+  /** config. */
+  final ServerConfig config;
+
+  /** logger. */
+  final Logger logger;
+
+  /** hpack. */
+  final HpackContext hpack;
+
+  /** AtomicLong. */
+  final AtomicLong sendWindow = new AtomicLong(SettingEntry.INITIAL_WINDOW_SIZE);
+
+  /** AtomicInteger. */
+  final AtomicInteger receiveWindow = new AtomicInteger((int) SettingEntry.INITIAL_WINDOW_SIZE);
+
+  /**
+   * accessed from the server core (cleaner/stop busy checks) across
+   * packages: public within the non-exported internal package
+   */
+  public final AtomicInteger requestsInProgress = new AtomicInteger();
+
+  /** connectionWindowSize. */
+  private final int connectionWindowSize;
+
+  /**
+   * auto-tuned replenish target: starts at the configured window and doubles
+   * (bounded by {@link ServerConfig#getHttp2AutoTuneMaxWindowSize()}) as the client
+   * keeps sending. written only by the reader (the DATA-case growth), but
+   * READ cross-thread by the handler-side recovery
+   * (Http2Stream.recoverConnectionWindow), hence volatile: a stale read is
+   * still safe (the target only grows and is frozen while gated, so stale =
+   * smaller = a conservative gate), but the race would be unbounded without
+   * the happens-before edge
+   */
+  volatile int windowTarget;
+
+  /** cached half-window threshold; recomputed only when windowTarget grows */
+  private volatile int replenishThreshold;
+
+  /** per-server auto-tune cap, read once instead of per DATA frame */
+  private final int autoTuneCap;
+
+  /** DATA payload bytes received since the last window growth; reader-thread-confined */
+  private long bytesSinceGrowth;
+
+  /**
+   * set by the reader when it withheld connection-window credit because the
+   * streams' combined DataIn backlog exceeded the gate (2x the connection
+   * window target). cleared by the consumption-side recovery
+   * (Http2Stream.recoverConnectionWindow, also run from the stream
+   * unregister hook) once the total drains below the gate. volatile: read
+   * by the reader fast path and by handler threads' release paths, written
+   * by reader and handler threads (the writes are lock-protected; the flag
+   * itself is only a hint that gates the expensive re-check)
+   */
+  volatile boolean connectionWindowGated;
+
+  /** maxConcurrentStreams. */
+  private int maxConcurrentStreams = ServerConfig.UNLIMITED;
+
+  /** peakConcurrentStreams. */
+  private int peakConcurrentStreams;
+
+  /** ReentrantLock. */
+  private final ReentrantLock lock = new ReentrantLock();
+
+  /** AtomicBoolean. */
+  private final AtomicBoolean closed = new AtomicBoolean(false);
+
+  /**
+   * registers a freshly created stream. only the reader thread inserts into the registry
+   * (close() removes from handler threads), so the caller's check-then-register is already
+   * serialized and needs no atomic map operation.
+   */
+  private void registerStream(final Integer streamId, final Http2Stream stream) {
+    http2Streams.put(streamId, stream);
+  }
+
+  void recordClosedStream(final int streamId, final boolean serverRstSent, final boolean peerRst, final boolean remoteEnded) {
+    final long entry = ((long) streamId << 3) | (serverRstSent ? CLOSED_SERVER_RST : 0) | (peerRst ? CLOSED_PEER_RST : 0)
+        | (remoteEnded ? CLOSED_REMOTE_ENDED : 0);
+    synchronized (closedStreamRingLock) {
+      closedStreamRing[(streamId >>> 1) & CLOSED_STREAM_RING_MASK] = entry;
+    }
+  }
+
+  private void markClosedStreamPeerReset(final int streamId) {
+    final int slot = (streamId >>> 1) & CLOSED_STREAM_RING_MASK;
+    synchronized (closedStreamRingLock) {
+      final long entry = closedStreamRing[slot];
+      if ((entry >>> 3) == streamId) {
+        closedStreamRing[slot] = entry | CLOSED_PEER_RST | CLOSED_REMOTE_ENDED;
+      } else {
+        closedStreamRing[slot] = ((long) streamId << 3) | CLOSED_PEER_RST | CLOSED_REMOTE_ENDED;
+      }
+    }
+  }
+
+  /** flags of a recently closed stream, or -1 when the tombstone was evicted/never recorded */
+  private long closedStreamInfo(final int streamId) {
+    synchronized (closedStreamRingLock) {
+      final long entry = closedStreamRing[(streamId >>> 1) & CLOSED_STREAM_RING_MASK];
+      return ((entry >>> 3) == streamId) ? (entry & CLOSED_FLAGS_MASK) : -1L;
+    }
+  }
+
+  /** send a stream-level RST for an unregistered stream and remember that we did */
+  private void resetClosedStream(final Http2ErrorCode errorCode, final int streamId) throws IOException {
+    recordClosedStream(streamId, true, false, true);
+    sendResetStream(errorCode, streamId);
+  }
+
+  private Integer boxStreamIdForRegistry(final int streamId) {
+    for (final Integer boxed : recentStreamIdBoxes) {
+      if (boxed != null && boxed == streamId) {
+        return boxed;
+      }
+    }
+    final Integer boxed = streamId;
+    recentStreamIdBoxes[recentStreamIdBoxCursor] = boxed;
+    recentStreamIdBoxCursor = (recentStreamIdBoxCursor + 1) & (recentStreamIdBoxes.length - 1);
+    return boxed;
+  }
+
+  /**
+   * the credit probe the parser runs before it allocates a DATA body, and it reads the connection
+   * window only. That is the window this same reader thread debits, so the answer cannot go stale
+   * between the probe and the debit.
+   * <p>A short STREAM window is deliberately not judged here. Stream level flow control is a stream
+   * error (RFC 7540 5.1, 6.9.1): {@link Http2Stream} turns it into one RST_STREAM when it debits, and a
+   * peer whose stream is over the limit is still entitled to a WINDOW_UPDATE that reopens it before that
+   * debit happens. Refusing at the header would answer a stream's misbehaviour by killing the whole
+   * connection - every other multiplexed stream with it - on an observation the stream may invalidate.
+   */
+  @Override
+  public boolean dataFrameFitsConnectionWindow(final int length) {
+    return receiveWindow.get() >= length;
+  }
 
   /**
    * pool ceiling: the observed peak concurrent streams, floored at 2. a
@@ -286,10 +401,8 @@ public class Http2Connection implements DataCreditSource {
     return Math.max(MAX_POOLED_STREAM_BUFFERS, peakConcurrentStreams);
   }
 
-  private static final int MAX_POOLED_STREAM_BUFFERS = 2;
-
   byte[] pollStreamBuffer() {
-    byte[] buffer = streamBufferPool.poll();
+    final byte[] buffer = streamBufferPool.poll();
     if (buffer != null) {
       pooledBufferCount.decrementAndGet();
       return buffer;
@@ -297,7 +410,7 @@ public class Http2Connection implements DataCreditSource {
     return new byte[config.getConnectionBufferSize()];
   }
 
-  void offerStreamBuffer(byte[] buffer) {
+  void offerStreamBuffer(final byte[] buffer) {
     if (buffer == null || buffer.length == 0) {
       return;
     }
@@ -338,7 +451,7 @@ public class Http2Connection implements DataCreditSource {
    * idle
    */
   public void shrinkHeaderBlockScratch() {
-    for (var block : headerBlockPool) {
+    for (final var block : headerBlockPool) {
       if (block.tryBorrow()) {
         block.release();
       }
@@ -359,88 +472,16 @@ public class Http2Connection implements DataCreditSource {
     writer.requestShrink();
   }
 
-  private final SettingsMap remoteSettings = new SettingsMap();
-
-  /**
-   * cached peer SETTINGS_MAX_FRAME_SIZE (default 16384), updated on SETTINGS
-   * receipt: the DATA write path reads it per chunk, and a settings-map
-   * lookup per write was measurable overhead
-   */
-  private volatile int remoteMaxFrameSize = 16384;
-
-  private final SettingsMap localSettings = new SettingsMap();
-
-  private final StreamHandler handler;
-
-  final ConnectionStateSource httpConnection;
-
-  final ServerConfig config;
-
-  final Logger logger;
-
-  final HpackContext hpack;
-
-  final AtomicLong sendWindow = new AtomicLong(SettingEntry.INITIAL_WINDOW_SIZE);
-
-  final AtomicInteger receiveWindow = new AtomicInteger((int) SettingEntry.INITIAL_WINDOW_SIZE);
-
-  /**
-   * accessed from the server core (cleaner/stop busy checks) across
-   * packages: public within the non-exported internal package
-   */
-  public final AtomicInteger requestsInProgress = new AtomicInteger();
-
-  private final int connectionWindowSize;
-
-  /**
-   * auto-tuned replenish target: starts at the configured window and doubles
-   * (bounded by {@link ServerConfig#getHttp2AutoTuneMaxWindowSize()}) as the client
-   * keeps sending. written only by the reader (the DATA-case growth), but
-   * READ cross-thread by the handler-side recovery
-   * (Http2Stream.recoverConnectionWindow), hence volatile: a stale read is
-   * still safe (the target only grows and is frozen while gated, so stale =
-   * smaller = a conservative gate), but the race would be unbounded without
-   * the happens-before edge
-   */
-  volatile int windowTarget;
-
-  /** cached half-window threshold; recomputed only when windowTarget grows */
-  private volatile int replenishThreshold;
-
-  /** per-server auto-tune cap, read once instead of per DATA frame */
-  private final int autoTuneCap;
-
   /** the half-window top-up point: never below one frame, never above the target */
-  static int replenishThresholdFor(int target, int maxFrameSize) {
-    return Math.min(Math.max(target / 2, maxFrameSize), target);
+  static int replenishThresholdFor(final int target, final int maxFrameSize) {
+    // clamp requires min <= max: a small configured initial window can be
+    // below the max frame size, in which case the threshold is the target
+    return Math.clamp(target / 2, Math.min(maxFrameSize, target), target);
   }
 
-  private int replenishThresholdFor(int target) {
+  private int replenishThresholdFor(final int target) {
     return replenishThresholdFor(target, config.getHttp2MaxFrameSize());
   }
-
-  /** DATA payload bytes received since the last window growth; reader-thread-confined */
-  private long bytesSinceGrowth;
-
-  /**
-   * set by the reader when it withheld connection-window credit because the
-   * streams' combined DataIn backlog exceeded the gate (2x the connection
-   * window target). cleared by the consumption-side recovery
-   * (Http2Stream.recoverConnectionWindow, also run from the stream
-   * unregister hook) once the total drains below the gate. volatile: read
-   * by the reader fast path and by handler threads' release paths, written
-   * by reader and handler threads (the writes are lock-protected; the flag
-   * itself is only a hint that gates the expensive re-check)
-   */
-  volatile boolean connectionWindowGated;
-
-  private int maxConcurrentStreams = ServerConfig.UNLIMITED;
-
-  private int peakConcurrentStreams = 0;
-
-  private final ReentrantLock lock = new ReentrantLock();
-
-  private final AtomicBoolean closed = new AtomicBoolean(false);
 
   /**
    * Constructor to instantiate Http2Connection object
@@ -449,7 +490,8 @@ public class Http2Connection implements DataCreditSource {
    * @param output connection output stream
    * @param handler callback for stream exchanges
    */
-  public Http2Connection(ConnectionStateSource httpConnection, InputStream input, OutputStream output, StreamHandler handler) {
+  public Http2Connection(final ConnectionStateSource httpConnection, final InputStream input, final OutputStream output,
+      final StreamHandler handler) {
     this.httpConnection = httpConnection;
     this.config = httpConnection.config();
     this.inputStream = input;
@@ -473,7 +515,7 @@ public class Http2Connection implements DataCreditSource {
     // sending NO setting (RFC 9113 6.5.2 leaves the value to the peer's default), not
     // by writing the sentinel through the 4-byte field, where it lands on the peer as
     // 4294967295. Outgoing values skip validateValue, so nothing else caught it
-    long maxHeaderListSize = config.getHttp2MaxHeaderListSize();
+    final long maxHeaderListSize = config.getHttp2MaxHeaderListSize();
     if (maxHeaderListSize != ServerConfig.UNLIMITED) {
       localSettings.set(new SettingEntry(SettingId.SETTINGS_MAX_HEADER_LIST_SIZE, maxHeaderListSize));
     }
@@ -492,6 +534,7 @@ public class Http2Connection implements DataCreditSource {
     logger.log(Level.DEBUG, "opened http2 connection " + httpConnection + ", max concurrent streams " + maxConcurrentStreams);
   }
 
+  /** tryLock. */
   public boolean tryLock() {
     return lock.tryLock();
   }
@@ -503,9 +546,9 @@ public class Http2Connection implements DataCreditSource {
    * PING / WINDOW_UPDATE / small DATA would otherwise keep one stalled stream -
    * and the connection holding it - alive past the limit indefinitely
    */
-  public long oldestStreamAge(long now) {
+  public long oldestStreamAge(final long now) {
     long oldest = Long.MAX_VALUE;
-    for (var stream : http2Streams.values()) {
+    for (final var stream : http2Streams.values()) {
       if (stream.holdsRequestSlot() && stream.createdAt < oldest) {
         oldest = stream.createdAt;
       }
@@ -517,12 +560,13 @@ public class Http2Connection implements DataCreditSource {
     lock.lock();
   }
 
+  /** unlock. */
   public void unlock() {
     lock.unlock();
   }
 
   /** wait for writer queue capacity before reserving/queueing a large DATA frame */
-  void awaitWriteCapacity(long bytes) throws IOException {
+  void awaitWriteCapacity(final long bytes) throws IOException {
     writer.awaitCapacity(bytes);
   }
 
@@ -532,11 +576,11 @@ public class Http2Connection implements DataCreditSource {
   }
 
   /** bounded flush used by the best-effort graceful GOAWAY path */
-  public boolean awaitFlushBounded(long timeoutMillis) throws IOException {
+  public boolean awaitFlushBounded(final long timeoutMillis) throws IOException {
     return writer.awaitFlush(timeoutMillis);
   }
 
-  private void onWriterFailure(IOException error) {
+  private void onWriterFailure(final IOException error) {
     logger.log(Level.DEBUG, () -> "http2 frame writer failed: " + error);
     close();
     httpConnection.forceClose();
@@ -547,10 +591,11 @@ public class Http2Connection implements DataCreditSource {
     return "{" + httpConnection + ", streams=" + http2Streams.size() + ", high " + peakConcurrentStreams + "}";
   }
 
+  /** close. */
   public void close() {
     if (closed.compareAndSet(false, true)) {
       writer.shutdown();
-      for (Http2Stream stream : http2Streams.values()) {
+      for (final Http2Stream stream : http2Streams.values()) {
         stream.close();
       }
     }
@@ -571,7 +616,7 @@ public class Http2Connection implements DataCreditSource {
    * is written directly to the output stream instead (see
    * Http2Stream.Http2OutputStream)
    */
-  public void writeFrame(byte[] frame) throws IOException {
+  public void writeFrame(final byte[] frame) throws IOException {
     lock();
     try {
       if (logger.isLoggable(Level.TRACE)) {
@@ -589,11 +634,11 @@ public class Http2Connection implements DataCreditSource {
    * Function to validate the PREFACE received on the input stream from the
    * remote system
    * @return true if preface is valid
-   * @throws IOException
+   * @throws IOException if the preface cannot be read
    */
   public boolean hasProperPreface() throws IOException {
-    String expectedPreface = (httpConnection.isSSL()) ? PREFACE : PARTIAL_PREFACE;
-    byte[] preface = new byte[expectedPreface.length()];
+    final String expectedPreface = httpConnection.isSSL() ? PREFACE : PARTIAL_PREFACE;
+    final byte[] preface = new byte[expectedPreface.length()];
     // a single read() may return short when the preface is segmented by
     // the transport; readFully loops until the whole preface arrived
     FrameWireBytes.readFully(inputStream, preface);
@@ -604,6 +649,7 @@ public class Http2Connection implements DataCreditSource {
 
   public boolean isClosed() { return closed.get(); }
 
+  /** handle. */
   public void handle() throws Http2Exception, java.io.IOException {
     try {
       processFrames();
@@ -618,7 +664,7 @@ public class Http2Connection implements DataCreditSource {
    * accumulate a header block fragment, enforcing the total header block
    * size limit (CONTINUATION flood protection)
    */
-  private void addHeaderFragment(byte[] block) throws Http2Exception {
+  private void addHeaderFragment(final byte[] block) throws Http2Exception {
     headerBlockBytes += block.length;
     if (headerBlockBytes > config.getHttp2MaxHeaderBlockSize()) {
       throw new Http2Exception(Http2ErrorCode.ENHANCE_YOUR_CALM,
@@ -642,20 +688,11 @@ public class Http2Connection implements DataCreditSource {
    * half-closed(local) stream is accepted and discarded, and any other closed
    * stream answers STREAM_CLOSED.
    */
-  private void completeTrailer(Http2Stream stream, int streamId, boolean endStream, boolean validate)
+  private void completeTrailer(final Http2Stream stream, final int streamId, final boolean endStream, final boolean validate)
       throws Http2Exception, IOException {
     decodedHeaderBlockScratch = FrameWireBytes.concat(headerBlockFragments, decodedHeaderBlockScratch);
     hpack.decodeInto(decodedHeaderBlockScratch, rawFieldsScratch);
-    boolean pseudoHeader = false;
-    if (validate) {
-      for (HeaderField field : rawFieldsScratch) {
-        String name = field.getName();
-        if (name != null && !name.isEmpty() && name.charAt(0) == ':') {
-          pseudoHeader = true;
-          break;
-        }
-      }
-    }
+    final boolean pseudoHeader = validate && hasPseudoHeader();
     // the decoded fields are discarded (a trailer has no consumer here), but
     // the list is per-connection scratch: a block packed with tiny fields grows
     // its backing array to tens of thousands of slots, and clear() alone keeps
@@ -672,41 +709,56 @@ public class Http2Connection implements DataCreditSource {
       return;
     }
     if (stream == null) {
-      long info = closedStreamInfo(streamId);
-      if (info >= 0 && (info & CLOSED_SERVER_RST) != 0) {
-        // we already reset this stream: one RST per stream, just keep HPACK in sync
-        return;
-      }
-      if (info >= 0 && (info & CLOSED_REMOTE_ENDED) == 0) {
-        // half-closed(local): a trailing HEADERS ending the request is legal
-        // and must be well-formed; the handler is already done, so accept
-        // and discard it
-        if (pseudoHeader || !endStream) {
-          resetClosedStream(Http2ErrorCode.PROTOCOL_ERROR, streamId);
-        }
-        return;
-      }
-      if (info >= 0 && (info & CLOSED_PEER_RST) != 0) {
-        // peer reset the stream: any later HEADERS is a stream error
-        // STREAM_CLOSED (RFC 9113 5.1 closed state)
-        resetClosedStream(Http2ErrorCode.STREAM_CLOSED, streamId);
-        return;
-      }
-      if (endStream) {
-        // a HEADERS with END_STREAM after the peer already ended the stream
-        // is a connection error STREAM_CLOSED (RFC 9113 5.1 closed state)
-        throw new Http2Exception(Http2ErrorCode.STREAM_CLOSED, "HEADERS frame received on closed stream " + streamId);
-      }
-      // non-END_STREAM stale block: decoded for HPACK sync, answer at the
-      // stream level so one stale request cannot kill multiplexed streams
-      resetClosedStream(Http2ErrorCode.STREAM_CLOSED, streamId);
+      handleClosedStreamTrailer(streamId, endStream, pseudoHeader);
       return;
     }
     if (pseudoHeader || !endStream) {
       stream.resetAndClose(Http2ErrorCode.PROTOCOL_ERROR);
       return;
     }
-    stream.receiveTrailer(endStream);
+    stream.receiveTrailer(true);
+  }
+
+  private boolean hasPseudoHeader() {
+    for (final HeaderField field : rawFieldsScratch) {
+      final String name = field.getName();
+      if (name != null && !name.isEmpty() && name.charAt(0) == ':') {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private void handleClosedStreamTrailer(final int streamId, final boolean endStream, final boolean pseudoHeader)
+      throws Http2Exception, IOException {
+    final long info = closedStreamInfo(streamId);
+    if (info >= 0 && (info & CLOSED_SERVER_RST) != 0) {
+      // we already reset this stream: one RST per stream, just keep HPACK in sync
+      return;
+    }
+    if (info >= 0 && (info & CLOSED_REMOTE_ENDED) == 0) {
+      // half-closed(local): a trailing HEADERS ending the request is legal
+      // and must be well-formed; the handler is already done, so accept
+      // and discard it
+      if (pseudoHeader || !endStream) {
+        resetClosedStream(Http2ErrorCode.PROTOCOL_ERROR, streamId);
+      }
+      return;
+    }
+    if (info >= 0 && (info & CLOSED_PEER_RST) != 0) {
+      // peer reset the stream: any later HEADERS is a stream error
+      // STREAM_CLOSED (RFC 9113 5.1 closed state)
+      resetClosedStream(Http2ErrorCode.STREAM_CLOSED, streamId);
+      return;
+    }
+    if (endStream) {
+      // a HEADERS with END_STREAM after the peer already ended the stream
+      // is a connection error STREAM_CLOSED (RFC 9113 5.1 closed state)
+      throw new Http2Exception(Http2ErrorCode.STREAM_CLOSED, "HEADERS frame received on closed stream " + streamId);
+    }
+    // non-END_STREAM stale block: decoded for HPACK sync, answer at the
+    // stream level so one stale request cannot kill multiplexed streams
+    resetClosedStream(Http2ErrorCode.STREAM_CLOSED, streamId);
   }
 
   private void processFrames() throws Http2Exception, java.io.IOException {
@@ -726,7 +778,7 @@ public class Http2Connection implements DataCreditSource {
     // main HTTP2
     // per-frame header scratch: the reader thread is the sole deserialize
     // caller, so the 9-byte buffer is reused across frames
-    byte[] headerScratch = new byte[FrameHeader.LENGTH];
+    final byte[] headerScratch = new byte[FrameHeader.LENGTH];
     // check the h2 closed flag TOO: close() (e.g. the stream-close
     // IOException escalation) only sets the h2 flag - keyed on the
     // socket alone, the reader kept accepting new streams whose
@@ -734,8 +786,8 @@ public class Http2Connection implements DataCreditSource {
     while (!httpConnection.isClosed() && !closed.get()) {
       // the activity timestamp as of BEFORE this frame's bytes were
       // read: a PING ACK must not count as activity (see the PING case)
-      long preFrameActivity = httpConnection.lastActivityTime();
-      BaseFrame frame = FrameParser.deserialize(inputStream, headerScratch, config, this);
+      final long preFrameActivity = httpConnection.lastActivityTime();
+      final AbstractBaseFrame frame = FrameParser.deserialize(inputStream, headerScratch, config, this);
       // any inbound frame other than a PING ACK proves the peer is still
       // alive: a busy peer whose keepalive ACK is delayed must not be reaped
       if (outstandingPingPayload != 0
@@ -743,17 +795,17 @@ public class Http2Connection implements DataCreditSource {
         outstandingPingPayload = 0;
       }
 
-      int streamId = frame.getHeader().streamIdentifier();
+      final int streamId = frame.getHeader().streamIdentifier();
       // reuse a boxed id from the reader-owned ring: every registry
       // get/put below needs an Integer, and re-boxing on every frame
       // became garbage once ids passed the Integer cache
-      Integer boxedStreamId = boxStreamIdForRegistry(streamId);
+      final Integer boxedStreamId = boxStreamIdForRegistry(streamId);
       if (streamId != 0 && streamId % 2 == 0) {
         throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR,
             "invalid stream id " + streamId + " on type " + frame.getHeader().type());
       }
       if (streamId == 0) {
-        FrameType frameType = frame.getHeader().type();
+        final FrameType frameType = frame.getHeader().type();
         if (frameType == FrameType.DATA || frameType == FrameType.HEADERS || frameType == FrameType.CONTINUATION
             || frameType == FrameType.RST_STREAM) {
           // frames that address a single stream must never carry stream 0
@@ -769,7 +821,7 @@ public class Http2Connection implements DataCreditSource {
         // connection-scoped frames must never carry a NON-zero stream id
         // (RFC 7540 6.5/6.7/6.8) - a stream-N SETTINGS would walk the
         // whole stream registry and mutate every window
-        FrameType frameType = frame.getHeader().type();
+        final FrameType frameType = frame.getHeader().type();
         if (frameType == FrameType.SETTINGS || frameType == FrameType.PING || frameType == FrameType.GOAWAY) {
           throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR,
               frameType + " frame on stream " + streamId + " (connection frames carry stream 0)");
@@ -786,11 +838,8 @@ public class Http2Connection implements DataCreditSource {
           if (inHeaders) {
             throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, "SETTINGS frame during incomplete header block");
           }
-          if (frame.getHeader().flags().contains(FrameFlag.ACK)) {
-            // the limit is already enforced from construction; the ack
-            // needs no further action
-            continue;
-          } else {
+          // the limit is already enforced from construction; the ack needs no further action
+          if (!frame.getHeader().flags().contains(FrameFlag.ACK)) {
             updateRemoteSettings((SettingsFrame) frame);
             sendSettingsAck();
           }
@@ -799,7 +848,7 @@ public class Http2Connection implements DataCreditSource {
           if (inHeaders) {
             throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, "GOAWAY frame during incomplete header block");
           }
-          GoAwayFrame goaway = (GoAwayFrame) frame;
+          final GoAwayFrame goaway = (GoAwayFrame) frame;
           if (goaway.errorCode == Http2ErrorCode.NO_ERROR) {
             // graceful shutdown (RFC 7540 6.8): the peer will not
             // open new streams beyond lastSeenStream. finish the
@@ -812,8 +861,10 @@ public class Http2Connection implements DataCreditSource {
             // so the newest - smallest - id is the one the peer has
             // committed to; keeping the max would accept a new stream
             // the peer has already promised not to process
-            int goawayBoundary = goaway.lastSeenStream;
-            clientGoawayStreamId = clientGoawayStreamId < 0 ? goawayBoundary : Math.min(clientGoawayStreamId, goawayBoundary);
+            final int goawayBoundary = goaway.lastSeenStream;
+            final int previousGoawayStreamId = clientGoawayStreamId;
+            clientGoawayStreamId =
+                previousGoawayStreamId < 0 ? goawayBoundary : Math.min(previousGoawayStreamId, goawayBoundary);
             logger.log(Level.DEBUG, () -> "received GOAWAY, last stream " + goaway.lastSeenStream + ", draining");
             continue;
           }
@@ -832,9 +883,9 @@ public class Http2Connection implements DataCreditSource {
             // pre-read timestamp, mirroring what the ping task
             // does around its own write
             httpConnection.setLastActivityTime(preFrameActivity);
-            PingFrame ack = (PingFrame) frame;
-            long ackPayload = FrameWireBytes.readLong(ack.body, 0, 8);
-            long outstanding = outstandingPingPayload;
+            final PingFrame ack = (PingFrame) frame;
+            final long ackPayload = FrameWireBytes.readLong(ack.body, 0, 8);
+            final long outstanding = outstandingPingPayload;
             if (outstanding != 0 && ackPayload == outstanding) {
               outstandingPingPayload = 0;
               logger.log(Level.TRACE, "keepalive ping acknowledged");
@@ -856,7 +907,7 @@ public class Http2Connection implements DataCreditSource {
             throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, "WINDOW_UPDATE frame received during headers receive");
           }
           if (streamId == 0) {
-            int windowSizeIncrement = ((WindowUpdateFrame) frame).getWindowSizeIncrement();
+            final int windowSizeIncrement = ((WindowUpdateFrame) frame).getWindowSizeIncrement();
             if (windowSizeIncrement == 0) {
               // RFC 7540 6.9: a zero increment on the connection (stream 0)
               // is a connection error - here the GOAWAY scope is correct
@@ -883,7 +934,7 @@ public class Http2Connection implements DataCreditSource {
             // the count sees it, and one processed before it is
             // caught by the re-check - no wakeup is lost)
             if (parkedWriters.get() > 0) {
-              for (var stream : http2Streams.values()) {
+              for (final var stream : http2Streams.values()) {
                 stream.wakeupWriter();
               }
             }
@@ -915,8 +966,10 @@ public class Http2Connection implements DataCreditSource {
           // the connection window is gated: arrival-driven growth would
           // let a slow handler's backlog feed its own doubling
           bytesSinceGrowth += frame.getHeader().length();
-          if (autoTuneCap > 0 && !connectionWindowGated && windowTarget < autoTuneCap && bytesSinceGrowth >= windowTarget) {
-            windowTarget = (int) Math.min(windowTarget * 2L, autoTuneCap);
+          final int currentWindowTarget = windowTarget;
+          if (autoTuneCap > 0 && !connectionWindowGated && currentWindowTarget < autoTuneCap
+              && bytesSinceGrowth >= currentWindowTarget) {
+            windowTarget = (int) Math.min(currentWindowTarget * 2L, autoTuneCap);
             replenishThreshold = replenishThresholdFor(windowTarget);
             bytesSinceGrowth = 0;
           }
@@ -963,12 +1016,12 @@ public class Http2Connection implements DataCreditSource {
           // interleaved (older, still open) stream is legal and must not
           // be rejected by the out-of-order guard below, which would
           // kill every concurrent stream with a GOAWAY
-          var stream = http2Streams.get(boxedStreamId);
+          final var stream = http2Streams.get(boxedStreamId);
           if (stream != null) {
             if (stream.isOpen() && !stream.isHalfClosed()) {
               // HEADERS following DATA on an open stream is a trailer
               // (RFC 7540 8.1.2.3): consume it and discard the contents
-              HeadersFrame trailerFrame = (HeadersFrame) frame;
+              final HeadersFrame trailerFrame = (HeadersFrame) frame;
               addHeaderFragment(trailerFrame.getHeaderBlock());
               if (!trailerFrame.getHeader().flags().contains(FrameFlag.END_HEADERS)) {
                 // multi frame trailer: remember the END_STREAM flag of the
@@ -990,7 +1043,7 @@ public class Http2Connection implements DataCreditSource {
             // connection-level state and an indexed field in an
             // undecoded block desyncs every later request on this
             // connection
-            HeadersFrame staleFrame = (HeadersFrame) frame;
+            final HeadersFrame staleFrame = (HeadersFrame) frame;
             addHeaderFragment(staleFrame.getHeaderBlock());
             if (!staleFrame.getHeader().flags().contains(FrameFlag.END_HEADERS)) {
               pendingTrailerEndStream = staleFrame.getHeader().flags().contains(FrameFlag.END_STREAM);
@@ -1021,7 +1074,7 @@ public class Http2Connection implements DataCreditSource {
             // server close): assemble and DECODE it to keep the HPACK
             // dynamic table in sync, then let the tombstone decide the
             // response (trailer validation vs STREAM_CLOSED)
-            HeadersFrame staleFrame = (HeadersFrame) frame;
+            final HeadersFrame staleFrame = (HeadersFrame) frame;
             addHeaderFragment(staleFrame.getHeaderBlock());
             if (!staleFrame.getHeader().flags().contains(FrameFlag.END_HEADERS)) {
               pendingTrailerEndStream = staleFrame.getHeader().flags().contains(FrameFlag.END_STREAM);
@@ -1033,7 +1086,7 @@ public class Http2Connection implements DataCreditSource {
             completeTrailer(null, streamId, staleFrame.getHeader().flags().contains(FrameFlag.END_STREAM), true);
             continue;
           }
-          HeadersFrame headersFrame = (HeadersFrame) frame;
+          final HeadersFrame headersFrame = (HeadersFrame) frame;
           addHeaderFragment(headersFrame.getHeaderBlock());
           if (!headersFrame.getHeader().flags().contains(FrameFlag.END_HEADERS)) {
             // remember the END_STREAM flag of the HEADERS frame: it
@@ -1054,7 +1107,7 @@ public class Http2Connection implements DataCreditSource {
           if (!inHeaders) {
             throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, "CONTINUATION frame received on closed stream");
           }
-          ContinuationFrame continuationFrame = (ContinuationFrame) frame;
+          final ContinuationFrame continuationFrame = (ContinuationFrame) frame;
           addHeaderFragment(continuationFrame.getHeaderBlock());
           if (!continuationFrame.getHeader().flags().contains(FrameFlag.END_HEADERS)) {
             continue;
@@ -1069,8 +1122,8 @@ public class Http2Connection implements DataCreditSource {
             // with GOAWAY (the trailer itself is then ignored)
             inHeaders = false;
             inTrailerBlock = false;
-            Http2Stream trailerStream = http2Streams.get(boxedStreamId);
-            boolean staleResetSent = trailerBlockServerReset;
+            final Http2Stream trailerStream = http2Streams.get(boxedStreamId);
+            final boolean staleResetSent = trailerBlockServerReset;
             trailerBlockServerReset = false;
             completeTrailer(trailerStream, boxedStreamId, pendingTrailerEndStream, !staleResetSent);
             if (staleResetSent && trailerStream != null) {
@@ -1145,10 +1198,8 @@ public class Http2Connection implements DataCreditSource {
       // we can only get here if we have a complete set of headers
       Http2Stream targetStream = http2Streams.get(boxedStreamId);
 
-      if (targetStream != null) {
-        // found existing stream
-      } else if (lastSeenStreamId < streamId) {
-        FrameType frameType = frame.getHeader().type();
+      if (targetStream == null && lastSeenStreamId < streamId) {
+        final FrameType frameType = frame.getHeader().type();
         if (frameType != FrameType.HEADERS && frameType != FrameType.CONTINUATION) {
           // a DATA or stream-level WINDOW_UPDATE frame on a never-opened
           // (idle) stream id is a connection error (RFC 7540 5.1: only
@@ -1185,7 +1236,7 @@ public class Http2Connection implements DataCreditSource {
           lastSeenStreamId = streamId;
           continue;
         }
-        int currentSize = http2Streams.size();
+        final int currentSize = http2Streams.size();
         if (maxConcurrentStreams != ServerConfig.UNLIMITED && currentSize >= maxConcurrentStreams) {
           // stream level error: refuse this single stream, not the
           // whole connection (RFC 7540 5.1.2). the block is decoded
@@ -1205,11 +1256,11 @@ public class Http2Connection implements DataCreditSource {
         }
         peakConcurrentStreams = Math.max(peakConcurrentStreams, currentSize);
         decodedHeaderBlockScratch = FrameWireBytes.concat(headerBlockFragments, decodedHeaderBlockScratch);
-        byte[] headerBlock = decodedHeaderBlockScratch;
+        final byte[] headerBlock = decodedHeaderBlockScratch;
         // decode straight into the validated scratch: the sink delegates
         // to addHeaderField, so pseudo-header/duplicate checks still run
         // without the raw-list-plus-copy round trip
-        HeaderFieldValidator fields = headerFieldScratch;
+        final HeaderFieldValidator fields = headerFieldScratch;
         fields.reset();
         hpack.decodeInto(headerBlock, fields);
         // streamID is not present and has to be greater than all
@@ -1237,8 +1288,8 @@ public class Http2Connection implements DataCreditSource {
         // one slot is injected later (ServerImpl adds "Host" from :authority),
         // so size for that too: otherwise a 4-field HEADERS block allocates a
         // capacity-8 table and immediately resizes to 16 on every stream
-        HeaderMap requestHeaders = new HeaderMap((fields.size() + 1) * HeaderEntryTable.LOAD_FACTOR_RECIPROCAL);
-        for (HeaderField field : fields) {
+        final HeaderMap requestHeaders = new HeaderMap((fields.size() + 1) * HeaderEntryTable.LOAD_FACTOR_RECIPROCAL);
+        for (final HeaderField field : fields) {
           if (field.value == null) {
             logger.log(Level.TRACE, () -> "ignoring null header for " + field.getName());
           } else {
@@ -1253,9 +1304,9 @@ public class Http2Connection implements DataCreditSource {
         headerBlockBytes = 0;
         inHeaders = false;
         targetStream = new Http2Stream(streamId, this, requestHeaders, handler);
-        http2Streams.put(boxedStreamId, targetStream);
+        registerStream(boxedStreamId, targetStream);
         lastSeenStreamId = streamId;
-      } else {
+      } else if (targetStream == null) {
         if (streamId <= lastSeenStreamId) {
           // a frame on an unregistered stream with a processed id. a HEADERS/
           // CONTINUATION block with a REUSED stream id also lands here: reset
@@ -1268,10 +1319,10 @@ public class Http2Connection implements DataCreditSource {
           // response still accepts the rest of its request body; discard it.
           // a stream we already reset gets no second RST.
           if (frame.getHeader().type() == FrameType.DATA) {
-            long info = closedStreamInfo(streamId);
-            if (info >= 0 && (info & CLOSED_SERVER_RST) != 0) {
-              // already reset by us: ignore in-flight DATA (one RST per stream)
-            } else if (info < 0 || (info & CLOSED_REMOTE_ENDED) != 0) {
+            final long info = closedStreamInfo(streamId);
+            // already reset by us: ignore in-flight DATA (one RST per stream)
+            final boolean alreadyReset = info >= 0 && (info & CLOSED_SERVER_RST) != 0;
+            if (!alreadyReset && (info < 0 || (info & CLOSED_REMOTE_ENDED) != 0)) {
               resetClosedStream(Http2ErrorCode.STREAM_CLOSED, streamId);
             }
           }
@@ -1308,7 +1359,7 @@ public class Http2Connection implements DataCreditSource {
    */
   long totalDataInBacklog() {
     long total = 0;
-    for (var stream : http2Streams.values()) {
+    for (final var stream : http2Streams.values()) {
       total += stream.dataInBacklog.get();
     }
     return total;
@@ -1322,15 +1373,15 @@ public class Http2Connection implements DataCreditSource {
    * race the reader's sendWindowUpdate into double-crediting
    */
   void replenishGatedConnectionWindow() throws IOException {
-    int current = receiveWindow.get();
-    int increment = windowTarget - current;
+    final int current = receiveWindow.get();
+    final int increment = windowTarget - current;
     if (increment <= 0) {
       // already at or above the target (the window can exceed the target
       // only transiently via a SETTINGS delta): nothing to return
       return;
     }
     receiveWindow.addAndGet(increment);
-    WindowUpdateFrame frame = new WindowUpdateFrame(0, increment);
+    final WindowUpdateFrame frame = new WindowUpdateFrame(0, increment);
     frame.writeTo(outputStream);
     outputStream.flush();
     if (logger.isLoggable(Level.DEBUG)) {
@@ -1338,7 +1389,8 @@ public class Http2Connection implements DataCreditSource {
     }
   }
 
-  public void updateRemoteSettings(SettingsFrame remoteSettingFrame) throws Http2Exception {
+  /** updateRemoteSettings. */
+  public void updateRemoteSettings(final SettingsFrame remoteSettingFrame) throws Http2Exception {
     logger.log(Level.TRACE, () -> "updating remote settings");
 
     // RFC 9113 6.5: each parameter replaces any existing value, and the
@@ -1346,58 +1398,67 @@ public class Http2Connection implements DataCreditSource {
     // appear. A repeated identifier is therefore legal and the last value
     // wins; each delta is applied against the value the previous occurrence
     // left in remoteSettings.
-    for (SettingEntry parameter : remoteSettingFrame.getSettingParameters()) {
+    for (final SettingEntry parameter : remoteSettingFrame.getSettingParameters()) {
       if (parameter.identifier == SettingId.SETTINGS_INITIAL_WINDOW_SIZE) {
-        if (parameter.value > Integer.MAX_VALUE) {
-          throw new Http2Exception(Http2ErrorCode.FLOW_CONTROL_ERROR,
-              "Invalid value for SETTINGS_INITIAL_WINDOW_SIZE " + parameter.value);
-        }
-        logger.log(Level.DEBUG, () -> "received initial window size of " + parameter.value);
-        long oldInitialWindowSize =
-            remoteSettings.getOrDefault(SettingId.SETTINGS_INITIAL_WINDOW_SIZE, SettingEntry.DEFAULT_INITIAL_WINDOWSIZE).value;
-        long delta = parameter.value - oldInitialWindowSize;
-        for (var stream : http2Streams.values()) {
-          long updated = stream.sendWindow.addAndGet(delta);
-          // RFC 7540 6.9.1: a stream window exceeding 2^31-1 after
-          // the delta MUST be a connection error (the sibling
-          // WINDOW_UPDATE paths already check; this path did not)
-          if (updated > Integer.MAX_VALUE) {
-            throw new Http2Exception(Http2ErrorCode.FLOW_CONTROL_ERROR,
-                "stream send window overflow after SETTINGS_INITIAL_WINDOW_SIZE delta");
-          }
-          if (delta > 0) {
-            // wake writers parked on their stream window: the grown
-            // window may let them proceed now (the same wake gap
-            // the connection-level WINDOW_UPDATE had)
-            stream.wakeupWriter();
-          }
-        }
+        applyInitialWindowSize(parameter);
       }
       if (parameter.identifier == SettingId.SETTINGS_MAX_FRAME_SIZE) {
-        // RFC 7540 6.5.2: valid range is 16384..16777215 and an
-        // out-of-range value is a connection error
-        if (parameter.value < 16384 || parameter.value > 16777215) {
-          throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR,
-              "Invalid value for SETTINGS_MAX_FRAME_SIZE " + parameter.value);
-        }
-        logger.log(Level.DEBUG, () -> "received max frame size " + parameter.value);
-        remoteMaxFrameSize = (int) parameter.value;
+        applyMaxFrameSize(parameter);
       }
       getRemoteSettings().set(parameter);
     }
   }
 
+  private void applyInitialWindowSize(final SettingEntry parameter) throws Http2Exception {
+    if (parameter.value > Integer.MAX_VALUE) {
+      throw new Http2Exception(Http2ErrorCode.FLOW_CONTROL_ERROR,
+          "Invalid value for SETTINGS_INITIAL_WINDOW_SIZE " + parameter.value);
+    }
+    logger.log(Level.DEBUG, () -> "received initial window size of " + parameter.value);
+    final long oldInitialWindowSize =
+        remoteSettings.getOrDefault(SettingId.SETTINGS_INITIAL_WINDOW_SIZE, SettingEntry.DEFAULT_INITIAL_WINDOWSIZE).value;
+    final long delta = parameter.value - oldInitialWindowSize;
+    for (final var stream : http2Streams.values()) {
+      final long updated = stream.sendWindow.addAndGet(delta);
+      // RFC 7540 6.9.1: a stream window exceeding 2^31-1 after
+      // the delta MUST be a connection error (the sibling
+      // WINDOW_UPDATE paths already check; this path did not)
+      if (updated > Integer.MAX_VALUE) {
+        throw new Http2Exception(Http2ErrorCode.FLOW_CONTROL_ERROR,
+            "stream send window overflow after SETTINGS_INITIAL_WINDOW_SIZE delta");
+      }
+      if (delta > 0) {
+        // wake writers parked on their stream window: the grown
+        // window may let them proceed now (the same wake gap
+        // the connection-level WINDOW_UPDATE had)
+        stream.wakeupWriter();
+      }
+    }
+  }
+
+  private void applyMaxFrameSize(final SettingEntry parameter) throws Http2Exception {
+    // RFC 7540 6.5.2: valid range is 16384..16777215 and an
+    // out-of-range value is a connection error
+    if (parameter.value < 16_384 || parameter.value > 16_777_215) {
+      throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, "Invalid value for SETTINGS_MAX_FRAME_SIZE " + parameter.value);
+    }
+    logger.log(Level.DEBUG, () -> "received max frame size " + parameter.value);
+    remoteMaxFrameSize = (int) parameter.value;
+  }
+
+  /** sendSettingsAck. */
   public void sendSettingsAck() throws IOException {
-    byte[] frame = FrameHeader.encode(0, FrameType.SETTINGS, FlagSet.of(FrameFlag.ACK), 0);
+    final byte[] frame = FrameHeader.encode(0, FrameType.SETTINGS, FlagSet.of(FrameFlag.ACK), 0);
     writeFrame(frame);
     if (logger.isLoggable(Level.TRACE)) {
       logger.log(Level.TRACE, () -> "sent Settings Ack");
     }
   }
 
+  /** sendMySettings. */
   public void sendMySettings() throws IOException {
-    FrameHeader header = new FrameHeader(0, FrameType.SETTINGS, FrameFlag.NONE, 0);
-    SettingsFrame frame = new SettingsFrame(header);
+    final FrameHeader header = new FrameHeader(0, FrameType.SETTINGS, FrameFlag.NONE, 0);
+    final SettingsFrame frame = new SettingsFrame(header);
     localSettings.forEach(setting -> frame.getSettingParameters().add(setting));
     writeFrame(frame.encode());
     if (logger.isLoggable(Level.TRACE)) {
@@ -1405,6 +1466,7 @@ public class Http2Connection implements DataCreditSource {
     }
   }
 
+  /** sendWindowUpdate. */
   public void sendWindowUpdate() throws IOException {
     // the whole read-target-add-send sequence must be atomic against the
     // consumption-side replenishGatedConnectionWindow (handler thread, under
@@ -1413,8 +1475,8 @@ public class Http2Connection implements DataCreditSource {
     // target, loosening exactly the memory bound the gate exists for
     lock();
     try {
-      int current = receiveWindow.get();
-      int increment = windowTarget - current;
+      final int current = receiveWindow.get();
+      final int increment = windowTarget - current;
       if (increment <= 0) {
         // nothing to replenish - either the window is already at the
         // target, or the configured connection window is below the RFC
@@ -1425,7 +1487,7 @@ public class Http2Connection implements DataCreditSource {
       }
       try {
         receiveWindow.addAndGet(increment);
-        WindowUpdateFrame frame = new WindowUpdateFrame(0, increment);
+        final WindowUpdateFrame frame = new WindowUpdateFrame(0, increment);
         writeFrame(frame.encode());
       } finally {
         if (logger.isLoggable(Level.DEBUG)) {
@@ -1442,7 +1504,7 @@ public class Http2Connection implements DataCreditSource {
    * the cleaner) that must not block behind a stalled frame write. a
    * skipped GOAWAY only loses the graceful-drain hint
    */
-  public void sendGoAwayIfIdle(Http2ErrorCode errorCode) throws IOException {
+  public void sendGoAwayIfIdle(final Http2ErrorCode errorCode) throws IOException {
     if (!tryLock()) {
       return;
     }
@@ -1456,10 +1518,11 @@ public class Http2Connection implements DataCreditSource {
     awaitFlushBounded(250);
   }
 
-  public void sendGoAway(Http2ErrorCode errorCode) throws IOException {
+  /** sendGoAway. */
+  public void sendGoAway(final Http2ErrorCode errorCode) throws IOException {
     lock();
     try {
-      GoAwayFrame frame = new GoAwayFrame(errorCode, lastSeenStreamId);
+      final GoAwayFrame frame = new GoAwayFrame(errorCode, lastSeenStreamId);
       frame.writeTo(outputStream);
       outputStream.flush();
     } finally {
@@ -1468,8 +1531,9 @@ public class Http2Connection implements DataCreditSource {
     logger.log(Level.TRACE, () -> "Sent GoAway " + errorCode + ", last stream " + lastSeenStreamId);
   }
 
-  public void sendResetStream(Http2ErrorCode errorCode, int streamId) throws IOException {
-    ResetStreamFrame frame = new ResetStreamFrame(errorCode, streamId);
+  /** sendResetStream. */
+  public void sendResetStream(final Http2ErrorCode errorCode, final int streamId) throws IOException {
+    final ResetStreamFrame frame = new ResetStreamFrame(errorCode, streamId);
     writeFrame(frame.encode());
     logger.log(Level.TRACE, () -> "Sent ResetStream " + errorCode);
   }
@@ -1502,7 +1566,7 @@ public class Http2Connection implements DataCreditSource {
     try {
       outstandingPingSentAt = System.currentTimeMillis();
       outstandingPingPayload = payload;
-      PingFrame frame = new PingFrame(payload);
+      final PingFrame frame = new PingFrame(payload);
       outputStream.write(frame.encode());
       outputStream.flush();
     } catch (IOException | RuntimeException failed) {
@@ -1519,21 +1583,24 @@ public class Http2Connection implements DataCreditSource {
    * true when a keepalive PING is still unanswered after {@code timeoutMillis}:
    * the connection is half-open and must be closed by the liveness pass
    */
-  public boolean keepalivePingTimedOut(long timeoutMillis) {
-    long sentAt = outstandingPingSentAt;
+  public boolean keepalivePingTimedOut(final long timeoutMillis) {
+    final long sentAt = outstandingPingSentAt;
     return outstandingPingPayload != 0 && sentAt != 0 && System.currentTimeMillis() - sentAt >= timeoutMillis;
   }
 
-  private void sendPingAck(PingFrame ping) throws IOException {
-    PingFrame frame = new PingFrame(ping);
+  private void sendPingAck(final PingFrame ping) throws IOException {
+    final PingFrame frame = new PingFrame(ping);
     writeFrame(frame.encode());
     logger.log(Level.TRACE, "Sent Ping Ack");
   }
 
+  /** StreamHandler. */
   public interface StreamHandler {
 
+    /** handleStream. */
     void handleStream(Http2Stream stream, InputStream in, OutputStream out) throws IOException;
 
+    /** getExecutor. */
     Executor getExecutor();
 
     /**

@@ -13,9 +13,9 @@ public class H2Bench {
     int port = Integer.parseInt(args[0]);
     String scenario = args[1];
     int count = Integer.parseInt(args[2]);
-    long t0 = 0;
+    long t0;
     int ok = 0;
-    long t1 = 0;
+    long t1;
     switch (scenario) {
       case "seq" -> {
         try (H2Client c = new H2Client(port)) {

@@ -1,11 +1,6 @@
 
-/**
- */
-/**
- */
-
-import com.beeico.bixi.api.HttpServer;
-import org.testng.annotations.Test;
+import com.beeico.bixi.api.AbstractHttpServer;
+import org.junit.jupiter.api.Test;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -22,7 +17,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 public class InputRead100Test {
 
-  private static final String someContext = "/context";
+  private static final String SOME_CONTEXT = "/context";
 
   static {
     Logger.getLogger("").setLevel(Level.ALL);
@@ -30,12 +25,12 @@ public class InputRead100Test {
   }
 
   @Test
-  public static void testContinue() throws Exception {
+  public void testContinue() throws Exception {
     System.out.println("testContinue()");
     InetAddress loopback = InetAddress.getLoopbackAddress();
-    HttpServer server = com.beeico.bixi.TestServers.create(new InetSocketAddress(loopback, 0), 0);
+    AbstractHttpServer server = com.beeico.bixi.TestServers.create(new InetSocketAddress(loopback, 0), 0);
     try {
-      server.createContext(someContext, msg -> {
+      server.createContext(SOME_CONTEXT, msg -> {
         System.err.println("Handling request: " + msg.target().rawTarget());
         byte[] reply = "Here is my reply!".getBytes(UTF_8);
         try {
@@ -74,7 +69,7 @@ public class InputRead100Test {
       if (contentLength <= 0)
         contentLength = body.getBytes(UTF_8).length;
 
-      writer.print("GET " + someContext + "/ HTTP/1.1" + CRLF);
+      writer.print("GET " + SOME_CONTEXT + "/ HTTP/1.1" + CRLF);
       writer.print("User-Agent: Java/" + System.getProperty("java.version") + CRLF);
       writer.print("Host: " + address.getHostName() + CRLF);
       writer.print("Accept: */*" + CRLF);
@@ -128,13 +123,13 @@ public class InputRead100Test {
         try {
           reader.close();
         } catch (IOException logOrIgnore) {
-          logOrIgnore.printStackTrace();
+          System.err.println("error: " + logOrIgnore);
         }
       if (socket != null) {
         try {
           socket.close();
         } catch (IOException logOrIgnore) {
-          logOrIgnore.printStackTrace();
+          System.err.println("error: " + logOrIgnore);
         }
       }
     }

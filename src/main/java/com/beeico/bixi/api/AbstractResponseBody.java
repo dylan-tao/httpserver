@@ -15,10 +15,11 @@ import java.nio.file.Path;
  */
 public abstract class AbstractResponseBody implements ResponseBody {
 
+  /** pendingStatus. */
   private int pendingStatus = -1;
 
   /** Creates a body with no pending status override. */
-  protected AbstractResponseBody() {}
+  protected AbstractResponseBody() { /* no-op */ }
 
   /**
    * The exchange's response code before any {@link #status(int)} override.
@@ -57,7 +58,7 @@ public abstract class AbstractResponseBody implements ResponseBody {
   }
 
   @Override
-  public final ResponseBody status(int status) {
+  public final ResponseBody status(final int status) {
     if (status < 100 || status > 599) {
       throw new IllegalArgumentException("invalid response status: " + status);
     }
@@ -66,7 +67,7 @@ public abstract class AbstractResponseBody implements ResponseBody {
   }
 
   @Override
-  public final ResponseBody length(long contentLength) throws IOException {
+  public final ResponseBody length(final long contentLength) throws IOException {
     commit(status(), contentLength);
     return this;
   }
@@ -78,7 +79,7 @@ public abstract class AbstractResponseBody implements ResponseBody {
   }
 
   @Override
-  public final void write(ByteBuffer[] buffers) throws IOException {
+  public final void write(final ByteBuffer[] buffers) throws IOException {
     ResponseBody.writeBuffers(outputStream(), buffers);
   }
 
@@ -97,7 +98,7 @@ public abstract class AbstractResponseBody implements ResponseBody {
    * @param file file to stream
    * @throws java.io.IOException if reading or writing fails
    */
-  protected final void transferFile(Path file) throws IOException {
+  protected final void transferFile(final Path file) throws IOException {
     try (InputStream in = Files.newInputStream(file)) {
       in.transferTo(outputStream());
     }

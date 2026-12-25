@@ -41,7 +41,7 @@ public record IdleReclaimReport(long quietMillis, int connectionsQuiet, int cach
    * @param quietMillis how long the server had been idle
    * @return a report with every released amount set to zero
    */
-  public static IdleReclaimReport empty(long quietMillis) {
+  public static IdleReclaimReport empty(final long quietMillis) {
     return new IdleReclaimReport(quietMillis, 0, 0, 0, 0, null);
   }
 

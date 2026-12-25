@@ -1,11 +1,11 @@
 package com.beeico.bixi.websockets;
 
 import com.beeico.bixi.api.HttpExchange;
-import com.beeico.bixi.api.HttpServer;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import com.beeico.bixi.api.AbstractHttpServer;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -17,16 +17,16 @@ import java.util.concurrent.atomic.AtomicInteger;
 /**
  * regression for the double-close lock deadlock: calling
  * doClose on an already-CLOSING socket while holding the lock deadlocks -
- * BufferedWebSocket.doClose waits for the drain task, whose sendFrames
+ * AbstractBufferedWebSocket.doClose waits for the drain task, whose sendFrames
  * flushes under the same lock. the wait burns the whole
  * webSocket.drainTimeout and then cancels the drain, losing every queued
  * frame.
  */
 public class WebSocketDoubleCloseTest {
 
-  private static final int port = 9107;
+  private static final int PORT = 9107;
 
-  private static final String path = "/ws";
+  private static final String PATH = "/ws";
 
   private static final int FRAMES = 100;
 
@@ -43,7 +43,7 @@ public class WebSocketDoubleCloseTest {
   /** the server-side instance, for state polling from the test thread */
   static volatile DoubleCloseSocket serverSocket;
 
-  static class DoubleCloseSocket extends BufferedWebSocket {
+  static class DoubleCloseSocket extends AbstractBufferedWebSocket {
 
     DoubleCloseSocket(HttpExchange exchange) {
       super(exchange);
@@ -65,33 +65,37 @@ public class WebSocketDoubleCloseTest {
       Thread.startVirtualThread(() -> {
         try {
           go.await();
-        } catch (InterruptedException e) {}
+        } catch (InterruptedException e) {
+          // test cancellation: proceed to close
+        }
         long t0 = System.nanoTime();
         try {
-          close(CloseCode.NormalClosure, "double-close", false);
-        } catch (IOException e) {}
+          close(CloseCode.NORMAL_CLOSURE, "double-close", false);
+        } catch (IOException e) {
+          // close is best-effort in this double-close scenario
+        }
         closeMillis = (System.nanoTime() - t0) / 1_000_000;
         serverClosed.countDown();
       });
     }
 
     @Override
-    protected void onMessage(WebSocketFrame message) {}
+    protected void onMessage(WebSocketFrame message) { /* no-op callback */ }
 
     @Override
-    protected void onClose(CloseCode code, String reason, boolean initiatedByRemote) {}
+    protected void onClose(CloseCode code, String reason, boolean initiatedByRemote) { /* no-op callback */ }
 
     @Override
-    protected void onPong(WebSocketFrame pong) {}
+    protected void onPong(WebSocketFrame pong) { /* no-op callback */ }
 
   }
 
-  HttpServer server;
+  AbstractHttpServer server;
 
   /** the config the server under test runs, so the drain budget asserted below is the one enforced */
   com.beeico.bixi.api.ServerConfig config;
 
-  @BeforeMethod
+  @BeforeEach
   void setUp() throws IOException {
     queued = new CountDownLatch(1);
     go = new CountDownLatch(1);
@@ -100,11 +104,11 @@ public class WebSocketDoubleCloseTest {
     serverSocket = null;
     java.util.Properties props = new Properties();
     config = com.beeico.bixi.api.ServerConfig.from(props);
-    server = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", port), 0, props);
-    server.createContext(path, new WebSocketHandler() {
+    server = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", PORT), 0, props);
+    server.createContext(PATH, new AbstractWebSocketHandler() {
 
       @Override
-      protected WebSocket openWebSocket(HttpExchange exchange) {
+      protected AbstractWebSocket openWebSocket(HttpExchange exchange) {
         return new DoubleCloseSocket(exchange);
       }
 
@@ -113,7 +117,7 @@ public class WebSocketDoubleCloseTest {
     server.start();
   }
 
-  @AfterMethod
+  @AfterEach
   void tearDown() {
     server.stop(0);
   }
@@ -122,30 +126,30 @@ public class WebSocketDoubleCloseTest {
   public void testDoubleCloseFlushesQueuedFrames() throws Exception {
     var received = new AtomicInteger();
     var clientDone = new CountDownLatch(1);
-    var client = TestWebSocketClient.of(port, path, s -> {
+    var client = TestWebSocketClient.of(PORT, PATH, s -> {
       received.incrementAndGet();
     }, clientDone::countDown);
 
-    Assert.assertTrue(queued.await(5, TimeUnit.SECONDS), "server must queue its frames");
+    Assertions.assertTrue(queued.await(5, TimeUnit.SECONDS), "server must queue its frames");
     // the client's Close puts the server into CLOSING (the read loop's
-    // close(OPEN) path queues its CloseFrame behind the backlog)
+    // close(OPEN) PATH queues its CloseFrame behind the backlog)
     client.sendClose(1000, "");
     // wait for the server read loop to actually process the Close frame
-    // (a fixed sleep exercised the wrong path - close from OPEN - on
+    // (a fixed sleep exercised the wrong PATH - close from OPEN - on
     // slow runs, silently losing the double-close-during-CLOSING coverage)
     long deadline = System.currentTimeMillis() + 5000;
     while (serverSocket.state == com.beeico.bixi.websockets.WebSocketState.OPEN && System.currentTimeMillis() < deadline) {
       Thread.sleep(10);
     }
-    Assert.assertNotEquals(serverSocket.state, com.beeico.bixi.websockets.WebSocketState.OPEN,
+    Assertions.assertNotEquals(serverSocket.state, com.beeico.bixi.websockets.WebSocketState.OPEN,
         "the client's close must be processed before the second close fires");
     go.countDown();
 
-    Assert.assertTrue(serverClosed.await(10, TimeUnit.SECONDS), "server close must complete");
-    Assert.assertTrue(clientDone.await(10, TimeUnit.SECONDS), "client must see the close");
-    Assert.assertEquals(received.get(), FRAMES,
+    Assertions.assertTrue(serverClosed.await(10, TimeUnit.SECONDS), "server close must complete");
+    Assertions.assertTrue(clientDone.await(10, TimeUnit.SECONDS), "client must see the close");
+    Assertions.assertEquals(received.get(), FRAMES,
         "every queued frame must be flushed before the close; close took " + closeMillis + "ms");
-    Assert.assertTrue(closeMillis < config.getWebSocketDrainTimeout() - 100,
+    Assertions.assertTrue(closeMillis < config.getWebSocketDrainTimeout() - 100,
         "close() must not burn the full webSocket.drainTimeout budget: " + closeMillis + "ms");
   }
 

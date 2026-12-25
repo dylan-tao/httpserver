@@ -1,11 +1,11 @@
 package com.beeico.bixi.extras;
 
 import com.beeico.bixi.api.HttpExchange;
-import com.beeico.bixi.api.HttpServer;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import com.beeico.bixi.api.AbstractHttpServer;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import javax.net.SocketFactory;
 import java.io.ByteArrayOutputStream;
@@ -27,11 +27,11 @@ import java.util.List;
  */
 public class ProxyForwardingTest {
 
-  private HttpServer backend;
+  private AbstractHttpServer backend;
 
-  private HttpServer front;
+  private AbstractHttpServer front;
 
-  @BeforeMethod
+  @BeforeEach
   void setUp() throws IOException {
     backend = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
     backend.createContext("/", ProxyForwardingTest::serveFixedLength);
@@ -43,7 +43,7 @@ public class ProxyForwardingTest {
     front.start();
   }
 
-  @AfterMethod
+  @AfterEach
   void tearDown() {
     if (front != null) {
       front.stop(0);
@@ -57,12 +57,12 @@ public class ProxyForwardingTest {
   public void testForwardedResponseHasNoContentLengthAndChunked() throws Exception {
     String response = proxyGet("User-Agent: proxy-test\r\n");
     String head = headOf(response);
-    Assert.assertTrue(head.startsWith("HTTP/1.1 200"), head);
+    Assertions.assertTrue(head.startsWith("HTTP/1.1 200"), head);
     boolean hasContentLength = head.toLowerCase().contains("content-length");
     boolean hasTransferEncoding = head.toLowerCase().contains("transfer-encoding");
-    Assert.assertFalse(hasContentLength && hasTransferEncoding,
+    Assertions.assertFalse(hasContentLength && hasTransferEncoding,
         "proxied response must not carry both Content-length and Transfer-encoding: " + head);
-    Assert.assertTrue(response.contains("hello world"), "body must be forwarded");
+    Assertions.assertTrue(response.contains("hello world"), "body must be forwarded");
   }
 
   @Test
@@ -70,7 +70,7 @@ public class ProxyForwardingTest {
     // Host and Connection are both stripped before forwarding: the empty
     // forwarded-header array must not break the upstream request
     String response = proxyGet("");
-    Assert.assertTrue(response.contains("hello world"),
+    Assertions.assertTrue(response.contains("hello world"),
         "request with only restricted headers must still be proxied: " + response);
   }
 
@@ -90,7 +90,7 @@ public class ProxyForwardingTest {
       exchange.getResponseBody().close();
     });
     String response = proxyGet("User-Agent: proxy-test\r\n", "/hop");
-    Assert.assertFalse(response.toLowerCase().contains("x-upstream-hop"),
+    Assertions.assertFalse(response.toLowerCase().contains("x-upstream-hop"),
         "a header listed in the upstream Connection list must not be forwarded: " + headOf(response));
   }
 
@@ -119,14 +119,15 @@ public class ProxyForwardingTest {
     });
     // a 300ms bound on this front server alone: the setting is per-server, so the shared
     // default-configured front keeps its 60s and is not affected by this test
-    HttpServer strict = fastTimeoutFront();
+    AbstractHttpServer strict = fastTimeoutFront();
     try {
       long start = System.currentTimeMillis();
       String response = proxyPost("/slow-upload", "upload-payload", strict);
       long elapsed = System.currentTimeMillis() - start;
-      Assert.assertFalse(response.startsWith("HTTP/1.1 200"),
+      Assertions.assertFalse(response.startsWith("HTTP/1.1 200"),
           "an upstream that goes quiet after the upload must be cut: " + headOf(response));
-      Assert.assertTrue(elapsed < 2000, "the cut must arrive at the timeout, not at the upstream's delay (" + elapsed + "ms)");
+      Assertions.assertTrue(elapsed < 2000,
+          "the cut must arrive at the timeout, not at the upstream's delay (" + elapsed + "ms)");
     } finally {
       strict.stop(0);
     }
@@ -146,7 +147,7 @@ public class ProxyForwardingTest {
         os.write("ok".getBytes(StandardCharsets.UTF_8));
       }
     });
-    HttpServer strict = fastTimeoutFront();
+    AbstractHttpServer strict = fastTimeoutFront();
     try {
       String response;
       try (Socket socket = new Socket("127.0.0.1", strict.getAddress().getPort())) {
@@ -169,7 +170,7 @@ public class ProxyForwardingTest {
         }
         response = buf.toString(StandardCharsets.ISO_8859_1);
       }
-      Assert.assertTrue(response.startsWith("HTTP/1.1 200"),
+      Assertions.assertTrue(response.startsWith("HTTP/1.1 200"),
           "a slow upload must not spend the response-arrival bound: " + headOf(response));
     } finally {
       strict.stop(0);
@@ -192,14 +193,15 @@ public class ProxyForwardingTest {
     });
     // a 300ms bound on this front server alone: the setting is per-server, so the shared
     // default-configured front keeps its 60s and is not affected by this test
-    HttpServer strict = fastTimeoutFront();
+    AbstractHttpServer strict = fastTimeoutFront();
     try {
       long start = System.currentTimeMillis();
       String response = proxyGet("User-Agent: proxy-test\r\n", "/slow-get", strict);
       long elapsed = System.currentTimeMillis() - start;
-      Assert.assertFalse(response.startsWith("HTTP/1.1 200"),
+      Assertions.assertFalse(response.startsWith("HTTP/1.1 200"),
           "a bodyless forward must be cut by the response timeout, got: " + headOf(response));
-      Assert.assertTrue(elapsed < 2000, "the cut must arrive at the timeout, not at the upstream's delay (" + elapsed + "ms)");
+      Assertions.assertTrue(elapsed < 2000,
+          "the cut must arrive at the timeout, not at the upstream's delay (" + elapsed + "ms)");
     } finally {
       strict.stop(0);
     }
@@ -221,7 +223,7 @@ public class ProxyForwardingTest {
             t.getOutputStream().write(b, 0, n);
             t.getOutputStream().flush();
           }
-        } catch (IOException ignored) {}
+        } catch (IOException ignored) { /* best-effort close; failure is not actionable */ }
       });
       echoThread.setDaemon(true);
       echoThread.start();
@@ -235,7 +237,7 @@ public class ProxyForwardingTest {
         }
 
       };
-      HttpServer proxy = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
+      AbstractHttpServer proxy = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
       proxy.createContext("/", allowing);
       proxy.start();
       // NOTE: the CONNECT target must be a hostname, not an IP
@@ -249,7 +251,7 @@ public class ProxyForwardingTest {
             + ":" + target.getLocalPort() + "\r\n\r\n").getBytes(StandardCharsets.ISO_8859_1));
         socket.getOutputStream().flush();
         String head = readHead(socket);
-        Assert.assertTrue(head.startsWith("HTTP/1.1 200"), "CONNECT must be tunneled: " + head);
+        Assertions.assertTrue(head.startsWith("HTTP/1.1 200"), "CONNECT must be tunneled: " + head);
         // bytes must flow both ways through the tunnel
         socket.getOutputStream().write("ping".getBytes(StandardCharsets.UTF_8));
         socket.getOutputStream().flush();
@@ -262,7 +264,7 @@ public class ProxyForwardingTest {
           }
           off += n;
         }
-        Assert.assertEquals(new String(b, StandardCharsets.UTF_8), "ping", "tunnel must echo");
+        Assertions.assertEquals(new String(b, StandardCharsets.UTF_8), "ping", "tunnel must echo");
       } finally {
         proxy.stop(0);
       }
@@ -285,9 +287,10 @@ public class ProxyForwardingTest {
             var reader =
                 new java.io.BufferedReader(new java.io.InputStreamReader(s.getInputStream(), StandardCharsets.ISO_8859_1));
             while (true) {
-              String line;
-              while ((line = reader.readLine()) != null && !line.isEmpty()) {
+              String line = reader.readLine();
+              while (line != null && !line.isEmpty()) {
                 // consume the request head
+                line = reader.readLine();
               }
               if (line == null) {
                 break;
@@ -302,7 +305,7 @@ public class ProxyForwardingTest {
         }
       });
       var target = new ProxyHandler.HostPort("127.0.0.1", upstream.getLocalPort(), "http");
-      HttpServer proxy = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
+      AbstractHttpServer proxy = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
       proxy.createContext("/", new ProxyHandler(target));
       proxy.start();
       try {
@@ -310,10 +313,10 @@ public class ProxyForwardingTest {
           String response = rawExchange(
               "GET http://127.0.0.1:" + upstream.getLocalPort() + "/ HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
               proxy);
-          Assert.assertTrue(headOf(response).toLowerCase().contains("content-length: 11"), headOf(response));
-          Assert.assertTrue(response.endsWith("hello world"), "frame must be copied exactly: " + response);
+          Assertions.assertTrue(headOf(response).toLowerCase().contains("content-length: 11"), headOf(response));
+          Assertions.assertTrue(response.endsWith("hello world"), "frame must be copied exactly: " + response);
         }
-        Assert.assertEquals(accepts.get(), 1, "the upstream connection must be pooled across requests");
+        Assertions.assertEquals(accepts.get(), 1, "the upstream connection must be pooled across requests");
       } finally {
         proxy.stop(0);
         upstream.close();
@@ -340,9 +343,10 @@ public class ProxyForwardingTest {
             var reader =
                 new java.io.BufferedReader(new java.io.InputStreamReader(s.getInputStream(), StandardCharsets.ISO_8859_1));
             while (true) {
-              String line;
-              while ((line = reader.readLine()) != null && !line.isEmpty()) {
+              String line = reader.readLine();
+              while (line != null && !line.isEmpty()) {
                 // consume the request head
+                line = reader.readLine();
               }
               if (line == null) {
                 break;
@@ -361,19 +365,19 @@ public class ProxyForwardingTest {
         }
       });
       var target = new ProxyHandler.HostPort("127.0.0.1", upstream.getLocalPort(), "http");
-      HttpServer proxy = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
+      AbstractHttpServer proxy = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
       proxy.createContext("/", new ProxyHandler(target));
       proxy.start();
       try {
         String probe =
             "GET http://127.0.0.1:" + upstream.getLocalPort() + "/ HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
         String first = rawExchange(probe, proxy);
-        Assert.assertFalse(first.toLowerCase().contains("content-length: -17"),
+        Assertions.assertFalse(first.toLowerCase().contains("content-length: -17"),
             "the malformed upstream head must not be forwarded to the client: " + headOf(first));
         rawExchange(probe, proxy);
         String third = rawExchange(probe, proxy);
-        Assert.assertTrue(third.endsWith("lucky"), "the next request must be served cleanly: " + third);
-        Assert.assertEquals(accepts.get(), 3, "each poisoned socket must be discarded, not pooled");
+        Assertions.assertTrue(third.endsWith("lucky"), "the next request must be served cleanly: " + third);
+        Assertions.assertEquals(accepts.get(), 3, "each poisoned socket must be discarded, not pooled");
       } finally {
         proxy.stop(0);
         upstream.close();
@@ -393,9 +397,10 @@ public class ProxyForwardingTest {
             accepts.incrementAndGet();
             var reader =
                 new java.io.BufferedReader(new java.io.InputStreamReader(s.getInputStream(), StandardCharsets.ISO_8859_1));
-            String line;
-            while ((line = reader.readLine()) != null && !line.isEmpty()) {
+            String line = reader.readLine();
+            while (line != null && !line.isEmpty()) {
               // drain the request head
+              line = reader.readLine();
             }
             // accept a request and immediately close without answering
           } catch (IOException ignored) {
@@ -404,7 +409,7 @@ public class ProxyForwardingTest {
         }
       });
       var target = new ProxyHandler.HostPort("127.0.0.1", upstream.getLocalPort(), "http");
-      HttpServer proxy = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
+      AbstractHttpServer proxy = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
       proxy.createContext("/", new ProxyHandler(target));
       proxy.start();
       try {
@@ -414,7 +419,7 @@ public class ProxyForwardingTest {
         int before = accepts.get();
         rawExchange("POST http://127.0.0.1:" + upstream.getLocalPort()
             + "/ HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-length: 0\r\nConnection: close\r\n\r\n", proxy);
-        Assert.assertEquals(accepts.get() - before, 1, "a bodyless POST must reach the upstream at most once");
+        Assertions.assertEquals(accepts.get() - before, 1, "a bodyless POST must reach the upstream at most once");
       } finally {
         proxy.stop(0);
         upstream.close();
@@ -446,17 +451,18 @@ public class ProxyForwardingTest {
     });
     java.util.Properties props = new java.util.Properties();
     props.setProperty("connection.bufferSize", "512b");
-    HttpServer tight = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0, props);
+    AbstractHttpServer tight = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0, props);
     tight.createContext("/", new ProxyHandler(new ProxyHandler.HostPort("127.0.0.1", backend.getAddress().getPort(), "http")));
     tight.start();
     try {
       String counted = proxyPost("/count", "x".repeat(4096), tight);
-      Assert.assertTrue(headOf(counted).startsWith("HTTP/1.1 200"), headOf(counted));
-      Assert.assertTrue(counted.endsWith("4096"), "a 512 byte buffer must still forward the whole upload: " + headOf(counted));
+      Assertions.assertTrue(headOf(counted).startsWith("HTTP/1.1 200"), headOf(counted));
+      Assertions.assertTrue(counted.endsWith("4096"),
+          "a 512 byte buffer must still forward the whole upload: " + headOf(counted));
 
       String bulk = proxyGet("", "/bulk", tight);
-      Assert.assertTrue(bulk.startsWith("HTTP/1.1 200"), headOf(bulk));
-      Assert.assertEquals(bulk.indexOf("\r\n\r\n") + 4, bulk.length() - 8192,
+      Assertions.assertTrue(bulk.startsWith("HTTP/1.1 200"), headOf(bulk));
+      Assertions.assertEquals(bulk.indexOf("\r\n\r\n") + 4, bulk.length() - 8192,
           "every reply byte must survive a 512 byte buffer: " + headOf(bulk));
     } finally {
       tight.stop(0);
@@ -471,11 +477,11 @@ public class ProxyForwardingTest {
    */
   @Test
   public void testUpstreamTcpNoDelayComesFromTheServersConfig() throws Exception {
-    Assert.assertTrue(forwardTcpNoDelay(new java.util.Properties()), "the default keeps TCP_NODELAY on the forward");
+    Assertions.assertTrue(forwardTcpNoDelay(new java.util.Properties()), "the default keeps TCP_NODELAY on the forward");
 
     java.util.Properties off = new java.util.Properties();
     off.setProperty("proxy.tcpNoDelayEnabled", "false");
-    Assert.assertFalse(forwardTcpNoDelay(off), "a front that switches the option off dials without it");
+    Assertions.assertFalse(forwardTcpNoDelay(off), "a front that switches the option off dials without it");
   }
 
   /**
@@ -485,17 +491,17 @@ public class ProxyForwardingTest {
    */
   @Test
   public void testConnectTunnelSocketCarriesTheServersTcpNoDelay() throws Exception {
-    Assert.assertTrue(tunnelTcpNoDelay(new java.util.Properties()), "the default puts TCP_NODELAY on the tunnel");
+    Assertions.assertTrue(tunnelTcpNoDelay(new java.util.Properties()), "the default puts TCP_NODELAY on the tunnel");
 
     java.util.Properties off = new java.util.Properties();
     off.setProperty("proxy.tcpNoDelayEnabled", "false");
-    Assert.assertFalse(tunnelTcpNoDelay(off), "a front that switches the option off tunnels without it too");
+    Assertions.assertFalse(tunnelTcpNoDelay(off), "a front that switches the option off tunnels without it too");
   }
 
   /** one absolute-form GET through a front whose proxy records the socket it dialed */
   private boolean forwardTcpNoDelay(java.util.Properties props) throws IOException {
     List<Socket> dialed = new ArrayList<>();
-    HttpServer watched = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0, props);
+    AbstractHttpServer watched = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0, props);
     watched.createContext("/",
         new ProxyHandler(new ProxyHandler.HostPort("127.0.0.1", backend.getAddress().getPort(), "http")) {
 
@@ -508,10 +514,10 @@ public class ProxyForwardingTest {
     watched.start();
     try {
       String response = proxyGet("", "/", watched);
-      Assert.assertTrue(headOf(response).startsWith("HTTP/1.1 200"), headOf(response));
-      Assert.assertEquals(dialed.size(), 1, "one forward dials one upstream socket");
+      Assertions.assertTrue(headOf(response).startsWith("HTTP/1.1 200"), headOf(response));
+      Assertions.assertEquals(dialed.size(), 1, "one forward dials one upstream socket");
       // read it before the front stops: a closed socket refuses the option back
-      return dialed.get(0).getTcpNoDelay();
+      return dialed.getFirst().getTcpNoDelay();
     } finally {
       watched.stop(0);
     }
@@ -533,7 +539,7 @@ public class ProxyForwardingTest {
           // the tunnel going away is how an echo ends
         }
       });
-      HttpServer proxy = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0, props);
+      AbstractHttpServer proxy = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0, props);
       proxy.createContext("/", new ProxyHandler() {
 
         @Override
@@ -557,9 +563,9 @@ public class ProxyForwardingTest {
             + target.getLocalPort() + "\r\n\r\n").getBytes(StandardCharsets.ISO_8859_1));
         socket.getOutputStream().flush();
         String head = readHead(socket);
-        Assert.assertTrue(head.startsWith("HTTP/1.1 200"), "CONNECT must be tunneled: " + head);
-        Assert.assertEquals(dialed.size(), 1, "one tunnel dials one upstream socket");
-        boolean noDelay = dialed.get(0).getTcpNoDelay();
+        Assertions.assertTrue(head.startsWith("HTTP/1.1 200"), "CONNECT must be tunneled: " + head);
+        Assertions.assertEquals(dialed.size(), 1, "one tunnel dials one upstream socket");
+        boolean noDelay = dialed.getFirst().getTcpNoDelay();
         socket.getOutputStream().write("ping".getBytes(StandardCharsets.UTF_8));
         socket.getOutputStream().flush();
         byte[] b = new byte[4];
@@ -571,7 +577,7 @@ public class ProxyForwardingTest {
           }
           read += n;
         }
-        Assert.assertEquals(new String(b, StandardCharsets.UTF_8), "ping", "tunnel must echo");
+        Assertions.assertEquals(new String(b, StandardCharsets.UTF_8), "ping", "tunnel must echo");
         return noDelay;
       } finally {
         proxy.stop(0);
@@ -631,10 +637,10 @@ public class ProxyForwardingTest {
   }
 
   /** a front server whose own upstream response-arrival bound is 300ms */
-  private HttpServer fastTimeoutFront() throws IOException {
+  private AbstractHttpServer fastTimeoutFront() throws IOException {
     java.util.Properties props = new java.util.Properties();
     props.setProperty("proxy.upstreamResponseTimeout", "300ms");
-    HttpServer strict = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0, props);
+    AbstractHttpServer strict = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0, props);
     strict.createContext("/", new ProxyHandler(new ProxyHandler.HostPort("127.0.0.1", backend.getAddress().getPort(), "http")));
     strict.start();
     return strict;
@@ -647,7 +653,7 @@ public class ProxyForwardingTest {
     return rawExchange(request);
   }
 
-  private String proxyPost(String path, String body, HttpServer via) throws IOException {
+  private String proxyPost(String path, String body, AbstractHttpServer via) throws IOException {
     String request = "POST http://127.0.0.1:" + backend.getAddress().getPort() + path + " HTTP/1.1\r\n" + "Host: 127.0.0.1:"
         + backend.getAddress().getPort() + "\r\n" + "Content-length: " + body.length() + "\r\nConnection: close\r\n\r\n" + body;
     return rawExchange(request, via);
@@ -659,7 +665,7 @@ public class ProxyForwardingTest {
     return rawExchange(request);
   }
 
-  private String proxyGet(String extraHeaders, String path, HttpServer via) throws IOException {
+  private String proxyGet(String extraHeaders, String path, AbstractHttpServer via) throws IOException {
     String request = "GET http://127.0.0.1:" + backend.getAddress().getPort() + path + " HTTP/1.1\r\n" + "Host: 127.0.0.1:"
         + backend.getAddress().getPort() + "\r\n" + extraHeaders + "Connection: close\r\n\r\n";
     return rawExchange(request, via);
@@ -670,7 +676,7 @@ public class ProxyForwardingTest {
     return rawExchange(request, front);
   }
 
-  private String rawExchange(String request, HttpServer target) throws IOException {
+  private String rawExchange(String request, AbstractHttpServer target) throws IOException {
     try (Socket socket = new Socket("127.0.0.1", target.getAddress().getPort())) {
       socket.setSoTimeout(10_000);
       OutputStream out = socket.getOutputStream();

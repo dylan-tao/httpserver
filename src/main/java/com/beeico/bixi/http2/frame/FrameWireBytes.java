@@ -12,7 +12,10 @@ import java.util.List;
  * (RFC 7540 16.1), so every method here reads or writes most-significant
  * byte first
  */
-public class FrameWireBytes {
+public final class FrameWireBytes {
+
+  /** EMPTY. */
+  private static final byte[] EMPTY = new byte[0];
 
   private FrameWireBytes() {}
 
@@ -21,7 +24,7 @@ public class FrameWireBytes {
    * buffered-stream fast path performs exact fills without available() probes;
    * the generic loop remains for test/other streams.
    */
-  public static void readFully(InputStream inputStream, byte[] buffer) throws IOException {
+  public static void readFully(final InputStream inputStream, final byte[] buffer) throws IOException {
     if (buffer.length == 0) {
       return;
     }
@@ -32,7 +35,7 @@ public class FrameWireBytes {
 
     int bytesRead = 0;
     int offset = 0;
-    int length = buffer.length;
+    final int length = buffer.length;
     while (bytesRead != -1 && offset < length) {
       bytesRead = inputStream.read(buffer, offset, length - offset);
       if (bytesRead != -1) {
@@ -48,12 +51,12 @@ public class FrameWireBytes {
   }
 
   /** read a 4-byte big-endian int */
-  public static int readInt(byte[] bytes, int off) throws IOException {
+  public static int readInt(final byte[] bytes, final int off) throws IOException {
     return readInt(bytes, off, 4);
   }
 
   /** read a length-byte big-endian int */
-  public static int readInt(byte[] bytes, int off, int length) throws IOException {
+  public static int readInt(final byte[] bytes, final int off, final int length) throws IOException {
     if (off + length > bytes.length) {
       throw new IOException("cannot read " + length + " bytes from offset, goes beyond array boundaries");
     }
@@ -88,7 +91,7 @@ public class FrameWireBytes {
   }
 
   /** read a length-byte big-endian long */
-  public static long readLong(byte[] bytes, int off, int length) throws IOException {
+  public static long readLong(final byte[] bytes, final int off, final int length) throws IOException {
     if (off + length > bytes.length) {
       throw new IOException("cannot read " + length + " bytes from offset, goes beyond array boundaries");
     }
@@ -102,31 +105,29 @@ public class FrameWireBytes {
   }
 
   /** write a value as length big-endian bytes into the buffer at pos */
-  public static void writeInt(byte[] buffer, int pos, int value, int length) {
+  public static void writeInt(final byte[] buffer, final int pos, final int value, final int length) {
     for (int i = 0; i < length; i++) {
       buffer[i + pos] = (byte) ((value >> (8 * (length - 1 - i))) & 255);
     }
   }
 
   /** write a value as 4 big-endian bytes to the stream */
-  public static void writeInt(OutputStream os, int value) throws IOException {
+  public static void writeInt(final OutputStream os, final int value) throws IOException {
     writeInt(os, value, 4);
   }
 
   /** write a value as length big-endian bytes to the stream */
-  public static void writeInt(OutputStream os, int value, int length) throws IOException {
+  public static void writeInt(final OutputStream os, final int value, final int length) throws IOException {
     for (int i = length - 1; i >= 0; i--) {
       os.write((byte) ((value >> (8 * i)) & 0xFF));
     }
   }
 
-  private static final byte[] EMPTY = new byte[0];
-
   /**
    * concatenate byte blocks into one array; a single block is returned
    * as-is (no copy)
    */
-  public static byte[] concat(List<byte[]> blocks) {
+  public static byte[] concat(final List<byte[]> blocks) {
     return concat(blocks, null);
   }
 
@@ -134,7 +135,7 @@ public class FrameWireBytes {
    * concatenate into {@code scratch} when it is large enough; the caller
    * keeps ownership of the returned array and may reuse it next block.
    */
-  public static byte[] concat(List<byte[]> blocks, byte[] scratch) {
+  public static byte[] concat(final List<byte[]> blocks, final byte[] scratch) {
     if (blocks.isEmpty()) {
       return EMPTY;
     }
@@ -142,12 +143,12 @@ public class FrameWireBytes {
       return blocks.getFirst();
     }
     int totalLength = 0;
-    for (byte[] block : blocks) {
+    for (final byte[] block : blocks) {
       totalLength += block.length;
     }
-    byte[] combined = scratch != null && scratch.length >= totalLength ? scratch : new byte[totalLength];
+    final byte[] combined = scratch != null && scratch.length >= totalLength ? scratch : new byte[totalLength];
     int offset = 0;
-    for (byte[] block : blocks) {
+    for (final byte[] block : blocks) {
       System.arraycopy(block, 0, combined, offset, block.length);
       offset += block.length;
     }

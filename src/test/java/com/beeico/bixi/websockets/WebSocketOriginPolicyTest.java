@@ -4,9 +4,9 @@ import com.beeico.bixi.api.HttpExchange;
 import com.beeico.bixi.api.ServerBuilder;
 import com.beeico.bixi.api.ServerConfig;
 import com.beeico.bixi.api.ServerLifecycle;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -26,7 +26,7 @@ public class WebSocketOriginPolicyTest {
 
   private ServerLifecycle server;
 
-  @AfterMethod
+  @AfterEach
   void tearDown() {
     if (server != null) {
       server.close();
@@ -34,17 +34,17 @@ public class WebSocketOriginPolicyTest {
   }
 
   private void start(Properties props) throws IOException {
-    ServerBuilder builder = ServerBuilder.http().port(0).context("/ws", new WebSocketHandler() {
+    ServerBuilder builder = ServerBuilder.http().port(0).context("/ws", new AbstractWebSocketHandler() {
 
       @Override
-      protected WebSocket openWebSocket(HttpExchange exchange) {
-        return new WebSocket(exchange) {
+      protected AbstractWebSocket openWebSocket(HttpExchange exchange) {
+        return new AbstractWebSocket(exchange) {
 
           @Override
-          protected void onClose(CloseCode code, String reason, boolean initiatedByRemote) {}
+          protected void onClose(CloseCode code, String reason, boolean initiatedByRemote) { /* no-op callback */ }
 
           @Override
-          protected void onMessage(WebSocketFrame message) {}
+          protected void onMessage(WebSocketFrame message) { /* no-op callback */ }
 
         };
       }
@@ -80,14 +80,15 @@ public class WebSocketOriginPolicyTest {
   }
 
   private static void assertUpgraded(String head) {
-    Assert.assertTrue(head.startsWith("HTTP/1.1 101"), "expected an upgrade, got: " + head);
+    Assertions.assertTrue(head.startsWith("HTTP/1.1 101"), "expected an upgrade, got: " + head);
   }
 
   private static void assertRefused(String head) {
     String lowered = head.toLowerCase(java.util.Locale.ROOT);
-    Assert.assertTrue(head.startsWith("HTTP/1.1 403"), "expected 403, got: " + head);
-    Assert.assertFalse(lowered.contains("sec-websocket-accept"), "a refused handshake must not echo an accept key: " + head);
-    Assert.assertFalse(lowered.contains("upgrade: websocket"), "a refused handshake must not declare an upgrade: " + head);
+    Assertions.assertTrue(head.startsWith("HTTP/1.1 403"), "expected 403, got: " + head);
+    Assertions.assertFalse(lowered.contains("sec-websocket-accept"),
+        "a refused handshake must not echo an accept key: " + head);
+    Assertions.assertFalse(lowered.contains("upgrade: websocket"), "a refused handshake must not declare an upgrade: " + head);
   }
 
   /** with no list configured the endpoint keeps answering every origin */

@@ -14,8 +14,13 @@ import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
+/** HpackContext. */
 public class HpackContext {
+
+  /** PSEUDO_STATUS. */
+  static final String PSEUDO_STATUS = ":status";
 
   /**
    * per-connection cache for decoded literal header names. decode runs on
@@ -29,11 +34,8 @@ public class HpackContext {
    */
   private static final int DECODED_NAME_CAP = 64;
 
-  private final java.util.HashMap<String, DecodedName> decodedNames = new java.util.HashMap<>(32);
-
-  private record DecodedName(String name, String normalizedName) {
-
-  }
+  /** newHashMap. */
+  private final java.util.HashMap<String, DecodedName> decodedNames = java.util.HashMap.newHashMap(32);
 
   /**
    * per-connection cache for decoded literal header VALUES (and, via the
@@ -59,65 +61,8 @@ public class HpackContext {
    */
   private static final int DECODED_VALUE_MAX_BYTES = 128;
 
+  /** decodedValues. */
   private final DecodedValue[] decodedValues = new DecodedValue[DECODED_VALUE_SLOTS];
-
-  private record DecodedValue(boolean huffman, byte[] raw, String value) {
-
-  }
-
-  /** decode a string literal from {@code buffer}, reusing a cached decode on a byte-exact hit. */
-  private String decodeString(byte[] buffer, int index, int length, boolean huffman) throws Http2Exception {
-    if (length <= DECODED_VALUE_MAX_BYTES) {
-      int slot = hashBytes(buffer, index, length, huffman) & (DECODED_VALUE_SLOTS - 1);
-      DecodedValue cached = decodedValues[slot];
-      if (cached != null && cached.huffman == huffman && cached.raw.length == length
-          && Arrays.equals(cached.raw, 0, cached.raw.length, buffer, index, index + length)) {
-        return cached.value;
-      }
-      String decoded = huffman ? HuffmanCodec.decode(buffer, index, length)
-          : new String(buffer, index, length, java.nio.charset.StandardCharsets.UTF_8);
-      decodedValues[slot] = new DecodedValue(huffman, Arrays.copyOfRange(buffer, index, index + length), decoded);
-      return decoded;
-    }
-    return huffman ? HuffmanCodec.decode(buffer, index, length)
-        : new String(buffer, index, length, java.nio.charset.StandardCharsets.UTF_8);
-  }
-
-  /** FNV-1a over the slice + huffman bit: cheap, no allocation, good spread for short values. */
-  private static int hashBytes(byte[] buffer, int index, int length, boolean huffman) {
-    int hash = huffman ? 0x9e3779b9 : 0x85ebca6b;
-    for (int i = 0; i < length; i++) {
-      hash = (hash ^ (buffer[index + i] & 0xFF)) * 16777619;
-    }
-    return hash;
-  }
-
-  /**
-   * canonicalize a decoded literal header name: validate lowercase (RFC
-   * 7540 8.1.2) and return its canonical + normalized forms from the
-   * connection cache. validation is skipped on a hit because String.equals
-   * on the key guarantees identical chars were validated on first sight.
-   * the token-charset rule (RFC 9113 8.3.1) lives in HeaderFieldValidator.add,
-   * where an illegal name becomes a stream-scoped violation instead of
-   * aborting the block mid-decode and desyncing the dynamic table
-   */
-  private DecodedName decodeName(String raw) throws Http2Exception {
-    DecodedName cached = decodedNames.get(raw);
-    if (cached != null) {
-      return cached;
-    }
-    for (int i = 0; i < raw.length(); i++) {
-      char c = raw.charAt(i);
-      if (c >= 'A' && c <= 'Z') {
-        throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, "header field name is not lowercase " + raw);
-      }
-    }
-    DecodedName result = new DecodedName(raw, HeaderField.normalize(raw));
-    if (decodedNames.size() < DECODED_NAME_CAP) {
-      decodedNames.put(raw, result);
-    }
-    return result;
-  }
 
   /**
    * deque: addFirst (newest, lowest index) and evict-pollLast (oldest)
@@ -137,12 +82,14 @@ public class HpackContext {
   /** one decode scratch field per connection; emitted fields are copied by the sink */
   private final HeaderField decodeScratch = new HeaderField();
 
+  /** fieldListSinkTarget. */
   private HeaderFieldValidator fieldListSinkTarget;
 
+  /** HeaderSink. */
   private final HeaderSink fieldListSink = new HeaderSink() {
 
     @Override
-    public void add(HeaderField field) throws Http2Exception {
+    public void add(final HeaderField field) throws Http2Exception {
       fieldListSinkTarget.addHeaderField(field);
     }
 
@@ -151,13 +98,15 @@ public class HpackContext {
 
   };
 
+  /** listSinkTarget. */
   private List<HeaderField> listSinkTarget;
 
+  /** HeaderSink. */
   private final HeaderSink listSink = new HeaderSink() {
 
     @Override
-    public void add(HeaderField field) {
-      HeaderField copy = new HeaderField();
+    public void add(final HeaderField field) {
+      final HeaderField copy = new HeaderField();
       copy.setName(field.name, field.normalizedName);
       copy.setValue(field.value);
       listSinkTarget.add(copy);
@@ -168,23 +117,110 @@ public class HpackContext {
 
   };
 
+  /** of. */
+  private static final FlagSet END_OF_HEADERS = FlagSet.of(FrameFlag.END_HEADERS);
+
+  /** of. */
+  private static final FlagSet END_OF_HEADERS_AND_STREAM = FlagSet.of(FrameFlag.END_HEADERS, FrameFlag.END_STREAM);
+
+  private record DecodedName(String name, String normalizedName) {
+
+  }
+
+  private record DecodedValue(boolean huffman, byte[] raw, String value) {
+
+    @Override
+    public boolean equals(final Object o) {
+      return o instanceof DecodedValue(boolean h, byte[] r, String v) && huffman == h && Arrays.equals(raw, r)
+          && Objects.equals(value, v);
+    }
+
+    @Override
+    public int hashCode() {
+      return Objects.hash(huffman, Arrays.hashCode(raw), value);
+    }
+
+    @Override
+    public String toString() {
+      return "DecodedValue[huffman=" + huffman + ", raw=" + Arrays.toString(raw) + ", value=" + value + "]";
+    }
+
+  }
+
+  /** decode a string literal from {@code buffer}, reusing a cached decode on a byte-exact hit. */
+  private String decodeString(final byte[] buffer, final int index, final int length, final boolean huffman)
+      throws Http2Exception {
+    if (length <= DECODED_VALUE_MAX_BYTES) {
+      final int slot = hashBytes(buffer, index, length, huffman) & (DECODED_VALUE_SLOTS - 1);
+      final DecodedValue cached = decodedValues[slot];
+      if (cached != null && cached.huffman == huffman && cached.raw.length == length
+          && Arrays.equals(cached.raw, 0, cached.raw.length, buffer, index, index + length)) {
+        return cached.value;
+      }
+      final String decoded = huffman ? HuffmanCodec.decode(buffer, index, length)
+          : new String(buffer, index, length, java.nio.charset.StandardCharsets.UTF_8);
+      decodedValues[slot] = new DecodedValue(huffman, Arrays.copyOfRange(buffer, index, index + length), decoded);
+      return decoded;
+    }
+    return huffman ? HuffmanCodec.decode(buffer, index, length)
+        : new String(buffer, index, length, java.nio.charset.StandardCharsets.UTF_8);
+  }
+
+  /** FNV-1a over the slice + huffman bit: cheap, no allocation, good spread for short values. */
+  private static int hashBytes(final byte[] buffer, final int index, final int length, final boolean huffman) {
+    int hash = huffman ? 0x9e3779b9 : 0x85ebca6b;
+    for (int i = 0; i < length; i++) {
+      hash = (hash ^ (buffer[index + i] & 0xFF)) * 16_777_619;
+    }
+    return hash;
+  }
+
+  /**
+   * canonicalize a decoded literal header name: validate lowercase (RFC
+   * 7540 8.1.2) and return its canonical + normalized forms from the
+   * connection cache. validation is skipped on a hit because String.equals
+   * on the key guarantees identical chars were validated on first sight.
+   * the token-charset rule (RFC 9113 8.3.1) lives in HeaderFieldValidator.add,
+   * where an illegal name becomes a stream-scoped violation instead of
+   * aborting the block mid-decode and desyncing the dynamic table
+   */
+  private DecodedName decodeName(final String raw) throws Http2Exception {
+    final DecodedName cached = decodedNames.get(raw);
+    if (cached != null) {
+      return cached;
+    }
+    for (int i = 0; i < raw.length(); i++) {
+      final char c = raw.charAt(i);
+      if (c >= 'A' && c <= 'Z') {
+        throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, "header field name is not lowercase " + raw);
+      }
+    }
+    final DecodedName result = new DecodedName(raw, HeaderField.normalize(raw));
+    if (decodedNames.size() < DECODED_NAME_CAP) {
+      decodedNames.put(raw, result);
+    }
+    return result;
+  }
+
+  /** HpackContext. */
   public HpackContext() {
     this(4096);
   }
 
   /** @param tableSizeLimit the SETTINGS_HEADER_TABLE_SIZE we advertise to the peer */
-  public HpackContext(int tableSizeLimit) {
+  public HpackContext(final int tableSizeLimit) {
     this.tableSizeLimit = Math.max(0, tableSizeLimit);
     this.maxDynamicTableSize = this.tableSizeLimit;
   }
 
-  public HeaderField getHeaderField(int index) {
+  /** getHeaderField. */
+  public HeaderField getHeaderField(final int index) {
     if (index > 0 && index <= 61) {
-      return RFC7541StaticTable.getHeaderField(index);
+      return Rfc7541StaticTable.getHeaderField(index);
     } else {
       // walk the deque: index 62 is the most recently added entry
       int i = index - 62;
-      for (var field : dynamicTable) {
+      for (final var field : dynamicTable) {
         if (i-- == 0) {
           return field;
         }
@@ -193,9 +229,10 @@ public class HpackContext {
     }
   }
 
-  public void addHeaderField(HeaderField field) {
+  /** addHeaderField. */
+  public void addHeaderField(final HeaderField field) {
     // the decode scratch is reused: the dynamic table needs its own entry
-    HeaderField stored = new HeaderField();
+    final HeaderField stored = new HeaderField();
     stored.setName(field.name, field.normalizedName);
     stored.setValue(field.value);
     dynamicTable.addFirst(stored);
@@ -209,12 +246,12 @@ public class HpackContext {
    * code units: undercounting a multibyte entry evicted later than the
    * peer's own accounting and permanently desynced the dynamic table
    */
-  private static int fieldSize(HeaderField field) {
+  private static int fieldSize(final HeaderField field) {
     return utf8Length(field.name) + (field.value == null ? 0 : utf8Length(field.value)) + 32;
   }
 
   /** UTF-8 byte length: length() for ASCII, a full encode only when multibyte */
-  static int utf8Length(String s) {
+  static int utf8Length(final String s) {
     for (int i = 0; i < s.length(); i++) {
       if (s.charAt(i) > 0x7F) {
         return s.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
@@ -226,21 +263,24 @@ public class HpackContext {
   /** evict entries from the end of the table until it fits the configured maximum */
   private void evict() {
     while (dynamicTableSize > maxDynamicTableSize && !dynamicTable.isEmpty()) {
-      var removed = dynamicTable.pollLast();
+      final var removed = dynamicTable.pollLast();
       dynamicTableSize -= fieldSize(removed);
     }
   }
 
+  /** HeaderSink. */
   private interface HeaderSink {
 
+    /** add. */
     void add(HeaderField field) throws Http2Exception;
 
+    /** isEmpty. */
     boolean isEmpty();
 
   }
 
   /** Decodes into a caller-owned list, cleared before use. */
-  public void decodeInto(byte[] buffer, List<HeaderField> headers) throws Http2Exception {
+  public void decodeInto(final byte[] buffer, final List<HeaderField> headers) throws Http2Exception {
     headers.clear();
     listSinkTarget = headers;
     try {
@@ -254,7 +294,7 @@ public class HpackContext {
    * Decodes directly into a validated {@link HeaderFieldValidator}. The caller must
    * {@code reset()} it first; this avoids the raw-list-plus-copy shape.
    */
-  public void decodeInto(byte[] buffer, HeaderFieldValidator headers) throws Http2Exception {
+  public void decodeInto(final byte[] buffer, final HeaderFieldValidator headers) throws Http2Exception {
     fieldListSinkTarget = headers;
     try {
       decodeInto(buffer, fieldListSink);
@@ -263,16 +303,16 @@ public class HpackContext {
     }
   }
 
-  private void decodeInto(byte[] buffer, HeaderSink sink) throws Http2Exception {
+  private void decodeInto(final byte[] buffer, final HeaderSink sink) throws Http2Exception {
     int index = 0;
 
     try {
 
       while (index < buffer.length) {
-        HeaderField headerField = decodeScratch;
-        if ((buffer[index] & 0x80) != 0) {
+        final HeaderField headerField = decodeScratch;
+        if ((buffer[index] & 0x80) > 0) {
           index = decodeIndexedHeaderField(buffer, index, headerField);
-        } else if ((buffer[index] & 0x40) != 0) {
+        } else if ((buffer[index] & 0x40) > 0) {
           // Literal Header Field with Incremental Indexing
           index = decodeFieldWithIncrementalIndexing(buffer, index, headerField);
         } else if ((buffer[index] & 0xF0) == 0) {
@@ -302,12 +342,12 @@ public class HpackContext {
     }
   }
 
-  private int decodeIndexedHeaderField(byte[] buffer, int index, HeaderField headerField) throws Http2Exception {
-    long packed = decodeUnsignedInteger(buffer, index, 7);
-    int headerIndex = packedValue(packed);
+  private int decodeIndexedHeaderField(final byte[] buffer, int index, final HeaderField headerField) throws Http2Exception {
+    final long packed = decodeUnsignedInteger(buffer, index, 7);
+    final int headerIndex = packedValue(packed);
     index = packedIndex(packed);
 
-    HeaderField field = getHeaderField(headerIndex);
+    final HeaderField field = getHeaderField(headerIndex);
     if (field == null) {
       throw new Http2Exception(Http2ErrorCode.COMPRESSION_ERROR,
           "Invalid header index " + headerIndex + ", dynamic: " + dynamicTable);
@@ -319,9 +359,10 @@ public class HpackContext {
     return index;
   }
 
-  private int decodeFieldWithIncrementalIndexing(byte[] buffer, int index, HeaderField headerField) throws Http2Exception {
-    long packed = decodeUnsignedInteger(buffer, index, 6);
-    int headerIndex = packedValue(packed);
+  private int decodeFieldWithIncrementalIndexing(final byte[] buffer, int index, final HeaderField headerField)
+      throws Http2Exception {
+    final long packed = decodeUnsignedInteger(buffer, index, 6);
+    final int headerIndex = packedValue(packed);
     index = packedIndex(packed);
 
     index = decodeFieldName(buffer, index, headerIndex, headerField);
@@ -332,9 +373,10 @@ public class HpackContext {
     return index;
   }
 
-  private int decodeLiteralFieldWithoutIndexing(byte[] buffer, int index, HeaderField headerField) throws Http2Exception {
-    long packed = decodeUnsignedInteger(buffer, index, 4);
-    int headerIndex = packedValue(packed);
+  private int decodeLiteralFieldWithoutIndexing(final byte[] buffer, int index, final HeaderField headerField)
+      throws Http2Exception {
+    final long packed = decodeUnsignedInteger(buffer, index, 4);
+    final int headerIndex = packedValue(packed);
     index = packedIndex(packed);
 
     index = decodeFieldName(buffer, index, headerIndex, headerField);
@@ -342,9 +384,9 @@ public class HpackContext {
     return index;
   }
 
-  private int decodeDynamicTableSizeUpdate(byte[] buffer, int index) throws Http2Exception {
-    long packed = decodeUnsignedInteger(buffer, index, 5);
-    int size = packedValue(packed);
+  private int decodeDynamicTableSizeUpdate(final byte[] buffer, int index) throws Http2Exception {
+    final long packed = decodeUnsignedInteger(buffer, index, 5);
+    final int size = packedValue(packed);
     index = packedIndex(packed);
 
     if (size > tableSizeLimit) {
@@ -357,24 +399,25 @@ public class HpackContext {
     return index;
   }
 
-  private int decodeFieldName(byte[] buffer, int index, int headerIndex, HeaderField headerField) throws Http2Exception {
+  private int decodeFieldName(final byte[] buffer, int index, final int headerIndex, final HeaderField headerField)
+      throws Http2Exception {
     if (headerIndex == 0) {
-      boolean huffmanCode = (buffer[index] & 0x80) != 0;
-      long packed = decodeUnsignedInteger(buffer, index, 7);
+      final boolean huffmanCode = (buffer[index] & 0x80) != 0;
+      final long packed = decodeUnsignedInteger(buffer, index, 7);
       index = packedIndex(packed);
-      int length = packedValue(packed);
+      final int length = packedValue(packed);
       if ((long) index + length > buffer.length) {
         throw new Http2Exception(Http2ErrorCode.COMPRESSION_ERROR, "header field name length exceeds header block");
       }
       // byte-exact cached decode: skips new String / HuffmanCodec.decode on hits
-      String value = decodeString(buffer, index, length, huffmanCode);
+      final String value = decodeString(buffer, index, length, huffmanCode);
       index += length;
       // one connection-local lookup, no global intern +
       // normalize CHM pair; validation lives in decodeName (miss only)
-      DecodedName decoded = decodeName(value);
+      final DecodedName decoded = decodeName(value);
       headerField.setName(decoded.name, decoded.normalizedName);
     } else {
-      var field = getHeaderField(headerIndex);
+      final var field = getHeaderField(headerIndex);
       if (field == null) {
         throw new Http2Exception(Http2ErrorCode.COMPRESSION_ERROR, "Invalid header index " + headerIndex);
       }
@@ -383,20 +426,20 @@ public class HpackContext {
     return index;
   }
 
-  private int decodeFieldValue(byte[] buffer, int index, HeaderField headerField) throws Http2Exception {
+  private int decodeFieldValue(final byte[] buffer, int index, final HeaderField headerField) throws Http2Exception {
     // Check if Huffman coding is used
-    boolean huffmanCode = (buffer[index] & 0x80) != 0;
-    long packed = decodeUnsignedInteger(buffer, index, 7);
+    final boolean huffmanCode = (buffer[index] & 0x80) != 0;
+    final long packed = decodeUnsignedInteger(buffer, index, 7);
     index = packedIndex(packed);
-    int length = packedValue(packed);
+    final int length = packedValue(packed);
     // a length beyond the end of the block is rejected before any decode
     if ((long) index + length > buffer.length) {
       throw new Http2Exception(Http2ErrorCode.COMPRESSION_ERROR, "header field value length exceeds header block");
     }
 
-    // byte-exact cached decode: skips new String / HuffmanCodec.decode on hits;
-    // explicit UTF-8 preserved (RFC 7540 8.1.2), no default charset
-    String value = decodeString(buffer, index, length, huffmanCode);
+    // Cached decode returns byte-exact strings on hits and skips Huffman
+    // decoding entirely; explicit UTF-8 is preserved (RFC 7540 8.1.2)
+    final String value = decodeString(buffer, index, length, huffmanCode);
     headerField.setValue(value);
 
     return index + length;
@@ -407,8 +450,8 @@ public class HpackContext {
    * long: a record per varint would allocate 1-3 objects per header
    * field (field index, name length, value length)
    */
-  private static long decodeUnsignedInteger(byte[] buffer, int index, int prefixBits) throws Http2Exception {
-    int value = buffer[index] & ((1 << prefixBits) - 1);
+  private static long decodeUnsignedInteger(final byte[] buffer, int index, final int prefixBits) throws Http2Exception {
+    final int value = buffer[index] & ((1 << prefixBits) - 1);
     index++;
     if (value < ((1 << prefixBits) - 1)) {
       return ((long) value << 32) | index;
@@ -443,11 +486,11 @@ public class HpackContext {
     return (acc << 32) | index;
   }
 
-  private static int packedValue(long packed) {
+  private static int packedValue(final long packed) {
     return (int) (packed >>> 32);
   }
 
-  private static int packedIndex(long packed) {
+  private static int packedIndex(final long packed) {
     return (int) packed;
   }
 
@@ -486,7 +529,7 @@ public class HpackContext {
    * negotiation, and never-indexed handling for set-cookie. the decoder
    * side (dynamic table + huffman decode) is already complete.
    */
-  public static EncodedHeaderBlock encodeHeaderBlock(HeaderMap headers) throws IOException {
+  public static EncodedHeaderBlock encodeHeaderBlock(final HeaderMap headers) throws IOException {
     return encodeHeaderBlock(headers, (EncodedHeaderBlock) null);
   }
 
@@ -496,10 +539,11 @@ public class HpackContext {
    * the per-response EncodedHeaderBlock allocation when a muxed burst has
    * more concurrent encoders than a single scratch slot can serve.
    */
-  public static EncodedHeaderBlock encodeHeaderBlock(HeaderMap headers, EncodedHeaderBlock[] pool) throws IOException {
+  public static EncodedHeaderBlock encodeHeaderBlock(final HeaderMap headers, final EncodedHeaderBlock[] pool)
+      throws IOException {
     EncodedHeaderBlock fields = null;
     if (pool != null) {
-      for (EncodedHeaderBlock candidate : pool) {
+      for (final EncodedHeaderBlock candidate : pool) {
         if (candidate.tryBorrow()) {
           fields = candidate;
           break;
@@ -520,19 +564,20 @@ public class HpackContext {
    * the pooled block retains the peak capacity this connection encoded,
    * so steady-state responses (same shape) stop allocating entirely
    */
-  public static EncodedHeaderBlock encodeHeaderBlock(HeaderMap headers, EncodedHeaderBlock scratch) throws IOException {
+  public static EncodedHeaderBlock encodeHeaderBlock(final HeaderMap headers, final EncodedHeaderBlock scratch)
+      throws IOException {
     // ':status' is required and the only allowed outbound pseudo header.
     // checked BEFORE borrowing the scratch: a throw after a
     // successful tryBorrow() never releases it, permanently locking the
     // connection's scratch - every later response on that connection
     // would allocate a fresh block for its remaining lifetime
-    String status = headers.getFirstNormalized(":status");
+    final String status = headers.getFirstNormalized(PSEUDO_STATUS);
     if (status == null) {
       throw new IOException("response is missing the required :status pseudo header");
     }
     // sized from the header count: a fixed 256 would start ~2 growth
     // copies behind for a typical response (average block ~800 bytes)
-    EncodedHeaderBlock fields =
+    final EncodedHeaderBlock fields =
         scratch != null && scratch.tryBorrow() ? scratch : new EncodedHeaderBlock(Math.max(256, headers.size() * 64 + 64));
     return encodeWith(fields, headers, status);
   }
@@ -544,8 +589,8 @@ public class HpackContext {
    * leaves the scratch permanently borrowed and every later response on
    * the connection allocates fresh
    */
-  private static EncodedHeaderBlock encodeWith(EncodedHeaderBlock fields, HeaderMap headers) throws IOException {
-    String status = headers.getFirstNormalized(":status");
+  private static EncodedHeaderBlock encodeWith(final EncodedHeaderBlock fields, final HeaderMap headers) throws IOException {
+    final String status = headers.getFirstNormalized(PSEUDO_STATUS);
     if (status == null) {
       fields.release();
       throw new IOException("response is missing the required :status pseudo header");
@@ -553,7 +598,8 @@ public class HpackContext {
     return encodeWith(fields, headers, status);
   }
 
-  private static EncodedHeaderBlock encodeWith(EncodedHeaderBlock fields, HeaderMap headers, String status) throws IOException {
+  private static EncodedHeaderBlock encodeWith(final EncodedHeaderBlock fields, final HeaderMap headers, final String status)
+      throws IOException {
     try {
       encodeInto(fields, status, headers);
     } catch (Throwable t) {
@@ -564,26 +610,27 @@ public class HpackContext {
   }
 
   /** the append loop shared by the failure-safe wrapper (see above) */
-  private static void encodeInto(EncodedHeaderBlock fields, String status, HeaderMap headers) throws IOException {
+  private static void encodeInto(final EncodedHeaderBlock fields, final String status, final HeaderMap headers)
+      throws IOException {
     fields.reset();
-    fields.appendField(":status", status);
+    fields.appendField(PSEUDO_STATUS, status);
 
     // index loop: no BiConsumer capture on the per-response encoding path.
     // names are passed in their normalized form; appendField resolves the
     // lowercase wire form + static index from the block-local cache
     for (int slot = headers.nextEntry(0); slot >= 0; slot = headers.nextEntry(slot + 1)) {
-      String name = headers.keyAt(slot);
+      final String name = headers.keyAt(slot);
       if (name.charAt(0) == ':') {
         continue;
       }
       validateOutboundName(name);
-      Object v = headers.rawValueAt(slot);
+      final Object v = headers.rawValueAt(slot);
       if (v instanceof String single) {
         validateOutboundValue(name, single);
         fields.appendField(name, single);
       } else if (v instanceof List<?> values) {
-        for (int vi = 0; vi < values.size(); vi++) {
-          String value = (String) values.get(vi);
+        for (final Object item : values) {
+          final String value = (String) item;
           validateOutboundValue(name, value);
           fields.appendField(name, value);
         }
@@ -591,13 +638,13 @@ public class HpackContext {
     }
   }
 
-  private static void validateOutboundName(String name) throws IOException {
+  private static void validateOutboundName(final String name) throws IOException {
     if (name == null || name.isEmpty()) {
       throw new IOException("empty response header name");
     }
     for (int i = 0; i < name.length(); i++) {
-      char c = name.charAt(i);
-      boolean ok =
+      final char c = name.charAt(i);
+      final boolean ok =
           (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || "!#$%&'*+-.^_`|~".indexOf(c) >= 0;
       if (!ok) {
         throw new IOException("illegal h2 response header name: " + name);
@@ -605,13 +652,13 @@ public class HpackContext {
     }
   }
 
-  private static void validateOutboundValue(String name, String value) throws IOException {
+  private static void validateOutboundValue(final String name, final String value) throws IOException {
     if (value == null) {
       throw new IOException("illegal h2 response header value for " + name);
     }
     for (int i = 0; i < value.length(); i++) {
-      char c = value.charAt(i);
-      if (c == '\r' || c == '\n' || c == 0x7f || (c < 0x20 && c != '\t')) {
+      final char c = value.charAt(i);
+      if (c == 0x7f || (c < 0x20 && c != '\t')) {
         throw new IOException("illegal h2 response header value for " + name);
       }
     }
@@ -627,8 +674,10 @@ public class HpackContext {
    */
   public static final class EncodedHeaderBlock {
 
+    /** buf. */
     private byte[] buf;
 
+    /** len. */
     private int len;
 
     /**
@@ -640,55 +689,12 @@ public class HpackContext {
      */
     private final java.util.concurrent.atomic.AtomicBoolean borrowed = new java.util.concurrent.atomic.AtomicBoolean();
 
-    public EncodedHeaderBlock(int capacity) {
-      buf = new byte[capacity];
-    }
-
-    /** try to claim this block for reuse; false when already in flight */
-    public boolean tryBorrow() {
-      return borrowed.compareAndSet(false, true);
-    }
-
-    /** release after writeFrames consumed the block; same thread that borrowed */
-    public void release() {
-      reset();
-      if (buf.length > RETAIN_CAPACITY_LIMIT) {
-        // a 1MB response head must not pin 1MB per idle connection for the
-        // connection's remaining lifetime - 200 such connections are 200MB.
-        // one oversized response pays one re-grow;
-        // steady-state shapes (a few KB) stay under the limit untouched
-        buf = new byte[512];
-      }
-      borrowed.set(false);
-    }
-
     /**
      * released blocks above this capacity shrink back to the initial size:
      * typical response heads are under 8KB; anything above is an outlier
      * whose capacity must not be retained
      */
     private static final int RETAIN_CAPACITY_LIMIT = 64 * 1024;
-
-    /**
-     * drop the length, keep the capacity: called by encodeHeaderBlock on
-     * a freshly borrowed (or fresh) block before appending, and by
-     * release() after consumption
-     */
-    void reset() {
-      len = 0;
-    }
-
-    private void ensure(int extra) {
-      if (len + extra > buf.length) {
-        buf = java.util.Arrays.copyOf(buf, Math.max(buf.length * 2, len + extra));
-      }
-    }
-
-    private void append(byte[] encoded) {
-      ensure(encoded.length);
-      System.arraycopy(encoded, 0, buf, len, encoded.length);
-      len += encoded.length;
-    }
 
     /**
      * scratch for stringEncodedSize to hand its huffman length to
@@ -713,24 +719,8 @@ public class HpackContext {
      */
     private static final int ENCODE_NAME_CAP = 64;
 
-    private final java.util.HashMap<String, EncodedName> encodeNames = new java.util.HashMap<>(32);
-
-    private record EncodedName(String lower, Integer index) {
-
-    }
-
-    private EncodedName resolveEncodeName(String name) {
-      EncodedName cached = encodeNames.get(name);
-      if (cached != null) {
-        return cached;
-      }
-      String lower = HeaderField.lowercase(name);
-      EncodedName resolved = new EncodedName(lower, RFC7541StaticTable.getIndex(lower));
-      if (encodeNames.size() < ENCODE_NAME_CAP) {
-        encodeNames.put(name, resolved);
-      }
-      return resolved;
-    }
+    /** newHashMap. */
+    private final java.util.HashMap<String, EncodedName> encodeNames = java.util.HashMap.newHashMap(32);
 
     /**
      * per-block encode-value cache: the fully encoded HPACK string literal
@@ -744,33 +734,96 @@ public class HpackContext {
      */
     private static final int ENCODE_VALUE_CAP = 64;
 
-    private final java.util.HashMap<String, byte[]> encodeValues = new java.util.HashMap<>(32);
+    /** newHashMap. */
+    private final java.util.HashMap<String, byte[]> encodeValues = java.util.HashMap.newHashMap(32);
 
     /** FIFO ring of keys in encodeValues; once full, new values evict the oldest */
     private final String[] encodeValueRing = new String[ENCODE_VALUE_CAP];
 
+    /** encodeValueRingPos. */
     private int encodeValueRingPos;
 
-    private byte[] encodedValue(String value) {
-      byte[] cached = encodeValues.get(value);
+    /** EncodedHeaderBlock. */
+    public EncodedHeaderBlock(final int capacity) {
+      buf = new byte[capacity];
+    }
+
+    /** try to claim this block for reuse; false when already in flight */
+    public boolean tryBorrow() {
+      return borrowed.compareAndSet(false, true);
+    }
+
+    /** release after writeFrames consumed the block; same thread that borrowed */
+    public void release() {
+      reset();
+      if (buf.length > RETAIN_CAPACITY_LIMIT) {
+        // a 1MB response head must not pin 1MB per idle connection for the
+        // connection's remaining lifetime - 200 such connections are 200MB.
+        // one oversized response pays one re-grow;
+        // steady-state shapes (a few KB) stay under the limit untouched
+        buf = new byte[512];
+      }
+      borrowed.set(false);
+    }
+
+    /**
+     * drop the length, keep the capacity: called by encodeHeaderBlock on
+     * a freshly borrowed (or fresh) block before appending, and by
+     * release() after consumption
+     */
+    void reset() {
+      len = 0;
+    }
+
+    private void ensure(final int extra) {
+      if (len + extra > buf.length) {
+        buf = java.util.Arrays.copyOf(buf, Math.max(buf.length * 2, len + extra));
+      }
+    }
+
+    private void append(final byte[] encoded) {
+      ensure(encoded.length);
+      System.arraycopy(encoded, 0, buf, len, encoded.length);
+      len += encoded.length;
+    }
+
+    private record EncodedName(String lower, Integer index) {
+
+    }
+
+    private EncodedName resolveEncodeName(final String name) {
+      final EncodedName cached = encodeNames.get(name);
       if (cached != null) {
         return cached;
       }
-      int vlen = HeaderField.asciiInto(value, valueScratch);
-      byte[] bytes;
-      int len;
+      final String lower = HeaderField.lowercase(name);
+      final EncodedName resolved = new EncodedName(lower, Rfc7541StaticTable.getIndex(lower));
+      if (encodeNames.size() < ENCODE_NAME_CAP) {
+        encodeNames.put(name, resolved);
+      }
+      return resolved;
+    }
+
+    private byte[] encodedValue(final String value) {
+      final byte[] cached = encodeValues.get(value);
+      if (cached != null) {
+        return cached;
+      }
+      final int vlen = HeaderField.asciiInto(value, valueScratch);
+      final byte[] bytes;
+      final int byteLen;
       if (vlen >= 0) {
         bytes = valueScratch;
-        len = vlen;
+        byteLen = vlen;
       } else {
         bytes = value.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        len = bytes.length;
+        byteLen = bytes.length;
       }
-      int size = stringEncodedSize(bytes, len, huffLenScratch);
-      byte[] encoded = new byte[size];
-      encodeStringInto(encoded, 0, bytes, len, huffLenScratch[0]);
+      final int size = stringEncodedSize(bytes, byteLen, huffLenScratch);
+      final byte[] encoded = new byte[size];
+      encodeStringInto(encoded, 0, bytes, byteLen, huffLenScratch[0]);
       if (encodeValues.size() >= ENCODE_VALUE_CAP) {
-        String evicted = encodeValueRing[encodeValueRingPos];
+        final String evicted = encodeValueRing[encodeValueRingPos];
         if (evicted != null) {
           encodeValues.remove(evicted);
         }
@@ -787,9 +840,9 @@ public class HpackContext {
      * {@link #encodedValue} and reused for repeated values, skipping the
      * Huffman sizing/encoding on hits (the response-side JFR hot path).
      */
-    void appendField(String name, String value) {
-      if (":status".equals(name)) {
-        byte[] result = RFC7541StaticTable.STATUSES.get(value);
+    void appendField(final String name, final String value) {
+      if (PSEUDO_STATUS.equals(name)) {
+        final byte[] result = Rfc7541StaticTable.STATUSES.get(value);
         if (result != null) {
           append(result);
           return;
@@ -797,31 +850,31 @@ public class HpackContext {
       }
       // one block-local lookup, not a global lowercase CHM plus the
       // static-table getIndex map; both are hit on every response header
-      EncodedName enc = resolveEncodeName(name);
-      Integer index = enc.index;
-      String lower = enc.lower;
-      byte[] valueLiteral = encodedValue(value);
+      final EncodedName enc = resolveEncodeName(name);
+      final Integer index = enc.index;
+      final String lower = enc.lower;
+      final byte[] valueLiteral = encodedValue(value);
 
       if (index != null) {
-        int prefixSize = indexedFieldEncodedSize(index, 4);
+        final int prefixSize = indexedFieldEncodedSize(index, 4);
         ensure(prefixSize + valueLiteral.length);
-        int pos = encodeIndexedFieldInto(buf, len, index, 4);
+        final int pos = encodeIndexedFieldInto(buf, len, index, 4);
         System.arraycopy(valueLiteral, 0, buf, pos, valueLiteral.length);
         len = pos + valueLiteral.length;
       } else {
         int nameLen = HeaderField.asciiInto(lower, nameScratch);
-        byte[] nameBytes;
+        final byte[] nameBytes;
         if (nameLen >= 0) {
           nameBytes = nameScratch;
         } else {
           nameBytes = lower.getBytes(java.nio.charset.StandardCharsets.UTF_8);
           nameLen = nameBytes.length;
         }
-        int nameSize = stringEncodedSize(nameBytes, nameLen, huffLenScratch);
-        int nameHuffLen = huffLenScratch[0];
+        final int nameSize = stringEncodedSize(nameBytes, nameLen, huffLenScratch);
+        final int nameHuffLen = huffLenScratch[0];
         ensure(1 + nameSize + valueLiteral.length);
         buf[len] = 0x00; // Literal Header Field without Indexing
-        int pos = encodeStringInto(buf, len + 1, nameBytes, nameLen, nameHuffLen);
+        final int pos = encodeStringInto(buf, len + 1, nameBytes, nameLen, nameHuffLen);
         System.arraycopy(valueLiteral, 0, buf, pos, valueLiteral.length);
         len = pos + valueLiteral.length;
       }
@@ -835,20 +888,14 @@ public class HpackContext {
      * encodeHeaderBlockFrames. returns the frame count for the caller.
      * MUST run under the connection lock
      */
-    public int writeFrames(java.io.OutputStream os, byte[] frameHeaderScratch, int streamId, boolean endStream,
-        int maxFrameSize) throws IOException {
+    public int writeFrames(final java.io.OutputStream os, final byte[] frameHeaderScratch, final int streamId,
+        final boolean endStream, final int maxFrameSize) throws IOException {
       int off = 0;
       int frames = 0;
       while (true) {
-        int fragLen = Math.min(len - off, maxFrameSize);
-        boolean last = off + fragLen == len;
-        FlagSet flags;
-        if (off == 0) {
-          flags = last ? (endStream ? END_OF_HEADERS_AND_STREAM : END_OF_HEADERS)
-              : (endStream ? FlagSet.of(FrameFlag.END_STREAM) : FrameFlag.NONE);
-        } else {
-          flags = last ? END_OF_HEADERS : FrameFlag.NONE;
-        }
+        final int fragLen = Math.min(len - off, maxFrameSize);
+        final boolean last = off + fragLen == len;
+        final FlagSet flags = fragmentFlags(off, last, endStream);
         FrameHeader.encodeInto(frameHeaderScratch, fragLen, off == 0 ? FrameType.HEADERS : FrameType.CONTINUATION, flags,
             streamId);
         os.write(frameHeaderScratch, 0, FrameHeader.LENGTH);
@@ -861,128 +908,142 @@ public class HpackContext {
       }
     }
 
-  }
-
-  private static final FlagSet END_OF_HEADERS = FlagSet.of(FrameFlag.END_HEADERS);
-
-  private static final FlagSet END_OF_HEADERS_AND_STREAM = FlagSet.of(FrameFlag.END_HEADERS, FrameFlag.END_STREAM);
-
-  /**
-   * exact encoded size of a string literal: huffman when shorter (RFC 7541
-   * 5.2 "SHOULD"), literal otherwise - varint length prefix + payload.
-   * also returns the huffman length via the encodedLengths out-param so
-   * the caller can pass it to encodeStringInto, which must make the SAME
-   * huffman-vs-literal decision without re-walking the code table (the
-   * old shape computed HuffmanCodec.encodedLength twice per field)
-   */
-  /** exact encoded size of the first {@code len} bytes of a scratch buffer */
-  private static int stringEncodedSize(byte[] value, int len, int[] encodedLengths) {
-    int huffLen = HuffmanCodec.encodedLength(value, len);
-    encodedLengths[0] = huffLen;
-    if (huffLen < len) {
-      return stringLengthPrefixSize(huffLen) + huffLen;
+    private static FlagSet fragmentFlags(final int off, final boolean last, final boolean endStream) {
+      if (off != 0) {
+        return last ? END_OF_HEADERS : FrameFlag.NONE;
+      }
+      if (last) {
+        return endStream ? END_OF_HEADERS_AND_STREAM : END_OF_HEADERS;
+      }
+      return endStream ? FlagSet.of(FrameFlag.END_STREAM) : FrameFlag.NONE;
     }
-    return stringLengthPrefixSize(len) + len;
-  }
 
-  /** size of the 7-bit prefix varint length prefix for a payload of len bytes */
-  private static int stringLengthPrefixSize(int len) {
-    if (len < 127) {
-      return 1;
+    /*
+     * exact encoded size of a string literal: huffman when shorter (RFC 7541
+     * 5.2 "SHOULD"), literal otherwise - varint length prefix + payload.
+     * also returns the huffman length via the encodedLengths out-param so
+     * the caller can pass it to encodeStringInto, which must make the SAME
+     * huffman-vs-literal decision without re-walking the code table (the
+     * old shape computed HuffmanCodec.encodedLength twice per field)
+     */
+    /** exact encoded size of the first {@code len} bytes of a scratch buffer */
+    private static int stringEncodedSize(final byte[] value, final int len, final int[] encodedLengths) {
+      final int huffLen = HuffmanCodec.encodedLength(value, len);
+      encodedLengths[0] = huffLen;
+      if (huffLen < len) {
+        return stringLengthPrefixSize(huffLen) + huffLen;
+      }
+      return stringLengthPrefixSize(len) + len;
     }
-    int remainder = len - 127;
-    int varintBytes = 1;
-    while (remainder >= 128) {
-      varintBytes++;
-      remainder >>>= 7;
-    }
-    return 1 + varintBytes;
-  }
 
-  /**
-   * write a string literal into the target buffer at pos: huffman-coded
-   * when shorter (flag bit set), raw otherwise. the huffLen argument is
-   * the length the sizing pass (stringEncodedSize) already computed -
-   * the two MUST agree, so it is passed instead of recomputed. returns
-   * the new position
-   */
-  /** write the first {@code len} bytes of a scratch buffer as a string literal */
-  private static int encodeStringInto(byte[] out, int pos, byte[] value, int len, int huffLen) {
-    if (huffLen < len) {
-      pos = encodeLengthPrefix(out, pos, huffLen, true);
-      return HuffmanCodec.encodeInto(value, len, out, pos);
-    }
-    pos = encodeLengthPrefix(out, pos, len, false);
-    System.arraycopy(value, 0, out, pos, len);
-    return pos + len;
-  }
-
-  /**
-   * write the 7-bit prefix varint string length (huffman flag bit per the
-   * argument) into the target buffer at pos
-   */
-  private static int encodeLengthPrefix(byte[] out, int pos, int len, boolean huffman) {
-    int flag = huffman ? 0x80 : 0x00;
-    if (len < 127) {
-      out[pos++] = (byte) (flag | len);
-    } else {
-      out[pos++] = (byte) (flag | 127);
+    /** size of the 7-bit prefix varint length prefix for a payload of len bytes */
+    private static int stringLengthPrefixSize(final int len) {
+      if (len < 127) {
+        return 1;
+      }
       int remainder = len - 127;
+      int varintBytes = 1;
       while (remainder >= 128) {
-        out[pos++] = (byte) ((remainder & 0x7F) | 0x80);
+        varintBytes++;
         remainder >>>= 7;
       }
-      out[pos++] = (byte) remainder;
+      return 1 + varintBytes;
     }
-    return pos;
-  }
 
-  /** exact encoded size of an indexed field with the given prefix bits */
-  private static int indexedFieldEncodedSize(int index, int prefixBits) {
-    int mask = (1 << prefixBits) - 1;
-    if (index < mask) {
-      return 1;
+    /*
+     * write a string literal into the target buffer at pos: huffman-coded
+     * when shorter (flag bit set), raw otherwise. the huffLen argument is
+     * the length the sizing pass (stringEncodedSize) already computed -
+     * the two MUST agree, so it is passed instead of recomputed. returns
+     * the new position
+     */
+    /** write the first {@code len} bytes of a scratch buffer as a string literal */
+    private static int encodeStringInto(final byte[] out, int pos, final byte[] value, final int len, final int huffLen) {
+      if (huffLen < len) {
+        pos = encodeLengthPrefix(out, pos, huffLen, true);
+        return HuffmanCodec.encodeInto(value, len, out, pos);
+      }
+      pos = encodeLengthPrefix(out, pos, len, false);
+      System.arraycopy(value, 0, out, pos, len);
+      return pos + len;
     }
-    index -= mask;
-    int size = 2;
-    while (index >= 128) {
-      size++;
-      index >>>= 7;
-    }
-    return size;
-  }
 
-  /**
-   * write an indexed field (prefix bits + varint index) into the target
-   * buffer at pos, returning the new position
-   */
-  private static int encodeIndexedFieldInto(byte[] out, int pos, int index, int prefixBits) {
-    int mask = (1 << prefixBits) - 1;
-    if (index < mask) {
+    /**
+     * write the 7-bit prefix varint string length (huffman flag bit per the
+     * argument) into the target buffer at pos
+     */
+    private static int encodeLengthPrefix(final byte[] out, int pos, final int len, final boolean huffman) {
+      final int flag = huffman ? 0x80 : 0x00;
+      if (len < 127) {
+        out[pos++] = (byte) (flag | len);
+      } else {
+        out[pos++] = (byte) (flag | 127);
+        int remainder = len - 127;
+        while (remainder >= 128) {
+          out[pos++] = (byte) ((remainder & 0x7F) | 0x80);
+          remainder >>>= 7;
+        }
+        out[pos++] = (byte) remainder;
+      }
+      return pos;
+    }
+
+    /** exact encoded size of an indexed field with the given prefix bits */
+    private static int indexedFieldEncodedSize(int index, final int prefixBits) {
+      final int mask = (1 << prefixBits) - 1;
+      if (index < mask) {
+        return 1;
+      }
+      index -= mask;
+      int size = 2;
+      while (index >= 128) {
+        size++;
+        index >>>= 7;
+      }
+      return size;
+    }
+
+    /**
+     * write an indexed field (prefix bits + varint index) into the target
+     * buffer at pos, returning the new position
+     */
+    private static int encodeIndexedFieldInto(final byte[] out, int pos, int index, final int prefixBits) {
+      final int mask = (1 << prefixBits) - 1;
+      if (index < mask) {
+        out[pos++] = (byte) index;
+        return pos;
+      }
+      out[pos++] = (byte) mask;
+      index -= mask;
+      while (index >= 128) {
+        out[pos++] = (byte) ((index & 0x7F) | 0x80);
+        index >>>= 7;
+      }
       out[pos++] = (byte) index;
       return pos;
     }
-    out[pos++] = (byte) mask;
-    index -= mask;
-    while (index >= 128) {
-      out[pos++] = (byte) ((index & 0x7F) | 0x80);
-      index >>>= 7;
-    }
-    out[pos++] = (byte) index;
-    return pos;
+
   }
 
 }
 
-class RFC7541StaticTable {
+/** Rfc7541StaticTable. */
+final class Rfc7541StaticTable {
 
+  /** STATIC_HEADER_TABLE. */
   private static final HeaderField[] STATIC_HEADER_TABLE = new HeaderField[62];
 
+  /** of. */
   static final Map<String, byte[]> STATUSES = Map.of("200", indexedField(8), "204", indexedField(9), "206", indexedField(10),
       "304", indexedField(11), "400", indexedField(12), "404", indexedField(13), "500", indexedField(14));
 
-  private static byte[] indexedField(int index) {
-    byte[] buffer = new byte[1];
+  /** String. */
+  private static final OpenAddressingTable<String, Integer> STATIC_HEADER_NAME_TO_INDEX = new OpenAddressingTable<>(256);
+
+  private Rfc7541StaticTable() { /* static table only */ }
+
+  private static byte[] indexedField(final int index) {
+    final byte[] buffer = new byte[1];
     buffer[0] = (byte) (0x80 | index);
     return buffer;
   }
@@ -995,13 +1056,13 @@ class RFC7541StaticTable {
     STATIC_HEADER_TABLE[5] = new HeaderField(":path", "/index.html");
     STATIC_HEADER_TABLE[6] = new HeaderField(":scheme", "http");
     STATIC_HEADER_TABLE[7] = new HeaderField(":scheme", "https");
-    STATIC_HEADER_TABLE[8] = new HeaderField(":status", "200");
-    STATIC_HEADER_TABLE[9] = new HeaderField(":status", "204");
-    STATIC_HEADER_TABLE[10] = new HeaderField(":status", "206");
-    STATIC_HEADER_TABLE[11] = new HeaderField(":status", "304");
-    STATIC_HEADER_TABLE[12] = new HeaderField(":status", "400");
-    STATIC_HEADER_TABLE[13] = new HeaderField(":status", "404");
-    STATIC_HEADER_TABLE[14] = new HeaderField(":status", "500");
+    STATIC_HEADER_TABLE[8] = new HeaderField(HpackContext.PSEUDO_STATUS, "200");
+    STATIC_HEADER_TABLE[9] = new HeaderField(HpackContext.PSEUDO_STATUS, "204");
+    STATIC_HEADER_TABLE[10] = new HeaderField(HpackContext.PSEUDO_STATUS, "206");
+    STATIC_HEADER_TABLE[11] = new HeaderField(HpackContext.PSEUDO_STATUS, "304");
+    STATIC_HEADER_TABLE[12] = new HeaderField(HpackContext.PSEUDO_STATUS, "400");
+    STATIC_HEADER_TABLE[13] = new HeaderField(HpackContext.PSEUDO_STATUS, "404");
+    STATIC_HEADER_TABLE[14] = new HeaderField(HpackContext.PSEUDO_STATUS, "500");
     STATIC_HEADER_TABLE[15] = new HeaderField("accept-charset", null);
     STATIC_HEADER_TABLE[16] = new HeaderField("accept-encoding", "gzip, deflate");
     STATIC_HEADER_TABLE[17] = new HeaderField("accept-language", null);
@@ -1050,23 +1111,23 @@ class RFC7541StaticTable {
     STATIC_HEADER_TABLE[60] = new HeaderField("via", null);
     STATIC_HEADER_TABLE[61] = new HeaderField("www-authenticate", null);
   }
-
-  private static final OpenAddressingTable<String, Integer> STATIC_HEADER_NAME_TO_INDEX = new OpenAddressingTable<>(256);
   static {
     // index by loop position: indexOf() inside the stream made this O(n^2)
     for (int i = 1; i < STATIC_HEADER_TABLE.length; i++) {
-      var field = STATIC_HEADER_TABLE[i];
+      final var field = STATIC_HEADER_TABLE[i];
       if (field != null) {
         STATIC_HEADER_NAME_TO_INDEX.put(field.name, i);
       }
     }
   }
 
-  public static Integer getIndex(String name) {
+  /** getIndex. */
+  public static Integer getIndex(final String name) {
     return STATIC_HEADER_NAME_TO_INDEX.get(name);
   }
 
-  public static HeaderField getHeaderField(int index) {
+  /** getHeaderField. */
+  public static HeaderField getHeaderField(final int index) {
     if (index < 1 || index >= STATIC_HEADER_TABLE.length) {
       return null;
     }

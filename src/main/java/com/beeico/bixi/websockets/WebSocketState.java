@@ -34,7 +34,7 @@ package com.beeico.bixi.websockets;
  */
 
 /**
- * Lifecycle state of a WebSocket connection.
+ * Lifecycle state of a AbstractWebSocket connection.
  */
 public enum WebSocketState {
   /**

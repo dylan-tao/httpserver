@@ -1,10 +1,10 @@
 package com.beeico.bixi;
 
-import com.beeico.bixi.api.HttpServer;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import com.beeico.bixi.api.AbstractHttpServer;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -21,9 +21,9 @@ import java.nio.charset.StandardCharsets;
  */
 public class H1HardeningTest {
 
-  private HttpServer server;
+  private AbstractHttpServer server;
 
-  @BeforeMethod
+  @BeforeEach
   void setUp() throws IOException {
     server = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext("/echo", exchange -> {
@@ -36,7 +36,7 @@ public class H1HardeningTest {
     server.start();
   }
 
-  @AfterMethod
+  @AfterEach
   void tearDown() {
     if (server != null) {
       server.stop(0);
@@ -76,14 +76,14 @@ public class H1HardeningTest {
       try (Socket socket = new Socket("127.0.0.1", server.getAddress().getPort())) {
         socket.setSoTimeout(8000);
         String response = sendAndReadAll(socket, "CONNECT " + bad + " HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
-        Assert.assertTrue(response.startsWith("HTTP/1.1 400"),
+        Assertions.assertTrue(response.startsWith("HTTP/1.1 400"),
             "CONNECT " + bad + " must be a malformed-target 400, got: " + response.split("\r\n")[0]);
       }
     }
     try (Socket socket = new Socket("127.0.0.1", server.getAddress().getPort())) {
       socket.setSoTimeout(8000);
       String response = sendAndReadAll(socket, "CONNECT example.com:443 HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
-      Assert.assertTrue(response.startsWith("HTTP/1.1 405"),
+      Assertions.assertTrue(response.startsWith("HTTP/1.1 405"),
           "a valid authority-form CONNECT must reach the handler, got: " + response.split("\r\n")[0]);
     }
   }
@@ -103,15 +103,15 @@ public class H1HardeningTest {
     try (Socket socket = new Socket("127.0.0.1", server.getAddress().getPort())) {
       socket.setSoTimeout(8000);
       String getResponse = sendAndReadAll(socket, "GET /head-cl HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
-      Assert.assertTrue(getResponse.toLowerCase().contains("content-length: 5"), getResponse);
+      Assertions.assertTrue(getResponse.toLowerCase().contains("content-length: 5"), getResponse);
     }
     try (Socket socket = new Socket("127.0.0.1", server.getAddress().getPort())) {
       socket.setSoTimeout(8000);
       String headResponse = sendAndReadAll(socket, "HEAD /head-cl HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
-      Assert.assertTrue(headResponse.startsWith("HTTP/1.1 200"), headResponse);
-      Assert.assertTrue(headResponse.toLowerCase().contains("content-length: 5"),
+      Assertions.assertTrue(headResponse.startsWith("HTTP/1.1 200"), headResponse);
+      Assertions.assertTrue(headResponse.toLowerCase().contains("content-length: 5"),
           "HEAD must carry the GET Content-length: " + headResponse);
-      Assert.assertEquals(headResponse.substring(headResponse.indexOf("\r\n\r\n") + 4), "", "HEAD body must be empty");
+      Assertions.assertEquals(headResponse.substring(headResponse.indexOf("\r\n\r\n") + 4), "", "HEAD body must be empty");
     }
   }
 
@@ -121,10 +121,10 @@ public class H1HardeningTest {
     try (Socket socket = new Socket("127.0.0.1", server.getAddress().getPort())) {
       socket.setSoTimeout(8000);
       String response = sendAndReadAll(socket, "HEAD /nope HTTP/1.1\r\nHost: x\r\n\r\n");
-      Assert.assertTrue(response.startsWith("HTTP/1.1 404"), response);
-      Assert.assertTrue(response.contains("Content-length:"), response);
+      Assertions.assertTrue(response.startsWith("HTTP/1.1 404"), response);
+      Assertions.assertTrue(response.contains("Content-length:"), response);
       int headEnd = response.indexOf("\r\n\r\n");
-      Assert.assertEquals(response.substring(headEnd + 4), "", "a HEAD reject must not carry a body");
+      Assertions.assertEquals(response.substring(headEnd + 4), "", "a HEAD reject must not carry a body");
     }
   }
 
@@ -140,10 +140,10 @@ public class H1HardeningTest {
     try (Socket socket = new Socket("127.0.0.1", server.getAddress().getPort())) {
       socket.setSoTimeout(8000);
       String response = sendAndReadAll(socket, "GET /streamed HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
-      Assert.assertTrue(response.startsWith("HTTP/1.1 200"), response);
-      Assert.assertTrue(response.contains("Transfer-encoding: chunked"), response);
-      Assert.assertFalse(response.contains("Content-length:"), response);
-      Assert.assertTrue(response.contains("hello"), response);
+      Assertions.assertTrue(response.startsWith("HTTP/1.1 200"), response);
+      Assertions.assertTrue(response.contains("Transfer-encoding: chunked"), response);
+      Assertions.assertFalse(response.contains("Content-length:"), response);
+      Assertions.assertTrue(response.contains("hello"), response);
     }
   }
 
@@ -160,9 +160,9 @@ public class H1HardeningTest {
     try (Socket socket = new Socket("127.0.0.1", server.getAddress().getPort())) {
       socket.setSoTimeout(8000);
       String response = sendAndReadAll(socket, "GET /clte HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
-      Assert.assertTrue(response.startsWith("HTTP/1.1 200"), response);
-      Assert.assertTrue(response.contains("Content-length: 5"), response);
-      Assert.assertFalse(response.contains("Transfer-encoding"), "CL/TE conflict must be resolved: " + response);
+      Assertions.assertTrue(response.startsWith("HTTP/1.1 200"), response);
+      Assertions.assertTrue(response.contains("Content-length: 5"), response);
+      Assertions.assertFalse(response.contains("Transfer-encoding"), "CL/TE conflict must be resolved: " + response);
     }
   }
 
@@ -184,11 +184,11 @@ public class H1HardeningTest {
       try (Socket socket = new Socket("127.0.0.1", server.getAddress().getPort())) {
         socket.setSoTimeout(8000);
         String response = sendAndReadAll(socket, "GET " + path + " HTTP/1.1\r\nHost: x\r\n\r\n");
-        Assert.assertTrue(response.startsWith("HTTP/1.1 " + code), response);
-        Assert.assertFalse(response.contains("Content-length:"), code + " must not carry CL: " + response);
-        Assert.assertFalse(response.contains("Transfer-encoding"), code + " must not carry TE: " + response);
+        Assertions.assertTrue(response.startsWith("HTTP/1.1 " + code), response);
+        Assertions.assertFalse(response.contains("Content-length:"), code + " must not carry CL: " + response);
+        Assertions.assertFalse(response.contains("Transfer-encoding"), code + " must not carry TE: " + response);
         int headEnd = response.indexOf("\r\n\r\n");
-        Assert.assertEquals(response.substring(headEnd + 4), "", code + " must not carry a body");
+        Assertions.assertEquals(response.substring(headEnd + 4), "", code + " must not carry a body");
       }
     }
   }
@@ -219,13 +219,13 @@ public class H1HardeningTest {
       byte[] b = new byte[1024];
       while (!interim.toString(StandardCharsets.ISO_8859_1).contains("100 Continue")) {
         int n = in.read(b);
-        Assert.assertTrue(n > 0, "server must send the interim 100 before the body is sent");
+        Assertions.assertTrue(n > 0, "server must send the interim 100 before the body is sent");
         interim.write(b, 0, n);
       }
       socket.getOutputStream().write("hello".getBytes(StandardCharsets.ISO_8859_1));
       socket.getOutputStream().flush();
       String response = readAll(socket);
-      Assert.assertTrue(response.contains("HTTP/1.1 200"), response);
+      Assertions.assertTrue(response.contains("HTTP/1.1 200"), response);
     }
   }
 
@@ -241,7 +241,7 @@ public class H1HardeningTest {
       socket.setSoTimeout(8000);
       String response = sendAndReadAll(socket,
           "POST /echo HTTP/1.1\r\nHost: x\r\nTransfer-encoding: chunked\r\n\r\n\r\n5\r\nhello\r\n0\r\n\r\n");
-      Assert.assertFalse(response.startsWith("HTTP/1.1 200"),
+      Assertions.assertFalse(response.startsWith("HTTP/1.1 200"),
           "an empty chunk-size line must fail the request, got: " + response);
     }
   }
@@ -258,14 +258,14 @@ public class H1HardeningTest {
       socket.setSoTimeout(8000);
       String response =
           sendAndReadAll(socket, "POST /echo HTTP/1.1\r\nHost: x\r\nContent-length: 2\r\nContent-length: 2\r\n\r\nhi");
-      Assert.assertTrue(response.startsWith("HTTP/1.1 200"), "identical duplicates must be served, got: " + response);
-      Assert.assertTrue(response.endsWith("hi"), response);
+      Assertions.assertTrue(response.startsWith("HTTP/1.1 200"), "identical duplicates must be served, got: " + response);
+      Assertions.assertTrue(response.endsWith("hi"), response);
     }
     try (Socket socket = new Socket("127.0.0.1", server.getAddress().getPort())) {
       socket.setSoTimeout(8000);
       String response =
           sendAndReadAll(socket, "POST /echo HTTP/1.1\r\nHost: x\r\nContent-length: 2\r\nContent-length: 3\r\n\r\nhi");
-      Assert.assertTrue(response.startsWith("HTTP/1.1 400"), "conflicting duplicates must answer 400, got: " + response);
+      Assertions.assertTrue(response.startsWith("HTTP/1.1 400"), "conflicting duplicates must answer 400, got: " + response);
     }
   }
 
@@ -279,14 +279,14 @@ public class H1HardeningTest {
     try (Socket socket = new Socket("127.0.0.1", server.getAddress().getPort())) {
       socket.setSoTimeout(8000);
       String response = sendAndReadAll(socket, "POST /echo HTTP/1.0\r\nHost: x\r\nTransfer-encoding: chunked\r\n\r\n0\r\n\r\n");
-      Assert.assertTrue(response.startsWith("HTTP/1.1 400"), response);
+      Assertions.assertTrue(response.startsWith("HTTP/1.1 400"), response);
     }
     // a 1.0 request that declares its length IS legitimately body-framed
     try (Socket socket = new Socket("127.0.0.1", server.getAddress().getPort())) {
       socket.setSoTimeout(8000);
       String response = sendAndReadAll(socket, "POST /echo HTTP/1.0\r\nHost: x\r\nContent-length: 2\r\n\r\nhi");
-      Assert.assertTrue(response.startsWith("HTTP/1.1 200"), response);
-      Assert.assertTrue(response.endsWith("hi"), response);
+      Assertions.assertTrue(response.startsWith("HTTP/1.1 200"), response);
+      Assertions.assertTrue(response.endsWith("hi"), response);
     }
   }
 
@@ -319,11 +319,11 @@ public class H1HardeningTest {
       try {
         response = readAll(socket);
       } catch (java.net.SocketException e) {
-        Assert.fail("closing over the unread request body sent an RST instead of a FIN: " + e, e);
+        Assertions.fail("closing over the unread request body sent an RST instead of a FIN: " + e, e);
         return;
       }
-      Assert.assertTrue(response.startsWith("HTTP/1.1 200"), response);
-      Assert.assertTrue(response.endsWith("bye"), response);
+      Assertions.assertTrue(response.startsWith("HTTP/1.1 200"), response);
+      Assertions.assertTrue(response.endsWith("bye"), response);
     }
   }
 
@@ -347,10 +347,10 @@ public class H1HardeningTest {
       try {
         response = readAll(socket);
       } catch (java.net.SocketException e) {
-        Assert.fail("closing over the rejected request body sent an RST instead of a FIN: " + e, e);
+        Assertions.fail("closing over the rejected request body sent an RST instead of a FIN: " + e, e);
         return;
       }
-      Assert.assertTrue(response.startsWith("HTTP/1.1 400"), response);
+      Assertions.assertTrue(response.startsWith("HTTP/1.1 400"), response);
     }
   }
 

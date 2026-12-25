@@ -1,10 +1,10 @@
 package com.beeico.bixi;
 
-import com.beeico.bixi.api.HttpServer;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import com.beeico.bixi.api.AbstractHttpServer;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.net.HttpURLConnection;
@@ -21,9 +21,9 @@ import java.nio.charset.StandardCharsets;
  */
 public class ConnectionCountConservationTest {
 
-  private HttpServer server;
+  private AbstractHttpServer server;
 
-  @BeforeMethod
+  @BeforeEach
   void setUp() throws IOException {
     server = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext("/", exchange -> {
@@ -35,7 +35,7 @@ public class ConnectionCountConservationTest {
     server.start();
   }
 
-  @AfterMethod
+  @AfterEach
   void tearDown() {
     if (server != null) {
       server.stop(0);
@@ -49,7 +49,7 @@ public class ConnectionCountConservationTest {
     for (int i = 0; i < 6; i++) {
       HttpURLConnection conn = (HttpURLConnection) URI.create("http://127.0.0.1:" + port + "/").toURL().openConnection();
       conn.setRequestProperty("Connection", "close");
-      Assert.assertEquals(conn.getResponseCode(), 200);
+      Assertions.assertEquals(conn.getResponseCode(), 200);
       conn.getInputStream().readAllBytes();
       conn.disconnect();
     }
@@ -65,7 +65,7 @@ public class ConnectionCountConservationTest {
       Thread.sleep(50);
       active = activeConnections();
     }
-    Assert.assertEquals(active, 0, "the live connection count must be conserved across connection cycles");
+    Assertions.assertEquals(active, 0, "the live connection count must be conserved across connection cycles");
   }
 
   /** the 503 reject path must release its reservation exactly once */
@@ -87,7 +87,7 @@ public class ConnectionCountConservationTest {
         rejected.setSoTimeout(2000);
         byte[] head = new byte[64];
         int n = rejected.getInputStream().read(head);
-        Assert.assertTrue(n > 0 && new String(head, 0, n, StandardCharsets.ISO_8859_1).startsWith("HTTP/1.1 503"),
+        Assertions.assertTrue(n > 0 && new String(head, 0, n, StandardCharsets.ISO_8859_1).startsWith("HTTP/1.1 503"),
             "the over-limit connection must be answered with 503");
       }
       long deadline = System.currentTimeMillis() + 5000;
@@ -96,7 +96,7 @@ public class ConnectionCountConservationTest {
         Thread.sleep(50);
         active = ((HttpServerImpl) limited).server.connectionCount().get();
       }
-      Assert.assertEquals(active, 0, "a 503 reject must not drift the connection count");
+      Assertions.assertEquals(active, 0, "a 503 reject must not drift the connection count");
     } finally {
       limited.stop();
     }
@@ -141,13 +141,13 @@ public class ConnectionCountConservationTest {
       Thread.sleep(200);
       racing.stop(0);
       int active = impl.server.connectionCount().get();
-      Assert.assertTrue(active >= 0, "stop() must not drive the connection count negative, got " + active);
+      Assertions.assertTrue(active >= 0, "stop() must not drive the connection count negative, got " + active);
       long deadline = System.currentTimeMillis() + 5000;
       while (active != 0 && System.currentTimeMillis() < deadline) {
         Thread.sleep(50);
         active = impl.server.connectionCount().get();
       }
-      Assert.assertEquals(active, 0, "every reservation taken around a stop must be released by its owner");
+      Assertions.assertEquals(active, 0, "every reservation taken around a stop must be released by its owner");
     } finally {
       quitting.set(true);
       client.join(3000);

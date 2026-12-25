@@ -1,15 +1,16 @@
 package com.beeico.bixi.http2.frame;
 
-import com.beeico.bixi.http2.Http2Exception;
-
 import java.io.IOException;
 import java.io.OutputStream;
 
-public class ContinuationFrame extends BaseFrame {
+/** ContinuationFrame. */
+public class ContinuationFrame extends AbstractBaseFrame {
 
+  /** body. */
   private final byte[] body;
 
-  public ContinuationFrame(FrameHeader header, byte[] body) {
+  /** ContinuationFrame. */
+  public ContinuationFrame(final FrameHeader header, final byte[] body) {
     super(header);
     this.body = body;
   }
@@ -24,10 +25,12 @@ public class ContinuationFrame extends BaseFrame {
     throw new UnsupportedOperationException("CONTINUATION frames are parse-only; outbound blocks use HpackContext");
   }
 
-  public static BaseFrame parse(byte[] body, FrameHeader frameHeader) throws Http2Exception {
+  /** parse. */
+  public static AbstractBaseFrame parse(final byte[] body, final FrameHeader frameHeader) {
     return new ContinuationFrame(frameHeader, body);
   }
 
+  /** getHeaderBlock. */
   public byte[] getHeaderBlock() { return body; }
 
 }

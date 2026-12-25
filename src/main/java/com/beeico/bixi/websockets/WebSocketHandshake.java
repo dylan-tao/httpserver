@@ -12,15 +12,13 @@ import java.util.Base64;
  */
 public final class WebSocketHandshake {
 
-  private WebSocketHandshake() {}
-
   /**
    * Request header carrying the {@code Upgrade} token.
    */
   public static final String HEADER_UPGRADE = "Upgrade";
 
   /**
-   * Expected {@code Upgrade} token for WebSocket upgrades.
+   * Expected {@code Upgrade} token for AbstractWebSocket upgrades.
    */
   public static final String HEADER_UPGRADE_VALUE = "websocket";
 
@@ -30,17 +28,17 @@ public final class WebSocketHandshake {
   public static final String HEADER_CONNECTION = "Connection";
 
   /**
-   * Expected {@code Connection} token for WebSocket upgrades.
+   * Expected {@code Connection} token for AbstractWebSocket upgrades.
    */
   public static final String HEADER_CONNECTION_VALUE = "Upgrade";
 
   /**
-   * Request header carrying the WebSocket protocol version.
+   * Request header carrying the AbstractWebSocket protocol version.
    */
   public static final String HEADER_WEBSOCKET_VERSION = "sec-websocket-version";
 
   /**
-   * WebSocket protocol version implemented by this library.
+   * AbstractWebSocket protocol version implemented by this library.
    */
   public static final String HEADER_WEBSOCKET_VERSION_VALUE = "13";
 
@@ -85,29 +83,33 @@ public final class WebSocketHandshake {
    */
   public static final String NORM_ORIGIN = "Origin";
 
-  private final static String WEBSOCKET_KEY_MAGIC = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+  /** WEBSOCKET_KEY_MAGIC. */
+  private static final String WEBSOCKET_KEY_MAGIC = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 
-  private static String encodeBase64(byte[] buf) {
+  /** CONTENT_TYPE. */
+  private static final String CONTENT_TYPE = "Content-type";
+
+  private WebSocketHandshake() {}
+
+  private static String encodeBase64(final byte[] buf) {
     return Base64.getEncoder().encodeToString(buf);
   }
 
   /**
-   * Computes the {@code Sec-WebSocket-Accept} value for a client key.
-   * @param key the {@code Sec-WebSocket-Key} header value
+   * Computes the {@code Sec-AbstractWebSocket-Accept} value for a client key.
+   * @param key the {@code Sec-AbstractWebSocket-Key} header value
    * @return the Base64 accept value
    * @throws java.security.NoSuchAlgorithmException if SHA-1 is unavailable
    */
-  public static String makeAcceptKey(String key) throws NoSuchAlgorithmException {
-    MessageDigest md = MessageDigest.getInstance("SHA-1");
-    String text = key + WebSocketHandshake.WEBSOCKET_KEY_MAGIC;
+  public static String makeAcceptKey(final String key) throws NoSuchAlgorithmException {
+    final MessageDigest md = MessageDigest.getInstance("SHA-1");
+    final String text = key + WebSocketHandshake.WEBSOCKET_KEY_MAGIC;
     // the key and magic are ASCII; hashing the char count instead of the
     // byte count truncates the input when non-ASCII characters appear
     md.update(text.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
-    byte[] sha1hash = md.digest();
+    final byte[] sha1hash = md.digest();
     return encodeBase64(sha1hash);
   }
-
-  private static final String CONTENT_TYPE = "Content-type";
 
   /**
    * Sends a plain-text handshake error response and flushes it.
@@ -116,8 +118,8 @@ public final class WebSocketHandshake {
    * @param reason plain-text reason body
    * @throws java.io.IOException if writing fails
    */
-  public static void sendResponseHeaders(HttpExchange exchange, int code, String reason) throws IOException {
-    var bytes = reason.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+  public static void sendResponseHeaders(final HttpExchange exchange, final int code, final String reason) throws IOException {
+    final var bytes = reason.getBytes(java.nio.charset.StandardCharsets.UTF_8);
     // the content type describes the RESPONSE, not the request
     exchange.getResponseHeaders().set(CONTENT_TYPE, "text/plain");
     exchange.sendResponseHeaders(code, bytes.length);

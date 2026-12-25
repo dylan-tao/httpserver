@@ -22,10 +22,10 @@
  */
 
 import com.beeico.bixi.LogFilter;
-import com.beeico.bixi.api.HttpContext;
+import com.beeico.bixi.api.AbstractHttpContext;
 import com.beeico.bixi.api.HttpExchange;
 import com.beeico.bixi.api.HttpHandler;
-import com.beeico.bixi.api.HttpServer;
+import com.beeico.bixi.api.AbstractHttpServer;
 import com.beeico.bixi.api.HttpsConfigurator;
 import com.beeico.bixi.extras.CharsetExtractor;
 import com.beeico.bixi.extras.QueryParameters;
@@ -43,13 +43,10 @@ import java.util.logging.Logger;
 /**
  * Implements a basic static content HTTP server
  * which understands text/html, text/plain content types
- *
  * Must be given an abs pathname to the document root.
  * Directory listings together with text + html files
  * can be served.
- *
  * File Server created on files sub-path
- *
  * Echo server created on echo sub-path
  */
 public class SimpleFileServer {
@@ -70,7 +67,7 @@ public class SimpleFileServer {
         String rootDir = args[0];
         int port = Integer.parseInt(args[1]);
         String logfile = args[2];
-        HttpServer server;
+        AbstractHttpServer server;
         if(port==443) {
             var httpsServer = com.beeico.bixi.TestServers.createHttps(new InetSocketAddress(port), 8192);
             var ctx = new SimpleSSLContext().get();
@@ -84,16 +81,16 @@ public class SimpleFileServer {
         HttpHandler h2 = new DevNullHandler();
         HttpHandler h3 = new HelloWorldHandler();
 
-        HttpContext c = server.createContext("/files", h);
+        AbstractHttpContext c = server.createContext("/files", h);
         c.addFilter(new LogFilter(new File(logfile)));
 
-        HttpContext c1 = server.createContext("/echo", h1);
+        AbstractHttpContext c1 = server.createContext("/echo", h1);
         c1.addFilter(new LogFilter(new File(logfile)));
 
-        HttpContext c2 = server.createContext("/devnull", h2);
+        AbstractHttpContext c2 = server.createContext("/devnull", h2);
         c2.addFilter(new LogFilter(new File(logfile)));
 
-        HttpContext c3 = server.createContext("/", h3);
+        server.createContext("/", h3);
 
         // harness-only shutdown endpoint for A/B benchmarks
         server.createContext("/__shutdown", ex -> {
@@ -113,7 +110,6 @@ public class SimpleFileServer {
         });
 
         server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
-        // server.setExecutor(Executors.newFixedThreadPool(8));
         server.start();
     }
 
@@ -139,7 +135,6 @@ public class SimpleFileServer {
     private static class HelloWorldHandler implements HttpHandler {
         private static final byte[] bytes = "Hello World".getBytes();
         public void handle(HttpExchange exchange) throws IOException {
-            QueryParameters qp = QueryParameters.decode(CharsetExtractor.charset(exchange.getRequestHeaders()), exchange.getRequestQuery());
             long size = bytes.length;
             exchange.sendResponseHeaders(200, size);
             OutputStream os = exchange.getResponseBody();

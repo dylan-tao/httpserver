@@ -16,10 +16,10 @@ import java.util.Map;
 /**
  * Parse url-encoded requests.
  */
-public class FormParser {
+public final class FormParser {
 
   /** Creates a form parser. */
-  public FormParser() {}
+  private FormParser() { /* static parser only */ }
 
   /**
    * parse a form whose size cap is the JVM-wide default rather than the cap of the server that
@@ -30,7 +30,7 @@ public class FormParser {
    * @throws IOException if reading fails or a configured form limit is exceeded
    * @see #parse(String, InputStream, ServerConfig)
    */
-  public static Map<String, List<String>> parse(String encoding, InputStream is) throws IOException {
+  public static Map<String, List<String>> parse(final String encoding, final InputStream is) throws IOException {
     return parse(encoding, is, ServerConfig.defaults());
   }
 
@@ -42,15 +42,43 @@ public class FormParser {
    * @return a map of decoded parameter names to their values
    * @throws java.io.IOException if reading fails or a configured form limit is exceeded
    */
-  public static Map<String, List<String>> parse(String encoding, InputStream is, ServerConfig config) throws IOException {
+  public static Map<String, List<String>> parse(String encoding, final InputStream is, final ServerConfig config)
+      throws IOException {
     if (encoding == null) {
       encoding = Charset.defaultCharset().name();
     }
-    int maxParams = config.getFormMaxParamCount();
-    long maxContentLength = config.getFormMaxSize();
-    Map<String, List<String>> params = new LinkedHashMap<>();
-    ByteArrayOutputStream os = new ByteArrayOutputStream();
-    byte[] buffer = new byte[1024];
+    final String data = readFormBody(is, config.getFormMaxSize(), encoding);
+    if (data.isEmpty()) {
+      return HashMap.newHashMap(0);
+    }
+    // data is of the form:
+    // a=b&b=c%12...
+    // Let us parse in two phases - we wait until everything is parsed before
+    // we decoded it - this makes it possible for us to look for the
+    // special _charset_ param which can hold the charset the form is encoded in.
+    //
+    // http://www.crazysquirrel.com/computing/general/form-encoding.jspx
+    // https://bugzilla.mozilla.org/show_bug.cgi?id=18643
+    //
+    // NB: _charset_ must always be used with accept-charset and it must have the same value
+    // index-based scanning instead of split(): no intermediate String[]
+    // arrays and no regex machinery (split also allocates a copy of every
+    // segment). trailing '&' produce empty segments that split() silently
+    // drops, so trim them for identical behavior
+    int end = data.length();
+    while (end > 0 && data.charAt(end - 1) == '&') {
+      end--;
+    }
+    final Map<String, List<String>> params = new LinkedHashMap<>();
+    collectRawParams(data, end, params, config.getFormMaxParamCount());
+    encoding = resolveDeclaredCharset(params, encoding);
+    return decodeParams(params, encoding);
+  }
+
+  private static String readFormBody(final InputStream is, final long maxContentLength, final String encoding)
+      throws IOException {
+    final ByteArrayOutputStream os = new ByteArrayOutputStream();
+    final byte[] buffer = new byte[1024];
     int bytesRead;
     long total = 0;
     while ((bytesRead = is.read(buffer)) != -1) {
@@ -60,35 +88,13 @@ public class FormParser {
       }
       os.write(buffer, 0, bytesRead);
     }
-
     // toString(charset) decodes the internal buffer directly: the previous
     // toByteArray() + new String() made a full extra copy of the body
-    String data = os.toString(encoding);
-    if (data.isEmpty()) {
-      // data is empty - can skip the rest
-      return new HashMap<>(0);
-    }
+    return os.toString(encoding);
+  }
 
-    // data is o the form:
-    // a=b&b=c%12...
-    // Let us parse in two phases - we wait until everything is parsed before
-    // we decoded it - this makes it possible for use to look for the
-    // special _charset_ param which can hold the charset the form is encoded in.
-    //
-    // http://www.crazysquirrel.com/computing/general/form-encoding.jspx
-    // https://bugzilla.mozilla.org/show_bug.cgi?id=18643
-    //
-    // NB: _charset_ must always be used with accept-charset and it must have the same value
-    //
-    // index-based scanning instead of split(): no intermediate String[]
-    // arrays and no regex machinery (split also allocates a copy of every
-    // segment). trailing '&' produce empty segments that split() silently
-    // drops, so trim them for identical behavior
-    int end = data.length();
-    while (end > 0 && data.charAt(end - 1) == '&') {
-      end--;
-    }
-
+  private static void collectRawParams(final String data, final int end, final Map<String, List<String>> params,
+      final int maxParams) throws IOException {
     int paramCount = 0;
     int start = 0;
     while (start < end) {
@@ -96,12 +102,12 @@ public class FormParser {
       if (amp == -1 || amp >= end) {
         amp = end;
       }
-      String keyValue = data.substring(start, amp);
-      int eq = keyValue.indexOf('=');
-      String key = eq == -1 ? keyValue : keyValue.substring(0, eq);
-      String value = eq == -1 ? null : keyValue.substring(eq + 1);
+      final String keyValue = data.substring(start, amp);
+      final int eq = keyValue.indexOf('=');
+      final String key = eq == -1 ? keyValue : keyValue.substring(0, eq);
+      final String value = eq == -1 ? null : keyValue.substring(eq + 1);
 
-      List<String> values = params.computeIfAbsent(key, k -> new ArrayList<>());
+      final List<String> values = params.computeIfAbsent(key, ignored -> new ArrayList<>());
       if (value != null) {
         values.add(value);
       } else {
@@ -118,45 +124,53 @@ public class FormParser {
       }
       start = amp + 1;
     }
+  }
 
-    // Second phase - look for _charset_ param and do the encoding
-    List<String> charsetParam = params.get("_charset_");
+  private static String resolveDeclaredCharset(final Map<String, List<String>> params, final String encoding)
+      throws IOException {
+    final List<String> charsetParam = params.get("_charset_");
     // the empty-string guard: a valueless "_charset_" token (the
     // valueless-key rule keeps it as "") would poison encoding with ""
     // and fail the whole parse with UnsupportedEncodingException
-    if (charsetParam != null && !charsetParam.isEmpty()) {
-      String raw = charsetParam.get(0);
-      if (!raw.isEmpty()) {
-        // _charset_ is a form field, so its value is URL-encoded; decode it
-        // first and only trust it when it names an installed charset. an
-        // invalid/unknown declaration falls back to the caller's encoding
-        // instead of aborting the whole parse
-        String declared = null;
-        try {
-          declared = decode(raw, encoding);
-        } catch (IOException ignored) {
-          // malformed escape in the declaration: ignore the hint
+    if (charsetParam == null || charsetParam.isEmpty()) {
+      return encoding;
+    }
+    final String raw = charsetParam.getFirst();
+    if (raw.isEmpty()) {
+      return encoding;
+    }
+    // _charset_ is a form field, so its value is URL-encoded; decode it
+    // first and only trust it when it names an installed charset. an
+    // invalid/unknown declaration falls back to the caller's encoding
+    // instead of aborting the whole parse
+    String declared = null;
+    try {
+      declared = decode(raw, encoding);
+    } catch (IOException ignored) {
+      // malformed escape in the declaration: ignore the hint
+    }
+    if (declared != null && !declared.isEmpty()) {
+      try {
+        if (Charset.isSupported(declared)) {
+          return declared;
         }
-        if (declared != null && !declared.isEmpty()) {
-          try {
-            if (Charset.isSupported(declared)) {
-              encoding = declared;
-            }
-          } catch (IllegalArgumentException ignored) {
-            // illegal charset name: fall back to the caller's encoding
-          }
-        }
+      } catch (IllegalArgumentException ignored) {
+        // illegal charset name: fall back to the caller's encoding
       }
     }
+    return encoding;
+  }
 
+  private static Map<String, List<String>> decodeParams(final Map<String, List<String>> params, final String encoding)
+      throws IOException {
     // We're ready to decode the params. Keys are decoded BEFORE grouping so
     // that "a=1" and "%61=2" merge into a single entry (servlet semantics).
-    Map<String, List<String>> decodedParams = new LinkedHashMap<>(params.size());
-    for (var e : params.entrySet()) {
-      String key = decode(e.getKey(), encoding);
-      for (String value : e.getValue()) {
-        String decodedValue = value == null ? null : decode(value, encoding);
-        List<String> values = decodedParams.computeIfAbsent(key, k -> new ArrayList<>());
+    final Map<String, List<String>> decodedParams = LinkedHashMap.newLinkedHashMap(params.size());
+    for (final var e : params.entrySet()) {
+      final String key = decode(e.getKey(), encoding);
+      for (final String value : e.getValue()) {
+        final String decodedValue = value == null ? null : decode(value, encoding);
+        final List<String> values = decodedParams.computeIfAbsent(key, ignored -> new ArrayList<>());
         if (decodedValue != null) {
           values.add(decodedValue);
         }
@@ -165,7 +179,7 @@ public class FormParser {
     return decodedParams;
   }
 
-  private static String decode(String value, String encoding) throws IOException {
+  private static String decode(final String value, final String encoding) throws IOException {
     try {
       return URLDecoder.decode(value, encoding);
     } catch (IllegalArgumentException e) {

@@ -9,28 +9,32 @@ import java.util.List;
 
 import static com.beeico.bixi.http2.frame.FrameWireBytes.readInt;
 
-public class ResetStreamFrame extends BaseFrame {
+/** ResetStreamFrame. */
+public class ResetStreamFrame extends AbstractBaseFrame {
 
-  final public Http2ErrorCode errorCode;
+  /** errorCode. */
+  public final Http2ErrorCode errorCode;
 
-  public ResetStreamFrame(FrameHeader header, Http2ErrorCode errorCode) {
+  /** ResetStreamFrame. */
+  public ResetStreamFrame(final FrameHeader header, final Http2ErrorCode errorCode) {
     super(header);
     this.errorCode = errorCode;
   }
 
-  public ResetStreamFrame(Http2ErrorCode errorCode, int streamId) {
+  /** ResetStreamFrame. */
+  public ResetStreamFrame(final Http2ErrorCode errorCode, final int streamId) {
     super(new FrameHeader(4, FrameType.RST_STREAM, FrameFlag.NONE, streamId));
     this.errorCode = errorCode;
   }
 
   @Override
-  public void writeTo(OutputStream os) throws IOException {
+  public void writeTo(final OutputStream os) throws IOException {
     getHeader().writeTo(os);
     FrameWireBytes.writeInt(os, errorCode.getValue(), 4);
     os.flush();
   }
 
-  static BaseFrame parse(byte[] body, FrameHeader frameHeader) throws Http2Exception, java.io.IOException {
+  static AbstractBaseFrame parse(final byte[] body, final FrameHeader frameHeader) throws Http2Exception, java.io.IOException {
     if (body.length != 4) {
       throw new Http2Exception(Http2ErrorCode.FRAME_SIZE_ERROR);
     }
@@ -39,7 +43,7 @@ public class ResetStreamFrame extends BaseFrame {
 
   @Override
   public byte[] encode() {
-    byte[] buffer = new byte[4];
+    final byte[] buffer = new byte[4];
     FrameWireBytes.writeInt(buffer, 0, errorCode.getValue(), 4);
     return FrameWireBytes.concat(List.of(getHeader().encode(), buffer));
   }

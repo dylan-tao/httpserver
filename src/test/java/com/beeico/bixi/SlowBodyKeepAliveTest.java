@@ -1,11 +1,11 @@
 package com.beeico.bixi;
 
 import com.beeico.bixi.api.HttpExchange;
-import com.beeico.bixi.api.HttpServer;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import com.beeico.bixi.api.AbstractHttpServer;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -22,9 +22,9 @@ import java.nio.charset.StandardCharsets;
  */
 public class SlowBodyKeepAliveTest {
 
-  private HttpServer server;
+  private AbstractHttpServer server;
 
-  @BeforeMethod
+  @BeforeEach
   void setUp() throws IOException {
     server = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
     // the handler deliberately does NOT read the request body
@@ -37,7 +37,7 @@ public class SlowBodyKeepAliveTest {
     server.start();
   }
 
-  @AfterMethod
+  @AfterEach
   void tearDown() {
     if (server != null) {
       server.stop(0);
@@ -59,8 +59,8 @@ public class SlowBodyKeepAliveTest {
 
       // the first response must arrive while the body is still in flight
       String head = readHead(in);
-      Assert.assertTrue(head.startsWith("HTTP/1.1 200"), "first response must arrive early: " + head);
-      Assert.assertEquals(readFully(in, 2), "ok");
+      Assertions.assertTrue(head.startsWith("HTTP/1.1 200"), "first response must arrive early: " + head);
+      Assertions.assertEquals(readFully(in, 2), "ok");
 
       for (int i = 0; i < 5; i++) {
         Thread.sleep(150);
@@ -72,8 +72,8 @@ public class SlowBodyKeepAliveTest {
       out.write("GET /slow HTTP/1.1\r\nHost: x\r\n\r\n".getBytes());
       out.flush();
       String head2 = readHead(in);
-      Assert.assertTrue(head2.startsWith("HTTP/1.1 200"), "second request must be served on the same connection: " + head2);
-      Assert.assertEquals(readFully(in, 2), "ok");
+      Assertions.assertTrue(head2.startsWith("HTTP/1.1 200"), "second request must be served on the same connection: " + head2);
+      Assertions.assertEquals(readFully(in, 2), "ok");
     }
   }
 
@@ -87,7 +87,7 @@ public class SlowBodyKeepAliveTest {
   public void testGivenUpDrainReleasesTheConnection() throws Exception {
     java.util.Properties props = new java.util.Properties();
     props.setProperty("connection.drainTimeout", "1ms");
-    HttpServer tight = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0, props);
+    AbstractHttpServer tight = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0, props);
     tight.createContext("/short", (HttpExchange exchange) -> {
       exchange.sendResponseHeaders(200, 2);
       try (var os = exchange.getResponseBody()) {
@@ -103,9 +103,9 @@ public class SlowBodyKeepAliveTest {
       socket.getOutputStream().write("POST /short HTTP/1.1\r\nHost: x\r\nContent-Length: 10240\r\n\r\n".getBytes());
       socket.getOutputStream().write(new byte[5120]);
       socket.getOutputStream().flush();
-      Assert.assertTrue(readHead(in).startsWith("HTTP/1.1 200"));
-      Assert.assertEquals(readFully(in, 2), "ok");
-      Assert.assertEquals(in.read(), -1, "a given-up drain must release the connection instead of holding it a second");
+      Assertions.assertTrue(readHead(in).startsWith("HTTP/1.1 200"));
+      Assertions.assertEquals(readFully(in, 2), "ok");
+      Assertions.assertEquals(in.read(), -1, "a given-up drain must release the connection instead of holding it a second");
     } finally {
       tight.stop(0);
     }

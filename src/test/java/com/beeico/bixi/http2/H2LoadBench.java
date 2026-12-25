@@ -43,8 +43,6 @@ public final class H2LoadBench {
 
   private static final int TYPE_PING = 0x06;
 
-  private static final int TYPE_GOAWAY = 0x07;
-
   private static final int TYPE_WINDOW_UPDATE = 0x08;
 
   private static final int FLAG_END_STREAM = 0x01;
@@ -64,15 +62,14 @@ public final class H2LoadBench {
     CountDownLatch done = new CountDownLatch(connections);
     long t0 = System.nanoTime();
     for (int c = 0; c < connections; c++) {
-      int share = count / connections + (c < count % connections ? 1 : 0);
-      final int myCount = share;
+      final int myCount = count / connections + (c < count % connections ? 1 : 0);
       Thread thread = new Thread(() -> {
         try {
           var result = runConnection(port, myCount, lanes);
           total.addAndGet(result.ok);
           errors.addAndGet(result.errors);
         } catch (IOException e) {
-          e.printStackTrace();
+          System.err.println("error: " + e);
           System.exit(2);
         } finally {
           done.countDown();
@@ -93,7 +90,7 @@ public final class H2LoadBench {
   private record Result(long ok, long errors) {}
 
   private static Result runConnection(int port, int count, int lanes) throws IOException {
-    try (Conn c = new Conn(port, lanes)) {
+    try (Conn c = new Conn(port)) {
       int rounds = count / lanes;
       int warmRounds = Math.min(64, rounds);
       for (int i = 0; i < warmRounds; i++) {
@@ -129,7 +126,7 @@ public final class H2LoadBench {
 
     private int pendingSettingsAck = 0;
 
-    Conn(int port, int lanes) throws IOException {
+    Conn(int port) throws IOException {
       socket = new Socket("127.0.0.1", port);
       socket.setTcpNoDelay(true);
       out = new BufferedOutputStream(socket.getOutputStream(), 64 * 1024);
@@ -183,9 +180,6 @@ public final class H2LoadBench {
               out.flush();
             }
             break;
-          case TYPE_WINDOW_UPDATE:
-          case TYPE_GOAWAY:
-            break;
           case TYPE_RST_STREAM:
             int ri = (f.streamId - firstId) / 2;
             if (ri >= 0 && ri < lanes && !done[ri]) {
@@ -212,6 +206,7 @@ public final class H2LoadBench {
               completed++;
             }
             break;
+          // TYPE_WINDOW_UPDATE and TYPE_GOAWAY are ignored, as is any unknown frame type
           default:
             break;
         }

@@ -53,7 +53,7 @@ public final class DataFrameBodyPool {
    * @return a buffer for an incoming frame body: a pooled array when this is a
    *         poolable full-size frame, a fresh allocation otherwise
    */
-  public static byte[] borrow(int length, int fullFrameSize) {
+  public static byte[] borrow(final int length, final int fullFrameSize) {
     if (length != fullFrameSize || fullFrameSize > MAX_RETAINED_BYTES) {
       return new byte[length];
     }
@@ -63,23 +63,23 @@ public final class DataFrameBodyPool {
     if (bucket == null) {
       bucket = BUCKETS.computeIfAbsent(fullFrameSize, DataFrameBodyPool::newBucket);
     }
-    byte[] pooled = bucket.poll();
+    final byte[] pooled = bucket.poll();
     return pooled != null ? pooled : new byte[length];
   }
 
   /**
    * return a fully-consumed body to the bucket its length was borrowed from;
-   * arrays of any other length (and a full bucket) are silently discarded for GC
+   * arrays of any other length (and a full bucket) are silently discarded for GC.
+   * @return true when the array was retained in a bucket, false when it was dropped for GC
    */
-  public static void release(byte[] body) {
-    ArrayBlockingQueue<byte[]> bucket = BUCKETS.get(body.length);
-    if (bucket != null) {
-      bucket.offer(body);
-    }
+  public static boolean release(final byte[] body) {
+    final ArrayBlockingQueue<byte[]> bucket = BUCKETS.get(body.length);
+    // a full bucket rejects the offer and the array is dropped for GC
+    return bucket != null && bucket.offer(body);
   }
 
   /** a size above the byte cap gets no bucket at all, rather than one oversized array retained */
-  private static ArrayBlockingQueue<byte[]> newBucket(int fullFrameSize) {
+  private static ArrayBlockingQueue<byte[]> newBucket(final int fullFrameSize) {
     return new ArrayBlockingQueue<>(MAX_RETAINED_BYTES / fullFrameSize);
   }
 

@@ -1,0 +1,896 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<FindBugsFilter name="Beeico Spotbugs Checker Ruleset">
+<!--
+        Whitelist (includeFilterFile) SpotBugs: 4.10.5 filter aligned with the rules actually
+        enabled in SonarQube for IDE 13.5.0.95773 (sonar-java 9.0.0: "Sonar way" 608
+        with sonarlint.xml overrides S1220/S1659/S2143 off, S1698 on => 606 active).
+        Bidirectional TF-IDF mapping (title+tags+description with domain synonyms);
+        a pattern is included when it has an equivalent(E, >=0.45) or
+        approximate(A, >=0.30) Sonar way rule in either direction.
+        Each line lists mapped Sonar way keys with grade; [FWD] marks forward-only,
+        [CAND] marks manually reviewed <0.30 patterns with genuine semantic equivalence
+        (see config/sonar-below030-candidates.txt); [MINE] marks high-value patterns mined
+        from the full rule set (see config/sonar-mining-candidates.txt); [HVALUE] marks
+        official CORRECTNESS/SECURITY/MT_CORRECTNESS defect patterns regardless of Sonar match;
+        [HVALUE2] marks high-value non-deprecated/non-experimental patterns from remaining
+        categories (see config/spotbugs-highvalue-remaining.txt).
+        Official deprecated="true" and experimental="true" BugPatterns are excluded,
+        except 8 experimental patterns restored after value assessment.
+        High-false-positive / inapplicable mis-inclusions are also removed
+        (see config/sonar-misinclusion-audit.txt); [FUTURE] marks rules not covering
+        the current scenario but valuable in future scenarios
+        (see config/rules-future-scenario.txt). Project-specific false positives
+        (virtual-thread ownership / handoff / zero-copy / no finalizers /
+        vacuous instanceof / redundant nullcheck / public wire fields) are excluded;
+        DM_GC ignores com.beeico.bixi.internal.IdleGcTrigger (deliberate deep-idle GC).
+        To activate, point spotbugs-maven-plugin includeFilterFile here instead of
+        excludeFilterFile -> config/spotbugs-exclude.xml.
+    -->
+    <!-- Sonar way: S3415(A) -->
+    <Match><Bug pattern="AA_ASSERTION_OF_ARGUMENTS"/></Match>
+    <!-- Sonar way: S9342(A) [CAND] -->
+    <Match><Bug pattern="AM_CREATES_EMPTY_JAR_FILE_ENTRY"/></Match>
+    <!-- Sonar way: S9342(A) [CAND] -->
+    <Match><Bug pattern="AM_CREATES_EMPTY_ZIP_FILE_ENTRY"/></Match>
+    <!-- Sonar way: S3346(A) [FWD] -->
+    <Match><Bug pattern="ASE_ASSERTION_WITH_SIDE_EFFECT"/></Match>
+    <!-- Sonar way: S3346(A) -->
+    <Match><Bug pattern="ASE_ASSERTION_WITH_SIDE_EFFECT_METHOD"/></Match>
+    <!-- Sonar way: S2442(A) [CAND] -->
+    <Match><Bug pattern="AT_OPERATION_SEQUENCE_ON_CONCURRENT_ABSTRACTION"/></Match>
+    <!-- Sonar way: official high-value defect (MT_CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="AT_UNSAFE_RESOURCE_ACCESS_IN_THREAD"/></Match>
+    <!-- Sonar way: S3038(A) [FWD] -->
+    <Match><Bug pattern="BC_BAD_CAST_TO_ABSTRACT_COLLECTION"/></Match>
+    <!-- Sonar way: official high-value defect (BAD_PRACTICE, remaining pool) [HVALUE2] -->
+    <Match><Bug pattern="BC_EQUALS_METHOD_SHOULD_WORK_FOR_ALL_OBJECTS"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="BC_IMPOSSIBLE_CAST"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="BC_IMPOSSIBLE_DOWNCAST"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="BC_IMPOSSIBLE_DOWNCAST_OF_TOARRAY"/></Match>
+    <!-- Sonar way: S4201(A) [FWD] -->
+    <Match><Bug pattern="BC_IMPOSSIBLE_INSTANCEOF"/></Match>
+    <!-- Sonar way: official high-value defect (STYLE, remaining pool) [HVALUE2] -->
+    <Match><Bug pattern="BC_UNCONFIRMED_CAST"/></Match>
+    <!-- Sonar way: official high-value defect (STYLE, remaining pool) [HVALUE2] -->
+    <Match><Bug pattern="BC_UNCONFIRMED_CAST_OF_RETURN_VALUE"/></Match>
+    <!-- Sonar way: S3034(A), S4517(A) [FWD] -->
+    <Match><Bug pattern="BIT_ADD_OF_SIGNED_BYTE"/></Match>
+    <!-- Sonar way: S7438(E) [FWD] -->
+    <Match><Bug pattern="BIT_AND"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="BIT_AND_ZZ"/></Match>
+    <!-- Sonar way: S7438(E) -->
+    <Match><Bug pattern="BIT_IOR"/></Match>
+    <!-- Sonar way: S3034(A), S4517(A), S9344(A) -->
+    <Match><Bug pattern="BIT_IOR_OF_SIGNED_BYTE"/></Match>
+    <!-- Sonar way: S9344(A) -->
+    <Match><Bug pattern="BIT_SIGNED_CHECK"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="BIT_SIGNED_CHECK_HIGH_BIT"/></Match>
+    <!-- Sonar way: S1185(A) [FWD] -->
+    <Match><Bug pattern="BOA_BADLY_OVERRIDDEN_ADAPTER"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="BSHIFT_WRONG_ADD_PRIORITY"/></Match>
+    <!-- Sonar way: S9401(A) [FWD] -->
+    <Match><Bug pattern="BX_BOXING_IMMEDIATELY_UNBOXED"/></Match>
+    <!-- Sonar way: S9401(A) [FWD] -->
+    <Match><Bug pattern="BX_BOXING_IMMEDIATELY_UNBOXED_TO_PERFORM_COERCION"/></Match>
+    <!-- Sonar way: S2154(E) -->
+    <Match><Bug pattern="BX_UNBOXED_AND_COERCED_FOR_TERNARY_OPERATOR"/></Match>
+    <!-- Restored: deterministic low-FP defect/micro-optimization detector -->
+    <Match><Bug pattern="BX_UNBOXING_IMMEDIATELY_REBOXED"/></Match>
+    <!-- Sonar way: S9403(A) [FWD] -->
+    <Match><Bug pattern="CAA_COVARIANT_ARRAY_ELEMENT_STORE"/></Match>
+    <!-- Sonar way: S1182(E), S2157(E), S2975(A) [FWD] -->
+    <Match><Bug pattern="CN_IDIOM"/></Match>
+    <!-- Sonar way: S1182(E), S2157(E), S2225(A), S2975(E) -->
+    <Match><Bug pattern="CN_IDIOM_NO_SUPER_CALL"/></Match>
+    <!-- Sonar way: S1182(E), S2157(E), S2975(A) -->
+    <Match><Bug pattern="CN_IMPLEMENTS_CLONE_BUT_NOT_CLONEABLE"/></Match>
+    <!-- Sonar way: S3038(A), S5993(A) [FWD] -->
+    <Match><Bug pattern="CO_ABSTRACT_SELF"/></Match>
+    <!-- Sonar way: S9148(A) [FWD] -->
+    <Match><Bug pattern="CO_COMPARETO_INCORRECT_FLOATING"/></Match>
+    <!-- Sonar way: S1158(A), S2167(E), S2200(A), S4351(A), S9354(A) -->
+    <Match><Bug pattern="CO_COMPARETO_RESULTS_MIN_VALUE"/></Match>
+    <!-- Sonar way: official high-value defect (BAD_PRACTICE, remaining pool) [HVALUE2] -->
+    <Match><Bug pattern="CO_SELF_NO_OBJECT"/></Match>
+    <!-- Sonar way: official high-value defect (MT_CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="CWO_CLOSED_WITHOUT_OPENED"/></Match>
+    <!-- Sonar way: S1871(E) -->
+    <Match><Bug pattern="DB_DUPLICATE_BRANCHES"/></Match>
+    <!-- Sonar way: S1301(A), S131(A), S1479(A) -->
+    <Match><Bug pattern="DB_DUPLICATE_SWITCH_CLAUSES"/></Match>
+    <!-- Sonar way: S1141(A), S1193(A), S1695(E), S2147(A), S2737(A), S4970(A) -->
+    <Match><Bug pattern="DCN_NULLPOINTER_EXCEPTION"/></Match>
+    <!-- Sonar way: official high-value defect (MT_CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="DC_DOUBLECHECK"/></Match>
+    <!-- Sonar way: official high-value defect (MT_CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="DC_PARTIALLY_CONSTRUCTED"/></Match>
+    <!-- Sonar way: official high-value defect (BAD_PRACTICE, remaining pool) [HVALUE2] -->
+    <Match><Bug pattern="DE_MIGHT_DROP"/></Match>
+    <!-- Sonar way: official high-value defect (BAD_PRACTICE, remaining pool) [HVALUE2] -->
+    <Match><Bug pattern="DE_MIGHT_IGNORE"/></Match>
+    <!-- Sonar way: S8346(A) [FWD] -->
+    <Match><Bug pattern="DLS_DEAD_LOCAL_INCREMENT_IN_RETURN"/></Match>
+    <!-- Sonar way: official high-value defect (STYLE, remaining pool) [HVALUE2] -->
+    <Match><Bug pattern="DLS_DEAD_LOCAL_STORE"/></Match>
+    <!-- Sonar way: S1656(A) [FWD] -->
+    <Match><Bug pattern="DLS_DEAD_LOCAL_STORE_IN_RETURN"/></Match>
+    <!-- Restored: deterministic low-FP defect/micro-optimization detector -->
+    <Match><Bug pattern="DLS_DEAD_LOCAL_STORE_OF_NULL"/></Match>
+    <!-- Restored: deterministic low-FP defect/micro-optimization detector -->
+    <Match><Bug pattern="DLS_DEAD_LOCAL_STORE_SHADOWS_FIELD"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="DLS_DEAD_STORE_OF_CLASS_LITERAL"/></Match>
+    <!-- Sonar way: S8346(A) -->
+    <Match><Bug pattern="DLS_OVERWRITTEN_INCREMENT"/></Match>
+    <!-- Sonar way: S1125(A), S1940(A), S2447(A), S5411(A) [FWD] -->
+    <Match><Bug pattern="DL_SYNCHRONIZATION_ON_BOOLEAN"/></Match>
+    <!-- Sonar way: S9401(A) [FWD] -->
+    <Match><Bug pattern="DL_SYNCHRONIZATION_ON_BOXED_PRIMITIVE"/></Match>
+    <!-- Sonar way: S3064(A) [MINE] -->
+    <Match><Bug pattern="DL_SYNCHRONIZATION_ON_INTERNED_STRING"/></Match>
+    <!-- Sonar way: S1192(A), S5663(A), S9433(A) -->
+    <Match><Bug pattern="DL_SYNCHRONIZATION_ON_SHARED_CONSTANT"/></Match>
+    <!-- Sonar way: S9401(A) -->
+    <Match><Bug pattern="DL_SYNCHRONIZATION_ON_UNSHARED_BOXED_PRIMITIVE"/></Match>
+    <!-- Sonar way: S2109(A) -->
+    <Match><Bug pattern="DMI_ANNOTATION_IS_NOT_VISIBLE_TO_REFLECTION"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="DMI_ARGUMENTS_WRONG_ORDER"/></Match>
+    <!-- Sonar way: S2110(A) [MINE] -->
+    <Match><Bug pattern="DMI_BAD_MONTH"/></Match>
+    <!-- Sonar way: S2111(E), S2129(A), S9351(A) -->
+    <Match><Bug pattern="DMI_BIGDECIMAL_CONSTRUCTED_FROM_DOUBLE"/></Match>
+    <!-- Sonar way: S1206(A), S2112(E), S9362(A) -->
+    <Match><Bug pattern="DMI_BLOCKING_METHODS_ON_URL"/></Match>
+    <!-- Sonar way: S1849(A), S2272(A) [FWD] -->
+    <Match><Bug pattern="DMI_CALLING_NEXT_FROM_HASNEXT"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="DMI_COLLECTIONS_SHOULD_NOT_CONTAIN_THEMSELVES"/></Match>
+    <!-- Restored: deterministic low-FP defect/micro-optimization detector -->
+    <Match><Bug pattern="DMI_COLLECTION_OF_URLS"/></Match>
+    <!-- Sonar way: S2115(E) [FWD] -->
+    <Match><Bug pattern="DMI_CONSTANT_DB_PASSWORD"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="DMI_DOH"/></Match>
+    <!-- Sonar way: S2115(E) -->
+    <Match><Bug pattern="DMI_EMPTY_DB_PASSWORD"/></Match>
+    <!-- Sonar way: official high-value defect (BAD_PRACTICE, remaining pool) [HVALUE2] -->
+    <Match><Bug pattern="DMI_ENTRY_SETS_MAY_REUSE_ENTRY_OBJECTS"/></Match>
+    <!-- Sonar way: S2122(E), S9132(E) [FWD] -->
+    <Match><Bug pattern="DMI_FUTILE_ATTEMPT_TO_CHANGE_MAXPOOL_SIZE_OF_SCHEDULED_THREAD_POOL_EXECUTOR"/></Match>
+    <!-- Sonar way: S2068(A) -->
+    <Match><Bug pattern="DMI_HARDCODED_ABSOLUTE_FILENAME"/></Match>
+    <!-- Sonar way: S1206(A), S2116(E), S9362(A) -->
+    <Match><Bug pattern="DMI_INVOKING_HASHCODE_ON_ARRAY"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="DMI_INVOKING_TOSTRING_ON_ANONYMOUS_ARRAY"/></Match>
+    <!-- Sonar way: S2116(A) [CAND] -->
+    <Match><Bug pattern="DMI_INVOKING_TOSTRING_ON_ARRAY"/></Match>
+    <!-- Sonar way: S2127(E) -->
+    <Match><Bug pattern="DMI_LONG_BITS_TO_DOUBLE_INVOKED_ON_INT"/></Match>
+    <!-- Sonar way: S2121(A) [CAND] -->
+    <Match><Bug pattern="DMI_MISLEADING_SUBSTRING"/></Match>
+    <!-- Sonar way: S2065(A) [FWD] -->
+    <Match><Bug pattern="DMI_NONSERIALIZABLE_OBJECT_WRITTEN"/></Match>
+    <!-- Sonar way: S2119(A), S2140(A) [FWD] -->
+    <Match><Bug pattern="DMI_RANDOM_USED_ONLY_ONCE"/></Match>
+    <!-- Sonar way: S2122(E), S9132(E) -->
+    <Match><Bug pattern="DMI_SCHEDULED_THREAD_POOL_EXECUTOR_WITH_ZERO_CORE_THREADS"/></Match>
+    <!-- Sonar way: S2438(E) -->
+    <Match><Bug pattern="DMI_THREAD_PASSED_WHERE_RUNNABLE_EXPECTED"/></Match>
+    <!-- Restored: deterministic low-FP defect/micro-optimization detector -->
+    <Match><Bug pattern="DMI_USELESS_SUBSTRING"/></Match>
+    <!-- Sonar way: S2175(A) [FWD] -->
+    <Match><Bug pattern="DMI_USING_REMOVEALL_TO_CLEAR_COLLECTION"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="DMI_VACUOUS_CALL_TO_EASYMOCK_METHOD"/></Match>
+    <!-- Sonar way: S2175(A) [FWD] -->
+    <Match><Bug pattern="DMI_VACUOUS_SELF_COLLECTION_CALL"/></Match>
+    <!-- Sonar way: S1125(A), S1940(A), S2447(A), S5411(A) -->
+    <Match><Bug pattern="DM_BOOLEAN_CTOR"/></Match>
+    <!-- Sonar way: S1158(A), S2153(E) [FWD] -->
+    <Match><Bug pattern="DM_BOXED_PRIMITIVE_FOR_COMPARE"/></Match>
+    <!-- Sonar way: S2153(E) -->
+    <Match><Bug pattern="DM_BOXED_PRIMITIVE_FOR_PARSING"/></Match>
+    <!-- Restored: deterministic low-FP defect/micro-optimization detector -->
+    <Match><Bug pattern="DM_BOXED_PRIMITIVE_TOSTRING"/></Match>
+    <!-- Sonar way: official high-value defect (I18N, remaining pool) [HVALUE2] -->
+    <Match><Bug pattern="DM_CONVERT_CASE"/></Match>
+    <!-- Sonar way: official high-value defect (I18N, remaining pool) [HVALUE2] -->
+    <Match><Bug pattern="DM_DEFAULT_ENCODING"/></Match>
+    <!-- Sonar way: official high-value defect (BAD_PRACTICE, remaining pool) [HVALUE2] -->
+    <Match><Bug pattern="DM_EXIT"/></Match>
+    <!-- Sonar way: S9148(A) [FWD] -->
+    <Match><Bug pattern="DM_FP_NUMBER_CTOR"/></Match>
+    <!-- Sonar way: S1215(A) [CAND] -->
+    <Match><Bug pattern="DM_GC"/>
+        <Not><Class name="com.beeico.bixi.internal.IdleGcTrigger"/></Not>
+    </Match>
+    <!-- Sonar way: S6885(A), S6913(E), S9400(A) -->
+    <Match><Bug pattern="DM_INVALID_MIN_MAX"/></Match>
+    <!-- Sonar way: S1844(A), S2235(A), S2236(A), S2274(A) [FWD] -->
+    <Match><Bug pattern="DM_MONITOR_WAIT_ON_CONDITION"/></Match>
+    <!-- Restored: deterministic low-FP defect/micro-optimization detector -->
+    <Match><Bug pattern="DM_NEW_FOR_GETCLASS"/></Match>
+    <!-- Sonar way: S2119(A), S2140(E), S4347(A) -->
+    <Match><Bug pattern="DM_NEXTINT_VIA_NEXTDOUBLE"/></Match>
+    <!-- Sonar way: S3010(A) -->
+    <Match><Bug pattern="DM_NUMBER_CTOR"/></Match>
+    <!-- Sonar way: S2151(E) -->
+    <Match><Bug pattern="DM_RUN_FINALIZERS_ON_EXIT"/></Match>
+    <!-- Sonar way: S1153(A) [FWD] -->
+    <Match><Bug pattern="DM_STRING_CTOR"/></Match>
+    <!-- Sonar way: S1153(A), S1643(A), S1858(A), S2225(A), S3063(A) -->
+    <Match><Bug pattern="DM_STRING_TOSTRING"/></Match>
+    <!-- Restored: deterministic low-FP defect/micro-optimization detector -->
+    <Match><Bug pattern="DM_STRING_VOID_CTOR"/></Match>
+    <!-- Sonar way: S1217(A) [FWD] -->
+    <Match><Bug pattern="DM_USELESS_THREAD"/></Match>
+    <!-- Sonar way: S6218(A) [FWD] -->
+    <Match><Bug pattern="EC_ARRAY_AND_NONARRAY"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="EC_BAD_ARRAY_COMPARE"/></Match>
+    <!-- Sonar way: S6218(A), S7438(A), S9403(A) -->
+    <Match><Bug pattern="EC_INCOMPATIBLE_ARRAY_COMPARE"/></Match>
+    <!-- Sonar way: S4454(E), S9390(A) -->
+    <Match><Bug pattern="EC_NULL_ARG"/></Match>
+    <!-- Sonar way: S2159(A) -->
+    <Match><Bug pattern="EC_UNRELATED_CLASS_AND_INTERFACE"/></Match>
+    <!-- Sonar way: S2159(A) [CAND] -->
+    <Match><Bug pattern="EC_UNRELATED_INTERFACES"/></Match>
+    <!-- Sonar way: S5845(A) [FWD] -->
+    <Match><Bug pattern="EC_UNRELATED_TYPES"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="EC_UNRELATED_TYPES_USING_POINTER_EQUALITY"/></Match>
+    <!-- Sonar way: S2677(A) [FWD] -->
+    <Match><Bug pattern="EOS_BAD_END_OF_STREAM_CHECK"/></Match>
+    <!-- Sonar way: S3038(A), S5993(A) -->
+    <Match><Bug pattern="EQ_ABSTRACT_SELF"/></Match>
+    <!-- Sonar way: S4454(A) [MINE] -->
+    <Match><Bug pattern="EQ_ALWAYS_FALSE"/></Match>
+    <!-- Sonar way: standalone value (no Sonar way equivalent) [MINE] -->
+    <Match><Bug pattern="EQ_ALWAYS_TRUE"/></Match>
+    <!-- Sonar way: official high-value defect (BAD_PRACTICE, remaining pool) [HVALUE2] -->
+    <Match><Bug pattern="EQ_CHECK_FOR_OPERAND_NOT_COMPATIBLE_WITH_THIS"/></Match>
+    <!-- Sonar way: S1698(A) [CAND] -->
+    <Match><Bug pattern="EQ_COMPARETO_USE_OBJECT_EQUALS"/></Match>
+    <!-- Sonar way: S1201(A) [CAND] -->
+    <Match><Bug pattern="EQ_COMPARING_CLASS_NAMES"/></Match>
+    <!-- Sonar way: S2786(A), S3066(A) -->
+    <Match><Bug pattern="EQ_DONT_DEFINE_EQUALS_FOR_ENUM"/></Match>
+    <!-- Sonar way: official high-value defect (BAD_PRACTICE, remaining pool) [HVALUE2] -->
+    <Match><Bug pattern="EQ_GETCLASS_AND_CLASS_CONSTANT"/></Match>
+    <!-- Sonar way: S1201(A), S2160(E), S6218(A) -->
+    <Match><Bug pattern="EQ_OTHER_NO_OBJECT"/></Match>
+    <!-- Sonar way: S1201(A), S2160(E), S6218(A) [FWD] -->
+    <Match><Bug pattern="EQ_OTHER_USE_OBJECT"/></Match>
+    <!-- Sonar way: S1201(A), S1698(A), S2160(E), S2638(A), S4454(A), S6218(A) -->
+    <Match><Bug pattern="EQ_OVERRIDING_EQUALS_NOT_SYMMETRIC"/></Match>
+    <!-- Sonar way: official high-value defect (BAD_PRACTICE, remaining pool) [HVALUE2] -->
+    <Match><Bug pattern="EQ_SELF_NO_OBJECT"/></Match>
+    <!-- Sonar way: S1698(A), S2160(A) -->
+    <Match><Bug pattern="EQ_SELF_USE_OBJECT"/></Match>
+    <!-- Sonar way: official high-value defect (STYLE, remaining pool) [HVALUE2] -->
+    <Match><Bug pattern="EQ_UNUSUAL"/></Match>
+    <!-- Sonar way: S1158(A), S4351(A) -->
+    <Match><Bug pattern="ES_COMPARING_PARAMETER_STRING_WITH_EQ"/></Match>
+    <!-- Sonar way: S1158(A) -->
+    <Match><Bug pattern="ES_COMPARING_STRINGS_WITH_EQ"/></Match>
+    <!-- Sonar way: S108(A) -->
+    <Match><Bug pattern="ESync_EMPTY_SYNC"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="FB_MISSING_EXPECTED_WARNING"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="FB_UNEXPECTED_WARNING"/></Match>
+    <!-- Sonar way: S8346(A), S9147(A), S9148(A) -->
+    <Match><Bug pattern="FE_FLOATING_POINT_EQUALITY"/></Match>
+    <!-- Sonar way: S9147(E) -->
+    <Match><Bug pattern="FE_TEST_IF_EQUAL_TO_NOT_A_NUMBER"/></Match>
+    <!-- Sonar way: S1111(A), S1175(A) [FWD] -->
+    <Match><Bug pattern="FI_EXPLICIT_INVOCATION"/></Match>
+    <!-- Sonar way: S1111(A), S1175(A) [FWD] -->
+    <Match><Bug pattern="FI_FINALIZER_NULLS_FIELDS"/></Match>
+    <!-- Sonar way: S1111(A), S1175(A) [FWD] -->
+    <Match><Bug pattern="FI_FINALIZER_ONLY_NULLS_FIELDS"/></Match>
+    <!-- Sonar way: S1111(E), S1113(A), S1174(A), S1175(E) -->
+    <Match><Bug pattern="FI_MISSING_SUPER_CALL"/></Match>
+    <!-- Sonar way: S1111(A), S1113(A), S1174(A), S1175(A) [FWD] -->
+    <Match><Bug pattern="FI_NULLIFY_SUPER"/></Match>
+    <!-- Sonar way: S1111(A), S1174(E), S1175(A) -->
+    <Match><Bug pattern="FI_PUBLIC_SHOULD_BE_PROTECTED"/></Match>
+    <!-- Sonar way: S1111(A), S1113(A), S1174(A), S1175(E) [FWD] -->
+    <Match><Bug pattern="FI_USELESS"/></Match>
+    <!-- Sonar way: S1994(A), S8346(A), S9148(A) [FWD] -->
+    <Match><Bug pattern="FL_FLOATS_AS_LOOP_COUNTERS"/></Match>
+    <!-- Sonar way: S9148(A) [FWD] -->
+    <Match><Bug pattern="FL_MATH_USING_FLOAT_PRECISION"/></Match>
+    <!-- Sonar way: S2275(E), S3457(A) -->
+    <Match><Bug pattern="FS_BAD_DATE_FORMAT_FLAG_COMBO"/></Match>
+    <!-- Sonar way: S112(A) [FWD] -->
+    <Match><Bug pattern="GC_UNCHECKED_TYPE_IN_GENERIC_CALL"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="GC_UNRELATED_TYPES"/></Match>
+    <!-- Sonar way: S1206(A), S2116(A), S9362(E) -->
+    <Match><Bug pattern="HE_EQUALS_NO_HASHCODE"/></Match>
+    <!-- Sonar way: S1206(A), S2116(A), S9362(E) [FWD] -->
+    <Match><Bug pattern="HE_EQUALS_USE_HASHCODE"/></Match>
+    <!-- Sonar way: S1206(A), S2116(A), S9362(E) [FWD] -->
+    <Match><Bug pattern="HE_HASHCODE_NO_EQUALS"/></Match>
+    <!-- Sonar way: S1206(A), S2116(A), S9362(E) [FWD] -->
+    <Match><Bug pattern="HE_HASHCODE_USE_OBJECT_EQUALS"/></Match>
+    <!-- Sonar way: S1206(A), S9362(E) [FWD] -->
+    <Match><Bug pattern="HE_INHERITS_EQUALS_USE_HASHCODE"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="HE_SIGNATURE_DECLARES_HASHING_OF_UNHASHABLE_CLASS"/></Match>
+    <!-- Sonar way: S9362(A) [FWD] -->
+    <Match><Bug pattern="HE_USE_OF_UNHASHABLE_CLASS"/></Match>
+    <!-- Sonar way: official high-value defect (SECURITY) [HVALUE] -->
+    <Match><Bug pattern="HRS_REQUEST_PARAMETER_TO_COOKIE"/></Match>
+    <!-- Sonar way: official high-value defect (SECURITY) [HVALUE] -->
+    <Match><Bug pattern="HRS_REQUEST_PARAMETER_TO_HTTP_HEADER"/></Match>
+    <!-- Restored: deterministic low-FP defect/micro-optimization detector -->
+    <Match><Bug pattern="HSC_HUGE_SHARED_STRING_CONSTANT"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="HSM_HIDING_METHOD"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="IAOM_DO_NOT_INCREASE_METHOD_ACCESSIBILITY"/></Match>
+    <!-- Sonar way: S2183(A) [CAND] -->
+    <Match><Bug pattern="ICAST_BAD_SHIFT_AMOUNT"/></Match>
+    <!-- Sonar way: S2184(A) -->
+    <Match><Bug pattern="ICAST_IDIV_CAST_TO_DOUBLE"/></Match>
+    <!-- Sonar way: S9346(A) -->
+    <Match><Bug pattern="ICAST_INTEGER_MULTIPLY_CAST_TO_LONG"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="ICAST_INT_2_LONG_AS_INSTANT"/></Match>
+    <!-- Sonar way: S2185(A) [CAND] -->
+    <Match><Bug pattern="ICAST_INT_CAST_TO_DOUBLE_PASSED_TO_CEIL"/></Match>
+    <!-- Sonar way: S2185(A) [CAND] -->
+    <Match><Bug pattern="ICAST_INT_CAST_TO_FLOAT_PASSED_TO_ROUND"/></Match>
+    <!-- Sonar way: official high-value defect (STYLE, remaining pool) [HVALUE2] -->
+    <Match><Bug pattern="ICAST_QUESTIONABLE_UNSIGNED_RIGHT_SHIFT"/></Match>
+    <!-- Sonar way: official high-value defect (STYLE, remaining pool) [HVALUE2] -->
+    <Match><Bug pattern="IC_INIT_CIRCULARITY"/></Match>
+    <!-- Sonar way: S2390(A), S8447(A) -->
+    <Match><Bug pattern="IC_SUPERCLASS_USES_SUBCLASS_DURING_INITIALIZATION"/></Match>
+    <!-- Sonar way: S5413(A), S9411(A) -->
+    <Match><Bug pattern="IIL_ELEMENTS_GET_LENGTH_IN_LOOP"/></Match>
+    <!-- Sonar way: S6035(A) [CAND] [MINE] -->
+    <Match><Bug pattern="IIL_PATTERN_COMPILE_IN_LOOP"/></Match>
+    <!-- Restored: indirect Pattern.compile inside loop -->
+    <Match><Bug pattern="IIL_PATTERN_COMPILE_IN_LOOP_INDIRECT"/></Match>
+    <!-- Sonar way: S1264(A), S1751(A) -->
+    <Match><Bug pattern="IIL_PREPARE_STATEMENT_IN_LOOP"/></Match>
+    <!-- Sonar way: S1153(A), S1858(A), S2692(A), S3033(A), S3039(A), S6915(A) -->
+    <Match><Bug pattern="IIO_INEFFICIENT_INDEX_OF"/></Match>
+    <!-- Sonar way: S3039(A), S4973(A), S6915(A) -->
+    <Match><Bug pattern="IIO_INEFFICIENT_LAST_INDEX_OF"/></Match>
+    <!-- Sonar way: S2186(A), S2924(A), S5785(A), S8715(A), S9366(A) -->
+    <Match><Bug pattern="IJU_ASSERT_METHOD_INVOKED_FROM_RUN_METHOD"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="IJU_BAD_SUITE_METHOD"/></Match>
+    <!-- Sonar way: S2187(E), S2699(A), S2925(A), S3577(E), S5790(A), S5967(A), S5973(A), S5976(A), S9427(A) -->
+    <Match><Bug pattern="IJU_NO_TESTS"/></Match>
+    <!-- Sonar way: S2188(A) [FWD] -->
+    <Match><Bug pattern="IJU_SETUP_NO_SUPER"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="IJU_SUITE_NOT_STATIC"/></Match>
+    <!-- Sonar way: S2188(A), S5826(A) -->
+    <Match><Bug pattern="IJU_TEARDOWN_NO_SUPER"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="IL_CONTAINER_ADDED_TO_ITSELF"/></Match>
+    <!-- Sonar way: S1994(A) [FWD] -->
+    <Match><Bug pattern="IL_INFINITE_LOOP"/></Match>
+    <!-- Sonar way: standalone value (no Sonar way equivalent) [MINE] -->
+    <Match><Bug pattern="IL_INFINITE_RECURSIVE_LOOP"/></Match>
+    <!-- Sonar way: S2235(E) -->
+    <Match><Bug pattern="IMSE_DONT_CATCH_IMSE"/></Match>
+    <!-- Sonar way: official high-value defect (STYLE, remaining pool) [HVALUE2] -->
+    <Match><Bug pattern="IM_AVERAGE_COMPUTATION_COULD_OVERFLOW"/></Match>
+    <!-- Sonar way: official high-value defect (STYLE, remaining pool) [HVALUE2] -->
+    <Match><Bug pattern="IM_BAD_CHECK_FOR_ODD"/></Match>
+    <!-- Sonar way: S9346(A) [FWD] -->
+    <Match><Bug pattern="IM_MULTIPLYING_RESULT_OF_IREM"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="INT_BAD_COMPARISON_WITH_INT_VALUE"/></Match>
+    <!-- Sonar way: S2167(A) [FWD] -->
+    <Match><Bug pattern="INT_BAD_COMPARISON_WITH_NONNEGATIVE_VALUE"/></Match>
+    <!-- Sonar way: S4517(A) [FWD] -->
+    <Match><Bug pattern="INT_BAD_COMPARISON_WITH_SIGNED_BYTE"/></Match>
+    <!-- Sonar way: S7438(A), S9344(A) [FWD] -->
+    <Match><Bug pattern="INT_VACUOUS_BIT_OPERATION"/></Match>
+    <!-- Sonar way: S2167(A), S2200(A) [FWD] -->
+    <Match><Bug pattern="INT_VACUOUS_COMPARISON"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="IO_APPENDING_TO_OBJECT_OUTPUT_STREAM"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="IP_PARAMETER_IS_DEAD_BUT_OVERWRITTEN"/></Match>
+    <!-- Sonar way: official high-value defect (MT_CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="IS2_INCONSISTENT_SYNC"/></Match>
+    <!-- Restored: deterministic low-FP defect/micro-optimization detector -->
+    <Match><Bug pattern="ISC_INSTANTIATE_STATIC_CLASS"/></Match>
+    <!-- Sonar way: official high-value defect (MT_CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="IS_FIELD_NOT_GUARDED"/></Match>
+    <!-- Sonar way: S3020(A), S3631(A), S3981(A) -->
+    <Match><Bug pattern="ITA_INEFFICIENT_TO_ARRAY"/></Match>
+    <!-- Sonar way: S1849(E), S2272(E), S4348(A) -->
+    <Match><Bug pattern="IT_NO_SUCH_ELEMENT"/></Match>
+    <!-- Sonar way: S2441(E) -->
+    <Match><Bug pattern="J2EE_STORE_OF_NON_SERIALIZABLE_OBJECT_INTO_SESSION"/></Match>
+    <!-- Sonar way: S6206(A) -->
+    <Match><Bug pattern="JCIP_FIELD_ISNT_FINAL_IN_IMMUTABLE_CLASS"/></Match>
+    <!-- Sonar way: official high-value defect (MT_CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="JLM_JSR166_LOCK_MONITORENTER"/></Match>
+    <!-- Sonar way: S2442(A) -->
+    <Match><Bug pattern="JLM_JSR166_UTILCONCURRENT_MONITORENTER"/></Match>
+    <!-- Sonar way: S1844(E), S2442(A) -->
+    <Match><Bug pattern="JML_JSR166_CALLING_WAIT_RATHER_THAN_AWAIT"/></Match>
+    <!-- Sonar way: official high-value defect (MT_CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="LI_LAZY_INIT_STATIC"/></Match>
+    <!-- Sonar way: official high-value defect (MT_CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="LI_LAZY_INIT_UPDATE_STATIC"/></Match>
+    <!-- Sonar way: S1182(E), S2157(A), S2975(A) [FWD] -->
+    <Match><Bug pattern="MC_OVERRIDABLE_METHOD_CALL_IN_CLONE"/></Match>
+    <!-- Sonar way: official high-value defect (MALICIOUS_CODE, remaining pool) [HVALUE2] -->
+    <Match><Bug pattern="MC_OVERRIDABLE_METHOD_CALL_IN_CONSTRUCTOR"/></Match>
+    <!-- Sonar way: official high-value defect (MALICIOUS_CODE, remaining pool) [HVALUE2] -->
+    <Match><Bug pattern="MC_OVERRIDABLE_METHOD_CALL_IN_READ_OBJECT"/></Match>
+    <!-- Sonar way: S3066(A) [FWD] -->
+    <Match><Bug pattern="ME_ENUM_FIELD_SETTER"/></Match>
+    <!-- Sonar way: S2386(A), S2786(A), S3066(E) -->
+    <Match><Bug pattern="ME_MUTABLE_ENUM_FIELD"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="MF_CLASS_MASKS_FIELD"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="MF_METHOD_MASKS_FIELD"/></Match>
+    <!-- Sonar way: official high-value defect (MT_CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="ML_SYNC_ON_FIELD_TO_GUARD_CHANGING_THAT_FIELD"/></Match>
+    <!-- Sonar way: official high-value defect (MT_CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="ML_SYNC_ON_UPDATED_FIELD"/></Match>
+    <!-- Sonar way: S1989(A), S2226(A) -->
+    <Match><Bug pattern="MSF_MUTABLE_SERVLET_FIELD"/></Match>
+    <!-- Sonar way: S2226(A) [FWD] -->
+    <Match><Bug pattern="MTIA_SUSPECT_SERVLET_INSTANCE_FIELD"/></Match>
+    <!-- Sonar way: S2236(A), S2273(A), S2446(A) [FWD] -->
+    <Match><Bug pattern="MWN_MISMATCHED_NOTIFY"/></Match>
+    <!-- Sonar way: S9350(A) -->
+    <Match><Bug pattern="MWN_MISMATCHED_WAIT"/></Match>
+    <!-- Sonar way: official high-value defect (BAD_PRACTICE, remaining pool) [HVALUE2] -->
+    <Match><Bug pattern="NCR_NOT_PROPERLY_CHECKED_READ"/></Match>
+    <!-- Sonar way: S2160(A) [CAND] -->
+    <Match><Bug pattern="NM_BAD_EQUAL"/></Match>
+    <!-- Sonar way: S4970(A) [FWD] -->
+    <Match><Bug pattern="NM_CLASS_NOT_EXCEPTION"/></Match>
+    <!-- Sonar way: S1845(A) [CAND] -->
+    <Match><Bug pattern="NM_CONFUSING"/></Match>
+    <!-- Sonar way: S2116(A), S9362(A) [FWD] -->
+    <Match><Bug pattern="NM_LCASE_HASHCODE"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="NM_LCASE_TOSTRING"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="NM_METHOD_CONSTRUCTOR_CONFUSION"/></Match>
+    <!-- Sonar way: S2176(A) [FWD] -->
+    <Match><Bug pattern="NM_SAME_SIMPLE_NAME_AS_INTERFACE"/></Match>
+    <!-- Sonar way: S2176(A) -->
+    <Match><Bug pattern="NM_SAME_SIMPLE_NAME_AS_SUPERCLASS"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="NM_VERY_CONFUSING"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="NM_WRONG_PACKAGE"/></Match>
+    <!-- Sonar way: S2236(A), S2273(A), S2446(A) [FWD] -->
+    <Match><Bug pattern="NN_NAKED_NOTIFY"/></Match>
+    <!-- Sonar way: S2236(E), S2273(E), S2446(E) -->
+    <Match><Bug pattern="NO_NOTIFY_NOT_NOTIFYALL"/></Match>
+    <!-- Sonar way: S1695(A) [FWD] -->
+    <Match><Bug pattern="NP_ALWAYS_NULL"/></Match>
+    <!-- Sonar way: S1695(E) [FWD] -->
+    <Match><Bug pattern="NP_ALWAYS_NULL_EXCEPTION"/></Match>
+    <!-- Sonar way: S4682(A) [FWD] -->
+    <Match><Bug pattern="NP_ARGUMENT_MIGHT_BE_NULL"/></Match>
+    <!-- Sonar way: S1940(A), S2447(E), S5411(A) -->
+    <Match><Bug pattern="NP_BOOLEAN_RETURN_NULL"/></Match>
+    <!-- Sonar way: S1182(A), S2157(A), S2225(E), S2975(A) -->
+    <Match><Bug pattern="NP_CLONE_COULD_RETURN_NULL"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="NP_CLOSING_NULL"/></Match>
+    <!-- Sonar way: S2677(A) [FWD] -->
+    <Match><Bug pattern="NP_DEREFERENCE_OF_READLINE_VALUE"/></Match>
+    <!-- Sonar way: S2097(A), S4454(E), S4682(A), S9390(A) -->
+    <Match><Bug pattern="NP_EQUALS_SHOULD_HANDLE_NULL_ARGUMENT"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="NP_GUARANTEED_DEREF"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="NP_GUARANTEED_DEREF_ON_EXCEPTION_PATH"/></Match>
+    <!-- Sonar way: S2677(A) -->
+    <Match><Bug pattern="NP_IMMEDIATE_DEREFERENCE_OF_READLINE"/></Match>
+    <!-- Sonar way: official high-value defect (STYLE, remaining pool) [HVALUE2] -->
+    <Match><Bug pattern="NP_LOAD_OF_KNOWN_NULL_VALUE"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="NP_NONNULL_FIELD_NOT_INITIALIZED_IN_CONSTRUCTOR"/></Match>
+    <!-- Sonar way: S4454(A) [FWD] -->
+    <Match><Bug pattern="NP_NONNULL_PARAM_VIOLATION"/></Match>
+    <!-- Sonar way: S4682(A) [FWD] -->
+    <Match><Bug pattern="NP_NONNULL_RETURN_VIOLATION"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="NP_NULL_INSTANCEOF"/></Match>
+    <!-- Sonar way: S1695(A) [FWD] -->
+    <Match><Bug pattern="NP_NULL_ON_SOME_PATH"/></Match>
+    <!-- Sonar way: S1695(A) [FWD] -->
+    <Match><Bug pattern="NP_NULL_ON_SOME_PATH_EXCEPTION"/></Match>
+    <!-- Sonar way: S1695(A) [FWD] -->
+    <Match><Bug pattern="NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE"/></Match>
+    <!-- Sonar way: S1695(A) [FWD] -->
+    <Match><Bug pattern="NP_NULL_ON_SOME_PATH_MIGHT_BE_INFEASIBLE"/></Match>
+    <!-- Sonar way: S4454(A) [FWD] -->
+    <Match><Bug pattern="NP_NULL_PARAM_DEREF"/></Match>
+    <!-- Sonar way: S4454(A) [FWD] -->
+    <Match><Bug pattern="NP_NULL_PARAM_DEREF_ALL_TARGETS_DANGEROUS"/></Match>
+    <!-- Sonar way: S4454(A) [FWD] -->
+    <Match><Bug pattern="NP_NULL_PARAM_DEREF_NONVIRTUAL"/></Match>
+    <!-- Sonar way: S2789(E), S6814(A) -->
+    <Match><Bug pattern="NP_OPTIONAL_RETURN_NULL"/></Match>
+    <!-- Sonar way: S4454(E) [FWD] -->
+    <Match><Bug pattern="NP_PARAMETER_MUST_BE_NONNULL_BUT_MARKED_AS_NULLABLE"/></Match>
+    <!-- Sonar way: S4682(A) [FWD] -->
+    <Match><Bug pattern="NP_STORE_INTO_NONNULL_FIELD"/></Match>
+    <!-- Sonar way: S4682(A) -->
+    <Match><Bug pattern="NP_SYNC_AND_NULL_CHECK_FIELD"/></Match>
+    <!-- Sonar way: S2225(A) [FWD] -->
+    <Match><Bug pattern="NP_TOSTRING_COULD_RETURN_NULL"/></Match>
+    <!-- Sonar way: standalone value (no Sonar way equivalent) [MINE] -->
+    <Match><Bug pattern="NP_UNWRITTEN_FIELD"/></Match>
+    <!-- Sonar way: official high-value defect (STYLE, remaining pool) [HVALUE2] -->
+    <Match><Bug pattern="NP_UNWRITTEN_PUBLIC_OR_PROTECTED_FIELD"/></Match>
+    <!-- Sonar way: S2178(E) [FWD] -->
+    <Match><Bug pattern="NS_DANGEROUS_NON_SHORT_CIRCUIT"/></Match>
+    <!-- Sonar way: S2178(E) -->
+    <Match><Bug pattern="NS_NON_SHORT_CIRCUIT"/></Match>
+    <!-- Sonar way: S4087(A) [FWD] -->
+    <Match><Bug pattern="ODR_OPEN_DATABASE_RESOURCE"/></Match>
+    <!-- Sonar way: official high-value defect (BAD_PRACTICE, remaining pool) [HVALUE2] -->
+    <Match><Bug pattern="ODR_OPEN_DATABASE_RESOURCE_EXCEPTION_PATH"/></Match>
+    <!-- Sonar way: S4087(A) -->
+    <Match><Bug pattern="OS_OPEN_STREAM"/></Match>
+    <!-- Sonar way: official high-value defect (BAD_PRACTICE, remaining pool) [HVALUE2] -->
+    <Match><Bug pattern="OS_OPEN_STREAM_EXCEPTION_PATH"/></Match>
+    <!-- Sonar way: S1185(E), S2188(A), S2388(A), S8447(A) -->
+    <Match><Bug pattern="OVERRIDING_METHODS_MUST_INVOKE_SUPER"/></Match>
+    <!-- Sonar way: S4036(A) [FWD] -->
+    <Match><Bug pattern="PT_ABSOLUTE_PATH_TRAVERSAL"/></Match>
+    <!-- Sonar way: S4036(A) -->
+    <Match><Bug pattern="PT_RELATIVE_PATH_TRAVERSAL"/></Match>
+    <!-- Sonar way: S3981(A) [FWD] -->
+    <Match><Bug pattern="PZLA_PREFER_ZERO_LENGTH_ARRAYS"/></Match>
+    <!-- Sonar way: official high-value defect (BAD_PRACTICE, remaining pool) [HVALUE2] -->
+    <Match><Bug pattern="PZ_DONT_REUSE_ENTRY_OBJECTS_IN_ITERATORS"/></Match>
+    <!-- Sonar way: S1125(E), S1126(A), S1940(A), S2447(A), S5411(A) -->
+    <Match><Bug pattern="QBA_QUESTIONABLE_BOOLEAN_ASSIGNMENT"/></Match>
+    <!-- Sonar way: S1994(A) -->
+    <Match><Bug pattern="QF_QUESTIONABLE_FOR_LOOP"/></Match>
+    <!-- Sonar way: S6915(A) [FWD] -->
+    <Match><Bug pattern="RANGE_ARRAY_INDEX"/></Match>
+    <!-- Sonar way: S3981(A) [FWD] -->
+    <Match><Bug pattern="RANGE_ARRAY_LENGTH"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="RANGE_ARRAY_OFFSET"/></Match>
+    <!-- Sonar way: S2692(A), S3039(A), S6915(E) -->
+    <Match><Bug pattern="RANGE_STRING_INDEX"/></Match>
+    <!-- Sonar way: S4201(A), S4454(A), S4682(A) [FWD] -->
+    <Match><Bug pattern="RCN_REDUNDANT_COMPARISON_OF_NULL_AND_NONNULL_VALUE"/></Match>
+    <!-- Restored: deterministic low-FP defect/micro-optimization detector -->
+    <Match><Bug pattern="RCN_REDUNDANT_COMPARISON_TWO_NULL_VALUES"/></Match>
+    <!-- Restored: deterministic low-FP defect/micro-optimization detector -->
+    <Match><Bug pattern="RCN_REDUNDANT_NULLCHECK_OF_NONNULL_VALUE"/></Match>
+    <!-- Sonar way: official high-value defect (STYLE, remaining pool) [HVALUE2] -->
+    <Match><Bug pattern="RCN_REDUNDANT_NULLCHECK_OF_NULL_VALUE"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="RCN_REDUNDANT_NULLCHECK_WOULD_HAVE_BEEN_A_NPE"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="RC_REF_COMPARISON"/></Match>
+    <!-- Sonar way: S1940(A) [FWD] -->
+    <Match><Bug pattern="RC_REF_COMPARISON_BAD_PRACTICE_BOOLEAN"/></Match>
+    <!-- Sonar way: S112(E), S1141(A), S1163(E), S1193(E), S1226(A), S2147(A), S2235(A), S2737(A), S3984(A), S4970(A), S8714(A) -->
+    <Match><Bug pattern="REC_CATCH_EXCEPTION"/></Match>
+    <!-- Sonar way: S3011(A) -->
+    <Match><Bug pattern="REFLF_REFLECTION_MAY_INCREASE_ACCESSIBILITY_OF_FIELD"/></Match>
+    <!-- Sonar way: S5856(A) -->
+    <Match><Bug pattern="RE_BAD_SYNTAX_FOR_REGULAR_EXPRESSION"/></Match>
+    <!-- Sonar way: S9353(A) [FWD] -->
+    <Match><Bug pattern="RE_CANT_USE_FILE_SEPARATOR_AS_REGULAR_EXPRESSION"/></Match>
+    <!-- Sonar way: S5855(A), S5856(A), S5998(A), S6353(A), S9353(A) -->
+    <Match><Bug pattern="RE_POSSIBLE_UNINTENDED_PATTERN"/></Match>
+    <!-- Sonar way: S2674(A), S4517(A), S9130(E) -->
+    <Match><Bug pattern="RR_NOT_CHECKED"/></Match>
+    <!-- Sonar way: S2675(E), S2677(A) -->
+    <Match><Bug pattern="RS_READOBJECT_SYNC"/></Match>
+    <!-- Sonar way: S1217(E) -->
+    <Match><Bug pattern="RU_INVOKE_RUN"/></Match>
+    <!-- Sonar way: S2119(A), S2140(A) [FWD] -->
+    <Match><Bug pattern="RV_01_TO_INT"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="RV_ABSOLUTE_VALUE_OF_HASHCODE"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="RV_ABSOLUTE_VALUE_OF_RANDOM_INT"/></Match>
+    <!-- Sonar way: S2200(A) [FWD] -->
+    <Match><Bug pattern="RV_CHECK_COMPARETO_FOR_SPECIFIC_RETURN_VALUE"/></Match>
+    <!-- Sonar way: S2692(E), S6915(A) -->
+    <Match><Bug pattern="RV_CHECK_FOR_POSITIVE_INDEXOF"/></Match>
+    <!-- Sonar way: S2677(A) [FWD] -->
+    <Match><Bug pattern="RV_DONT_JUST_NULL_CHECK_READLINE"/></Match>
+    <!-- Sonar way: S112(A), S3984(A) [FWD] -->
+    <Match><Bug pattern="RV_EXCEPTION_NOT_THROWN"/></Match>
+    <!-- Sonar way: S2200(A), S4351(A) [FWD] -->
+    <Match><Bug pattern="RV_NEGATING_RESULT_OF_COMPARETO"/></Match>
+    <!-- Sonar way: S2116(A), S9362(A) [FWD] -->
+    <Match><Bug pattern="RV_REM_OF_HASHCODE"/></Match>
+    <!-- Sonar way: S2119(A), S2140(A), S9346(A) [FWD] -->
+    <Match><Bug pattern="RV_REM_OF_RANDOM_INT"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="RV_RETURN_VALUE_IGNORED"/></Match>
+    <!-- Sonar way: official high-value defect (BAD_PRACTICE, remaining pool) [HVALUE2] -->
+    <Match><Bug pattern="RV_RETURN_VALUE_IGNORED_BAD_PRACTICE"/></Match>
+    <!-- Sonar way: S2201(A) -->
+    <Match><Bug pattern="RV_RETURN_VALUE_IGNORED_NO_SIDE_EFFECT"/></Match>
+    <!-- Sonar way: official high-value defect (MT_CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="RV_RETURN_VALUE_OF_PUTIFABSENT_IGNORED"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="RpC_REPEATED_CONDITIONAL_TEST"/></Match>
+    <!-- Sonar way: S1656(A), S2184(A) [FWD] -->
+    <Match><Bug pattern="SA_FIELD_DOUBLE_ASSIGNMENT"/></Match>
+    <!-- Sonar way: S1656(E) -->
+    <Match><Bug pattern="SA_FIELD_SELF_ASSIGNMENT"/></Match>
+    <!-- Sonar way: S5863(A) [FWD] -->
+    <Match><Bug pattern="SA_FIELD_SELF_COMPARISON"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="SA_FIELD_SELF_COMPUTATION"/></Match>
+    <!-- Restored: deterministic low-FP defect/micro-optimization detector -->
+    <Match><Bug pattern="SA_LOCAL_DOUBLE_ASSIGNMENT"/></Match>
+    <!-- Sonar way: S1656(E) [FWD] -->
+    <Match><Bug pattern="SA_LOCAL_SELF_ASSIGNMENT"/></Match>
+    <!-- Sonar way: S1656(E), S1854(A), S2184(A) -->
+    <Match><Bug pattern="SA_LOCAL_SELF_ASSIGNMENT_INSTEAD_OF_FIELD"/></Match>
+    <!-- Sonar way: S5863(A) -->
+    <Match><Bug pattern="SA_LOCAL_SELF_COMPARISON"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="SA_LOCAL_SELF_COMPUTATION"/></Match>
+    <!-- Sonar way: S1643(A) -->
+    <Match><Bug pattern="SBSC_USE_STRINGBUFFER_CONCATENATION"/></Match>
+    <!-- Sonar way: S1217(A) [FWD] -->
+    <Match><Bug pattern="SC_START_IN_CTOR"/></Match>
+    <!-- Sonar way: S1948(A), S2055(E), S2061(A), S2065(A), S2066(E), S2118(A), S6219(A) -->
+    <Match><Bug pattern="SE_BAD_FIELD_INNER_CLASS"/></Match>
+    <!-- Sonar way: S1948(A), S2055(A), S2065(A), S2066(A), S2118(A), S2441(A) [FWD] -->
+    <Match><Bug pattern="SE_BAD_FIELD_STORE"/></Match>
+    <!-- Sonar way: S2118(A) -->
+    <Match><Bug pattern="SE_COMPARATOR_SHOULD_BE_SERIALIZABLE"/></Match>
+    <!-- Sonar way: S2055(A), S2066(E) [FWD] -->
+    <Match><Bug pattern="SE_INNER_CLASS"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="SE_METHOD_MUST_BE_PRIVATE"/></Match>
+    <!-- Sonar way: S6219(E) [FWD] -->
+    <Match><Bug pattern="SE_NONFINAL_SERIALVERSIONID"/></Match>
+    <!-- Sonar way: S6219(E) [FWD] -->
+    <Match><Bug pattern="SE_NONLONG_SERIALVERSIONID"/></Match>
+    <!-- Sonar way: S6219(E) [FWD] -->
+    <Match><Bug pattern="SE_NONSTATIC_SERIALVERSIONID"/></Match>
+    <!-- Sonar way: S1948(A), S2055(A), S6219(E) -->
+    <Match><Bug pattern="SE_NO_SERIALVERSIONID"/></Match>
+    <!-- Sonar way: official high-value defect (BAD_PRACTICE, remaining pool) [HVALUE2] -->
+    <Match><Bug pattern="SE_NO_SUITABLE_CONSTRUCTOR"/></Match>
+    <!-- Sonar way: S2060(A) -->
+    <Match><Bug pattern="SE_NO_SUITABLE_CONSTRUCTOR_FOR_EXTERNALIZATION"/></Match>
+    <!-- Sonar way: official high-value defect (BAD_PRACTICE, remaining pool) [HVALUE2] -->
+    <Match><Bug pattern="SE_PREVENT_EXT_OBJ_OVERWRITE"/></Match>
+    <!-- Sonar way: S2062(A) [FWD] -->
+    <Match><Bug pattern="SE_PRIVATE_READ_RESOLVE_NOT_INHERITED"/></Match>
+    <!-- Sonar way: S2062(A) [FWD] -->
+    <Match><Bug pattern="SE_READ_RESOLVE_IS_STATIC"/></Match>
+    <!-- Sonar way: S2062(E) -->
+    <Match><Bug pattern="SE_READ_RESOLVE_MUST_RETURN_OBJECT"/></Match>
+    <!-- Sonar way: official high-value defect (BAD_PRACTICE, remaining pool) [HVALUE2] -->
+    <Match><Bug pattern="SE_TRANSIENT_FIELD_NOT_RESTORED"/></Match>
+    <!-- Sonar way: S1948(E), S2065(E) [FWD] -->
+    <Match><Bug pattern="SE_TRANSIENT_FIELD_OF_NONSERIALIZABLE_CLASS"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="SF_DEAD_STORE_DUE_TO_SWITCH_FALLTHROUGH"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="SF_DEAD_STORE_DUE_TO_SWITCH_FALLTHROUGH_TO_THROW"/></Match>
+    <!-- Sonar way: S1219(A), S1301(A) -->
+    <Match><Bug pattern="SF_SWITCH_FALLTHROUGH"/></Match>
+    <!-- Sonar way: S1219(A), S131(A), S4524(A) -->
+    <Match><Bug pattern="SF_SWITCH_NO_DEFAULT"/></Match>
+    <!-- Sonar way: S2066(A) [FWD] -->
+    <Match><Bug pattern="SIC_INNER_SHOULD_BE_STATIC"/></Match>
+    <!-- Sonar way: S2066(A) [FWD] -->
+    <Match><Bug pattern="SIC_INNER_SHOULD_BE_STATIC_ANON"/></Match>
+    <!-- Sonar way: S2066(A) [FWD] -->
+    <Match><Bug pattern="SIC_INNER_SHOULD_BE_STATIC_NEEDS_THIS"/></Match>
+    <!-- Sonar way: S2066(A), S4065(A) -->
+    <Match><Bug pattern="SIC_THREADLOCAL_DEADLY_EMBRACE"/></Match>
+    <!-- Sonar way: S9437(A) -->
+    <Match><Bug pattern="SING_SINGLETON_GETTER_NOT_SYNCHRONIZED"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="SING_SINGLETON_HAS_NONPRIVATE_CONSTRUCTOR"/></Match>
+    <!-- Sonar way: S2157(A) [CAND] -->
+    <Match><Bug pattern="SING_SINGLETON_IMPLEMENTS_CLONEABLE"/></Match>
+    <!-- Sonar way: S1182(A), S2157(E), S2975(A) [FWD] -->
+    <Match><Bug pattern="SING_SINGLETON_IMPLEMENTS_CLONE_METHOD"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="SING_SINGLETON_IMPLEMENTS_SERIALIZABLE"/></Match>
+    <!-- Sonar way: S2157(A) [MINE] -->
+    <Match><Bug pattern="SING_SINGLETON_INDIRECTLY_IMPLEMENTS_CLONEABLE"/></Match>
+    <!-- Sonar way: S4201(A), S6202(A) -->
+    <Match><Bug pattern="SIO_SUPERFLUOUS_INSTANCEOF"/></Match>
+    <!-- Sonar way: S1170(A), S2696(A), S3010(A) -->
+    <Match><Bug pattern="SI_INSTANCE_BEFORE_FINALS_ASSIGNED"/></Match>
+    <!-- Sonar way: official high-value defect (MT_CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="SP_SPIN_ON_FIELD"/></Match>
+    <!-- Sonar way: S2695(A), S6909(E) -->
+    <Match><Bug pattern="SQL_BAD_PREPARED_STATEMENT_ACCESS"/></Match>
+    <!-- Sonar way: S2695(A) [MINE] -->
+    <Match><Bug pattern="SQL_BAD_RESULTSET_ACCESS"/></Match>
+    <!-- Sonar way: S6912(A) -->
+    <Match><Bug pattern="SQL_NONCONSTANT_STRING_PASSED_TO_EXECUTE"/></Match>
+    <!-- Sonar way: S2695(A), S6909(A), S9142(A) -->
+    <Match><Bug pattern="SQL_PREPARED_STATEMENT_GENERATED_FROM_NONCONSTANT_STRING"/></Match>
+    <!-- Sonar way: S9130(A) [FWD] -->
+    <Match><Bug pattern="SR_NOT_CHECKED"/></Match>
+    <!-- Sonar way: official high-value defect (MT_CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="SSD_DO_NOT_USE_INSTANCE_LOCK_ON_SHARED_STATIC_DATA"/></Match>
+    <!-- Restored: deterministic low-FP defect/micro-optimization detector -->
+    <Match><Bug pattern="SS_SHOULD_BE_STATIC"/></Match>
+    <!-- Sonar way: official high-value defect (MT_CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="STCAL_INVOKE_ON_STATIC_CALENDAR_INSTANCE"/></Match>
+    <!-- Sonar way: S3010(A) [FWD] -->
+    <Match><Bug pattern="STCAL_INVOKE_ON_STATIC_DATE_FORMAT_INSTANCE"/></Match>
+    <!-- Sonar way: official high-value defect (MT_CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="STCAL_STATIC_CALENDAR_INSTANCE"/></Match>
+    <!-- Sonar way: S3010(A) [FWD] -->
+    <Match><Bug pattern="STCAL_STATIC_SIMPLE_DATE_FORMAT_INSTANCE"/></Match>
+    <!-- Sonar way: S2142(A) [FWD] -->
+    <Match><Bug pattern="STI_INTERRUPTED_ON_CURRENTTHREAD"/></Match>
+    <!-- Sonar way: S2142(E), S2885(A), S6901(A) -->
+    <Match><Bug pattern="STI_INTERRUPTED_ON_UNKNOWNTHREAD"/></Match>
+    <!-- Sonar way: S2696(E) -->
+    <Match><Bug pattern="ST_WRITE_TO_STATIC_FROM_INSTANCE_METHOD"/></Match>
+    <!-- Sonar way: S2276(E), S2925(A), S3046(A) -->
+    <Match><Bug pattern="SWL_SLEEP_WITH_LOCK_HELD"/></Match>
+    <!-- Sonar way: S1130(A) -->
+    <Match><Bug pattern="THROWS_METHOD_THROWS_CLAUSE_BASIC_EXCEPTION"/></Match>
+    <!-- Sonar way: S1844(A), S3046(E) -->
+    <Match><Bug pattern="TLW_TWO_LOCK_WAIT"/></Match>
+    <!-- Sonar way: S6831(A) [FWD] -->
+    <Match><Bug pattern="TQ_ALWAYS_VALUE_USED_WHERE_NEVER_REQUIRED"/></Match>
+    <!-- Sonar way: S5845(A) -->
+    <Match><Bug pattern="TQ_COMPARING_VALUES_WITH_INCOMPATIBLE_TYPE_QUALIFIERS"/></Match>
+    <!-- Sonar way: future-scenario value (not covering current scenario) [FUTURE] -->
+    <Match><Bug pattern="TQ_EXPLICIT_UNKNOWN_SOURCE_VALUE_REACHES_ALWAYS_SINK"/></Match>
+    <!-- Sonar way: future-scenario value (not covering current scenario) [FUTURE] -->
+    <Match><Bug pattern="TQ_EXPLICIT_UNKNOWN_SOURCE_VALUE_REACHES_NEVER_SINK"/></Match>
+    <!-- Sonar way: S6831(A) [FWD] -->
+    <Match><Bug pattern="TQ_MAYBE_SOURCE_VALUE_REACHES_ALWAYS_SINK"/></Match>
+    <!-- Sonar way: S6831(A) [FWD] -->
+    <Match><Bug pattern="TQ_MAYBE_SOURCE_VALUE_REACHES_NEVER_SINK"/></Match>
+    <!-- Sonar way: S6831(A) [FWD] -->
+    <Match><Bug pattern="TQ_NEVER_VALUE_USED_WHERE_ALWAYS_REQUIRED"/></Match>
+    <!-- Sonar way: S6831(A) -->
+    <Match><Bug pattern="TQ_UNKNOWN_VALUE_USED_WHERE_ALWAYS_STRICTLY_REQUIRED"/></Match>
+    <!-- Restored: deterministic low-FP defect/micro-optimization detector -->
+    <Match><Bug pattern="UC_USELESS_OBJECT"/></Match>
+    <!-- Restored: deterministic low-FP defect/micro-optimization detector -->
+    <Match><Bug pattern="UC_USELESS_OBJECT_STACK"/></Match>
+    <!-- Sonar way: official high-value defect (MT_CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="UG_SYNC_SET_UNSYNC_GET"/></Match>
+    <!-- Sonar way: official high-value defect (MT_CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="UL_UNRELEASED_LOCK"/></Match>
+    <!-- Sonar way: official high-value defect (MT_CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="UL_UNRELEASED_LOCK_EXCEPTION_PATH"/></Match>
+    <!-- Sonar way: S9357(A) -->
+    <Match><Bug pattern="UMAC_UNCALLABLE_METHOD_OF_ANONYMOUS_CLASS"/></Match>
+    <!-- Sonar way: S6913(A) [FWD] -->
+    <Match><Bug pattern="UM_UNNECESSARY_MATH"/></Match>
+    <!-- Sonar way: official high-value defect (SECURITY) [HVALUE] -->
+    <Match><Bug pattern="UNS_UNSAFE_CALL"/></Match>
+    <!-- Sonar way: S1144(A), S3398(A), S3985(A), S9438(A) -->
+    <Match><Bug pattern="UPM_UNCALLED_PRIVATE_METHOD"/></Match>
+    <!-- Restored: deterministic low-FP defect/micro-optimization detector -->
+    <Match><Bug pattern="URF_UNREAD_FIELD"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="UR_UNINIT_READ"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="UR_UNINIT_READ_CALLED_FROM_SUPER_CONSTRUCTOR"/></Match>
+    <!-- Sonar way: S2175(A) [FWD] -->
+    <Match><Bug pattern="USBC_UNSAFE_SYNCHRONIZATION_WITH_ACCESSIBLE_BACKING_COLLECTION"/></Match>
+    <!-- Sonar way: S2175(A) [FWD] -->
+    <Match><Bug pattern="USBC_UNSAFE_SYNCHRONIZATION_WITH_BACKING_COLLECTION"/></Match>
+    <!-- Sonar way: S2175(A) -->
+    <Match><Bug pattern="USBC_UNSAFE_SYNCHRONIZATION_WITH_INHERITABLE_BACKING_COLLECTION"/></Match>
+    <!-- Sonar way: official high-value defect (MALICIOUS_CODE, remaining pool) [HVALUE2] -->
+    <Match><Bug pattern="USC_POTENTIAL_SECURITY_CHECK_BASED_ON_UNTRUSTED_SOURCE"/></Match>
+    <!-- Sonar way: S2445(E) [FWD] -->
+    <Match><Bug pattern="USO_UNSAFE_ACCESSIBLE_OBJECT_SYNCHRONIZATION"/></Match>
+    <!-- Sonar way: official high-value defect (SECURITY) [HVALUE] -->
+    <Match><Bug pattern="USO_UNSAFE_EXPOSED_OBJECT_SYNCHRONIZATION"/></Match>
+    <!-- Sonar way: S2445(E) [FWD] -->
+    <Match><Bug pattern="USO_UNSAFE_INHERITABLE_OBJECT_SYNCHRONIZATION"/></Match>
+    <!-- Sonar way: S2445(E) [FWD] -->
+    <Match><Bug pattern="USO_UNSAFE_METHOD_SYNCHRONIZATION"/></Match>
+    <!-- Sonar way: S2445(E) -->
+    <Match><Bug pattern="USO_UNSAFE_OBJECT_SYNCHRONIZATION"/></Match>
+    <!-- Sonar way: S2445(E) [FWD] -->
+    <Match><Bug pattern="USO_UNSAFE_STATIC_METHOD_SYNCHRONIZATION"/></Match>
+    <!-- Sonar way: S1065(A), S1172(A), S1481(A), S2326(A) -->
+    <Match><Bug pattern="UUF_UNUSED_FIELD"/></Match>
+    <!-- Restored: deterministic low-FP defect/micro-optimization detector -->
+    <Match><Bug pattern="UUF_UNUSED_PUBLIC_OR_PROTECTED_FIELD"/></Match>
+    <!-- Sonar way: official high-value defect (STYLE, remaining pool) [HVALUE2] -->
+    <Match><Bug pattern="UWF_FIELD_NOT_INITIALIZED_IN_CONSTRUCTOR"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="UWF_NULL_FIELD"/></Match>
+    <!-- Sonar way: official high-value defect (CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="UWF_UNWRITTEN_FIELD"/></Match>
+    <!-- Sonar way: standalone value (no Sonar way equivalent) [MINE] -->
+    <Match><Bug pattern="UWF_UNWRITTEN_PUBLIC_OR_PROTECTED_FIELD"/></Match>
+    <!-- Sonar way: official high-value defect (MT_CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="UW_UNCOND_WAIT"/></Match>
+    <!-- Sonar way: S2275(A), S3457(E), S9413(A) -->
+    <Match><Bug pattern="VA_FORMAT_STRING_USES_NEWLINE"/></Match>
+    <!-- Sonar way: S3020(A), S5669(A) -->
+    <Match><Bug pattern="VA_PRIMITIVE_ARRAY_PASSED_TO_OBJECT_VARARG"/></Match>
+    <!-- Sonar way: S3077(A) [FWD] -->
+    <Match><Bug pattern="VO_VOLATILE_INCREMENT"/></Match>
+    <!-- Sonar way: S3077(E) -->
+    <Match><Bug pattern="VO_VOLATILE_REFERENCE_TO_ARRAY"/></Match>
+    <!-- Sonar way: official high-value defect (MALICIOUS_CODE, remaining pool) [HVALUE2] -->
+    <Match><Bug pattern="VSC_VULNERABLE_SECURITY_CHECK_METHODS"/></Match>
+    <!-- Sonar way: S2252(A), S2274(E) -->
+    <Match><Bug pattern="WA_AWAIT_NOT_IN_LOOP"/></Match>
+    <!-- Sonar way: S1264(A), S1751(A), S2252(A), S2274(A) -->
+    <Match><Bug pattern="WA_NOT_IN_LOOP"/></Match>
+    <!-- Sonar way: official high-value defect (MT_CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="WL_USING_GETCLASS_RATHER_THAN_CLASS_LITERAL"/></Match>
+    <!-- Restored: deterministic low-FP defect/micro-optimization detector -->
+    <Match><Bug pattern="WMI_WRONG_MAP_ITERATOR"/></Match>
+    <!-- Sonar way: official high-value defect (MT_CORRECTNESS) [HVALUE] -->
+    <Match><Bug pattern="WS_WRITEOBJECT_SYNC"/></Match>
+    <!-- Sonar way: S1319(A) -->
+    <Match><Bug pattern="XFB_XML_FACTORY_BYPASS"/></Match>
+    <!-- Sonar way: official high-value defect (SECURITY) [HVALUE] -->
+    <Match><Bug pattern="XSS_REQUEST_PARAMETER_TO_JSP_WRITER"/></Match>
+    <!-- Sonar way: official high-value defect (SECURITY) [HVALUE] -->
+    <Match><Bug pattern="XSS_REQUEST_PARAMETER_TO_SEND_ERROR"/></Match>
+    <!-- Sonar way: official high-value defect (SECURITY) [HVALUE] -->
+    <Match><Bug pattern="XSS_REQUEST_PARAMETER_TO_SERVLET_WRITER"/></Match>
+    <!-- Second-pass coding convention: dead/redundant style & deterministic micro-optimization/contract (LOW priority) -->
+    <Match><Bug pattern="BC_BAD_CAST_TO_CONCRETE_COLLECTION"/></Match>
+    <Match><Bug pattern="CI_CONFUSED_INHERITANCE"/></Match>
+    <Match><Bug pattern="CNT_ROUGH_CONSTANT_VALUE"/></Match>
+    <Match><Bug pattern="DMI_UNSUPPORTED_METHOD"/></Match>
+    <Match><Bug pattern="ENV_USE_PROPERTY_INSTEAD_OF_ENV"/></Match>
+    <Match><Bug pattern="FI_EMPTY"/></Match>
+    <Match><Bug pattern="IA_AMBIGUOUS_INVOCATION_OF_INHERITED_OR_OUTER_METHOD"/></Match>
+    <Match><Bug pattern="INT_BAD_REM_BY_1"/></Match>
+    <Match><Bug pattern="NP_METHOD_PARAMETER_TIGHTENS_ANNOTATION"/></Match>
+    <Match><Bug pattern="NP_METHOD_RETURN_RELAXING_ANNOTATION"/></Match>
+    <Match><Bug pattern="RC_REF_COMPARISON_BAD_PRACTICE"/></Match>
+    <Match><Bug pattern="RI_REDUNDANT_INTERFACES"/></Match>
+    <Match><Bug pattern="RV_RETURN_VALUE_IGNORED_INFERRED"/></Match>
+    <Match><Bug pattern="THROWS_METHOD_THROWS_CLAUSE_THROWABLE"/></Match>
+    <Match><Bug pattern="UCF_USELESS_CONTROL_FLOW"/></Match>
+    <Match><Bug pattern="UCF_USELESS_CONTROL_FLOW_NEXT_LINE"/></Match>
+    <Match><Bug pattern="UC_USELESS_CONDITION"/></Match>
+    <Match><Bug pattern="UC_USELESS_CONDITION_TYPE"/></Match>
+    <Match><Bug pattern="UC_USELESS_VOID_METHOD"/></Match>
+    <Match><Bug pattern="URF_UNREAD_PUBLIC_OR_PROTECTED_FIELD"/></Match>
+    <Match><Bug pattern="US_USELESS_SUPPRESSION_ON_CLASS"/></Match>
+    <Match><Bug pattern="US_USELESS_SUPPRESSION_ON_FIELD"/></Match>
+    <Match><Bug pattern="US_USELESS_SUPPRESSION_ON_METHOD"/></Match>
+    <Match><Bug pattern="US_USELESS_SUPPRESSION_ON_METHOD_PARAMETER"/></Match>
+    <Match><Bug pattern="US_USELESS_SUPPRESSION_ON_PACKAGE"/></Match>
+</FindBugsFilter>
+

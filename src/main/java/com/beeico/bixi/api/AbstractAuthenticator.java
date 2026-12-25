@@ -1,10 +1,10 @@
 package com.beeico.bixi.api;
 
 /** Authentication contract for request middleware. */
-public abstract class Authenticator {
+public abstract class AbstractAuthenticator {
 
   /** Creates an authenticator for subclassing. */
-  public Authenticator() {}
+  protected AbstractAuthenticator() { /* no-op */ }
 
   /**
    * Decides whether the request is authenticated, retried, or rejected.

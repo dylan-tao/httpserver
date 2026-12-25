@@ -71,24 +71,24 @@ public interface ResponseBody {
    * @param buffers buffers to write in order
    * @throws java.io.IOException if writing fails
    */
-  static void writeBuffers(OutputStream out, ByteBuffer[] buffers) throws IOException {
+  static void writeBuffers(final OutputStream out, final ByteBuffer[] buffers) throws IOException {
     Objects.requireNonNull(out, "null output stream");
     Objects.requireNonNull(buffers, "null buffer array");
     // reused scratch: a non-array buffer (mmap, off-heap, native slice) would
     // otherwise allocate a fresh heap array on every writeBuffers call
     byte[] scratch = null;
-    for (ByteBuffer buffer : buffers) {
+    for (final ByteBuffer buffer : buffers) {
       if (buffer == null || !buffer.hasRemaining()) {
         continue;
       }
       if (buffer.hasArray()) {
-        int n = buffer.remaining();
+        final int n = buffer.remaining();
         out.write(buffer.array(), buffer.arrayOffset() + buffer.position(), n);
         buffer.position(buffer.position() + n);
       } else {
-        ByteBuffer view = buffer.duplicate();
+        final ByteBuffer view = buffer.duplicate();
         while (view.hasRemaining()) {
-          int n = Math.min(8192, view.remaining());
+          final int n = Math.min(8192, view.remaining());
           if (scratch == null) {
             scratch = new byte[8192];
           }
@@ -108,9 +108,11 @@ public interface ResponseBody {
    */
   final class ExchangeBackedResponseBody extends AbstractResponseBody {
 
+    /** exchange. */
     private final HttpExchange exchange;
 
-    ExchangeBackedResponseBody(HttpExchange exchange) {
+    ExchangeBackedResponseBody(final HttpExchange exchange) {
+      super();
       this.exchange = exchange;
     }
 
@@ -120,7 +122,7 @@ public interface ResponseBody {
     }
 
     @Override
-    protected void commit(int status, long contentLength) throws IOException {
+    protected void commit(final int status, final long contentLength) throws IOException {
       exchange.sendResponseHeaders(status, contentLength);
     }
 
@@ -145,26 +147,26 @@ public interface ResponseBody {
       }
       // length 0 commits as chunked framing (or close-delimited on
       // HTTP/1.0), not a silent Content-length: 0
-      commit(status(), 0);
+      commit(super.status(), 0);
       return this;
     }
 
     @Override
-    public void sendFile(Path file) throws IOException {
+    public void sendFile(final Path file) throws IOException {
       Objects.requireNonNull(file, "null file");
-      long len = Files.size(file);
+      final long len = Files.size(file);
       if (len == 0) {
         // known zero length: explicit Content-length: 0 rather than the
         // contentLen==0 chunked convention
         exchange.getResponseHeaders().setNormalized("Content-length", "0");
-        exchange.sendResponseHeaders(status(), -1);
+        exchange.sendResponseHeaders(super.status(), -1);
         return;
       }
-      exchange.sendResponseHeaders(status(), len);
+      exchange.sendResponseHeaders(super.status(), len);
       if (!headRequest()) {
         transferFile(file);
       }
-      close();
+      super.close();
     }
 
   }

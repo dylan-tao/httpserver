@@ -2,12 +2,12 @@ package com.beeico.bixi.http2;
 
 import com.beeico.bixi.api.AttributeKey;
 import com.beeico.bixi.api.HttpsConfigurator;
-import com.beeico.bixi.api.HttpsServer;
+import com.beeico.bixi.api.AbstractHttpsServer;
 import com.beeico.bixi.testutil.SimpleSSLContext;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import javax.net.ssl.SSLContext;
 import java.io.IOException;
@@ -22,7 +22,7 @@ import java.util.concurrent.atomic.AtomicReference;
 /**
  * the h2 semantic deltas that had ZERO test coverage (third review pass):
  * HEAD/304 body suppression, setAttribute(key, null) removal.
- * (the 101-over-h2 rejection is covered separately: any WebSocketHandler
+ * (the 101-over-h2 rejection is covered separately: any AbstractWebSocketHandler
  * over ALPN-h2 would hit it, and the h2c prior-knowledge tests send no 101)
  */
 public class H2SemanticsGapTest {
@@ -30,13 +30,13 @@ public class H2SemanticsGapTest {
   /** identity-compared, so it must be one shared static instance */
   private static final AttributeKey<String> KEY = new AttributeKey<>("k");
 
-  private HttpsServer server;
+  private AbstractHttpsServer server;
 
   private SSLContext ctx;
 
   private final AtomicReference<Object> attrValue = new AtomicReference<>(new Object());
 
-  @BeforeMethod
+  @BeforeEach
   void setUp() throws IOException {
     ctx = new SimpleSSLContext().get();
     server = com.beeico.bixi.TestServers.createHttps(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -75,7 +75,7 @@ public class H2SemanticsGapTest {
     server.start();
   }
 
-  @AfterMethod
+  @AfterEach
   void tearDown() {
     if (server != null) {
       server.stop(0);
@@ -92,9 +92,9 @@ public class H2SemanticsGapTest {
     try (HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_2).sslContext(ctx)
         .connectTimeout(Duration.ofSeconds(10)).build()) {
       HttpResponse<String> r = send(client, "/head", "HEAD");
-      Assert.assertEquals(r.version(), HttpClient.Version.HTTP_2);
-      Assert.assertEquals(r.statusCode(), 200);
-      Assert.assertEquals(r.body(), "", "HEAD over h2 must suppress the body");
+      Assertions.assertEquals(r.version(), HttpClient.Version.HTTP_2);
+      Assertions.assertEquals(r.statusCode(), 200);
+      Assertions.assertEquals(r.body(), "", "HEAD over h2 must suppress the body");
     }
   }
 
@@ -103,9 +103,9 @@ public class H2SemanticsGapTest {
     try (HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_2).sslContext(ctx)
         .connectTimeout(Duration.ofSeconds(10)).build()) {
       HttpResponse<String> r = send(client, "/notmod", "GET");
-      Assert.assertEquals(r.statusCode(), 304);
-      Assert.assertEquals(r.body(), "", "304 must not carry a body");
-      Assert.assertFalse(r.headers().firstValue("content-length").isPresent(), "304 must not carry Content-Length");
+      Assertions.assertEquals(r.statusCode(), 304);
+      Assertions.assertEquals(r.body(), "", "304 must not carry a body");
+      Assertions.assertFalse(r.headers().firstValue("content-length").isPresent(), "304 must not carry Content-Length");
     }
   }
 
@@ -114,8 +114,8 @@ public class H2SemanticsGapTest {
     try (HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_2).sslContext(ctx)
         .connectTimeout(Duration.ofSeconds(10)).build()) {
       HttpResponse<String> r = send(client, "/attr", "GET");
-      Assert.assertEquals(r.statusCode(), 200);
-      Assert.assertNull(attrValue.get(), "setAttribute(key, null) must remove");
+      Assertions.assertEquals(r.statusCode(), 200);
+      Assertions.assertNull(attrValue.get(), "setAttribute(key, null) must remove");
     }
   }
 
@@ -128,9 +128,9 @@ public class H2SemanticsGapTest {
     try (HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_2).sslContext(ctx)
         .connectTimeout(Duration.ofSeconds(10)).build()) {
       HttpResponse<String> r = send(client, "/cl-nobody", "GET");
-      Assert.assertEquals(r.statusCode(), 200);
-      Assert.assertEquals(r.body(), "");
-      Assert.assertEquals(r.headers().firstValue("content-length").orElse(null), "0",
+      Assertions.assertEquals(r.statusCode(), 200);
+      Assertions.assertEquals(r.body(), "");
+      Assertions.assertEquals(r.headers().firstValue("content-length").orElse(null), "0",
           "h2 must override a handler-set Content-Length on a bodyless response");
     }
   }
@@ -141,9 +141,9 @@ public class H2SemanticsGapTest {
     try (HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_2).sslContext(ctx)
         .connectTimeout(Duration.ofSeconds(10)).build()) {
       HttpResponse<String> r = send(client, "/cl-stream", "GET");
-      Assert.assertEquals(r.statusCode(), 200);
-      Assert.assertEquals(r.body(), "hi");
-      Assert.assertFalse(r.headers().firstValue("content-length").isPresent(),
+      Assertions.assertEquals(r.statusCode(), 200);
+      Assertions.assertEquals(r.body(), "hi");
+      Assertions.assertFalse(r.headers().firstValue("content-length").isPresent(),
           "streamed h2 response must not carry a Content-Length: " + r.headers().firstValue("content-length"));
     }
   }
@@ -154,9 +154,9 @@ public class H2SemanticsGapTest {
     try (HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_2).sslContext(ctx)
         .connectTimeout(Duration.ofSeconds(10)).build()) {
       HttpResponse<String> r = send(client, "/pre-empty", "GET");
-      Assert.assertEquals(r.statusCode(), 200);
-      Assert.assertEquals(r.body(), "");
-      Assert.assertEquals(r.headers().firstValue("content-length").orElse(null), "0",
+      Assertions.assertEquals(r.statusCode(), 200);
+      Assertions.assertEquals(r.body(), "");
+      Assertions.assertEquals(r.headers().firstValue("content-length").orElse(null), "0",
           "empty pre-rendered h2 response must carry Content-Length: 0");
     }
   }

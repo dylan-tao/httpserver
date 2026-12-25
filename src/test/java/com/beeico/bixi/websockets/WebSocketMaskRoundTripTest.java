@@ -1,7 +1,7 @@
 package com.beeico.bixi.websockets;
 
-import org.testng.Assert;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -46,16 +46,16 @@ public class WebSocketMaskRoundTripTest {
     byte[] payload = new byte[len];
     rnd.nextBytes(payload);
 
-    WebSocketFrame out = new WebSocketFrame(OpCode.Binary, true, payload);
+    WebSocketFrame out = new WebSocketFrame(OpCode.BINARY, true, payload);
     out.setMaskingKey(key);
     ByteArrayOutputStream bos = new ByteArrayOutputStream();
     out.write(bos);
 
     WebSocketFrame in = WebSocketFrame.read(new ByteArrayInputStream(bos.toByteArray()));
-    Assert.assertEquals(in.getBinaryPayload(), payload, "payload must survive mask round trip: " + desc);
-    Assert.assertEquals(in.getOpCode(), OpCode.Binary, "opcode: " + desc);
-    Assert.assertTrue(in.isFin(), "fin: " + desc);
-    Assert.assertEquals(bos.size(), wireLength(len), "wire size: " + desc);
+    Assertions.assertArrayEquals(in.getBinaryPayload(), payload, "payload must survive mask round trip: " + desc);
+    Assertions.assertEquals(in.getOpCode(), OpCode.BINARY, "opcode: " + desc);
+    Assertions.assertTrue(in.isFin(), "fin: " + desc);
+    Assertions.assertEquals(bos.size(), wireLength(len), "wire size: " + desc);
   }
 
   private static int wireLength(int payloadLength) {
@@ -73,9 +73,9 @@ public class WebSocketMaskRoundTripTest {
   @Test
   public void testBinaryPayloadIsDefensivelyCopied() {
     byte[] payload = {1, 2, 3};
-    WebSocketFrame frame = new WebSocketFrame(OpCode.Binary, true, payload);
+    WebSocketFrame frame = new WebSocketFrame(OpCode.BINARY, true, payload);
     payload[0] = 9;
-    Assert.assertEquals(frame.getBinaryPayload()[0], (byte) 1, "caller mutating its buffer must not corrupt the frame");
+    Assertions.assertEquals(frame.getBinaryPayload()[0], (byte) 1, "caller mutating its buffer must not corrupt the frame");
   }
 
 }

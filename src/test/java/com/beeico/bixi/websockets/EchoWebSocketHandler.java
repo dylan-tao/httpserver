@@ -4,21 +4,21 @@ import com.beeico.bixi.api.HttpExchange;
 
 import java.io.IOException;
 
-public class EchoWebSocketHandler extends WebSocketHandler {
+public class EchoWebSocketHandler extends AbstractWebSocketHandler {
 
   @Override
-  protected WebSocket openWebSocket(HttpExchange exchange) {
+  protected AbstractWebSocket openWebSocket(HttpExchange exchange) {
     return new EchoWebSocket(exchange);
   }
 
-  private static class EchoWebSocket extends WebSocket {
+  private static class EchoWebSocket extends AbstractWebSocket {
 
     public EchoWebSocket(HttpExchange exchange) {
       super(exchange);
     }
 
     @Override
-    protected void onClose(CloseCode code, String reason, boolean initiatedByRemote) {}
+    protected void onClose(CloseCode code, String reason, boolean initiatedByRemote) { /* no-op callback */ }
 
     private StringBuilder sb = new StringBuilder();
 
@@ -37,7 +37,7 @@ public class EchoWebSocketHandler extends WebSocketHandler {
     }
 
     @Override
-    protected void onPong(WebSocketFrame pong) {}
+    protected void onPong(WebSocketFrame pong) { /* no-op callback */ }
 
   }
 

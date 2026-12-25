@@ -6,30 +6,36 @@ import com.beeico.bixi.http2.Http2Exception;
 import java.io.IOException;
 import java.io.OutputStream;
 
-public class GoAwayFrame extends BaseFrame {
+/** GoAwayFrame. */
+public class GoAwayFrame extends AbstractBaseFrame {
 
+  /** errorCode. */
   public final Http2ErrorCode errorCode;
 
+  /** lastSeenStream. */
   public final int lastSeenStream;
 
-  public GoAwayFrame(FrameHeader header, Http2ErrorCode errorCode, int lastSeenStream) {
+  /** GoAwayFrame. */
+  public GoAwayFrame(final FrameHeader header, final Http2ErrorCode errorCode, final int lastSeenStream) {
     super(header);
     this.errorCode = errorCode;
     this.lastSeenStream = lastSeenStream;
   }
 
-  public GoAwayFrame(Http2ErrorCode errorCode, int lastSeenStream) {
+  /** GoAwayFrame. */
+  public GoAwayFrame(final Http2ErrorCode errorCode, final int lastSeenStream) {
     this(new FrameHeader(8, FrameType.GOAWAY, FrameFlag.NONE, 0), errorCode, lastSeenStream);
   }
 
   @Override
-  public void writeTo(OutputStream os) throws IOException {
+  public void writeTo(final OutputStream os) throws IOException {
     getHeader().writeTo(os);
     FrameWireBytes.writeInt(os, lastSeenStream);
     FrameWireBytes.writeInt(os, errorCode.getValue());
   }
 
-  public static BaseFrame parse(byte[] body, FrameHeader frameHeader) throws Http2Exception {
+  /** parse. */
+  public static AbstractBaseFrame parse(final byte[] body, final FrameHeader frameHeader) throws Http2Exception {
     if (frameHeader.streamIdentifier() != 0) {
       throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR);
     }
@@ -41,8 +47,8 @@ public class GoAwayFrame extends BaseFrame {
       // unmasked, a set bit made the id negative, so the GOAWAY drain
       // guard (streamId > clientGoawayStreamId) never fired and the
       // server kept dispatching streams the peer promised not to open
-      var lastSeenStream = FrameWireBytes.readInt(body, 0, 4) & 0x7FFFFFFF;
-      var errorCode = FrameWireBytes.readInt(body, 4, 4);
+      final var lastSeenStream = FrameWireBytes.readInt(body, 0, 4) & 0x7FFFFFFF;
+      final var errorCode = FrameWireBytes.readInt(body, 4, 4);
       var code = Http2ErrorCode.getEnum(errorCode);
       if (code.getValue() != errorCode) {
         // unknown error code: RFC 7540 7 allows treating it as
@@ -52,7 +58,7 @@ public class GoAwayFrame extends BaseFrame {
         code = Http2ErrorCode.INTERNAL_ERROR;
       }
       return new GoAwayFrame(frameHeader, code, lastSeenStream);
-    } catch (Exception e) {
+    } catch (IOException e) {
       throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, e);
     }
   }

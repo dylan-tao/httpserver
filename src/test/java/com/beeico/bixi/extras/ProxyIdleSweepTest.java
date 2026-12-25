@@ -1,11 +1,11 @@
 package com.beeico.bixi.extras;
 
-import com.beeico.bixi.api.HttpServer;
+import com.beeico.bixi.api.AbstractHttpServer;
 import com.beeico.bixi.api.ServerConfig;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -20,14 +20,14 @@ import java.nio.charset.StandardCharsets;
 /**
  * A pooled upstream socket is only ever expired by the code that borrows it, so a
  * target that stops receiving traffic keeps its sockets - and the file descriptors
- * behind them - for the life of the process. {@link ProxyHandler#reclaimIdle()} is
+ * behind them - for the life of the process. {@link ProxyHandler#reclaimIdle(ServerConfig)} is
  * the sweeper dormancy needs, and it has to get both directions right: an entry
  * still inside its TTL must survive (otherwise the idle pass tears down a live
  * keep-alive pool), an expired one must go along with its target key.
  */
 public class ProxyIdleSweepTest {
 
-  private HttpServer front;
+  private AbstractHttpServer front;
 
   private ServerSocket upstream;
 
@@ -35,7 +35,7 @@ public class ProxyIdleSweepTest {
 
   private volatile Socket served;
 
-  @BeforeMethod
+  @BeforeEach
   void setUp() throws IOException {
     upstream = new ServerSocket(0, 16, InetAddress.getLoopbackAddress());
     front = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -44,7 +44,7 @@ public class ProxyIdleSweepTest {
     front.start();
   }
 
-  @AfterMethod
+  @AfterEach
   void tearDown() throws IOException {
     if (front != null) {
       front.stop(0);
@@ -59,27 +59,27 @@ public class ProxyIdleSweepTest {
   public void freshPooledSocketSurvivesTheSweep() throws Exception {
     answerKeepAlive("first");
     get("/a");
-    Assert.assertTrue(awaitPooled(1), "the upstream socket was never returned to the pool");
-    Assert.assertEquals(proxy.sweepIdle(60_000), 0, "a pooled socket younger than the TTL must not be closed");
-    Assert.assertEquals(proxy.idlePoolSize(), 1, "the survivor count must match what the sweep skipped");
-    Assert.assertFalse(served.isClosed(), "the sweep closed a socket it reported keeping");
+    Assertions.assertTrue(awaitPooled(1), "the upstream socket was never returned to the pool");
+    Assertions.assertEquals(proxy.sweepIdle(60_000), 0, "a pooled socket younger than the TTL must not be closed");
+    Assertions.assertEquals(proxy.idlePoolSize(), 1, "the survivor count must match what the sweep skipped");
+    Assertions.assertFalse(served.isClosed(), "the sweep closed a socket it reported keeping");
   }
 
   @Test
   public void expiredPooledSocketAndItsTargetKeyAreDropped() throws Exception {
     answerKeepAlive("first");
     get("/a");
-    Assert.assertTrue(awaitPooled(1), "the upstream socket was never returned to the pool");
+    Assertions.assertTrue(awaitPooled(1), "the upstream socket was never returned to the pool");
     // TTL 0: every entry is expired, so this is the dormancy case - no further
     // traffic will ever reach acquire(), the only other place the TTL is checked
-    Assert.assertEquals(proxy.sweepIdle(0), 1, "an expired pooled socket was not closed");
-    Assert.assertEquals(proxy.idlePoolSize(), 0, "the expired socket stayed in its queue");
-    Assert.assertEquals(proxy.idleTargetKeys(), 0,
+    Assertions.assertEquals(proxy.sweepIdle(0), 1, "an expired pooled socket was not closed");
+    Assertions.assertEquals(proxy.idlePoolSize(), 0, "the expired socket stayed in its queue");
+    Assertions.assertEquals(proxy.idleTargetKeys(), 0,
         "the emptied target key must be dropped: it still eats a MAX_IDLE_KEYS slot");
     served.setSoTimeout(3000);
-    Assert.assertEquals(readOne(served.getInputStream()), -1,
+    Assertions.assertEquals(readOne(served.getInputStream()), -1,
         "the upstream side never saw the socket close: the fd is still held");
-    Assert.assertEquals(proxy.sweepIdle(0), 0, "a second sweep must find nothing left");
+    Assertions.assertEquals(proxy.sweepIdle(0), 0, "a second sweep must find nothing left");
   }
 
   /** the entry point the server's idle pass calls must respect the configured TTL */
@@ -87,10 +87,10 @@ public class ProxyIdleSweepTest {
   public void reclaimIdleKeepsAYoungPoolAndDropsAnOldOne() throws Exception {
     answerKeepAlive("body");
     get("/a");
-    Assert.assertTrue(awaitPooled(1), "the upstream socket was never returned to the pool");
-    Assert.assertEquals(proxy.reclaimIdle(ServerConfig.defaults()), 0,
+    Assertions.assertTrue(awaitPooled(1), "the upstream socket was never returned to the pool");
+    Assertions.assertEquals(proxy.reclaimIdle(ServerConfig.defaults()), 0,
         "reclaimIdle() closed a socket still inside the 30s default retention");
-    Assert.assertEquals(proxy.sweepIdle(0), 1, "the same entry must drop once it is past its TTL");
+    Assertions.assertEquals(proxy.sweepIdle(0), 1, "the same entry must drop once it is past its TTL");
   }
 
   /**
@@ -101,11 +101,11 @@ public class ProxyIdleSweepTest {
   public void reclaimIdleExpiresByTheSweepingServersRetention() throws Exception {
     answerKeepAlive("body");
     get("/a");
-    Assert.assertTrue(awaitPooled(1), "the upstream socket was never returned to the pool");
+    Assertions.assertTrue(awaitPooled(1), "the upstream socket was never returned to the pool");
     java.util.Properties props = new java.util.Properties();
     props.setProperty("proxy.idleRetentionDuration", "1ms");
     Thread.sleep(20);
-    Assert.assertEquals(proxy.reclaimIdle(ServerConfig.from(props)), 1,
+    Assertions.assertEquals(proxy.reclaimIdle(ServerConfig.from(props)), 1,
         "a server retaining pooled sockets for one millisecond kept one anyway");
   }
 
@@ -166,7 +166,7 @@ public class ProxyIdleSweepTest {
     return buf.toString(StandardCharsets.ISO_8859_1);
   }
 
-  private static int readOne(InputStream in) throws IOException {
+  private static int readOne(InputStream in) {
     try {
       return in.read();
     } catch (IOException e) {

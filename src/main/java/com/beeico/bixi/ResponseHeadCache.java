@@ -18,8 +18,7 @@ import java.util.List;
  */
 final class ResponseHeadCache {
 
-  private ResponseHeadCache() {}
-
+  /** ISO_CHARSET. */
   static final Charset ISO_CHARSET = StandardCharsets.ISO_8859_1;
 
   /**
@@ -30,27 +29,11 @@ final class ResponseHeadCache {
    * to Long.toString, where one small String is noise next to the body
    */
   private static final String[] SMALL_LENGTHS = new String[1024];
-  static {
-    for (int i = 0; i < SMALL_LENGTHS.length; i++) {
-      SMALL_LENGTHS[i] = Integer.toString(i);
-    }
-  }
 
-  static String contentLengthString(long len) {
-    return len >= 0 && len < SMALL_LENGTHS.length ? SMALL_LENGTHS[(int) len] : Long.toString(len);
-  }
-
+  /** STATUS_CODES. */
   private static final String[] STATUS_CODES = new String[600];
-  static {
-    for (int i = 0; i < STATUS_CODES.length; i++) {
-      STATUS_CODES[i] = Integer.toString(i);
-    }
-  }
 
-  static String statusCodeString(int code) {
-    return code >= 0 && code < STATUS_CODES.length ? STATUS_CODES[code] : Integer.toString(code);
-  }
-
+  /** getBytes. */
   private static final byte[] STATUS_101 = "HTTP/1.1 101 Switching Protocols\r\n".getBytes(ISO_CHARSET);
 
   /**
@@ -67,10 +50,33 @@ final class ResponseHeadCache {
    */
   private static final byte[][] STATUS_LINES = new byte[600][];
 
+  /** STATUS_LINES_HANDLE. */
   private static final java.lang.invoke.VarHandle STATUS_LINES_HANDLE =
       java.lang.invoke.MethodHandles.arrayElementVarHandle(byte[][].class);
 
-  static byte[] statusLineBytes(int code) {
+  private ResponseHeadCache() {}
+
+  static {
+    for (int i = 0; i < SMALL_LENGTHS.length; i++) {
+      SMALL_LENGTHS[i] = Integer.toString(i);
+    }
+  }
+
+  static String contentLengthString(final long len) {
+    return len >= 0 && len < SMALL_LENGTHS.length ? SMALL_LENGTHS[(int) len] : Long.toString(len);
+  }
+
+  static {
+    for (int i = 0; i < STATUS_CODES.length; i++) {
+      STATUS_CODES[i] = Integer.toString(i);
+    }
+  }
+
+  static String statusCodeString(final int code) {
+    return code >= 0 && code < STATUS_CODES.length ? STATUS_CODES[code] : Integer.toString(code);
+  }
+
+  static byte[] statusLineBytes(final int code) {
     if (code == 101) {
       return STATUS_101;
     }
@@ -91,9 +97,9 @@ final class ResponseHeadCache {
    * encode a String as ISO-8859-1 directly into the target buffer (zero
    * allocation; unmappable chars become '?' exactly like the charset)
    */
-  static int writeAscii(String s, byte[] buffer, int pos) {
+  static int writeAscii(final String s, final byte[] buffer, int pos) {
     for (int i = 0; i < s.length(); i++) {
-      char c = s.charAt(i);
+      final char c = s.charAt(i);
       buffer[pos++] = (byte) (c > 0xFF ? '?' : c);
     }
     return pos;
@@ -103,19 +109,19 @@ final class ResponseHeadCache {
    * exact byte size of the whole head: status line, every "Key: value CRLF"
    * line and the trailing CRLF. validation and sizing share this ONE pass
    */
-  static int headSize(byte[] statusLine, HeaderMap map) throws IOException {
+  static int headSize(final byte[] statusLine, final HeaderMap map) throws IOException {
     int total = statusLine.length + 2; // trailing CRLF
     for (int slot = map.nextEntry(0); slot >= 0; slot = map.nextEntry(slot + 1)) {
-      String key = map.keyAt(slot);
-      Object raw = map.rawValueAt(slot);
-      if (raw instanceof String single) {
-        total += checkedLineLen(key, single);
-      } else if (raw instanceof List<?> list) {
-        for (int li = 0; li < list.size(); li++) {
-          total += checkedLineLen(key, (String) list.get(li));
+      final String key = map.keyAt(slot);
+      final Object raw = map.rawValueAt(slot);
+      switch (raw) {
+        case String single -> total += checkedLineLen(key, single);
+        case List<?> list -> {
+          for (final Object value : list) {
+            total += checkedLineLen(key, (String) value);
+          }
         }
-      } else {
-        throw new IOException("illegal response header value for " + key);
+        default -> throw new IOException("illegal response header value for " + key);
       }
     }
     return total;
@@ -127,7 +133,7 @@ final class ResponseHeadCache {
    * remaining C0/DEL characters need checking here; this keeps the response
    * splitting guard without re-running the full name grammar per line.
    */
-  private static int checkedLineLen(String key, String val) throws IOException {
+  private static int checkedLineLen(final String key, final String val) throws IOException {
     if (key == null || key.isEmpty()) {
       throw new IOException("illegal response header name: " + key);
     }
@@ -135,7 +141,7 @@ final class ResponseHeadCache {
       throw new IOException("illegal response header value for " + key);
     }
     for (int i = 0; i < val.length(); i++) {
-      char c = val.charAt(i);
+      final char c = val.charAt(i);
       if (c == 0x7f || (c < 0x20 && c != '\t')) {
         throw new IOException("illegal response header value for " + key);
       }

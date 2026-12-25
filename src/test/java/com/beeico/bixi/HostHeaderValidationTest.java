@@ -2,10 +2,10 @@ package com.beeico.bixi;
 
 import com.beeico.bixi.api.ServerBuilder;
 import com.beeico.bixi.api.ServerLifecycle;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -25,7 +25,7 @@ public class HostHeaderValidationTest {
 
   private ServerLifecycle server;
 
-  @BeforeMethod
+  @BeforeEach
   void setUp() throws IOException {
     server = ServerBuilder.http().address(new InetSocketAddress("127.0.0.1", 0)).context("/echo", exchange -> {
       exchange.sendResponseHeaders(200, 2);
@@ -36,7 +36,7 @@ public class HostHeaderValidationTest {
     server.start();
   }
 
-  @AfterMethod
+  @AfterEach
   void tearDown() {
     if (server != null) {
       server.stop();
@@ -63,7 +63,7 @@ public class HostHeaderValidationTest {
       }
       String line = firstLine.toString(StandardCharsets.ISO_8859_1).trim();
       String[] parts = line.split(" ");
-      Assert.assertTrue(parts.length >= 2 && parts[0].startsWith("HTTP/"), "no status line: " + line);
+      Assertions.assertTrue(parts.length >= 2 && parts[0].startsWith("HTTP/"), "no status line: " + line);
       return Integer.parseInt(parts[1]);
     }
   }
@@ -71,13 +71,13 @@ public class HostHeaderValidationTest {
   /** HTTP/1.1 without any Host field: 400 */
   @Test
   public void missingHostIsRejected() throws IOException {
-    Assert.assertEquals(status("GET /echo HTTP/1.1\r\nAccept: */*\r\n\r\n"), 400);
+    Assertions.assertEquals(status("GET /echo HTTP/1.1\r\nAccept: */*\r\n\r\n"), 400);
   }
 
   /** two Host fields disagree about the authority: 400, not last-one-wins */
   @Test
   public void duplicateHostIsRejected() throws IOException {
-    Assert.assertEquals(status("GET /echo HTTP/1.1\r\nHost: 127.0.0.1\r\nHost: evil.example\r\n\r\n"), 400);
+    Assertions.assertEquals(status("GET /echo HTTP/1.1\r\nHost: 127.0.0.1\r\nHost: evil.example\r\n\r\n"), 400);
   }
 
   /**
@@ -87,34 +87,35 @@ public class HostHeaderValidationTest {
   @Test
   public void authorityMismatchIsRejected() throws IOException {
     String host = "127.0.0.1:" + server.address().getPort();
-    Assert.assertEquals(status("GET http://evil.example/echo HTTP/1.1\r\nHost: " + host + "\r\n\r\n"), 400);
+    Assertions.assertEquals(status("GET http://evil.example/echo HTTP/1.1\r\nHost: " + host + "\r\n\r\n"), 400);
   }
 
   /** the legitimate absolute-form shape (authority == Host) must still work */
   @Test
   public void matchingAuthorityIsAccepted() throws IOException {
     int port = server.address().getPort();
-    Assert.assertEquals(status("GET http://127.0.0.1:" + port + "/echo HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\n\r\n"), 200);
+    Assertions.assertEquals(status("GET http://127.0.0.1:" + port + "/echo HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\n\r\n"),
+        200);
   }
 
   /** HTTP/1.0 has no Host requirement: the check must not over-tighten */
   @Test
   public void http10WithoutHostStillWorks() throws IOException {
-    Assert.assertEquals(status("GET /echo HTTP/1.0\r\n\r\n"), 200);
+    Assertions.assertEquals(status("GET /echo HTTP/1.0\r\n\r\n"), 200);
   }
 
   /** asterisk-form is only valid for OPTIONS (h2 enforces the same rule) */
   @Test
   public void nonOptionsAsteriskTargetIsRejected() throws IOException {
-    Assert.assertEquals(status("GET * HTTP/1.1\r\nHost: x\r\n\r\n"), 400);
-    Assert.assertEquals(status("POST * HTTP/1.1\r\nHost: x\r\n\r\n"), 400);
+    Assertions.assertEquals(status("GET * HTTP/1.1\r\nHost: x\r\n\r\n"), 400);
+    Assertions.assertEquals(status("POST * HTTP/1.1\r\nHost: x\r\n\r\n"), 400);
   }
 
   /** OPTIONS * is a valid asterisk-form target and must not be rejected as malformed */
   @Test
   public void optionsAsteriskIsAcceptedForm() throws IOException {
     // the root context catches it (same routing as h2's "*")
-    Assert.assertEquals(status("OPTIONS * HTTP/1.1\r\nHost: x\r\n\r\n"), 200);
+    Assertions.assertEquals(status("OPTIONS * HTTP/1.1\r\nHost: x\r\n\r\n"), 200);
   }
 
   /** absolute-form with no path component has "/" as its effective path */
@@ -122,7 +123,7 @@ public class HostHeaderValidationTest {
   public void absoluteFormEmptyPathRoutesToRoot() throws IOException {
     int port = server.address().getPort();
     String host = "127.0.0.1:" + port;
-    Assert.assertEquals(status("GET http://" + host + " HTTP/1.1\r\nHost: " + host + "\r\n\r\n"), 200);
+    Assertions.assertEquals(status("GET http://" + host + " HTTP/1.1\r\nHost: " + host + "\r\n\r\n"), 200);
   }
 
   /**
@@ -132,9 +133,9 @@ public class HostHeaderValidationTest {
    */
   @Test
   public void malformedNonOriginTargetIsRejected() throws IOException {
-    Assert.assertEquals(status("GET foo HTTP/1.1\r\nHost: x\r\n\r\n"), 400);
-    Assert.assertEquals(status("GET example.com:443 HTTP/1.1\r\nHost: x\r\n\r\n"), 400);
-    Assert.assertEquals(status("GET ?q=1 HTTP/1.1\r\nHost: x\r\n\r\n"), 400);
+    Assertions.assertEquals(status("GET foo HTTP/1.1\r\nHost: x\r\n\r\n"), 400);
+    Assertions.assertEquals(status("GET example.com:443 HTTP/1.1\r\nHost: x\r\n\r\n"), 400);
+    Assertions.assertEquals(status("GET ?q=1 HTTP/1.1\r\nHost: x\r\n\r\n"), 400);
   }
 
 }

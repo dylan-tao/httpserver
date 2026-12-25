@@ -1,7 +1,7 @@
 package com.beeico.bixi.http2.frame;
 
-import org.testng.Assert;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
 
@@ -20,32 +20,32 @@ public class FrameStubTest {
   @Test
   public void pushPromiseStubRefusesSerialization() {
     PushPromiseFrame frame = new PushPromiseFrame(header(4, FrameType.PUSH_PROMISE, 1));
-    Assert.expectThrows(UnsupportedOperationException.class, () -> frame.writeTo(new ByteArrayOutputStream()));
+    Assertions.assertThrows(UnsupportedOperationException.class, () -> frame.writeTo(new ByteArrayOutputStream()));
   }
 
   @Test
   public void continuationStubRefusesSerialization() {
     ContinuationFrame frame = new ContinuationFrame(header(3, FrameType.CONTINUATION, 1), new byte[3]);
-    Assert.expectThrows(UnsupportedOperationException.class, () -> frame.writeTo(new ByteArrayOutputStream()));
+    Assertions.assertThrows(UnsupportedOperationException.class, () -> frame.writeTo(new ByteArrayOutputStream()));
   }
 
   @Test
   public void priorityStubRefusesSerialization() {
     PriorityFrame frame = new PriorityFrame(header(5, FrameType.PRIORITY, 1));
-    Assert.expectThrows(UnsupportedOperationException.class, () -> frame.writeTo(new ByteArrayOutputStream()));
+    Assertions.assertThrows(UnsupportedOperationException.class, () -> frame.writeTo(new ByteArrayOutputStream()));
   }
 
   @Test
   public void unknownStubRefusesSerialization() {
     UnknownFrame frame = new UnknownFrame(header(4, FrameType.UNKNOWN, 0), new byte[4]);
-    Assert.expectThrows(UnsupportedOperationException.class, () -> frame.writeTo(new ByteArrayOutputStream()));
+    Assertions.assertThrows(UnsupportedOperationException.class, () -> frame.writeTo(new ByteArrayOutputStream()));
   }
 
   @Test
   public void outboundPingStillWritesFullFrame() throws Exception {
     ByteArrayOutputStream out = new ByteArrayOutputStream();
     new PingFrame().writeTo(out);
-    Assert.assertEquals(out.size(), 9 + 8, "PING frame must keep its 8-byte payload on the wire");
+    Assertions.assertEquals(out.size(), 9 + 8, "PING frame must keep its 8-byte payload on the wire");
   }
 
 }

@@ -1,12 +1,12 @@
 package com.beeico.bixi;
 
 import com.beeico.bixi.api.HttpExchange;
-import com.beeico.bixi.api.HttpServer;
+import com.beeico.bixi.api.AbstractHttpServer;
 import com.beeico.bixi.api.ServerBuilder;
 import com.beeico.bixi.api.ServerLifecycle;
 import com.beeico.bixi.api.ServerOptions;
-import org.testng.Assert;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -47,18 +47,18 @@ public class ServerLifecycleTest {
     ServerLifecycle runtime =
         ServerBuilder.http().host("127.0.0.1").port(0).options(ServerOptions.defaults().withGracefulStopDelay(Duration.ZERO))
             .context("/", ServerLifecycleTest::respond).build();
-    Assert.assertFalse(runtime.isRunning());
-    Assert.assertNotNull(runtime.address());
+    Assertions.assertFalse(runtime.isRunning());
+    Assertions.assertNotNull(runtime.address());
     try {
       runtime.start();
-      Assert.assertTrue(runtime.isRunning());
+      Assertions.assertTrue(runtime.isRunning());
       String response = get(runtime.address().getPort());
-      Assert.assertTrue(response.startsWith("HTTP/1.1 200"), response);
-      Assert.assertTrue(response.endsWith("hello"), response);
+      Assertions.assertTrue(response.startsWith("HTTP/1.1 200"), response);
+      Assertions.assertTrue(response.endsWith("hello"), response);
     } finally {
       runtime.stop(Duration.ZERO);
     }
-    Assert.assertFalse(runtime.isRunning());
+    Assertions.assertFalse(runtime.isRunning());
     runtime.awaitTermination();
   }
 
@@ -69,28 +69,28 @@ public class ServerLifecycleTest {
         .context("/", ServerLifecycleTest::respond).build()) {
       runtime = created;
       runtime.start();
-      Assert.assertTrue(runtime.isRunning());
-      Assert.assertTrue(get(runtime.address().getPort()).contains("hello"));
+      Assertions.assertTrue(runtime.isRunning());
+      Assertions.assertTrue(get(runtime.address().getPort()).contains("hello"));
     }
-    Assert.assertFalse(runtime.isRunning());
+    Assertions.assertFalse(runtime.isRunning());
     runtime.awaitTermination();
   }
 
   @Test
   public void legacyFactoryIsAlsoARuntime() throws Exception {
-    HttpServer server = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
-    Assert.assertTrue(server instanceof ServerLifecycle);
+    AbstractHttpServer server = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    Assertions.assertTrue(server instanceof ServerLifecycle);
     server.createContext("/", ServerLifecycleTest::respond);
     server.start();
-    Assert.assertTrue(server.isRunning());
+    Assertions.assertTrue(server.isRunning());
     server.stop();
     server.awaitTermination();
-    Assert.assertFalse(server.isRunning());
+    Assertions.assertFalse(server.isRunning());
   }
 
   @Test
   public void httpsBuilderRequiresConfigurator() {
-    Assert.expectThrows(IllegalStateException.class, () -> ServerBuilder.https().build());
+    Assertions.assertThrows(IllegalStateException.class, () -> ServerBuilder.https().build());
   }
 
 }

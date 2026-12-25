@@ -1,11 +1,11 @@
 package com.beeico.bixi.http2;
 
 import com.beeico.bixi.api.HttpExchange;
-import com.beeico.bixi.api.HttpServer;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import com.beeico.bixi.api.AbstractHttpServer;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -20,9 +20,9 @@ import java.nio.charset.StandardCharsets;
  */
 public class H2ComplianceTest {
 
-  private HttpServer server;
+  private AbstractHttpServer server;
 
-  @BeforeMethod
+  @BeforeEach
   void setUp() throws IOException {
     server = com.beeico.bixi.TestServers.createH2c(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext("/echo", H2ComplianceTest::echo);
@@ -36,7 +36,7 @@ public class H2ComplianceTest {
     server.start();
   }
 
-  @AfterMethod
+  @AfterEach
   void tearDown() {
     if (server != null) {
       server.stop(0);
@@ -55,17 +55,17 @@ public class H2ComplianceTest {
       client.sendTrailer(stream, "x-trailer", "value", true);
 
       var response = client.awaitResponse(stream);
-      Assert.assertFalse(response.goaway(), "trailer must not trigger GOAWAY");
-      Assert.assertNull(response.rstErrorCode(), "stream must not be reset");
-      Assert.assertEquals(response.status(), 200, "trailer request must be served");
-      Assert.assertEquals(new String(response.data(), StandardCharsets.UTF_8), "hello",
+      Assertions.assertFalse(response.goaway(), "trailer must not trigger GOAWAY");
+      Assertions.assertNull(response.rstErrorCode(), "stream must not be reset");
+      Assertions.assertEquals(response.status(), 200, "trailer request must be served");
+      Assertions.assertEquals(new String(response.data(), StandardCharsets.UTF_8), "hello",
           "handler must see the body sent before the trailer");
 
       // the connection survives: a new stream is served
       int stream2 = client.sendRequest("GET", "/echo", true);
       var response2 = client.awaitResponse(stream2);
-      Assert.assertFalse(response2.goaway());
-      Assert.assertEquals(response2.status(), 200);
+      Assertions.assertFalse(response2.goaway());
+      Assertions.assertEquals(response2.status(), 200);
     }
   }
 
@@ -78,15 +78,15 @@ public class H2ComplianceTest {
     try (H2Client client = new H2Client(server.getAddress().getPort())) {
       int stream = client.sendRequest("GET", "/echo", true);
       var response = client.awaitResponse(stream);
-      Assert.assertEquals(response.status(), 200);
+      Assertions.assertEquals(response.status(), 200);
 
       // late DATA on the finished stream
       client.sendData(stream, "late".getBytes(StandardCharsets.UTF_8), true);
 
       int stream2 = client.sendRequest("GET", "/echo", true);
       var response2 = client.awaitResponse(stream2);
-      Assert.assertFalse(response2.goaway(), "late DATA on a closed stream must not trigger GOAWAY");
-      Assert.assertEquals(response2.status(), 200, "connection must stay usable");
+      Assertions.assertFalse(response2.goaway(), "late DATA on a closed stream must not trigger GOAWAY");
+      Assertions.assertEquals(response2.status(), 200, "connection must stay usable");
     }
   }
 
@@ -103,8 +103,8 @@ public class H2ComplianceTest {
 
       int stream2 = client.sendRequest("GET", "/echo", true);
       var response2 = client.awaitResponse(stream2);
-      Assert.assertFalse(response2.goaway(), "RST_STREAM must not escalate to GOAWAY");
-      Assert.assertEquals(response2.status(), 200, "new streams must be served after a reset");
+      Assertions.assertFalse(response2.goaway(), "RST_STREAM must not escalate to GOAWAY");
+      Assertions.assertEquals(response2.status(), 200, "new streams must be served after a reset");
     }
   }
 
@@ -144,15 +144,13 @@ public class H2ComplianceTest {
             os.write(big);
           }
         }
-      } catch (InterruptedException e) {
-        // interrupted by the stream close: expected
       } catch (Exception e) {
-        // write-after-reset etc: expected
+        // interrupted by the stream close or write-after-reset: expected
       }
     });
     try (H2Client client = new H2Client(server.getAddress().getPort())) {
       int stream1 = client.sendRequest("GET", "/buffered", true);
-      Assert.assertTrue(written.await(5, java.util.concurrent.TimeUnit.SECONDS),
+      Assertions.assertTrue(written.await(5, java.util.concurrent.TimeUnit.SECONDS),
           "handler must buffer its bytes before the RST");
       // stream 3's writer parks once the 64KB windows are exhausted;
       // nothing reads the socket yet, so no credit returns
@@ -162,10 +160,10 @@ public class H2ComplianceTest {
       // reading returns flow-control credit: the parked writer must
       // still be alive and complete the response
       var response3 = client.awaitResponse(stream3);
-      Assert.assertFalse(response3.goaway(), "RST on a buffered stream must not kill the connection");
-      Assert.assertEquals(response3.status(), 200,
+      Assertions.assertFalse(response3.goaway(), "RST on a buffered stream must not kill the connection");
+      Assertions.assertEquals(response3.status(), 200,
           "the concurrent writer parked on flow control must survive the other stream's reset");
-      Assert.assertEquals(response3.data().length, 200 * 1024, "the response must complete");
+      Assertions.assertEquals(response3.data().length, 200 * 1024, "the response must complete");
     }
   }
 
@@ -190,7 +188,7 @@ public class H2ComplianceTest {
     try (H2Client client = new H2Client(server.getAddress().getPort())) {
       int s1 = client.sendRequest("GET", "/hdr", true);
       var r1 = client.awaitResponse(s1);
-      Assert.assertEquals(r1.status(), 200, "first request must succeed");
+      Assertions.assertEquals(r1.status(), 200, "first request must succeed");
 
       // a stale HEADERS block on the (now closed) stream carrying an
       // INCREMENTALLY-INDEXED field: the client adds it to its dynamic
@@ -211,9 +209,9 @@ public class H2ComplianceTest {
       client.writeRawFrame(H2Client.TYPE_HEADERS, H2Client.FLAG_END_HEADERS | H2Client.FLAG_END_STREAM, s1 + 2,
           new byte[] {(byte) 0x82, (byte) 0x86, (byte) 0x84, (byte) 0x01, (byte) 0x01, (byte) 'x', (byte) 0xBE});
       var r2 = client.awaitResponse(s1 + 2);
-      Assert.assertFalse(r2.goaway(), "the stale block must not desync the connection");
-      Assert.assertEquals(r2.status(), 200, "the indexed request must decode");
-      Assert.assertEquals(new String(r2.data()), "v=secret",
+      Assertions.assertFalse(r2.goaway(), "the stale block must not desync the connection");
+      Assertions.assertEquals(r2.status(), 200, "the indexed request must decode");
+      Assertions.assertEquals(new String(r2.data()), "v=secret",
           "the dynamic-table entry established by the stale block must resolve");
     }
   }
@@ -229,7 +227,7 @@ public class H2ComplianceTest {
       socket.getOutputStream().write("GET /echo HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n".getBytes());
       socket.getOutputStream().flush();
       String head = readHead(socket);
-      Assert.assertTrue(head.startsWith("HTTP/1.1 200"), head);
+      Assertions.assertTrue(head.startsWith("HTTP/1.1 200"), head);
     }
   }
 
@@ -247,9 +245,9 @@ public class H2ComplianceTest {
       System.arraycopy("hello".getBytes(StandardCharsets.UTF_8), 0, payload, 1, 5);
       client.writeRawFrame(H2Client.TYPE_DATA, H2Client.FLAG_END_STREAM | H2Client.FLAG_PADDED, stream, payload);
       var response = client.awaitResponse(stream);
-      Assert.assertFalse(response.goaway());
-      Assert.assertEquals(response.status(), 200);
-      Assert.assertEquals(new String(response.data(), StandardCharsets.UTF_8), "hello",
+      Assertions.assertFalse(response.goaway());
+      Assertions.assertEquals(response.status(), 200);
+      Assertions.assertEquals(new String(response.data(), StandardCharsets.UTF_8), "hello",
           "padded DATA must deliver only the unpadded body");
     }
   }
@@ -270,9 +268,9 @@ public class H2ComplianceTest {
       client.writeRawFrame(H2Client.TYPE_CONTINUATION, H2Client.FLAG_END_HEADERS, 1,
           java.util.Arrays.copyOfRange(block, 14_000, block.length));
       var response = client.awaitResponse(1);
-      Assert.assertFalse(response.goaway());
-      Assert.assertNull(response.rstErrorCode());
-      Assert.assertEquals(response.status(), 200, "request must complete after a multi-frame header block");
+      Assertions.assertFalse(response.goaway());
+      Assertions.assertNull(response.rstErrorCode());
+      Assertions.assertEquals(response.status(), 200, "request must complete after a multi-frame header block");
     }
   }
 
@@ -290,6 +288,7 @@ public class H2ComplianceTest {
       int sent = 0;
       long streamWindow = 65535, connWindow = 65535;
       byte[] chunk = new byte[16384];
+      java.util.Arrays.fill(chunk, (byte) 'x');
       while (sent < total) {
         if (streamWindow <= 0 || connWindow <= 0) {
           int[] update = client.readWindowUpdate();
@@ -308,11 +307,11 @@ public class H2ComplianceTest {
         connWindow -= n;
       }
       var response = client.awaitResponse(stream);
-      Assert.assertEquals(response.status(), 200);
+      Assertions.assertEquals(response.status(), 200);
       long ms = (System.nanoTime() - start) / 1_000_000;
       // healthy is sub-second on loopback; the unfixed server throttled
       // to ~64KB/s (256KB would take ~4s). 1.5s leaves CI margin.
-      Assert.assertTrue(ms < 1500, "256KB single-stream upload took " + ms + "ms (stream WINDOW_UPDATE not flushed?)");
+      Assertions.assertTrue(ms < 1500, "256KB single-stream upload took " + ms + "ms (stream WINDOW_UPDATE not flushed?)");
     }
   }
 
@@ -333,6 +332,7 @@ public class H2ComplianceTest {
       int overhead = 1 + pad; // pad length octet + padding
       long streamWindow = 65535, connWindow = 65535;
       byte[] chunk = new byte[16000];
+      java.util.Arrays.fill(chunk, (byte) 'x');
       while (sent < total) {
         // the window debit is the FULL frame length: the data size must
         // leave room for the padding overhead or the frame overdraws
@@ -357,9 +357,9 @@ public class H2ComplianceTest {
         connWindow -= frame.length;
       }
       var response = client.awaitResponse(stream);
-      Assert.assertEquals(response.status(), 200);
+      Assertions.assertEquals(response.status(), 200);
       long ms = (System.nanoTime() - start) / 1_000_000;
-      Assert.assertTrue(ms < 1500, "160KB padded upload took " + ms + "ms (padding window credit lost?)");
+      Assertions.assertTrue(ms < 1500, "160KB padded upload took " + ms + "ms (padding window credit lost?)");
     }
   }
 
@@ -378,7 +378,8 @@ public class H2ComplianceTest {
       client.writeRawFrame(H2Client.TYPE_WINDOW_UPDATE, 0, 1, new byte[] {0, 0, 0x0F, 0x00});
       try {
         var response = client.awaitResponse(1);
-        Assert.assertTrue(response.goaway(), "WINDOW_UPDATE during an incomplete header block must terminate the connection");
+        Assertions.assertTrue(response.goaway(),
+            "WINDOW_UPDATE during an incomplete header block must terminate the connection");
       } catch (IOException e) {
         // only a CLOSED connection is an acceptable rejection: a
         // wall-clock timeout means the server WEDGED its reader on
@@ -415,8 +416,8 @@ public class H2ComplianceTest {
           trailer.toByteArray());
 
       var response = client.awaitResponse(stream);
-      Assert.assertFalse(response.goaway());
-      Assert.assertEquals(response.status(), 200);
+      Assertions.assertFalse(response.goaway());
+      Assertions.assertEquals(response.status(), 200);
 
       // the next request references the dynamic table entry 62 (0xBE):
       // it must decode to the trailer field, not fail with COMPRESSION_ERROR.
@@ -435,8 +436,8 @@ public class H2ComplianceTest {
       client.writeRawFrame(H2Client.TYPE_HEADERS, H2Client.FLAG_END_STREAM | H2Client.FLAG_END_HEADERS, 3, block.toByteArray());
 
       var response2 = client.awaitResponse(3);
-      Assert.assertFalse(response2.goaway(), "dynamic table must stay in sync after a trailer");
-      Assert.assertEquals(response2.status(), 200, "request referencing the trailer's dynamic entry must be served");
+      Assertions.assertFalse(response2.goaway(), "dynamic table must stay in sync after a trailer");
+      Assertions.assertEquals(response2.status(), 200, "request referencing the trailer's dynamic entry must be served");
     }
   }
 
@@ -477,9 +478,9 @@ public class H2ComplianceTest {
       }
       // a flow control deadlock surfaces as awaitResponse timing out
       var response = client.awaitResponse(stream);
-      Assert.assertFalse(response.goaway(), "upload must not trigger GOAWAY");
-      Assert.assertNull(response.rstErrorCode(), "upload must not be reset");
-      Assert.assertEquals(response.status(), 200, "upload must complete");
+      Assertions.assertFalse(response.goaway(), "upload must not trigger GOAWAY");
+      Assertions.assertNull(response.rstErrorCode(), "upload must not be reset");
+      Assertions.assertEquals(response.status(), 200, "upload must complete");
     }
   }
 
@@ -511,10 +512,10 @@ public class H2ComplianceTest {
           sent += n;
         }
         var response = client.awaitResponse(stream);
-        Assert.assertFalse(response.goaway(), "upload must not trigger GOAWAY");
-        Assert.assertNull(response.rstErrorCode(), "upload must not be reset");
-        Assert.assertEquals(response.status(), 200, "upload must complete");
-        Assert.assertEquals(response.data(), body, "echoed body must match byte-for-byte (round " + round + ")");
+        Assertions.assertFalse(response.goaway(), "upload must not trigger GOAWAY");
+        Assertions.assertNull(response.rstErrorCode(), "upload must not be reset");
+        Assertions.assertEquals(response.status(), 200, "upload must complete");
+        Assertions.assertArrayEquals(response.data(), body, "echoed body must match byte-for-byte (round " + round + ")");
       }
     }
   }
@@ -532,7 +533,7 @@ public class H2ComplianceTest {
       client.writeRawFrame(H2Client.TYPE_SETTINGS, 0, 0, setting);
       int stream = client.sendRequest("GET", "/echo", true);
       var response = client.awaitResponse(stream);
-      Assert.assertTrue(response.goaway(), "out-of-range SETTINGS_MAX_FRAME_SIZE must be a connection error");
+      Assertions.assertTrue(response.goaway(), "out-of-range SETTINGS_MAX_FRAME_SIZE must be a connection error");
     }
   }
 
@@ -546,8 +547,8 @@ public class H2ComplianceTest {
     try (H2Client client = new H2Client(server.getAddress().getPort())) {
       int stream = client.sendRequest("GET", "/echo", true);
       var r = client.awaitResponse(stream);
-      Assert.assertFalse(r.goaway());
-      Assert.assertEquals(r.status(), 200, "baseline request must be served");
+      Assertions.assertFalse(r.goaway());
+      Assertions.assertEquals(r.status(), 200, "baseline request must be served");
 
       // GOAWAY(NO_ERROR) with last-stream-id = the completed stream
       byte[] goaway = new byte[8];
@@ -556,9 +557,9 @@ public class H2ComplianceTest {
 
       int stream2 = client.sendRequest("GET", "/echo", true);
       var r2 = client.awaitResponse(stream2);
-      Assert.assertFalse(r2.goaway(), "GOAWAY must not kill the connection");
-      Assert.assertNotNull(r2.rstErrorCode(), "new stream after GOAWAY must be refused");
-      Assert.assertEquals(r2.rstErrorCode().intValue(), H2Client.REFUSED_STREAM, "refusal code must be REFUSED_STREAM");
+      Assertions.assertFalse(r2.goaway(), "GOAWAY must not kill the connection");
+      Assertions.assertNotNull(r2.rstErrorCode(), "new stream after GOAWAY must be refused");
+      Assertions.assertEquals(r2.rstErrorCode().intValue(), H2Client.REFUSED_STREAM, "refusal code must be REFUSED_STREAM");
     }
   }
 
@@ -580,15 +581,15 @@ public class H2ComplianceTest {
       client.sendData(stream, new byte[50], true);
 
       var r = client.awaitResponse(stream);
-      Assert.assertFalse(r.goaway(), "mismatch must not GOAWAY");
-      Assert.assertNotNull(r.rstErrorCode(), "mismatch must reset the stream");
-      Assert.assertEquals(r.rstErrorCode().intValue(), 1, "reset code must be PROTOCOL_ERROR, got " + r.rstErrorCode());
+      Assertions.assertFalse(r.goaway(), "mismatch must not GOAWAY");
+      Assertions.assertNotNull(r.rstErrorCode(), "mismatch must reset the stream");
+      Assertions.assertEquals(r.rstErrorCode().intValue(), 1, "reset code must be PROTOCOL_ERROR, got " + r.rstErrorCode());
 
       // the connection survives
       int stream2 = client.sendRequest(3, "GET", "/echo", true);
       var r2 = client.awaitResponse(stream2);
-      Assert.assertFalse(r2.goaway());
-      Assert.assertEquals(r2.status(), 200);
+      Assertions.assertFalse(r2.goaway());
+      Assertions.assertEquals(r2.status(), 200);
     }
   }
 
@@ -609,9 +610,9 @@ public class H2ComplianceTest {
       client.sendTrailer(stream, "x-trailer", "v", true);
 
       var r = client.awaitResponse(stream);
-      Assert.assertFalse(r.goaway(), "trailer mismatch must not GOAWAY");
-      Assert.assertNotNull(r.rstErrorCode(), "trailer mismatch must reset the stream");
-      Assert.assertEquals(r.rstErrorCode().intValue(), 1, "reset code must be PROTOCOL_ERROR, got " + r.rstErrorCode());
+      Assertions.assertFalse(r.goaway(), "trailer mismatch must not GOAWAY");
+      Assertions.assertNotNull(r.rstErrorCode(), "trailer mismatch must reset the stream");
+      Assertions.assertEquals(r.rstErrorCode().intValue(), 1, "reset code must be PROTOCOL_ERROR, got " + r.rstErrorCode());
     }
   }
 
@@ -626,13 +627,13 @@ public class H2ComplianceTest {
     try (H2Client client = new H2Client(server.getAddress().getPort())) {
       int s1 = client.sendRequest("GET", "/echo", true);
       var r1 = client.awaitResponse(s1);
-      Assert.assertEquals(r1.status(), 200);
+      Assertions.assertEquals(r1.status(), 200);
 
       client.writeRawFrame(0x42, 0, s1 + 2, new byte[8]);
       int s2 = client.sendRequest("GET", "/echo", true);
       var r2 = client.awaitResponse(s2);
-      Assert.assertFalse(r2.goaway(), "unknown frame type must not kill the connection");
-      Assert.assertEquals(r2.status(), 200, "the connection must stay usable");
+      Assertions.assertFalse(r2.goaway(), "unknown frame type must not kill the connection");
+      Assertions.assertEquals(r2.status(), 200, "the connection must stay usable");
     }
   }
 
@@ -649,8 +650,8 @@ public class H2ComplianceTest {
     try (H2Client client = new H2Client(server.getAddress().getPort())) {
       int stream = client.sendRequest("GET", "/echo", true);
       var r = client.awaitResponse(stream);
-      Assert.assertFalse(r.goaway());
-      Assert.assertEquals(r.status(), 200);
+      Assertions.assertFalse(r.goaway());
+      Assertions.assertEquals(r.status(), 200);
 
       // re-use the closed stream's id with a multi-frame block
       byte[] block = H2Client.encodeHeaders(":method", "GET", ":scheme", "http", ":path", "/echo", ":authority", "127.0.0.1");
@@ -661,8 +662,8 @@ public class H2ComplianceTest {
       // the connection must NOT be wedged: a fresh stream is served
       int stream2 = client.sendRequest("GET", "/echo", true);
       var r2 = client.awaitResponse(stream2);
-      Assert.assertFalse(r2.goaway(), "reused-id multi-frame block must not wedge the connection");
-      Assert.assertEquals(r2.status(), 200);
+      Assertions.assertFalse(r2.goaway(), "reused-id multi-frame block must not wedge the connection");
+      Assertions.assertEquals(r2.status(), 200);
     }
   }
 
@@ -687,7 +688,7 @@ public class H2ComplianceTest {
   @Test
   public void unlimitedHeaderListSizeIsOmittedFromSettings() throws Exception {
     try (H2Client client = new H2Client(server.getAddress().getPort())) {
-      Assert.assertEquals(client.serverSettings.get(0x6), Long.valueOf(64 * 1024),
+      Assertions.assertEquals(client.serverSettings.get(0x6), Long.valueOf(64 * 1024),
           "the advertised default must stay put while the sentinel is tested");
     }
 
@@ -697,9 +698,9 @@ public class H2ComplianceTest {
         .context("/echo", H2ComplianceTest::echo).build();
     runtime.start();
     try (H2Client client = new H2Client(runtime.address().getPort())) {
-      Assert.assertFalse(client.serverSettings.containsKey(0x6),
+      Assertions.assertFalse(client.serverSettings.containsKey(0x6),
           "an unlimited header list must omit SETTINGS_MAX_HEADER_LIST_SIZE, advertised: " + client.serverSettings);
-      Assert.assertTrue(client.serverSettings.containsKey(0x3), "the other settings must still be sent");
+      Assertions.assertTrue(client.serverSettings.containsKey(0x3), "the other settings must still be sent");
     } finally {
       runtime.stop();
     }

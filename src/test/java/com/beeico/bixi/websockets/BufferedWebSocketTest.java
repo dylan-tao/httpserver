@@ -1,11 +1,13 @@
 package com.beeico.bixi.websockets;
 
+import org.junit.jupiter.api.Timeout;
+
 import com.beeico.bixi.api.AttributeStore;
 import com.beeico.bixi.api.HttpExchange;
 import com.beeico.bixi.api.RequestTarget;
 import com.beeico.bixi.testutil.Await;
-import org.testng.Assert;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -17,7 +19,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * First coverage for BufferedWebSocket
+ * First coverage for AbstractBufferedWebSocket
  * the byte cap on the pending queue. the frame-count bound alone
  * allowed one frame-size of retention per queue slot when the consumer stalls,
  * so both bounds are written into the config every stub here is handed.
@@ -54,7 +56,7 @@ public class BufferedWebSocketTest {
   }
 
   /**
-   * the minimal exchange surface WebSocket/BufferedWebSocket touch; every
+   * the minimal exchange surface AbstractWebSocket/AbstractBufferedWebSocket touch; every
    * other abstract method is unreachable in this test
    */
   static HttpExchange stubExchange() {
@@ -111,7 +113,7 @@ public class BufferedWebSocketTest {
       public OutputStream getResponseBody() { return responseBody; }
 
       @Override
-      public void close() {}
+      public void close() { /* no-op callback */ }
 
       @Override
       public com.beeico.bixi.api.HttpPrincipal getPrincipal() {
@@ -137,7 +139,7 @@ public class BufferedWebSocketTest {
       public String getRequestMethod() { return "GET"; }
 
       @Override
-      public com.beeico.bixi.api.HttpContext getHttpContext() {
+      public com.beeico.bixi.api.AbstractHttpContext getHttpContext() {
         throw new UnsupportedOperationException();
       }
 
@@ -164,7 +166,7 @@ public class BufferedWebSocketTest {
   public void testPendingQueueByteCap() throws Exception {
     CountDownLatch closed = new CountDownLatch(1);
     AtomicInteger closeCount = new AtomicInteger();
-    BufferedWebSocket ws = new BufferedWebSocket(stubExchange()) {
+    AbstractBufferedWebSocket ws = new AbstractBufferedWebSocket(stubExchange()) {
 
       @Override
       protected void onClose(CloseCode code, String reason, boolean initiatedByRemote) {
@@ -173,10 +175,10 @@ public class BufferedWebSocketTest {
       }
 
       @Override
-      protected void onMessage(WebSocketFrame message) {}
+      protected void onMessage(WebSocketFrame message) { /* no-op callback */ }
 
       @Override
-      protected void onPong(WebSocketFrame pong) {}
+      protected void onPong(WebSocketFrame pong) { /* no-op callback */ }
 
     };
 
@@ -186,21 +188,21 @@ public class BufferedWebSocketTest {
     byte[] payload = new byte[1024 * 1024];
     try {
       for (int i = 0; i < 32; i++) {
-        ws.sendFrame(new WebSocketFrame(OpCode.Binary, true, payload));
+        ws.sendFrame(new WebSocketFrame(OpCode.BINARY, true, payload));
       }
-      Assert.fail("the " + QUEUED_BYTE_CAP + " cap must trip before 32MB of queued frames");
+      Assertions.fail("the " + QUEUED_BYTE_CAP + " cap must trip before 32MB of queued frames");
     } catch (WebSocketException expected) {
-      // queue byte cap is local resource protection: TryAgainLater, session stays open
-      Assert.assertEquals(expected.getCode(), CloseCode.TryAgainLater);
-      Assert.assertTrue(ws.isOpen(), "exceeding the queue byte cap must not close the session");
-      Assert.assertEquals(closed.getCount(), 1L, "no onClose may fire for a rejected enqueue");
+      // queue byte cap is local resource protection: TRY_AGAIN_LATER, session stays open
+      Assertions.assertEquals(expected.getCode(), CloseCode.TRY_AGAIN_LATER);
+      Assertions.assertTrue(ws.isOpen(), "exceeding the queue byte cap must not close the session");
+      Assertions.assertEquals(closed.getCount(), 1L, "no onClose may fire for a rejected enqueue");
     } finally {
       // unblocks the drain task (future.get times out and cancels with
       // interrupt) and runs the close path exactly once
-      ws.doClose(CloseCode.NormalClosure, "test done", false);
+      ws.doClose(CloseCode.NORMAL_CLOSURE, "test done", false);
     }
-    Assert.assertTrue(closed.await(5, TimeUnit.SECONDS), "onClose must fire exactly once");
-    Assert.assertEquals(closeCount.get(), 1, "onClose must not double-fire");
+    Assertions.assertTrue(closed.await(5, TimeUnit.SECONDS), "onClose must fire exactly once");
+    Assertions.assertEquals(closeCount.get(), 1, "onClose must not double-fire");
   }
 
   /**
@@ -213,10 +215,11 @@ public class BufferedWebSocketTest {
    * offer window and exit with an IOException; a producer that parks past
    * the close fails this test on the join timeout.
    */
-  @Test(timeOut = 15_000)
+  @Test
+  @Timeout(value = 15_000, unit = TimeUnit.MILLISECONDS)
   public void testFullQueueSendExitsOnConcurrentClose() throws Exception {
     CountDownLatch closed = new CountDownLatch(1);
-    BufferedWebSocket ws = new BufferedWebSocket(stubExchange()) {
+    AbstractBufferedWebSocket ws = new AbstractBufferedWebSocket(stubExchange()) {
 
       @Override
       protected void onClose(CloseCode code, String reason, boolean initiatedByRemote) {
@@ -224,7 +227,7 @@ public class BufferedWebSocketTest {
       }
 
       @Override
-      protected void onMessage(WebSocketFrame message) {}
+      protected void onMessage(WebSocketFrame message) { /* no-op callback */ }
 
     };
 
@@ -244,31 +247,31 @@ public class BufferedWebSocketTest {
         // the full queue until the close frees them (a close that cannot free
         // them parks this loop forever)
         for (int i = 0; i < QUEUE_SLOTS + 64; i++) {
-          ws.sendFrame(new WebSocketFrame(OpCode.Binary, true, payload));
+          ws.sendFrame(new WebSocketFrame(OpCode.BINARY, true, payload));
         }
         sendResult.set(new IOException("all frames enqueued - queue never observed full"));
       } catch (IOException e) {
         sendResult.set(e);
       }
     });
-    Assert.assertTrue(sending.await(5, TimeUnit.SECONDS));
+    Assertions.assertTrue(sending.await(5, TimeUnit.SECONDS));
 
     // wait for the full-queue park instead of guessing when it happened: more
     // frames than slots, so a pending count at the cap IS the park
-    Assert.assertTrue(Await.until(5000, () -> ws.pending() >= QUEUE_SLOTS),
+    Assertions.assertTrue(Await.until(5000, () -> ws.pending() >= QUEUE_SLOTS),
         "the producer never filled the queue, so the close raced an empty backlog");
 
     // the concurrent close: completes the close handshake (blocked output
     // throws in the drain, doCloseLocked runs, state -> CLOSED). the
     // parked producer must observe CLOSED within one offer window
-    ws.doClose(CloseCode.NormalClosure, "closing while queue full", false);
-    Assert.assertTrue(closed.await(5, TimeUnit.SECONDS), "the close must complete");
+    ws.doClose(CloseCode.NORMAL_CLOSURE, "closing while queue full", false);
+    Assertions.assertTrue(closed.await(5, TimeUnit.SECONDS), "the close must complete");
 
     producer.join(10_000);
-    Assert.assertFalse(producer.isAlive(),
+    Assertions.assertFalse(producer.isAlive(),
         "the producer must exit after the close instead of parking forever on the full queue");
-    Assert.assertNotNull(sendResult.get(), "the producer must terminate with the closed-websocket IOException");
-    Assert.assertEquals(sendResult.get().getMessage(), "websocket is closed",
+    Assertions.assertNotNull(sendResult.get(), "the producer must terminate with the closed-websocket IOException");
+    Assertions.assertEquals(sendResult.get().getMessage(), "websocket is closed",
         "the exit reason must be the closed state, not a byte-cap or interruption");
 
     // the accounting the leak left behind: whatever the producer enqueued
@@ -287,11 +290,12 @@ public class BufferedWebSocketTest {
    * otherwise pending() sits at the full stranded backlog and a re-open
    * against the byte cap is indistinguishable from a live queue.
    */
-  @Test(timeOut = 20_000)
+  @Test
+  @Timeout(value = 20_000, unit = TimeUnit.MILLISECONDS)
   public void testCloseReclaimsStrandedFrameAccounting() throws Exception {
     CountDownLatch closed = new CountDownLatch(1);
     BlockedOutputStream blocked = new BlockedOutputStream();
-    BufferedWebSocket ws = new BufferedWebSocket(stubExchange(blocked)) {
+    AbstractBufferedWebSocket ws = new AbstractBufferedWebSocket(stubExchange(blocked)) {
 
       @Override
       protected void onClose(CloseCode code, String reason, boolean initiatedByRemote) {
@@ -299,7 +303,7 @@ public class BufferedWebSocketTest {
       }
 
       @Override
-      protected void onMessage(WebSocketFrame message) {}
+      protected void onMessage(WebSocketFrame message) { /* no-op callback */ }
 
     };
 
@@ -307,28 +311,28 @@ public class BufferedWebSocketTest {
     // further frame stays queued - a stalled-consumer backlog
     byte[] payload = new byte[2048];
     for (int i = 0; i < 32; i++) {
-      ws.sendFrame(new WebSocketFrame(OpCode.Binary, true, payload));
+      ws.sendFrame(new WebSocketFrame(OpCode.BINARY, true, payload));
     }
     // the drain taking frame 1 - and stranding in the blocked write - is what
     // leaves the rest queued, so wait on the write itself rather than on a
     // 200ms guess. pending() still reports 32 here: an in-flight frame is
     // refunded only once its write returns
-    Assert.assertTrue(blocked.firstWrite.await(5, TimeUnit.SECONDS),
+    Assertions.assertTrue(blocked.firstWrite.await(5, TimeUnit.SECONDS),
         "the drain never claimed frame 1, so no backlog was stranded");
 
     // the concurrent close: the drain write fails on the closed stream,
     // the drain exits, the close completes - the 31 queued frames are
     // stranded with no consumer. the sweep must reclaim every one
-    ws.doClose(CloseCode.NormalClosure, "reclaim test", false);
-    Assert.assertTrue(closed.await(10, TimeUnit.SECONDS), "the close must complete");
+    ws.doClose(CloseCode.NORMAL_CLOSURE, "reclaim test", false);
+    Assertions.assertTrue(closed.await(10, TimeUnit.SECONDS), "the close must complete");
 
     // the drain task runs its finally-sweep asynchronously of doClose's
     // afterClosed hook: both are quick, but the ledger only reaches zero once
     // whichever exit won the race has refunded its frames
-    Assert.assertTrue(Await.until(5000, () -> ws.pending() == 0 && ws.queuedBytesLeft() == 0),
+    Assertions.assertTrue(Await.until(5000, () -> ws.pending() == 0 && ws.queuedBytesLeft() == 0),
         "the ledger never settled (pending=" + ws.pending() + ", queuedBytes=" + ws.queuedBytesLeft() + ")");
-    Assert.assertEquals(ws.pending(), 0, "a closed websocket must not carry stranded-frame pending accounting");
-    Assert.assertEquals(ws.queuedBytesLeft(), 0, "a closed websocket must not carry stranded queuedBytes accounting");
+    Assertions.assertEquals(ws.pending(), 0, "a closed websocket must not carry stranded-frame pending accounting");
+    Assertions.assertEquals(ws.queuedBytesLeft(), 0, "a closed websocket must not carry stranded queuedBytes accounting");
   }
 
   /**
@@ -338,13 +342,14 @@ public class BufferedWebSocketTest {
    * setting, and queuedBytesLeft() then reported a number unrelated to what the
    * queue holds. the same settlement assertion, without a cap to lean on
    */
-  @Test(timeOut = 20_000)
+  @Test
+  @Timeout(value = 20_000, unit = TimeUnit.MILLISECONDS)
   public void testUnlimitedByteCapStillSettlesAtZero() throws Exception {
     Properties props = new Properties();
     props.setProperty("webSocket.maxBufferedSize", "-1");
     CountDownLatch closed = new CountDownLatch(1);
-    BufferedWebSocket ws =
-        new BufferedWebSocket(stubExchange(new BlockedOutputStream(), com.beeico.bixi.api.ServerConfig.from(props))) {
+    AbstractBufferedWebSocket ws =
+        new AbstractBufferedWebSocket(stubExchange(new BlockedOutputStream(), com.beeico.bixi.api.ServerConfig.from(props))) {
 
           @Override
           protected void onClose(CloseCode code, String reason, boolean initiatedByRemote) {
@@ -352,17 +357,17 @@ public class BufferedWebSocketTest {
           }
 
           @Override
-          protected void onMessage(WebSocketFrame message) {}
+          protected void onMessage(WebSocketFrame message) { /* no-op callback */ }
 
         };
 
     byte[] payload = new byte[2048];
     for (int i = 0; i < 8; i++) {
-      ws.sendFrame(new WebSocketFrame(OpCode.Binary, true, payload));
+      ws.sendFrame(new WebSocketFrame(OpCode.BINARY, true, payload));
     }
-    ws.doClose(CloseCode.NormalClosure, "uncapped ledger", false);
-    Assert.assertTrue(closed.await(10, TimeUnit.SECONDS), "the close must complete");
-    Assert.assertTrue(Await.until(5000, () -> ws.pending() == 0 && ws.queuedBytesLeft() == 0),
+    ws.doClose(CloseCode.NORMAL_CLOSURE, "uncapped ledger", false);
+    Assertions.assertTrue(closed.await(10, TimeUnit.SECONDS), "the close must complete");
+    Assertions.assertTrue(Await.until(5000, () -> ws.pending() == 0 && ws.queuedBytesLeft() == 0),
         "an uncapped ledger must still settle at zero (pending=" + ws.pending() + ", queuedBytes=" + ws.queuedBytesLeft()
             + ")");
   }
@@ -373,45 +378,46 @@ public class BufferedWebSocketTest {
    * first would make a server that switched {@code virtualThread.enabled} off keep
    * draining frames on the pool another server in the same process had chosen.
    */
-  @Test(timeOut = 15_000)
+  @Test
+  @Timeout(value = 15_000, unit = TimeUnit.MILLISECONDS)
   public void testDrainPoolFollowsTheServersVirtualThreadSetting() throws Exception {
     java.util.Properties off = new java.util.Properties();
     off.setProperty("dispatch.virtualThreadEnabled", "false");
-    BufferedWebSocket platform =
-        new BufferedWebSocket(stubExchange(new BlockedOutputStream(), com.beeico.bixi.api.ServerConfig.from(off))) {
+    AbstractBufferedWebSocket platform =
+        new AbstractBufferedWebSocket(stubExchange(new BlockedOutputStream(), com.beeico.bixi.api.ServerConfig.from(off))) {
 
           @Override
-          protected void onClose(CloseCode code, String reason, boolean initiatedByRemote) {}
+          protected void onClose(CloseCode code, String reason, boolean initiatedByRemote) { /* no-op callback */ }
 
           @Override
-          protected void onMessage(WebSocketFrame message) {}
+          protected void onMessage(WebSocketFrame message) { /* no-op callback */ }
 
           @Override
-          protected void onPong(WebSocketFrame pong) {}
+          protected void onPong(WebSocketFrame pong) { /* no-op callback */ }
 
         };
-    BufferedWebSocket virtual = new BufferedWebSocket(stubExchange()) {
+    AbstractBufferedWebSocket virtual = new AbstractBufferedWebSocket(stubExchange()) {
 
       @Override
-      protected void onClose(CloseCode code, String reason, boolean initiatedByRemote) {}
+      protected void onClose(CloseCode code, String reason, boolean initiatedByRemote) { /* no-op callback */ }
 
       @Override
-      protected void onMessage(WebSocketFrame message) {}
+      protected void onMessage(WebSocketFrame message) { /* no-op callback */ }
 
       @Override
-      protected void onPong(WebSocketFrame pong) {}
+      protected void onPong(WebSocketFrame pong) { /* no-op callback */ }
 
     };
     try {
-      Assert.assertTrue(Await.until(5000, () -> drained(platform) != null), "the platform drain never started");
-      Assert.assertTrue(Await.until(5000, () -> drained(virtual) != null), "the virtual drain never started");
-      Assert.assertFalse(drained(platform).isVirtual(),
+      Assertions.assertTrue(Await.until(5000, () -> drained(platform) != null), "the platform drain never started");
+      Assertions.assertTrue(Await.until(5000, () -> drained(virtual) != null), "the virtual drain never started");
+      Assertions.assertFalse(drained(platform).isVirtual(),
           "a server with dispatch.virtualThreadEnabled=false must not drain frames on a virtual thread");
-      Assert.assertTrue(drained(virtual).isVirtual(),
+      Assertions.assertTrue(drained(virtual).isVirtual(),
           "the default server drains on virtual threads, and its own socket is unaffected by the other one");
     } finally {
-      platform.doClose(CloseCode.NormalClosure, "test done", false);
-      virtual.doClose(CloseCode.NormalClosure, "test done", false);
+      platform.doClose(CloseCode.NORMAL_CLOSURE, "test done", false);
+      virtual.doClose(CloseCode.NORMAL_CLOSURE, "test done", false);
     }
   }
 
@@ -423,19 +429,20 @@ public class BufferedWebSocketTest {
    * null poll were unchecked, so a racing producer could silently swallow the
    * pill and leave the drain in {@code take()} forever
    */
-  @Test(timeOut = 20_000)
+  @Test
+  @Timeout(value = 20_000, unit = TimeUnit.MILLISECONDS)
   public void testForcedClosePillLandsOnAFullQueue() throws Exception {
     BlockedOutputStream blocked = new BlockedOutputStream();
-    BufferedWebSocket ws = new BufferedWebSocket(stubExchange(blocked)) {
+    AbstractBufferedWebSocket ws = new AbstractBufferedWebSocket(stubExchange(blocked)) {
 
       @Override
-      protected void onClose(CloseCode code, String reason, boolean initiatedByRemote) {}
+      protected void onClose(CloseCode code, String reason, boolean initiatedByRemote) { /* no-op callback */ }
 
       @Override
-      protected void onMessage(WebSocketFrame message) {}
+      protected void onMessage(WebSocketFrame message) { /* no-op callback */ }
 
       @Override
-      protected void onPong(WebSocketFrame pong) {}
+      protected void onPong(WebSocketFrame pong) { /* no-op callback */ }
 
     };
     var started = new CountDownLatch(1);
@@ -443,15 +450,15 @@ public class BufferedWebSocketTest {
       started.countDown();
       try {
         for (int i = 0; i < QUEUE_SLOTS + 64; i++) {
-          ws.sendFrame(new WebSocketFrame(OpCode.Binary, true, new byte[2048]));
+          ws.sendFrame(new WebSocketFrame(OpCode.BINARY, true, new byte[2048]));
         }
       } catch (IOException closed) {
         // the expected exit once the close lands
       }
     });
-    Assert.assertTrue(started.await(5, TimeUnit.SECONDS));
-    Assert.assertTrue(blocked.firstWrite.await(5, TimeUnit.SECONDS), "the drain never claimed frame 1");
-    Assert.assertTrue(Await.until(5000, () -> ws.pending() >= QUEUE_SLOTS),
+    Assertions.assertTrue(started.await(5, TimeUnit.SECONDS));
+    Assertions.assertTrue(blocked.firstWrite.await(5, TimeUnit.SECONDS), "the drain never claimed frame 1");
+    Assertions.assertTrue(Await.until(5000, () -> ws.pending() >= QUEUE_SLOTS),
         "the queue never filled, so the pill had room to land anyway");
 
     CountDownLatch returned = new CountDownLatch(1);
@@ -459,22 +466,22 @@ public class BufferedWebSocketTest {
       ws.prepareForcedClose();
       returned.countDown();
     }).join();
-    Assert.assertTrue(returned.await(5, TimeUnit.SECONDS),
+    Assertions.assertTrue(returned.await(5, TimeUnit.SECONDS),
         "prepareForcedClose parked behind the stalled drain instead of dropping doomed frames to land the pill");
 
     // finishing the close: the future wait interrupts the parked write, the
     // drain unwinds through its finally-sweep, and every dropped or stranded
     // frame refunds - the ledger must come back to zero
-    ws.doClose(CloseCode.NormalClosure, "forced close settle", false);
-    Assert.assertTrue(Await.until(5000, () -> ws.pending() == 0 && ws.queuedBytesLeft() == 0),
+    ws.doClose(CloseCode.NORMAL_CLOSURE, "forced close settle", false);
+    Assertions.assertTrue(Await.until(5000, () -> ws.pending() == 0 && ws.queuedBytesLeft() == 0),
         "the forced close left stranded accounting (pending=" + ws.pending() + ", queuedBytes=" + ws.queuedBytesLeft() + ")");
     producer.join(10_000);
-    Assert.assertFalse(producer.isAlive(), "the producer must exit once the close lands");
+    Assertions.assertFalse(producer.isAlive(), "the producer must exit once the close lands");
   }
 
-  private static Thread drained(BufferedWebSocket ws) {
+  private static Thread drained(AbstractBufferedWebSocket ws) {
     try {
-      java.lang.reflect.Field field = BufferedWebSocket.class.getDeclaredField("drainThread");
+      java.lang.reflect.Field field = AbstractBufferedWebSocket.class.getDeclaredField("drainThread");
       field.setAccessible(true);
       return (Thread) field.get(ws);
     } catch (ReflectiveOperationException e) {
@@ -489,7 +496,8 @@ public class BufferedWebSocketTest {
    * queue behind the Close, and control frames stay enqueuable - they are
    * the handshake itself
    */
-  @Test(timeOut = 15_000)
+  @Test
+  @Timeout(value = 15_000, unit = TimeUnit.MILLISECONDS)
   public void testClosingRejectsNewDataButFlushesQueued() throws Exception {
     java.io.ByteArrayOutputStream wire = new java.io.ByteArrayOutputStream();
     OutputStream out = new OutputStream() {
@@ -505,34 +513,34 @@ public class BufferedWebSocketTest {
       }
 
     };
-    BufferedWebSocket ws = new BufferedWebSocket(stubExchange(out)) {
+    AbstractBufferedWebSocket ws = new AbstractBufferedWebSocket(stubExchange(out)) {
 
       @Override
-      protected void onClose(CloseCode code, String reason, boolean initiatedByRemote) {}
+      protected void onClose(CloseCode code, String reason, boolean initiatedByRemote) { /* no-op callback */ }
 
       @Override
-      protected void onMessage(WebSocketFrame message) {}
+      protected void onMessage(WebSocketFrame message) { /* no-op callback */ }
 
     };
     ws.state = WebSocketState.OPEN; // the stub never runs readWebsocket
     byte[] payload = new byte[16];
-    ws.sendFrame(new WebSocketFrame(OpCode.Binary, true, payload));
-    ws.close(CloseCode.NormalClosure, "bye");
+    ws.sendFrame(new WebSocketFrame(OpCode.BINARY, true, payload));
+    ws.close(CloseCode.NORMAL_CLOSURE, "bye");
     try {
-      ws.sendFrame(new WebSocketFrame(OpCode.Binary, true, payload));
-      Assert.fail("a data frame queued after close() would reach the wire behind the Close");
+      ws.sendFrame(new WebSocketFrame(OpCode.BINARY, true, payload));
+      Assertions.fail("a data frame queued after close() would reach the wire behind the Close");
     } catch (IOException expected) {
-      Assert.assertTrue(expected.getMessage().contains("closing"), expected.getMessage());
+      Assertions.assertTrue(expected.getMessage().contains("closing"), expected.getMessage());
     }
-    ws.sendFrame(new WebSocketFrame(OpCode.Pong, true, payload));
-    Assert.assertTrue(Await.until(10_000, () -> frameIndex(wire.toByteArray(), 0x8A) >= 0),
+    ws.sendFrame(new WebSocketFrame(OpCode.PONG, true, payload));
+    Assertions.assertTrue(Await.until(10_000, () -> frameIndex(wire.toByteArray(), 0x8A) >= 0),
         "the drain must flush all three frames");
     byte[] seen = wire.toByteArray();
     int binary = frameIndex(seen, 0x82);
     int closeFrame = frameIndex(seen, 0x88);
-    Assert.assertTrue(binary >= 0 && closeFrame >= 0, "the pre-close data and the Close must both reach the wire");
-    Assert.assertTrue(binary < closeFrame && closeFrame < frameIndex(seen, 0x8A), "FIFO order: queued data, close, pong");
-    ws.doClose(CloseCode.NormalClosure, "test done", false);
+    Assertions.assertTrue(binary >= 0 && closeFrame >= 0, "the pre-close data and the Close must both reach the wire");
+    Assertions.assertTrue(binary < closeFrame && closeFrame < frameIndex(seen, 0x8A), "FIFO order: queued data, close, pong");
+    ws.doClose(CloseCode.NORMAL_CLOSURE, "test done", false);
   }
 
   /** first offset of a FIN+opcode header byte in the captured wire, or -1 */

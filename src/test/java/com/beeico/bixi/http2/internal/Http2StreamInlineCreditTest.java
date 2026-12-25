@@ -3,8 +3,8 @@ package com.beeico.bixi.http2.internal;
 import com.beeico.bixi.api.HeaderMap;
 import com.beeico.bixi.api.ServerConfig;
 import com.beeico.bixi.internal.ConnectionStateSource;
-import org.testng.Assert;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
 
 import javax.net.ssl.SSLSession;
 import java.io.IOException;
@@ -39,19 +39,19 @@ public class Http2StreamInlineCreditTest {
       connection.writer.shutdown();
 
       int bodyLen = 100;
-      Assert.assertTrue(stream.tryReserveInline(bodyLen), "inline reservation must succeed");
-      Assert.assertEquals(connection.sendWindow.get(), initialWindow - bodyLen);
-      Assert.assertEquals(stream.sendWindow.get(), initialWindow - bodyLen);
+      Assertions.assertTrue(stream.tryReserveInline(bodyLen), "inline reservation must succeed");
+      Assertions.assertEquals(connection.sendWindow.get(), initialWindow - bodyLen);
+      Assertions.assertEquals(stream.sendWindow.get(), initialWindow - bodyLen);
 
-      Assert.expectThrows(IOException.class, () -> {
+      Assertions.assertThrows(IOException.class, () -> {
         stream.outputStream.write(new byte[bodyLen]);
         stream.outputStream.flush();
       });
 
       stream.refundInlineCredit();
-      Assert.assertEquals(connection.sendWindow.get(), initialWindow,
+      Assertions.assertEquals(connection.sendWindow.get(), initialWindow,
           "failed inline write must not inflate the connection send window");
-      Assert.assertEquals(stream.sendWindow.get(), initialWindow,
+      Assertions.assertEquals(stream.sendWindow.get(), initialWindow,
           "failed inline write must not inflate the stream send window");
     } finally {
       connection.close();
@@ -61,7 +61,7 @@ public class Http2StreamInlineCreditTest {
   private static final class NoopStreamHandler implements Http2Connection.StreamHandler {
 
     @Override
-    public void handleStream(Http2Stream stream, InputStream in, OutputStream out) {}
+    public void handleStream(Http2Stream stream, InputStream in, OutputStream out) { /* no-op callback */ }
 
     @Override
     public Executor getExecutor() { return Runnable::run; }
@@ -88,7 +88,7 @@ public class Http2StreamInlineCreditTest {
     public boolean isClosed() { return false; }
 
     @Override
-    public void forceClose() {}
+    public void forceClose() { /* no-op callback */ }
 
     @Override
     public SSLSession getSSLSession() { return null; }

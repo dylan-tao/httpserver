@@ -1,8 +1,8 @@
 package com.beeico.bixi.internal;
 
 import com.beeico.bixi.testutil.Await;
-import org.testng.Assert;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
@@ -141,7 +141,7 @@ public class UnsyncedBufferedInputStreamTest {
       skips++;
       byte[] scratch = new byte[(int) Math.min(n, 8192)];
       int nread = transfer(scratch, 0, scratch.length);
-      return nread < 0 ? 0 : nread;
+      return Math.max(nread, 0);
     }
 
     @Override
@@ -166,9 +166,9 @@ public class UnsyncedBufferedInputStreamTest {
 
   @Test
   public void constructorRejectsNonPositiveSizes() {
-    Assert.assertThrows(IllegalArgumentException.class, () -> new UnsyncedBufferedInputStream(new Scripted(), 0));
-    Assert.assertThrows(IllegalArgumentException.class, () -> new UnsyncedBufferedInputStream(new Scripted(), -1));
-    Assert.assertEquals(new UnsyncedBufferedInputStream(new Scripted(), 16384).buf.length, 0,
+    Assertions.assertThrows(IllegalArgumentException.class, () -> new UnsyncedBufferedInputStream(new Scripted(), 0));
+    Assertions.assertThrows(IllegalArgumentException.class, () -> new UnsyncedBufferedInputStream(new Scripted(), -1));
+    Assertions.assertEquals(new UnsyncedBufferedInputStream(new Scripted(), 16384).buf.length, 0,
         "the buffer is allocated lazily, so a port probe never pays for one");
   }
 
@@ -180,9 +180,9 @@ public class UnsyncedBufferedInputStreamTest {
   public void firstFillAllocatesTheSmallBuffer() throws IOException {
     Scripted scripted = new Scripted().feed("GET / HTTP/1.1\n");
     UnsyncedBufferedInputStream stream = new UnsyncedBufferedInputStream(scripted, 16384);
-    Assert.assertEquals(stream.readLine(100), 14);
-    Assert.assertEquals(stream.buf.length, 2048, "fill() must start at the idle read size");
-    Assert.assertEquals(scripted.fillCapacities, List.of(2048));
+    Assertions.assertEquals(stream.readLine(100), 14);
+    Assertions.assertEquals(stream.buf.length, 2048, "fill() must start at the idle read size");
+    Assertions.assertEquals(scripted.fillCapacities, List.of(2048));
   }
 
   /**
@@ -195,18 +195,18 @@ public class UnsyncedBufferedInputStreamTest {
     Scripted scripted = new Scripted().feed("GET /a HTTP/1.1\nHost: h\n\n");
     UnsyncedBufferedInputStream stream = new UnsyncedBufferedInputStream(scripted, 16384);
 
-    Assert.assertEquals(stream.readLine(100), 15);
-    Assert.assertSame(stream.lineBuffer(), stream.buf, "the whole line was buffered: no copy allowed");
-    Assert.assertEquals(stream.lineBufferOffset(), 0);
-    Assert.assertEquals(readView(stream, 15), "GET /a HTTP/1.1");
+    Assertions.assertEquals(stream.readLine(100), 15);
+    Assertions.assertSame(stream.lineBuffer(), stream.buf, "the whole line was buffered: no copy allowed");
+    Assertions.assertEquals(stream.lineBufferOffset(), 0);
+    Assertions.assertEquals(readView(stream, 15), "GET /a HTTP/1.1");
 
-    Assert.assertEquals(stream.readLine(100), 7);
-    Assert.assertEquals(stream.lineBufferOffset(), 16, "the view must advance past the consumed LF");
-    Assert.assertEquals(readView(stream, 7), "Host: h");
+    Assertions.assertEquals(stream.readLine(100), 7);
+    Assertions.assertEquals(stream.lineBufferOffset(), 16, "the view must advance past the consumed LF");
+    Assertions.assertEquals(readView(stream, 7), "Host: h");
 
-    Assert.assertEquals(stream.readLine(100), 0, "the blank separator line is a zero-length view");
-    Assert.assertEquals(scripted.fillCapacities.size(), 1, "the entire head came from one fill");
-    Assert.assertFalse(stream.hasPartialLine());
+    Assertions.assertEquals(stream.readLine(100), 0, "the blank separator line is a zero-length view");
+    Assertions.assertEquals(scripted.fillCapacities.size(), 1, "the entire head came from one fill");
+    Assertions.assertFalse(stream.hasPartialLine());
   }
 
   /** CR handling belongs to the parsers, so the reader must not eat it */
@@ -214,10 +214,10 @@ public class UnsyncedBufferedInputStreamTest {
   public void carriageReturnsStayInTheLine() throws IOException {
     UnsyncedBufferedInputStream stream =
         new UnsyncedBufferedInputStream(new Scripted().feed("GET / HTTP/1.1\r\nHost: h\r\n"), 16384);
-    Assert.assertEquals(stream.readLine(100), 15);
-    Assert.assertEquals(readView(stream, 15), "GET / HTTP/1.1\r");
-    Assert.assertEquals(stream.readLine(100), 8);
-    Assert.assertEquals(readView(stream, 8), "Host: h\r");
+    Assertions.assertEquals(stream.readLine(100), 15);
+    Assertions.assertEquals(readView(stream, 15), "GET / HTTP/1.1\r");
+    Assertions.assertEquals(stream.readLine(100), 8);
+    Assertions.assertEquals(readView(stream, 8), "Host: h\r");
   }
 
   /** a line spanning chunks falls back to the accumulated buffer at offset 0 */
@@ -227,12 +227,12 @@ public class UnsyncedBufferedInputStreamTest {
     UnsyncedBufferedInputStream stream = new UnsyncedBufferedInputStream(scripted, 16384);
 
     int len = stream.readLine(100);
-    Assert.assertEquals(len, 25);
-    Assert.assertNotSame(stream.lineBuffer(), stream.buf, "an accumulated line lives in the line buffer");
-    Assert.assertEquals(stream.lineBufferOffset(), 0, "accumulation always starts at index 0");
-    Assert.assertEquals(new String(stream.lineBuffer(), 0, len, StandardCharsets.UTF_8), "GET /spider/path HTTP/1.1");
-    Assert.assertEquals(scripted.fillCapacities.size(), 2);
-    Assert.assertEquals(stream.buf.length, 16384, "a line that spans the small buffer grows it to full size");
+    Assertions.assertEquals(len, 25);
+    Assertions.assertNotSame(stream.lineBuffer(), stream.buf, "an accumulated line lives in the line buffer");
+    Assertions.assertEquals(stream.lineBufferOffset(), 0, "accumulation always starts at index 0");
+    Assertions.assertEquals(new String(stream.lineBuffer(), 0, len, StandardCharsets.UTF_8), "GET /spider/path HTTP/1.1");
+    Assertions.assertEquals(scripted.fillCapacities.size(), 2);
+    Assertions.assertEquals(stream.buf.length, 16384, "a line that spans the small buffer grows it to full size");
   }
 
   /**
@@ -243,7 +243,7 @@ public class UnsyncedBufferedInputStreamTest {
   public void partialLineIsVisibleWhileTheReaderParks() throws Exception {
     Scripted scripted = new Scripted().feed("GET /HTT").parkOnFill(2);
     UnsyncedBufferedInputStream stream = new UnsyncedBufferedInputStream(scripted, 16384);
-    Assert.assertFalse(stream.hasPartialLine(), "no read has happened yet");
+    Assertions.assertFalse(stream.hasPartialLine(), "no read has happened yet");
 
     int[] result = new int[1];
     Thread reader = Thread.ofVirtual().start(() -> {
@@ -254,10 +254,11 @@ public class UnsyncedBufferedInputStreamTest {
       }
     });
     try {
-      Assert.assertTrue(scripted.parked.await(5, TimeUnit.SECONDS), "the reader never reached the blocking fill");
-      Assert.assertTrue(Await.until(2_000, stream::hasPartialLine),
+      Assertions.assertTrue(scripted.parked.await(5, TimeUnit.SECONDS), "the reader never reached the blocking fill");
+      Assertions.assertTrue(Await.until(2_000, stream::hasPartialLine),
           "the partial-line mark was not set before the reader parked");
-      Assert.assertFalse(stream.hasBufferedInput(), "the partial bytes moved out of the stream buffer into the line buffer");
+      Assertions.assertFalse(stream.hasBufferedInput(),
+          "the partial bytes moved out of the stream buffer into the line buffer");
 
       scripted.feed("P/1.1\n");
     } finally {
@@ -265,11 +266,11 @@ public class UnsyncedBufferedInputStreamTest {
       scripted.release();
     }
     reader.join(10_000);
-    Assert.assertFalse(reader.isAlive(), "the reader never finished after the line terminated");
-    Assert.assertEquals(result[0], 13);
-    Assert.assertEquals(new String(stream.lineBuffer(), stream.lineBufferOffset(), result[0], StandardCharsets.UTF_8),
+    Assertions.assertFalse(reader.isAlive(), "the reader never finished after the line terminated");
+    Assertions.assertEquals(result[0], 13);
+    Assertions.assertEquals(new String(stream.lineBuffer(), stream.lineBufferOffset(), result[0], StandardCharsets.UTF_8),
         "GET /HTTP/1.1");
-    Assert.assertFalse(stream.hasPartialLine(), "a completed line must clear the busy signal");
+    Assertions.assertFalse(stream.hasPartialLine(), "a completed line must clear the busy signal");
   }
 
   /** a truncated line at EOF is discarded, and the busy signal must not leak */
@@ -277,48 +278,48 @@ public class UnsyncedBufferedInputStreamTest {
   public void eofMidLineEndsTheReadAndClearsPartialState() throws IOException {
     Scripted scripted = new Scripted().feed("GET /trunc");
     UnsyncedBufferedInputStream stream = new UnsyncedBufferedInputStream(scripted, 16384);
-    Assert.assertEquals(stream.readLine(100), -1, "no LF before EOF means no line");
-    Assert.assertFalse(stream.hasPartialLine());
-    Assert.assertEquals(stream.readLine(100), -1, "the drained stream stays at EOF");
+    Assertions.assertEquals(stream.readLine(100), -1, "no LF before EOF means no line");
+    Assertions.assertFalse(stream.hasPartialLine());
+    Assertions.assertEquals(stream.readLine(100), -1, "the drained stream stays at EOF");
   }
 
   @Test
   public void readLineEnforcesTheLimitOnBothPaths() {
     UnsyncedBufferedInputStream buffered = new UnsyncedBufferedInputStream(new Scripted().feed("0123456789\r\n"), 16384);
-    IOException view = Assert.expectThrows(IOException.class, () -> buffered.readLine(5));
-    Assert.assertEquals(view.getMessage(), "line too long (limit 5 bytes)");
-    Assert.assertFalse(buffered.hasPartialLine(), "a rejected line must not leave the connection looking busy");
+    IOException view = Assertions.assertThrows(IOException.class, () -> buffered.readLine(5));
+    Assertions.assertEquals(view.getMessage(), "line too long (limit 5 bytes)");
+    Assertions.assertFalse(buffered.hasPartialLine(), "a rejected line must not leave the connection looking busy");
 
     // the accumulating path: 12 bytes arrive with no LF, so the overflow is
     // caught while copying a chunk rather than from a view
     UnsyncedBufferedInputStream spanning =
         new UnsyncedBufferedInputStream(new Scripted().feed("abcdefghijkl").feed("mnop\r\n"), 16384);
-    IOException accumulated = Assert.expectThrows(IOException.class, () -> spanning.readLine(14));
-    Assert.assertEquals(accumulated.getMessage(), "line too long (limit 14 bytes)");
-    Assert.assertFalse(spanning.hasPartialLine());
+    IOException accumulated = Assertions.assertThrows(IOException.class, () -> spanning.readLine(14));
+    Assertions.assertEquals(accumulated.getMessage(), "line too long (limit 14 bytes)");
+    Assertions.assertFalse(spanning.hasPartialLine());
   }
 
   @Test
   public void bufferedInputDrivesTheDeferredFlushDecision() throws IOException {
     UnsyncedBufferedInputStream stream = new UnsyncedBufferedInputStream(new Scripted().feed("A\nB\n"), 16384);
-    Assert.assertFalse(stream.hasBufferedInput(), "nothing read yet");
-    Assert.assertEquals(stream.readLine(10), 1);
-    Assert.assertTrue(stream.hasBufferedInput(), "the pipelined line is already in hand");
-    Assert.assertEquals(stream.readLine(10), 1);
-    Assert.assertFalse(stream.hasBufferedInput(), "a drained buffer must not claim pending work");
+    Assertions.assertFalse(stream.hasBufferedInput(), "nothing read yet");
+    Assertions.assertEquals(stream.readLine(10), 1);
+    Assertions.assertTrue(stream.hasBufferedInput(), "the pipelined line is already in hand");
+    Assertions.assertEquals(stream.readLine(10), 1);
+    Assertions.assertFalse(stream.hasBufferedInput(), "a drained buffer must not claim pending work");
   }
 
   /** the parser fast path must never hand back a partial read */
   @Test
   public void readFullyIsAllOrNothing() throws IOException {
     UnsyncedBufferedInputStream stream = new UnsyncedBufferedInputStream(new Scripted().feed("0123456789"), 16384);
-    Assert.assertEquals(stream.read(), '0');
+    Assertions.assertEquals(stream.read(), '0');
     byte[] nine = new byte[9];
-    Assert.assertTrue(stream.readFully(nine, 9));
-    Assert.assertEquals(new String(nine, StandardCharsets.UTF_8), "123456789");
-    Assert.assertFalse(stream.hasBufferedInput());
-    Assert.assertFalse(stream.readFully(new byte[1], 1), "nothing buffered: no partial fill allowed");
-    Assert.assertEquals(stream.readLine(4), -1, "the stream is at EOF, not merely out of buffer");
+    Assertions.assertTrue(stream.readFully(nine, 9));
+    Assertions.assertEquals(new String(nine, StandardCharsets.UTF_8), "123456789");
+    Assertions.assertFalse(stream.hasBufferedInput());
+    Assertions.assertFalse(stream.readFully(new byte[1], 1), "nothing buffered: no partial fill allowed");
+    Assertions.assertEquals(stream.readLine(4), -1, "the stream is at EOF, not merely out of buffer");
   }
 
   @Test
@@ -327,38 +328,38 @@ public class UnsyncedBufferedInputStreamTest {
     UnsyncedBufferedInputStream stream = new UnsyncedBufferedInputStream(scripted, 16409);
     byte[] nine = new byte[9];
     stream.readFullyExact(nine, 9);
-    Assert.assertEquals(new String(nine, StandardCharsets.UTF_8), "123456789");
+    Assertions.assertEquals(new String(nine, StandardCharsets.UTF_8), "123456789");
 
-    EOFException clean = Assert.expectThrows(EOFException.class, () -> stream.readFullyExact(new byte[1], 1));
-    Assert.assertEquals(clean.getMessage(), "end of stream detected");
+    EOFException clean = Assertions.assertThrows(EOFException.class, () -> stream.readFullyExact(new byte[1], 1));
+    Assertions.assertEquals(clean.getMessage(), "end of stream detected");
 
     UnsyncedBufferedInputStream partial = new UnsyncedBufferedInputStream(new Scripted().feed("abc"), 16409);
-    EOFException mid = Assert.expectThrows(EOFException.class, () -> partial.readFullyExact(new byte[5], 5));
-    Assert.assertEquals(mid.getMessage(), "connection closed mid-frame (read 3 of 5 bytes)");
+    EOFException mid = Assertions.assertThrows(EOFException.class, () -> partial.readFullyExact(new byte[5], 5));
+    Assertions.assertEquals(mid.getMessage(), "connection closed mid-frame (read 3 of 5 bytes)");
   }
 
   @Test
-  public void ensureBufferCapacityRaisesTheGrowthCeilingWithoutShrinkingIt() throws IOException {
+  public void ensureBufferCapacityRaisesTheGrowthCeilingWithoutShrinkingIt() {
     UnsyncedBufferedInputStream stream = new UnsyncedBufferedInputStream(new Scripted(), 16384);
     stream.ensureBufferCapacity(16409);
     stream.growBuffer();
-    Assert.assertEquals(stream.buf.length, 16409, "h2 frame header + payload must fit one fill");
+    Assertions.assertEquals(stream.buf.length, 16409, "h2 frame header + payload must fit one fill");
     stream.ensureBufferCapacity(8192);
     stream.growBuffer();
-    Assert.assertEquals(stream.buf.length, 16409, "lowering the ceiling is not allowed");
+    Assertions.assertEquals(stream.buf.length, 16409, "lowering the ceiling is not allowed");
   }
 
   @Test
   public void growPreservesUnconsumedBytesAndClampsToTheConfiguredSize() throws IOException {
     UnsyncedBufferedInputStream stream = new UnsyncedBufferedInputStream(new Scripted().feed("ABCD"), 16384);
-    Assert.assertEquals(stream.read(), 'A');
+    Assertions.assertEquals(stream.read(), 'A');
     stream.growBufferTo(4096);
-    Assert.assertEquals(stream.buf.length, 4096);
-    Assert.assertEquals(stream.read(), 'B', "the grown buffer must keep what was not consumed");
+    Assertions.assertEquals(stream.buf.length, 4096);
+    Assertions.assertEquals(stream.read(), 'B', "the grown buffer must keep what was not consumed");
     stream.growBufferTo(8);
-    Assert.assertEquals(stream.buf.length, 4096, "growing is never a shrink");
+    Assertions.assertEquals(stream.buf.length, 4096, "growing is never a shrink");
     stream.growBuffer();
-    Assert.assertEquals(stream.buf.length, 16384, "growBuffer reaches the configured size and no further");
+    Assertions.assertEquals(stream.buf.length, 16384, "growBuffer reaches the configured size and no further");
   }
 
   /**
@@ -369,19 +370,20 @@ public class UnsyncedBufferedInputStreamTest {
   public void shrinkForNextRequestOnlyReleasesLargeBuffers() throws IOException {
     Scripted scripted = new Scripted().feed("A\n").feed(new byte[8000]);
     UnsyncedBufferedInputStream stream = new UnsyncedBufferedInputStream(scripted, 16384);
-    Assert.assertEquals(stream.readLine(10), 1);
+    Assertions.assertEquals(stream.readLine(10), 1);
     stream.growBufferTo(16384);
-    Assert.assertEquals(stream.buf.length, 16384);
-    Assert.assertEquals(stream.skip(8000), 8000);
-    Assert.assertFalse(stream.hasBufferedInput(), "the buffer must be drained for the drop to be safe");
+    Assertions.assertEquals(stream.buf.length, 16384);
+    Assertions.assertEquals(stream.skip(8000), 8000);
+    Assertions.assertFalse(stream.hasBufferedInput(), "the buffer must be drained for the drop to be safe");
     stream.shrinkForNextRequest();
-    Assert.assertEquals(stream.buf.length, 0, "a body-sized buffer is not retained across a request");
+    Assertions.assertEquals(stream.buf.length, 0, "a body-sized buffer is not retained across a request");
 
     UnsyncedBufferedInputStream small = new UnsyncedBufferedInputStream(new Scripted().feed("A\n"), 16384);
     small.readLine(10);
     small.shrinkForNextRequest();
-    Assert.assertEquals(small.buf.length, 2048, "the idle buffer is cheap to keep and saves the next request an allocation");
-    Assert.assertEquals(small.readLine(10), -1, "a retained buffer stays consistent with EOF state");
+    Assertions.assertEquals(small.buf.length, 2048,
+        "the idle buffer is cheap to keep and saves the next request an allocation");
+    Assertions.assertEquals(small.readLine(10), -1, "a retained buffer stays consistent with EOF state");
   }
 
   @Test
@@ -389,11 +391,11 @@ public class UnsyncedBufferedInputStreamTest {
     UnsyncedBufferedInputStream stream = new UnsyncedBufferedInputStream(new Scripted().feed("A\nGET /b HTTP/1.1\n"), 16384);
     stream.readLine(20);
     stream.growBufferTo(16384);
-    Assert.assertTrue(stream.hasBufferedInput());
+    Assertions.assertTrue(stream.hasBufferedInput());
     stream.shrinkForNextRequest();
-    Assert.assertEquals(stream.buf.length, 16384, "dropping a buffer with unread bytes would swallow the next request");
-    Assert.assertEquals(stream.readLine(20), 15);
-    Assert.assertEquals(new String(stream.lineBuffer(), stream.lineBufferOffset(), 15, StandardCharsets.UTF_8),
+    Assertions.assertEquals(stream.buf.length, 16384, "dropping a buffer with unread bytes would swallow the next request");
+    Assertions.assertEquals(stream.readLine(20), 15);
+    Assertions.assertEquals(new String(stream.lineBuffer(), stream.lineBufferOffset(), 15, StandardCharsets.UTF_8),
         "GET /b HTTP/1.1");
   }
 
@@ -407,15 +409,15 @@ public class UnsyncedBufferedInputStreamTest {
     UnsyncedBufferedInputStream stream = new UnsyncedBufferedInputStream(scripted, 16384);
     stream.readLine(10);
     stream.growBufferTo(16384);
-    Assert.assertEquals(stream.buf.length, 16384);
+    Assertions.assertEquals(stream.buf.length, 16384);
 
     Thread.ofVirtual().start(stream::requestInputShrink).join(5_000);
-    Assert.assertEquals(stream.buf.length, 16384, "the request must not swap the buffer out from under the reader");
+    Assertions.assertEquals(stream.buf.length, 16384, "the request must not swap the buffer out from under the reader");
     stream.readLine(10);
-    Assert.assertEquals(stream.buf.length, 2048, "fill() consumed the request at the safe point");
+    Assertions.assertEquals(stream.buf.length, 2048, "fill() consumed the request at the safe point");
     stream.growBufferTo(16384);
     stream.readLine(10);
-    Assert.assertEquals(stream.buf.length, 16384, "the request is one-shot");
+    Assertions.assertEquals(stream.buf.length, 16384, "the request is one-shot");
   }
 
   /**
@@ -429,8 +431,8 @@ public class UnsyncedBufferedInputStreamTest {
     UnsyncedBufferedInputStream stream = new UnsyncedBufferedInputStream(scripted, 16384);
     List<String> log = java.util.Collections.synchronizedList(new ArrayList<>());
     stream.setPreReadFlush(() -> log.add("flush"));
-    Assert.assertEquals(stream.readLine(10), 1);
-    Assert.assertEquals(log, List.of("flush"), "the first fill blocks too, so it must flush first");
+    Assertions.assertEquals(stream.readLine(10), 1);
+    Assertions.assertEquals(log, List.of("flush"), "the first fill blocks too, so it must flush first");
 
     Thread reader = Thread.ofVirtual().start(() -> {
       try {
@@ -442,8 +444,8 @@ public class UnsyncedBufferedInputStreamTest {
     try {
       // the hook runs immediately before read(), so by the time the stream
       // reports itself parked the second flush has necessarily happened
-      Assert.assertTrue(scripted.parked.await(5, TimeUnit.SECONDS), "the second read never blocked");
-      Assert.assertEquals(log, List.of("flush", "flush"));
+      Assertions.assertTrue(scripted.parked.await(5, TimeUnit.SECONDS), "the second read never blocked");
+      Assertions.assertEquals(log, List.of("flush", "flush"));
     } finally {
       scripted.release();
     }
@@ -458,19 +460,19 @@ public class UnsyncedBufferedInputStreamTest {
     int[] flushes = new int[1];
     stream.setPreReadFlush(() -> flushes[0]++);
     byte[] out = new byte[16];
-    Assert.assertEquals(stream.read(out, 0, 16), 16, "a request at or above the buffer size reads straight through");
-    Assert.assertEquals(scripted.directReads, 1);
-    Assert.assertEquals(stream.buf.length, 0, "the direct path must not stage anything in the read buffer");
-    Assert.assertEquals(flushes[0], 1, "a large body read can block exactly like fill()");
+    Assertions.assertEquals(stream.read(out, 0, 16), 16, "a request at or above the buffer size reads straight through");
+    Assertions.assertEquals(scripted.directReads, 1);
+    Assertions.assertEquals(stream.buf.length, 0, "the direct path must not stage anything in the read buffer");
+    Assertions.assertEquals(flushes[0], 1, "a large body read can block exactly like fill()");
   }
 
   @Test
   public void markAndResetAreRefused() throws IOException {
     UnsyncedBufferedInputStream stream = new UnsyncedBufferedInputStream(new Scripted().feed("abc"), 16384);
-    Assert.assertFalse(stream.markSupported());
+    Assertions.assertFalse(stream.markSupported());
     stream.mark(10);
-    Assert.assertEquals(stream.read(), 'a');
-    Assert.assertEquals(Assert.expectThrows(IOException.class, stream::reset).getMessage(), "mark/reset not supported");
+    Assertions.assertEquals(stream.read(), 'a');
+    Assertions.assertEquals(Assertions.assertThrows(IOException.class, stream::reset).getMessage(), "mark/reset not supported");
   }
 
   /** the buffered read stops at what one fill provided instead of blocking for a full array */
@@ -478,42 +480,42 @@ public class UnsyncedBufferedInputStreamTest {
   public void readReturnsWhatIsBufferedRatherThanBlockingForMore() throws IOException {
     UnsyncedBufferedInputStream stream = new UnsyncedBufferedInputStream(new Scripted().feed("abc"), 16384);
     byte[] out = new byte[100];
-    Assert.assertEquals(stream.read(out, 0, 100), 3, "nothing more is pending on the stream");
-    Assert.assertEquals(new String(out, 0, 3, StandardCharsets.UTF_8), "abc");
-    Assert.assertEquals(stream.read(out, 0, 100), -1);
-    Assert.assertEquals(stream.read(out, 0, 0), 0, "a zero-length read is not an EOF signal");
-    Assert.assertThrows(IndexOutOfBoundsException.class, () -> stream.read(out, -1, 2));
+    Assertions.assertEquals(stream.read(out, 0, 100), 3, "nothing more is pending on the stream");
+    Assertions.assertEquals(new String(out, 0, 3, StandardCharsets.UTF_8), "abc");
+    Assertions.assertEquals(stream.read(out, 0, 100), -1);
+    Assertions.assertEquals(stream.read(out, 0, 0), 0, "a zero-length read is not an EOF signal");
+    Assertions.assertThrows(IndexOutOfBoundsException.class, () -> stream.read(out, -1, 2));
   }
 
   @Test
   public void skipUsesBufferedBytesBeforeTouchingTheStream() throws IOException {
     Scripted scripted = new Scripted().feed("ABCDEFGH").feed("IJKL");
     UnsyncedBufferedInputStream stream = new UnsyncedBufferedInputStream(scripted, 16384);
-    Assert.assertEquals(stream.skip(0), 0);
-    Assert.assertEquals(stream.skip(-3), 0);
-    Assert.assertEquals(stream.read(), 'A', "prime the buffer");
-    Assert.assertEquals(stream.skip(3), 3, "buffered bytes are skipped without touching the socket");
-    Assert.assertEquals(scripted.skips, 0);
-    Assert.assertEquals(stream.available(), 4, "available reports what is buffered before consulting the stream");
-    Assert.assertEquals(stream.read(), 'E');
-    Assert.assertEquals(stream.read(), 'F');
-    Assert.assertEquals(stream.read(), 'G');
-    Assert.assertEquals(stream.read(), 'H');
-    Assert.assertEquals(stream.skip(2), 2, "past the buffer the delegate does the skipping");
-    Assert.assertEquals(scripted.skips, 1);
-    Assert.assertEquals(stream.available(), 2, "the rest of the chunk is still on the wire");
+    Assertions.assertEquals(stream.skip(0), 0);
+    Assertions.assertEquals(stream.skip(-3), 0);
+    Assertions.assertEquals(stream.read(), 'A', "prime the buffer");
+    Assertions.assertEquals(stream.skip(3), 3, "buffered bytes are skipped without touching the socket");
+    Assertions.assertEquals(scripted.skips, 0);
+    Assertions.assertEquals(stream.available(), 4, "available reports what is buffered before consulting the stream");
+    Assertions.assertEquals(stream.read(), 'E');
+    Assertions.assertEquals(stream.read(), 'F');
+    Assertions.assertEquals(stream.read(), 'G');
+    Assertions.assertEquals(stream.read(), 'H');
+    Assertions.assertEquals(stream.skip(2), 2, "past the buffer the delegate does the skipping");
+    Assertions.assertEquals(scripted.skips, 1);
+    Assertions.assertEquals(stream.available(), 2, "the rest of the chunk is still on the wire");
   }
 
   @Test
   public void transferToDrainsTheBufferThenTheStream() throws IOException {
     UnsyncedBufferedInputStream stream = new UnsyncedBufferedInputStream(new Scripted().feed("hel").feed("lo"), 16384);
     byte[] probe = new byte[2];
-    Assert.assertEquals(stream.read(probe, 0, 2), 2);
+    Assertions.assertEquals(stream.read(probe, 0, 2), 2);
     ByteArrayOutputStream sink = new ByteArrayOutputStream();
-    Assert.assertEquals(stream.transferTo(sink), 3, "the already-buffered tail counts too");
-    Assert.assertEquals(sink.toString(StandardCharsets.UTF_8), "llo");
-    Assert.assertEquals(stream.transferTo(sink), 0);
-    Assert.assertEquals(sink.size(), 3);
+    Assertions.assertEquals(stream.transferTo(sink), 3, "the already-buffered tail counts too");
+    Assertions.assertEquals(sink.toString(StandardCharsets.UTF_8), "llo");
+    Assertions.assertEquals(stream.transferTo(sink), 0);
+    Assertions.assertEquals(sink.size(), 3);
   }
 
   /**
@@ -524,22 +526,23 @@ public class UnsyncedBufferedInputStreamTest {
   public void closeReleasesTheDelegateAndFailsLaterReads() throws IOException {
     Scripted scripted = new Scripted().feed("ABCDE");
     UnsyncedBufferedInputStream stream = new UnsyncedBufferedInputStream(scripted, 16384);
-    Assert.assertEquals(stream.read(), 'A');
+    Assertions.assertEquals(stream.read(), 'A');
     stream.close();
-    Assert.assertTrue(scripted.closed, "closing the wrapper closes the socket stream it owns");
-    Assert.assertEquals(Assert.expectThrows(IOException.class, stream::read).getMessage(), "Stream closed");
-    Assert.assertEquals(Assert.expectThrows(IOException.class, () -> stream.read(new byte[8], 0, 8)).getMessage(),
+    Assertions.assertTrue(scripted.closed, "closing the wrapper closes the socket stream it owns");
+    Assertions.assertEquals(Assertions.assertThrows(IOException.class, stream::read).getMessage(), "Stream closed");
+    Assertions.assertEquals(Assertions.assertThrows(IOException.class, () -> stream.read(new byte[8], 0, 8)).getMessage(),
         "Stream closed");
-    Assert.assertEquals(Assert.expectThrows(IOException.class, () -> stream.skip(1)).getMessage(), "Stream closed");
-    Assert.assertEquals(
-        Assert.expectThrows(IOException.class, () -> stream.transferTo(new ByteArrayOutputStream())).getMessage(),
+    Assertions.assertEquals(Assertions.assertThrows(IOException.class, () -> stream.skip(1)).getMessage(), "Stream closed");
+    Assertions.assertEquals(
+        Assertions.assertThrows(IOException.class, () -> stream.transferTo(new ByteArrayOutputStream())).getMessage(),
         "Stream closed");
-    Assert.assertEquals(Assert.expectThrows(IOException.class, () -> stream.readLine(10)).getMessage(), "Stream closed");
+    Assertions.assertEquals(Assertions.assertThrows(IOException.class, () -> stream.readLine(10)).getMessage(),
+        "Stream closed");
     // buffered bytes are still counted in the delegate's terms: the closed flag
     // has to win, or a drain loop reads "bytes pending" off a dead socket
-    Assert.assertEquals(Assert.expectThrows(IOException.class, () -> stream.available()).getMessage(), "Stream closed");
+    Assertions.assertEquals(Assertions.assertThrows(IOException.class, stream::available).getMessage(), "Stream closed");
     stream.close();
-    Assert.assertTrue(scripted.closed, "a second close is a no-op, not a failure");
+    Assertions.assertTrue(scripted.closed, "a second close is a no-op, not a failure");
   }
 
 }

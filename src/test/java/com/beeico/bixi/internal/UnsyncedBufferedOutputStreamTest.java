@@ -1,6 +1,6 @@
 package com.beeico.bixi.internal;
 
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -8,8 +8,9 @@ import java.nio.ByteBuffer;
 import java.nio.channels.GatheringByteChannel;
 import java.nio.charset.StandardCharsets;
 
-import static org.testng.Assert.assertEquals;
-import static org.testng.Assert.assertSame;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 /**
  * staged output-buffer growth: small responses must not allocate 16KB,
@@ -87,7 +88,7 @@ public class UnsyncedBufferedOutputStreamTest {
     public boolean isOpen() { return true; }
 
     @Override
-    public void close() {}
+    public void close() { /* no-op callback */ }
 
   }
 
@@ -100,7 +101,7 @@ public class UnsyncedBufferedOutputStreamTest {
     out.write(head);
     assertEquals(out.buf.length, 2048);
     out.flush();
-    assertEquals(sink.toByteArray(), head);
+    assertArrayEquals(sink.toByteArray(), head);
   }
 
   @Test
@@ -117,7 +118,7 @@ public class UnsyncedBufferedOutputStreamTest {
     out.write(c);
     assertEquals(out.buf.length, 8192);
     out.flush();
-    assertEquals(sink.toByteArray(), concat(a, b, c));
+    assertArrayEquals(sink.toByteArray(), concat(a, b, c));
   }
 
   @Test
@@ -134,7 +135,7 @@ public class UnsyncedBufferedOutputStreamTest {
     assertEquals(sink.writes, 0);
     out.flush();
     assertEquals(sink.writes, 1);
-    assertEquals(sink.toByteArray(), concat(header, payload));
+    assertArrayEquals(sink.toByteArray(), concat(header, payload));
   }
 
   @Test
@@ -149,7 +150,7 @@ public class UnsyncedBufferedOutputStreamTest {
     assertEquals(sink.writes, 1);
     out.flush();
     assertEquals(sink.writes, 2);
-    assertEquals(sink.toByteArray(), concat(head, tail));
+    assertArrayEquals(sink.toByteArray(), concat(head, tail));
   }
 
   @Test
@@ -165,7 +166,7 @@ public class UnsyncedBufferedOutputStreamTest {
     assertEquals(channel.calls, 1);
     assertEquals(sink.writes, 0);
     out.flush();
-    assertEquals(channel.sink.toByteArray(), concat(head, body));
+    assertArrayEquals(channel.sink.toByteArray(), concat(head, body));
   }
 
   @Test
@@ -182,7 +183,7 @@ public class UnsyncedBufferedOutputStreamTest {
     byte[] tail = bytes(100, 2);
     out.write(tail);
     out.flush();
-    assertEquals(sink.toByteArray(), concat(head, new byte[] {42}, tail));
+    assertArrayEquals(sink.toByteArray(), concat(head, new byte[] {42}, tail));
   }
 
   @Test
@@ -198,7 +199,7 @@ public class UnsyncedBufferedOutputStreamTest {
     byte[] second = bytes(50, 2);
     out.write(second);
     out.flush();
-    assertEquals(sink.toByteArray(), concat(first, second));
+    assertArrayEquals(sink.toByteArray(), concat(first, second));
   }
 
   @Test
@@ -219,7 +220,7 @@ public class UnsyncedBufferedOutputStreamTest {
     out.write(1);
     assertEquals(out.buf.length, 512);
     out.flush();
-    assertEquals(sink.toByteArray(), new byte[] {1});
+    assertArrayEquals(sink.toByteArray(), new byte[] {1});
   }
 
   @Test

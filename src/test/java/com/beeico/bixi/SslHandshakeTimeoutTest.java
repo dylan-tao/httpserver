@@ -4,10 +4,10 @@ import com.beeico.bixi.api.HttpsConfigurator;
 import com.beeico.bixi.api.ServerConfig;
 import com.beeico.bixi.api.ServerOptions;
 import com.beeico.bixi.testutil.SimpleSSLContext;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLSocket;
@@ -32,7 +32,7 @@ public class SslHandshakeTimeoutTest {
 
   private SSLContext ctx;
 
-  @BeforeMethod
+  @BeforeEach
   void setUp() throws IOException {
     ctx = new SimpleSSLContext().get();
     Properties props = new Properties();
@@ -50,7 +50,7 @@ public class SslHandshakeTimeoutTest {
     server.start();
   }
 
-  @AfterMethod
+  @AfterEach
   void tearDown() {
     if (server != null) {
       server.stop(0);
@@ -64,7 +64,7 @@ public class SslHandshakeTimeoutTest {
   @Test
   public void silentClientHandshakeIsTimedOut() throws Exception {
     long elapsed = elapsedUntilClosed(new byte[0]);
-    Assert.assertTrue(elapsed >= HANDSHAKE_TIMEOUT_MILLIS - 50,
+    Assertions.assertTrue(elapsed >= HANDSHAKE_TIMEOUT_MILLIS - 50,
         "connection closed before the handshake timeout elapsed: " + elapsed + "ms");
     assertServerStillServes();
   }
@@ -74,7 +74,7 @@ public class SslHandshakeTimeoutTest {
     // a TLS handshake record header claiming an 80-byte ClientHello body that never arrives
     byte[] partial = {0x16, 0x03, 0x01, 0x00, 0x50, 0x01, 0x00, 0x00, 0x4c};
     long elapsed = elapsedUntilClosed(partial);
-    Assert.assertTrue(elapsed >= HANDSHAKE_TIMEOUT_MILLIS - 50,
+    Assertions.assertTrue(elapsed >= HANDSHAKE_TIMEOUT_MILLIS - 50,
         "connection closed before the handshake timeout elapsed: " + elapsed + "ms");
     assertServerStillServes();
   }
@@ -100,13 +100,13 @@ public class SslHandshakeTimeoutTest {
           received++;
         }
       } catch (SocketTimeoutException stillOpen) {
-        Assert
+        Assertions
             .fail("server kept a stalled TLS handshake open past the 4s client read timeout (received " + received + " bytes)");
       } catch (IOException reset) {
         // an RST/connection-reset close is the other valid server-side teardown
       }
       long millis = (System.nanoTime() - started) / 1_000_000L;
-      Assert.assertTrue(millis < 4000, "handshake teardown took far longer than ssl.handshakeTimeout: " + millis + "ms");
+      Assertions.assertTrue(millis < 4000, "handshake teardown took far longer than ssl.handshakeTimeout: " + millis + "ms");
       return millis;
     }
   }
@@ -119,9 +119,9 @@ public class SslHandshakeTimeoutTest {
           .write("GET /hello HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
       socket.getOutputStream().flush();
       String response = new String(socket.getInputStream().readAllBytes(), StandardCharsets.US_ASCII);
-      Assert.assertTrue(response.startsWith("HTTP/1.1 200"), response);
-      Assert.assertTrue(response.toLowerCase().contains("x-marker: alive"), response);
-      Assert.assertTrue(response.endsWith("ok"), response);
+      Assertions.assertTrue(response.startsWith("HTTP/1.1 200"), response);
+      Assertions.assertTrue(response.toLowerCase().contains("x-marker: alive"), response);
+      Assertions.assertTrue(response.endsWith("ok"), response);
     }
   }
 

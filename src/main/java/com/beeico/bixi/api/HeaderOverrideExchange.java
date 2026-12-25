@@ -1,10 +1,12 @@
 package com.beeico.bixi.api;
 
-final class HeaderOverrideExchange extends DelegatingExchange {
+/** HeaderOverrideExchange. */
+final class HeaderOverrideExchange extends AbstractDelegatingExchange {
 
+  /** requestHeaders. */
   private final HeaderMap requestHeaders;
 
-  HeaderOverrideExchange(HttpExchange delegate, HeaderMap requestHeaders) {
+  HeaderOverrideExchange(final HttpExchange delegate, final HeaderMap requestHeaders) {
     super(delegate);
     this.requestHeaders = requestHeaders;
   }

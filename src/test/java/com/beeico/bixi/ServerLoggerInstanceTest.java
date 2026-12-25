@@ -1,8 +1,8 @@
 package com.beeico.bixi;
 
-import com.beeico.bixi.api.HttpServer;
-import org.testng.Assert;
-import org.testng.annotations.Test;
+import com.beeico.bixi.api.AbstractHttpServer;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
 
 import java.lang.System.Logger.Level;
 import java.net.InetSocketAddress;
@@ -23,15 +23,15 @@ public class ServerLoggerInstanceTest {
     final List<String> messages = new CopyOnWriteArrayList<>();
 
     @Override
-    public void publish(LogRecord record) {
-      messages.add(record.getMessage());
+    public void publish(LogRecord logRecord) {
+      messages.add(logRecord.getMessage());
     }
 
     @Override
-    public void flush() {}
+    public void flush() { /* no-op callback */ }
 
     @Override
-    public void close() {}
+    public void close() { /* no-op callback */ }
 
   }
 
@@ -43,8 +43,8 @@ public class ServerLoggerInstanceTest {
     julRoot.addHandler(handler);
     julRoot.setLevel(java.util.logging.Level.ALL);
     try {
-      HttpServer first = TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
-      HttpServer second = TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
+      AbstractHttpServer first = TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
+      AbstractHttpServer second = TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
       try {
         String firstPort = String.valueOf(first.getAddress().getPort());
         String secondPort = String.valueOf(second.getAddress().getPort());
@@ -52,11 +52,11 @@ public class ServerLoggerInstanceTest {
         ((HttpServerImpl) second).server.logger().log(Level.INFO, "logger-probe-second");
         String firstLine = find(handler.messages, "logger-probe-first");
         String secondLine = find(handler.messages, "logger-probe-second");
-        Assert.assertNotNull(firstLine, "first probe was not logged: " + handler.messages);
-        Assert.assertNotNull(secondLine, "second probe was not logged: " + handler.messages);
-        Assert.assertTrue(firstLine.contains(firstPort), "log line must identify its server: " + firstLine);
-        Assert.assertTrue(secondLine.contains(secondPort), "log line must identify its server: " + secondLine);
-        Assert.assertNotEquals(firstLine.substring(0, firstLine.indexOf("logger-probe")),
+        Assertions.assertNotNull(firstLine, "first probe was not logged: " + handler.messages);
+        Assertions.assertNotNull(secondLine, "second probe was not logged: " + handler.messages);
+        Assertions.assertTrue(firstLine.contains(firstPort), "log line must identify its server: " + firstLine);
+        Assertions.assertTrue(secondLine.contains(secondPort), "log line must identify its server: " + secondLine);
+        Assertions.assertNotEquals(firstLine.substring(0, firstLine.indexOf("logger-probe")),
             secondLine.substring(0, secondLine.indexOf("logger-probe")),
             "two server instances must not share an identical log prefix");
       } finally {

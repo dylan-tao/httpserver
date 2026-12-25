@@ -1,11 +1,11 @@
 package com.beeico.bixi.websockets;
 
 import com.beeico.bixi.api.HttpExchange;
-import com.beeico.bixi.api.HttpServer;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import com.beeico.bixi.api.AbstractHttpServer;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -22,22 +22,22 @@ import java.nio.charset.StandardCharsets;
  */
 public class WebSocketHandshakeStrictnessTest {
 
-  private HttpServer server;
+  private AbstractHttpServer server;
 
-  @BeforeMethod
+  @BeforeEach
   void setUp() throws IOException {
     server = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
-    server.createContext("/ws", new WebSocketHandler() {
+    server.createContext("/ws", new AbstractWebSocketHandler() {
 
       @Override
-      protected WebSocket openWebSocket(HttpExchange exchange) {
-        return new WebSocket(exchange) {
+      protected AbstractWebSocket openWebSocket(HttpExchange exchange) {
+        return new AbstractWebSocket(exchange) {
 
           @Override
-          protected void onClose(CloseCode code, String reason, boolean initiatedByRemote) {}
+          protected void onClose(CloseCode code, String reason, boolean initiatedByRemote) { /* no-op callback */ }
 
           @Override
-          protected void onMessage(WebSocketFrame message) {}
+          protected void onMessage(WebSocketFrame message) { /* no-op callback */ }
 
         };
       }
@@ -46,7 +46,7 @@ public class WebSocketHandshakeStrictnessTest {
     server.start();
   }
 
-  @AfterMethod
+  @AfterEach
   void tearDown() {
     if (server != null) {
       server.stop(0);
@@ -77,13 +77,13 @@ public class WebSocketHandshakeStrictnessTest {
   @Test
   public void upgradeTokenOnSecondConnectionLineIsAccepted() throws IOException {
     String head = handshake("GET /ws HTTP/1.1");
-    Assert.assertTrue(head.startsWith("HTTP/1.1 101"), "a split Connection list must upgrade, got: " + head);
+    Assertions.assertTrue(head.startsWith("HTTP/1.1 101"), "a split Connection list must upgrade, got: " + head);
   }
 
   @Test
   public void http10HandshakeIsRejected() throws IOException {
     String head = handshake("GET /ws HTTP/1.0");
-    Assert.assertTrue(head.startsWith("HTTP/1.1 400"), "RFC 6455 4.2.1 requires HTTP/1.1, got: " + head);
+    Assertions.assertTrue(head.startsWith("HTTP/1.1 400"), "RFC 6455 4.2.1 requires HTTP/1.1, got: " + head);
   }
 
 }

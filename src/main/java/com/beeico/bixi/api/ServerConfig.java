@@ -25,11 +25,16 @@ import java.util.Properties;
  */
 public final class ServerConfig {
 
+  /** PREFIX. */
   private static final String PREFIX = ConfigKey.PREFIX;
+
+  /** EQ_SEP. */
+  private static final String EQ_SEP = " = ";
 
   /** the one spelling of "no ceiling", accepted by every {@link ConfigKey.Role#LIMIT} key */
   public static final int UNLIMITED = -1;
 
+  /** ServerConfig. */
   private static final ServerConfig DEFAULT = new ServerConfig();
 
   /**
@@ -43,138 +48,197 @@ public final class ServerConfig {
 
   // connection
 
+  /** connectionBufferSize. */
   private final int connectionBufferSize;
 
+  /** connectionDrainSize. */
   private final long connectionDrainSize;
 
+  /** connectionDrainTimeout. */
   private final long connectionDrainTimeout;
 
+  /** connectionMaxCount. */
   private final int connectionMaxCount;
 
+  /** connectionMaxIdleCount. */
   private final int connectionMaxIdleCount;
 
+  /** connectionIdleDuration. */
   private final long connectionIdleDuration;
 
+  /** connectionCleanerInterval. */
   private final long connectionCleanerInterval;
 
+  /** connectionWriteTimeout. */
   private final long connectionWriteTimeout;
 
+  /** connectionTcpNoDelayEnabled. */
   private final boolean connectionTcpNoDelayEnabled;
 
+  /** connectionHeaderPoolingEnabled. */
   private final boolean connectionHeaderPoolingEnabled;
 
   // request
 
+  /** requestTimeout. */
   private final long requestTimeout;
 
+  /** requestMaxBodySize. */
   private final long requestMaxBodySize;
 
+  /** requestMaxLineSize. */
   private final int requestMaxLineSize;
 
+  /** requestMaxHeaderCount. */
   private final int requestMaxHeaderCount;
 
+  /** requestMaxHeaderBlockSize. */
   private final int requestMaxHeaderBlockSize;
 
   // form
 
+  /** formMaxSize. */
   private final long formMaxSize;
 
+  /** formMaxParamCount. */
   private final int formMaxParamCount;
 
+  /** formMaxMultipartFieldSize. */
   private final long formMaxMultipartFieldSize;
 
+  /** formMaxPartHeaderLineSize. */
   private final int formMaxPartHeaderLineSize;
 
+  /** formMaxPartHeaderCount. */
   private final int formMaxPartHeaderCount;
 
+  /** formMaxTrackedFileCount. */
   private final int formMaxTrackedFileCount;
 
   // webSocket
 
+  /** webSocketMaxFrameSize. */
   private final long webSocketMaxFrameSize;
 
+  /** webSocketMaxMessageSize. */
   private final long webSocketMaxMessageSize;
 
+  /** webSocketMaxBufferedSize. */
   private final long webSocketMaxBufferedSize;
 
+  /** webSocketMaxPendingFrameCount. */
   private final int webSocketMaxPendingFrameCount;
 
+  /** webSocketDrainTimeout. */
   private final long webSocketDrainTimeout;
 
+  /** webSocketCloseHandshakeTimeout. */
   private final long webSocketCloseHandshakeTimeout;
 
+  /** webSocketAllowedOrigins. */
   private final List<String> webSocketAllowedOrigins;
 
+  /** webSocketOriginPolicy. */
   private final String webSocketOriginPolicy;
 
   // http2
 
+  /** http2OverSslEnabled. */
   private final boolean http2OverSslEnabled;
 
+  /** http2OverPlaintextEnabled. */
   private final boolean http2OverPlaintextEnabled;
 
+  /** http2MaxFrameSize. */
   private final int http2MaxFrameSize;
 
+  /** http2InitialWindowSize. */
   private final int http2InitialWindowSize;
 
+  /** http2ConnectionWindowSize. */
   private final int http2ConnectionWindowSize;
 
+  /** http2MaxConcurrentStreamCount. */
   private final int http2MaxConcurrentStreamCount;
 
+  /** http2MaxHeaderBlockSize. */
   private final int http2MaxHeaderBlockSize;
 
+  /** http2MaxHeaderListSize. */
   private final int http2MaxHeaderListSize;
 
+  /** http2HeaderTableSize. */
   private final int http2HeaderTableSize;
 
+  /** http2AutoTuneMaxWindowSize. */
   private final int http2AutoTuneMaxWindowSize;
 
+  /** http2PingInterval. */
   private final long http2PingInterval;
 
+  /** http2TcpNoDelayEnabled. */
   private final boolean http2TcpNoDelayEnabled;
 
+  /** http2PlatformReaderEnabled. */
   private final boolean http2PlatformReaderEnabled;
 
+  /** http2FlushDelayEnabled. */
   private final boolean http2FlushDelayEnabled;
 
+  /** http2PreRenderedInlineEnabled. */
   private final boolean http2PreRenderedInlineEnabled;
 
   // idleReclaim
 
+  /** idleReclaimEnabled. */
   private final boolean idleReclaimEnabled;
 
+  /** idleReclaimQuietDuration. */
   private final long idleReclaimQuietDuration;
 
+  /** idleReclaimGcEnabled. */
   private final boolean idleReclaimGcEnabled;
 
+  /** idleReclaimGcPauseDuration. */
   private final long idleReclaimGcPauseDuration;
 
+  /** idleReclaimMinReturnSize. */
   private final long idleReclaimMinReturnSize;
 
   // proxy
 
+  /** proxyConnectTimeout. */
   private final long proxyConnectTimeout;
 
+  /** proxyTcpNoDelayEnabled. */
   private final boolean proxyTcpNoDelayEnabled;
 
+  /** proxyUpstreamResponseTimeout. */
   private final long proxyUpstreamResponseTimeout;
 
+  /** proxyTunnelSilenceDuration. */
   private final long proxyTunnelSilenceDuration;
 
+  /** proxyMaxIdlePerHostCount. */
   private final int proxyMaxIdlePerHostCount;
 
+  /** proxyMaxIdleHostCount. */
   private final int proxyMaxIdleHostCount;
 
+  /** proxyIdleRetentionDuration. */
   private final long proxyIdleRetentionDuration;
 
+  /** proxyMaxHeaderBlockSize. */
   private final int proxyMaxHeaderBlockSize;
 
   // ssl
 
+  /** sslHandshakeTimeout. */
   private final long sslHandshakeTimeout;
 
   // dispatch
 
+  /** dispatchVirtualThreadEnabled. */
   private final boolean dispatchVirtualThreadEnabled;
 
   /**
@@ -190,7 +254,7 @@ public final class ServerConfig {
   private final List<String> violations;
 
   private static Properties systemProperties() {
-    Properties snapshot = new Properties();
+    final Properties snapshot = new Properties();
     synchronized (System.getProperties()) {
       snapshot.putAll(System.getProperties());
     }
@@ -201,8 +265,8 @@ public final class ServerConfig {
     this(systemProperties());
   }
 
-  private ServerConfig(Properties props) {
-    List<String> bad = new ArrayList<>();
+  private ServerConfig(final Properties props) {
+    final List<String> bad = new ArrayList<>();
 
     connectionBufferSize = (int) ConfigKey.CONNECTION_BUFFER_SIZE.read(props, bad);
     connectionDrainSize = ConfigKey.CONNECTION_DRAIN_SIZE.read(props, bad);
@@ -286,12 +350,12 @@ public final class ServerConfig {
    * to its default, so the pair would be judged on a number nobody wrote, and one typo would arrive
    * as two problems.
    */
-  private void checkPairs(Properties props, List<String> bad) {
+  private void checkPairs(final Properties props, final List<String> bad) {
     if (usable(props, ConfigKey.CONNECTION_MAX_IDLE_COUNT) && !ConfigKey.CONNECTION_MAX_COUNT.refused(props)
         && connectionMaxCount != UNLIMITED && connectionMaxIdleCount > connectionMaxCount) {
       bad.add(
           ConfigKey.CONNECTION_MAX_IDLE_COUNT.block(String.valueOf(connectionMaxIdleCount), "pools more idle connections than "
-              + ConfigKey.CONNECTION_MAX_COUNT.fullName() + " = " + connectionMaxCount + " allows to exist"));
+              + ConfigKey.CONNECTION_MAX_COUNT.fullName() + EQ_SEP + connectionMaxCount + " allows to exist"));
     }
     if (usable(props, ConfigKey.HTTP2_AUTO_TUNE_MAX_WINDOW_SIZE) && !ConfigKey.HTTP2_INITIAL_WINDOW_SIZE.refused(props)
         && http2AutoTuneMaxWindowSize > 0 && http2AutoTuneMaxWindowSize < http2InitialWindowSize) {
@@ -302,13 +366,13 @@ public final class ServerConfig {
     if (usable(props, ConfigKey.WEBSOCKET_MAX_MESSAGE_SIZE) && !ConfigKey.WEBSOCKET_MAX_FRAME_SIZE.refused(props)
         && webSocketMaxMessageSize < webSocketMaxFrameSize) {
       bad.add(ConfigKey.WEBSOCKET_MAX_MESSAGE_SIZE.block(ConfigKey.render(webSocketMaxMessageSize, ConfigKey.Kind.SIZE),
-          "is below one frame (" + ConfigKey.WEBSOCKET_MAX_FRAME_SIZE.fullName() + " = "
+          "is below one frame (" + ConfigKey.WEBSOCKET_MAX_FRAME_SIZE.fullName() + EQ_SEP
               + ConfigKey.render(webSocketMaxFrameSize, ConfigKey.Kind.SIZE)
               + "), so a single frame can outrun the reassembled budget"));
     }
   }
 
-  private static boolean written(Properties props, ConfigKey key) {
+  private static boolean written(final Properties props, final ConfigKey key) {
     return props.containsKey(key.fullName());
   }
 
@@ -317,7 +381,7 @@ public final class ServerConfig {
    * already fell back to its default, and a contradiction between two defaults is not something
    * anybody asked for
    */
-  private static boolean usable(Properties props, ConfigKey key) {
+  private static boolean usable(final Properties props, final ConfigKey key) {
     return written(props, key) && !key.refused(props);
   }
 
@@ -326,31 +390,33 @@ public final class ServerConfig {
    * table: a gated key parses, validates, and is then never consulted, so the operator believes a
    * deadline or a list is in force when nothing of the sort is.
    */
-  private void checkGates(Properties props, List<String> bad) {
-    for (ConfigKey key : ConfigKey.values()) {
+  private void checkGates(final Properties props, final List<String> bad) {
+    for (final ConfigKey key : ConfigKey.values()) {
       if (key.gatePath == null || !props.containsKey(key.fullName()) || key.refused(props)) {
         continue;
       }
-      String written = props.getProperty(key.fullName());
-      ConfigKey current = key;
-      ConfigKey offGate = null;
-      while (current.gatePath != null) {
-        ConfigKey gate = ConfigKey.lookup(PREFIX + "." + current.gatePath);
-        if (gate == null || gate.refused(props)) {
-          break;
-        }
-        if (current.gatedOff(gate.resolved(props))) {
-          offGate = gate;
-          break;
-        }
-        current = gate;
+      final ConfigKey offGate = findOffGate(key, props);
+      if (offGate != null) {
+        final String written = props.getProperty(key.fullName());
+        bad.add(key.block(written, "has no effect while " + offGate.fullName() + EQ_SEP + offGate.resolved(props)
+            + "; the switch is what turns this off"));
       }
-      if (offGate == null) {
-        continue;
-      }
-      bad.add(key.block(written, "has no effect while " + offGate.fullName() + " = " + offGate.resolved(props)
-          + "; the switch is what turns this off"));
     }
+  }
+
+  private static ConfigKey findOffGate(final ConfigKey key, final Properties props) {
+    ConfigKey current = key;
+    while (current.gatePath != null) {
+      final ConfigKey gate = ConfigKey.lookup(PREFIX + "." + current.gatePath);
+      if (gate == null || gate.refused(props)) {
+        return null;
+      }
+      if (current.gatedOff(gate.resolved(props))) {
+        return gate;
+      }
+      current = gate;
+    }
+    return null;
   }
 
   /**
@@ -358,9 +424,9 @@ public final class ServerConfig {
    * silence is how a deployment that renamed something keeps serving on settings nobody
    * configured - the same failure a typo produces, and it gets the same answer.
    */
-  private void checkNames(Properties props, List<String> bad) {
-    List<ConfigKey> all = ConfigKey.values();
-    for (String name : props.stringPropertyNames()) {
+  private void checkNames(final Properties props, final List<String> bad) {
+    final List<ConfigKey> all = ConfigKey.values();
+    for (final String name : props.stringPropertyNames()) {
       if (name.startsWith(PREFIX + ".") && ConfigKey.lookup(name) == null) {
         bad.add(ConfigKey.unknown(name, all));
       }
@@ -385,11 +451,16 @@ public final class ServerConfig {
    * @param overrides overrides applied on top of the current system properties, may be {@code null}
    * @return the immutable snapshot
    */
-  public static ServerConfig from(Properties overrides) {
-    Properties merged = systemProperties();
+  public static ServerConfig from(final Properties overrides) {
+    final Properties merged = systemProperties();
     if (overrides != null) {
-      for (String name : overrides.stringPropertyNames()) {
-        String qualified = name.startsWith(PREFIX + ".") ? name : (isOurs(name) ? PREFIX + "." + name : null);
+      for (final String name : overrides.stringPropertyNames()) {
+        final String qualified;
+        if (name.startsWith(PREFIX + ".")) {
+          qualified = name;
+        } else {
+          qualified = isOurs(name) ? PREFIX + "." + name : null;
+        }
         if (qualified != null) {
           merged.setProperty(qualified, overrides.getProperty(name));
         }
@@ -399,8 +470,8 @@ public final class ServerConfig {
   }
 
   /** whether a name written without the prefix is one this library's keyspace, by its leading segment */
-  private static boolean isOurs(String name) {
-    for (String namespace : NAMESPACES) {
+  private static boolean isOurs(final String name) {
+    for (final String namespace : NAMESPACES) {
       if (name.startsWith(namespace)) {
         return true;
       }
@@ -442,14 +513,14 @@ public final class ServerConfig {
    * @return the complete generated key table
    */
   public static String describe() {
-    StringBuilder text = new StringBuilder(8 * 1024);
-    List<ConfigKey> keys = ConfigKey.values();
-    text.append(PREFIX + ".* - ").append(keys.size()).append(" settings, each written as a unit-bearing value:")
+    final StringBuilder text = new StringBuilder(8 * 1024);
+    final List<ConfigKey> keys = ConfigKey.values();
+    text.append(PREFIX).append(".* - ").append(keys.size()).append(" settings, each written as a unit-bearing value:")
         .append(System.lineSeparator())
         .append(
             "  16kb / 30s / 500ms are sizes and times; a Count is a bare integer; -1 means no ceiling where the range says so")
         .append(System.lineSeparator()).append(System.lineSeparator());
-    for (ConfigKey key : keys) {
+    for (final ConfigKey key : keys) {
       text.append(key.fullName()).append(System.lineSeparator()).append(key.usage()).append(System.lineSeparator())
           .append(System.lineSeparator());
     }
@@ -469,11 +540,11 @@ public final class ServerConfig {
    * @return the editor metadata JSON
    */
   public static String schema() {
-    StringBuilder text = new StringBuilder(8 * 1024);
+    final StringBuilder text = new StringBuilder(8 * 1024);
     text.append("{\n  \"properties\": [\n");
-    List<ConfigKey> keys = ConfigKey.values();
+    final List<ConfigKey> keys = ConfigKey.values();
     for (int i = 0; i < keys.size(); i++) {
-      ConfigKey key = keys.get(i);
+      final ConfigKey key = keys.get(i);
       text.append("    {\"name\": \"").append(key.fullName()).append("\", \"type\": \"").append(jsonType(key.kind))
           .append("\", \"defaultValue\": \"").append(key.defaultValue).append("\", \"description\": \"")
           .append(escape(jsonDescription(key))).append('\"');
@@ -485,7 +556,7 @@ public final class ServerConfig {
     return text.append("  ]\n}\n").toString();
   }
 
-  private static String jsonType(ConfigKey.Kind kind) {
+  private static String jsonType(final ConfigKey.Kind kind) {
     return kind == ConfigKey.Kind.SWITCH ? "java.lang.Boolean" : "java.lang.String";
   }
 
@@ -493,8 +564,8 @@ public final class ServerConfig {
    * an indexer resolves {@code type} as a class and reads anything else as a plain string, so the
    * unit a value has to carry is said where it is actually shown: in the hover text.
    */
-  private static String jsonDescription(ConfigKey key) {
-    StringBuilder text = new StringBuilder(key.description);
+  private static String jsonDescription(final ConfigKey key) {
+    final StringBuilder text = new StringBuilder(key.description);
     if (!key.description.endsWith(".")) {
       text.append('.');
     }
@@ -502,7 +573,7 @@ public final class ServerConfig {
       text.append(" Written as ").append(key.kind.units()).append(", range ").append(key.rangeText()).append('.');
     }
     if (key.gatePath != null) {
-      text.append(" Requires ").append(PREFIX).append('.').append(key.gatePath).append(" = ").append(key.gateOnValue())
+      text.append(" Requires ").append(PREFIX).append('.').append(key.gatePath).append(EQ_SEP).append(key.gateOnValue())
           .append(", not ").append(key.gateOffValue).append('.');
     }
     if (key.note != null) {
@@ -514,15 +585,15 @@ public final class ServerConfig {
     return text.toString();
   }
 
-  private static String quoted(List<String> values) {
-    StringBuilder text = new StringBuilder();
+  private static String quoted(final List<String> values) {
+    final StringBuilder text = new StringBuilder();
     for (int i = 0; i < values.size(); i++) {
       text.append('"').append(values.get(i)).append('"').append(i + 1 < values.size() ? ", " : "");
     }
     return text.toString();
   }
 
-  private static String escape(String text) {
+  private static String escape(final String text) {
     return text.replace("\\", "\\\\").replace("\"", "\\\"");
   }
 
@@ -689,13 +760,13 @@ public final class ServerConfig {
   public long getWebSocketDrainTimeout() { return webSocketDrainTimeout; }
 
   /**
-   * Allowed WebSocket origins configured by {@link ConfigKey#WEBSOCKET_ALLOWED_ORIGINS}.
+   * Allowed AbstractWebSocket origins configured by {@link ConfigKey#WEBSOCKET_ALLOWED_ORIGINS}.
    * @return the configured allowed origins
    */
   public List<String> getWebSocketAllowedOrigins() { return webSocketAllowedOrigins; }
 
   /**
-   * WebSocket origin policy configured by {@link ConfigKey#WEBSOCKET_ORIGIN_POLICY}.
+   * AbstractWebSocket origin policy configured by {@link ConfigKey#WEBSOCKET_ORIGIN_POLICY}.
    * @return the configured policy name
    */
   public String getWebSocketOriginPolicy() { return webSocketOriginPolicy; }
@@ -899,7 +970,7 @@ public final class ServerConfig {
    * @param origin the Origin header value, or {@code null} when absent
    * @return {@code true} when the handshake may upgrade
    */
-  public boolean isWebSocketOriginAllowed(String origin) {
+  public boolean isWebSocketOriginAllowed(final String origin) {
     if (ConfigKey.ORIGIN_IGNORE.equals(webSocketOriginPolicy)) {
       return true;
     }

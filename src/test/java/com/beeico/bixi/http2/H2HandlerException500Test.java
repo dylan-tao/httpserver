@@ -1,11 +1,11 @@
 package com.beeico.bixi.http2;
 
 import com.beeico.bixi.TestServers;
-import com.beeico.bixi.api.HttpServer;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import com.beeico.bixi.api.AbstractHttpServer;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -19,9 +19,9 @@ import java.util.concurrent.Executors;
  */
 public class H2HandlerException500Test {
 
-  private HttpServer server;
+  private AbstractHttpServer server;
 
-  @BeforeMethod
+  @BeforeEach
   void setUp() throws Exception {
     server = TestServers.createH2c(new InetSocketAddress("127.0.0.1", 0), 0);
     server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
@@ -41,7 +41,7 @@ public class H2HandlerException500Test {
     server.start();
   }
 
-  @AfterMethod
+  @AfterEach
   void tearDown() {
     if (server != null) {
       server.stop(0);
@@ -53,8 +53,8 @@ public class H2HandlerException500Test {
     try (H2Client client = new H2Client(server.getAddress().getPort())) {
       int id = client.sendRequest("GET", "/boom", true);
       var r = client.awaitResponse(id);
-      Assert.assertNull(r.rstErrorCode(), "h2 handler failure must be answered, not reset");
-      Assert.assertEquals(r.status(), 500, "expected stream-level 500");
+      Assertions.assertNull(r.rstErrorCode(), "h2 handler failure must be answered, not reset");
+      Assertions.assertEquals(r.status(), 500, "expected stream-level 500");
     }
   }
 
@@ -63,8 +63,8 @@ public class H2HandlerException500Test {
     try (H2Client client = new H2Client(server.getAddress().getPort())) {
       int id = client.sendRequest("GET", "/boom-io", true);
       var r = client.awaitResponse(id);
-      Assert.assertNull(r.rstErrorCode(), "h2 handler IOException must be answered, not reset");
-      Assert.assertEquals(r.status(), 500, "expected stream-level 500");
+      Assertions.assertNull(r.rstErrorCode(), "h2 handler IOException must be answered, not reset");
+      Assertions.assertEquals(r.status(), 500, "expected stream-level 500");
     }
   }
 
@@ -73,10 +73,11 @@ public class H2HandlerException500Test {
     try (H2Client client = new H2Client(server.getAddress().getPort())) {
       int id = client.sendRequest("GET", "/after", true);
       var r = client.awaitResponse(id);
-      Assert.assertEquals(r.status(), 200, "committed response must survive");
-      Assert.assertEquals(new String(r.data(), StandardCharsets.US_ASCII), "ok", "body must be intact without a second status");
+      Assertions.assertEquals(r.status(), 200, "committed response must survive");
+      Assertions.assertEquals(new String(r.data(), StandardCharsets.US_ASCII), "ok",
+          "body must be intact without a second status");
       int ok = client.sendRequest("GET", "/after", true);
-      Assert.assertEquals(client.awaitResponse(ok).status(), 200, "stream state must remain clean");
+      Assertions.assertEquals(client.awaitResponse(ok).status(), 200, "stream state must remain clean");
     }
   }
 

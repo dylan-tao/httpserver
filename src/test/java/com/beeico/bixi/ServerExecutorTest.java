@@ -1,8 +1,8 @@
 package com.beeico.bixi;
 
 import com.beeico.bixi.api.ServerConfig;
-import org.testng.Assert;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
 
 import java.util.Properties;
 import java.util.concurrent.CountDownLatch;
@@ -42,10 +42,10 @@ public class ServerExecutorTest {
       done.countDown();
     });
     executor.execute(done::countDown);
-    Assert.assertTrue(done.await(5, TimeUnit.SECONDS), "task never ran");
+    Assertions.assertTrue(done.await(5, TimeUnit.SECONDS), "task never ran");
     Thread t = seen.get();
-    Assert.assertTrue(t.isVirtual(), "default config must dispatch on virtual threads");
-    Assert.assertTrue(t.getName().startsWith("beeico-bixi-vt-"), "unexpected thread name " + t.getName());
+    Assertions.assertTrue(t.isVirtual(), "default config must dispatch on virtual threads");
+    Assertions.assertTrue(t.getName().startsWith("beeico-bixi-vt-"), "unexpected thread name " + t.getName());
     executor.shutdown();
   }
 
@@ -62,8 +62,8 @@ public class ServerExecutorTest {
         done.countDown();
       });
     }
-    Assert.assertTrue(done.await(5, TimeUnit.SECONDS));
-    Assert.assertEquals(ids.size(), 30, "thread names collided, so the factory counter is not shared");
+    Assertions.assertTrue(done.await(5, TimeUnit.SECONDS));
+    Assertions.assertEquals(ids.size(), 30, "thread names collided, so the factory counter is not shared");
     executor.shutdown();
   }
 
@@ -72,9 +72,9 @@ public class ServerExecutorTest {
     ServerExecutor executor = virtualThreadExecutor();
     CountDownLatch ran = new CountDownLatch(1);
     executor.execute(ran::countDown);
-    Assert.assertTrue(ran.await(5, TimeUnit.SECONDS));
+    Assertions.assertTrue(ran.await(5, TimeUnit.SECONDS));
     executor.shutdown();
-    Assert.assertThrows(RejectedExecutionException.class, () -> executor.execute(() -> {
+    Assertions.assertThrows(RejectedExecutionException.class, () -> executor.execute(() -> {
       throw new AssertionError("must not run after shutdown");
     }));
   }
@@ -98,9 +98,9 @@ public class ServerExecutorTest {
       }
       finished.countDown();
     });
-    Assert.assertTrue(started.await(5, TimeUnit.SECONDS));
+    Assertions.assertTrue(started.await(5, TimeUnit.SECONDS));
     executor.shutdown();
-    Assert.assertTrue(finished.await(5, TimeUnit.SECONDS), "in-flight task did not finish after shutdown");
+    Assertions.assertTrue(finished.await(5, TimeUnit.SECONDS), "in-flight task did not finish after shutdown");
   }
 
   @Test
@@ -112,16 +112,16 @@ public class ServerExecutorTest {
       seen.set(Thread.currentThread());
       ran.countDown();
     });
-    Assert.assertTrue(ran.await(5, TimeUnit.SECONDS));
-    Assert.assertFalse(seen.get().isVirtual(), "dispatch.virtualThreadEnabled=false must use platform threads");
+    Assertions.assertTrue(ran.await(5, TimeUnit.SECONDS));
+    Assertions.assertFalse(seen.get().isVirtual(), "dispatch.virtualThreadEnabled=false must use platform threads");
     // the two paths have to agree on everything except how a thread is scheduled: an unnamed
     // pool-N-thread-M is unreadable in a dump, and a non-daemon handler thread would let the same
     // switch decide whether a blocked handler keeps the JVM alive
-    Assert.assertTrue(seen.get().isDaemon(), "the platform dispatch thread must be a daemon like a virtual one");
-    Assert.assertTrue(seen.get().getName().startsWith("beeico-bixi-dispatch-"),
+    Assertions.assertTrue(seen.get().isDaemon(), "the platform dispatch thread must be a daemon like a virtual one");
+    Assertions.assertTrue(seen.get().getName().startsWith("beeico-bixi-dispatch-"),
         "the platform dispatch thread must be named, got " + seen.get().getName());
     executor.shutdown();
-    Assert.assertThrows(RejectedExecutionException.class, () -> executor.execute(() -> {}));
+    Assertions.assertThrows(RejectedExecutionException.class, () -> executor.execute(() -> {}));
   }
 
 }

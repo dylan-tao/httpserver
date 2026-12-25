@@ -51,12 +51,13 @@ import java.util.Objects;
 
 class ChunkedOutputStream extends FilterOutputStream {
 
-  private boolean closed = false;
+  /** closed. */
+  private boolean closed;
 
-  /* max. amount of user data per chunk */
+  /** max. amount of user data per chunk */
   static final int CHUNK_SIZE = 4096;
 
-  /* allow 4 bytes for chunk-size plus 4 for CRLFs */
+  /** allow 4 bytes for chunk-size plus 4 for CRLFs */
   static final int OFFSET = 6; /* initial <=4 bytes for len + CRLF */
 
   /**
@@ -66,9 +67,11 @@ class ChunkedOutputStream extends FilterOutputStream {
    */
   private static final int LARGE_CHUNK_THRESHOLD = 64 * 1024;
 
+  /** pos. */
   private int pos = OFFSET;
 
-  private int count = 0;
+  /** count. */
+  private int count;
 
   /**
    * CONNECTION-REUSED, not per response: the chunked body stream is
@@ -80,45 +83,33 @@ class ChunkedOutputStream extends FilterOutputStream {
    */
   private final byte[] buf;
 
-  /**
-   * set when this instance borrowed the connection's shared buffer;
-   * false when the shared buffer was still held by another (stalled)
-   * exchange and this one allocated privately
-   */
-  private final boolean borrowedSharedBuffer;
-
+  /** connection. */
   private final HttpConnection connection;
 
+  /** t. */
   ExchangeImpl t;
 
-  /* header of a full size chunk, for the zero copy large write path */
+  /** header of a full size chunk, for the zero copy large write path */
   private static final byte[] FULL_CHUNK_HEADER =
       (Integer.toHexString(CHUNK_SIZE) + "\r\n").getBytes(StandardCharsets.ISO_8859_1);
 
+  /** getBytes. */
   private static final byte[] CRNL_BYTES = "\r\n".getBytes(StandardCharsets.ISO_8859_1);
 
   /** lowercase hex digits for writeChunk's direct digit emission */
   private static final byte[] HEX_DIGITS = "0123456789abcdef".getBytes(StandardCharsets.ISO_8859_1);
 
-  ChunkedOutputStream(ExchangeImpl t, OutputStream src) {
+  ChunkedOutputStream(final ExchangeImpl t, final OutputStream src) {
     super(src);
     this.t = t;
     this.connection = t.getConnection();
-    // borrow the connection's shared buffer; a concurrent (pipelined)
-    // exchange may still hold it, in which case fall back to a private
-    // allocation - correctness first, the common case is uncontended
-    byte[] shared = connection.borrowChunkBuffer();
-    if (shared != null) {
-      buf = shared;
-      borrowedSharedBuffer = true;
-    } else {
-      buf = new byte[CHUNK_SIZE + OFFSET + 2];
-      borrowedSharedBuffer = false;
-    }
+    // borrow the connection's shared staging buffer (the connection allocates
+    // a fresh one when the previous holder has not returned it yet)
+    buf = connection.borrowChunkBuffer();
   }
 
   @Override
-  public void write(int b) throws IOException {
+  public void write(final int b) throws IOException {
     if (closed) {
       throw new StreamClosedException();
     }
@@ -131,7 +122,7 @@ class ChunkedOutputStream extends FilterOutputStream {
   }
 
   @Override
-  public void write(byte[] b, int off, int len) throws IOException {
+  public void write(final byte[] b, int off, int len) throws IOException {
     Objects.checkFromIndexSize(off, len, b.length);
     if (len == 0) {
       return;
@@ -146,7 +137,7 @@ class ChunkedOutputStream extends FilterOutputStream {
       writeLargeChunk(b, off, len);
       return;
     }
-    int remain = CHUNK_SIZE - count;
+    final int remain = CHUNK_SIZE - count;
     if (len > remain) {
       System.arraycopy(b, off, buf, pos, remain);
       count = CHUNK_SIZE;
@@ -174,8 +165,8 @@ class ChunkedOutputStream extends FilterOutputStream {
   }
 
   /** emit one large chunk without copying the body through the staging buffer */
-  private void writeLargeChunk(byte[] b, int off, int len) throws IOException {
-    byte[] header = new byte[12];
+  private void writeLargeChunk(final byte[] b, final int off, final int len) throws IOException {
+    final byte[] header = new byte[12];
     int start = 10;
     int value = len;
     do {
@@ -239,9 +230,7 @@ class ChunkedOutputStream extends FilterOutputStream {
       t.close = true;
     } finally {
       closed = true;
-      if (borrowedSharedBuffer) {
-        connection.returnChunkBuffer(buf);
-      }
+      connection.returnChunkBuffer(buf);
       t.drainOriginalInputStream();
     }
   }

@@ -13,24 +13,33 @@ import com.beeico.bixi.api.ResponseDescriptor;
  */
 final class ResponseHeadPlan {
 
+  /** status. */
   final int status;
 
+  /** contentLength. */
   final long contentLength;
 
+  /** descriptor. */
   final ResponseDescriptor descriptor;
 
+  /** informational. */
   final boolean informational;
 
+  /** head. */
   final boolean head;
 
+  /** connect. */
   final boolean connect;
 
+  /** suppressContentLength. */
   final boolean suppressContentLength;
 
+  /** suppressBody. */
   final boolean suppressBody;
 
-  private ResponseHeadPlan(int status, long contentLength, ResponseDescriptor descriptor, boolean informational, boolean head,
-      boolean connect, boolean suppressContentLength, boolean suppressBody) {
+  private ResponseHeadPlan(final int status, final long contentLength, final ResponseDescriptor descriptor,
+      final boolean informational, final boolean head, final boolean connect, final boolean suppressContentLength,
+      final boolean suppressBody) {
     this.status = status;
     this.contentLength = contentLength;
     this.descriptor = descriptor;
@@ -41,10 +50,10 @@ final class ResponseHeadPlan {
     this.suppressBody = suppressBody;
   }
 
-  static ResponseHeadPlan of(int status, long requestedLength, String method, String protocol) {
-    ResponseDescriptor descriptor = ResponseDescriptor.of(status, requestedLength, method, protocol);
-    boolean head = "HEAD".equalsIgnoreCase(method);
-    boolean connect = "CONNECT".equalsIgnoreCase(method);
+  static ResponseHeadPlan of(final int status, final long requestedLength, final String method, final String protocol) {
+    final ResponseDescriptor descriptor = ResponseDescriptor.of(status, requestedLength, method, protocol);
+    final boolean head = "HEAD".equalsIgnoreCase(method);
+    final boolean connect = "CONNECT".equalsIgnoreCase(method);
     return new ResponseHeadPlan(descriptor.status(), descriptor.contentLength(), descriptor, descriptor.isInformational(), head,
         connect, descriptor.suppressesContentLength(), descriptor.suppressesBody());
   }
@@ -54,7 +63,7 @@ final class ResponseHeadPlan {
   }
 
   /** 1xx/204/205/304 must never carry Content-Length or Transfer-Encoding */
-  void removeBodylessFramingHeaders(HeaderMap headers) {
+  void removeBodylessFramingHeaders(final HeaderMap headers) {
     headers.removeNormalized("Content-length");
     headers.removeNormalized("Transfer-encoding");
   }
@@ -64,10 +73,10 @@ final class ResponseHeadPlan {
    * set plus every field named by a handler-set Connection header. removing via put(null) does not
    * shift slots, so the scan stays valid while mutating.
    */
-  static void stripHopByHopResponseHeaders(HeaderMap headers) {
+  static void stripHopByHopResponseHeaders(final HeaderMap headers) {
     String connectionValue = null;
     for (int slot = headers.nextEntry(0); slot >= 0; slot = headers.nextEntry(slot + 1)) {
-      String name = headers.keyAt(slot);
+      final String name = headers.keyAt(slot);
       if (name.charAt(0) == ':') {
         continue;
       }
@@ -81,8 +90,8 @@ final class ResponseHeadPlan {
       }
     }
     if (connectionValue != null) {
-      for (String token : connectionValue.split(",")) {
-        String named = token.trim();
+      for (final String token : connectionValue.split(",")) {
+        final String named = token.trim();
         if (!named.isEmpty() && !named.equalsIgnoreCase("close") && !named.equalsIgnoreCase("keep-alive")) {
           headers.removeNormalized(HeaderMap.normalize(named));
         }
@@ -90,7 +99,7 @@ final class ResponseHeadPlan {
     }
   }
 
-  private static boolean isHopByHop(String name) {
+  private static boolean isHopByHop(final String name) {
     return name.equalsIgnoreCase("Connection") || name.equalsIgnoreCase("Keep-alive")
         || name.equalsIgnoreCase("Proxy-connection") || name.equalsIgnoreCase("Transfer-encoding")
         || name.equalsIgnoreCase("Upgrade");

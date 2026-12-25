@@ -3,9 +3,9 @@ package com.beeico.bixi;
 import com.beeico.bixi.api.ServerBuilder;
 import com.beeico.bixi.api.ServerConfig;
 import com.beeico.bixi.api.ServerLifecycle;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -40,7 +40,7 @@ public class ConnectionWriteTimeoutTest {
 
   private CountDownLatch handlerDone = new CountDownLatch(1);
 
-  @AfterMethod
+  @AfterEach
   void tearDown() throws IOException {
     if (server != null) {
       server.stop();
@@ -55,10 +55,10 @@ public class ConnectionWriteTimeoutTest {
   public void stalledWriteIsClosedAfterConfiguredTimeout() throws Exception {
     start("300ms");
     try (Socket client = openStalledClient()) {
-      Assert.assertTrue(handlerDone.await(10, TimeUnit.SECONDS),
+      Assertions.assertTrue(handlerDone.await(10, TimeUnit.SECONDS),
           "cleaner must close the connection and unblock the stalled write");
-      Assert.assertNotNull(handlerFailure.get(), "the blocked write must fail once the cleaner closes the socket");
-      Assert.assertTrue(handlerFailure.get() instanceof IOException,
+      Assertions.assertNotNull(handlerFailure.get(), "the blocked write must fail once the cleaner closes the socket");
+      Assertions.assertTrue(handlerFailure.get() instanceof IOException,
           "expected an IOException from the unblocked write, got: " + handlerFailure.get());
     }
   }
@@ -67,9 +67,9 @@ public class ConnectionWriteTimeoutTest {
   public void stalledGatherWriteIsClosedAfterTimeout() throws Exception {
     start("300ms");
     try (Socket client = openStalledClient("/chunked-large")) {
-      Assert.assertTrue(handlerDone.await(10, TimeUnit.SECONDS),
+      Assertions.assertTrue(handlerDone.await(10, TimeUnit.SECONDS),
           "cleaner must also bound a stalled writev/gather write, not only buffered stream writes");
-      Assert.assertNotNull(handlerFailure.get(), "the blocked gather write must fail once the cleaner closes the socket");
+      Assertions.assertNotNull(handlerFailure.get(), "the blocked gather write must fail once the cleaner closes the socket");
     }
   }
 
@@ -77,9 +77,9 @@ public class ConnectionWriteTimeoutTest {
   public void stalledSendfileIsClosedByWriteTimeout() throws Exception {
     start("300ms");
     try (Socket client = openStalledClient("/sendfile-large")) {
-      Assert.assertTrue(handlerDone.await(10, TimeUnit.SECONDS),
+      Assertions.assertTrue(handlerDone.await(10, TimeUnit.SECONDS),
           "a stalled sendfile must honor connection.writeTimeout, not only the idle baseline");
-      Assert.assertNotNull(handlerFailure.get(), "the stalled sendfile must fail once writeTimeout is hit");
+      Assertions.assertNotNull(handlerFailure.get(), "the stalled sendfile must fail once writeTimeout is hit");
     }
   }
 
@@ -103,9 +103,10 @@ public class ConnectionWriteTimeoutTest {
         total += read;
         Thread.sleep(10);
       }
-      Assert.assertTrue(handlerDone.await(5, TimeUnit.SECONDS));
-      Assert.assertNull(handlerFailure.get(), "a progressing reader must not be cut by writeTimeout: " + handlerFailure.get());
-      Assert.assertTrue(total >= SLOW_OK_BYTES, "the full body must arrive, got " + total + " bytes");
+      Assertions.assertTrue(handlerDone.await(5, TimeUnit.SECONDS));
+      Assertions.assertNull(handlerFailure.get(),
+          "a progressing reader must not be cut by writeTimeout: " + handlerFailure.get());
+      Assertions.assertTrue(total >= SLOW_OK_BYTES, "the full body must arrive, got " + total + " bytes");
     }
   }
 
@@ -113,29 +114,29 @@ public class ConnectionWriteTimeoutTest {
   public void stalledWriteIsUnboundedByDefault() throws Exception {
     start(null);
     try (Socket client = openStalledClient()) {
-      Assert.assertFalse(handlerDone.await(1200, TimeUnit.MILLISECONDS),
+      Assertions.assertFalse(handlerDone.await(1200, TimeUnit.MILLISECONDS),
           "with connection.writeTimeout unset a stalled write must not be cut by the cleaner; failure: "
               + handlerFailure.get());
       // closing the client unblocks the write the normal way, proving the
       // handler was genuinely parked in the write (not finished early)
       client.close();
-      Assert.assertTrue(handlerDone.await(10, TimeUnit.SECONDS), "closing the peer must unblock the write");
-      Assert.assertNotNull(handlerFailure.get());
+      Assertions.assertTrue(handlerDone.await(10, TimeUnit.SECONDS), "closing the peer must unblock the write");
+      Assertions.assertNotNull(handlerFailure.get());
     }
   }
 
   @Test
   public void configKeyDefaultsToUnlimitedAndRejectsZero() {
-    Assert.assertEquals(ServerConfig.from(new Properties()).getConnectionWriteTimeout(), ServerConfig.UNLIMITED);
+    Assertions.assertEquals(ServerConfig.from(new Properties()).getConnectionWriteTimeout(), ServerConfig.UNLIMITED);
     Properties custom = new Properties();
     custom.setProperty("connection.writeTimeout", "250ms");
-    Assert.assertEquals(ServerConfig.from(custom).getConnectionWriteTimeout(), 250L);
+    Assertions.assertEquals(ServerConfig.from(custom).getConnectionWriteTimeout(), 250L);
     Properties zero = new Properties();
     zero.setProperty("connection.writeTimeout", "0");
-    Assert.assertFalse(ServerConfig.from(zero).violations().isEmpty(), "0 is an amount, not an unlimited marker");
+    Assertions.assertFalse(ServerConfig.from(zero).violations().isEmpty(), "0 is an amount, not an unlimited marker");
     Properties minimum = new Properties();
     minimum.setProperty("connection.writeTimeout", "1ms");
-    Assert.assertEquals(ServerConfig.from(minimum).getConnectionWriteTimeout(), 1L, "1ms is the accepted floor");
+    Assertions.assertEquals(ServerConfig.from(minimum).getConnectionWriteTimeout(), 1L, "1ms is the accepted floor");
   }
 
   private void start(String writeTimeout) throws IOException {

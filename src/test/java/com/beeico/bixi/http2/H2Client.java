@@ -249,8 +249,7 @@ class H2Client implements AutoCloseable {
           throw new IOException("timed out waiting for response on stream " + streamId + " (goaway=" + goawayReceived + ")", e);
         }
         switch (f.type) {
-          case TYPE_SETTINGS:
-          case TYPE_PING:
+          case TYPE_SETTINGS, TYPE_PING:
             answerKeepalive(f);
             break;
           case TYPE_WINDOW_UPDATE:
@@ -408,8 +407,7 @@ class H2Client implements AutoCloseable {
       while (true) {
         Frame f = readFrame();
         switch (f.type) {
-          case TYPE_SETTINGS:
-          case TYPE_PING:
+          case TYPE_SETTINGS, TYPE_PING:
             answerKeepalive(f);
             break;
           case TYPE_WINDOW_UPDATE:
@@ -458,8 +456,7 @@ class H2Client implements AutoCloseable {
           continue;
         }
         switch (f.type) {
-          case TYPE_SETTINGS:
-          case TYPE_PING:
+          case TYPE_SETTINGS, TYPE_PING:
             answerKeepalive(f);
             if (System.currentTimeMillis() > deadline) {
               return null;

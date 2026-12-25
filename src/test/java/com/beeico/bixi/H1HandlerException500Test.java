@@ -2,10 +2,10 @@ package com.beeico.bixi;
 
 import com.beeico.bixi.api.ServerBuilder;
 import com.beeico.bixi.api.ServerLifecycle;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -22,13 +22,11 @@ public class H1HandlerException500Test {
 
   private ServerLifecycle server;
 
-  @BeforeMethod
+  @BeforeEach
   void setUp() throws IOException {
     server = ServerBuilder.http().port(0).context("/boom", ex -> {
       throw new IllegalStateException("handler exploded");
-    }).context("/boom-closed", ex -> {
-      ex.close();
-    }).context("/after-headers", ex -> {
+    }).context("/boom-closed", com.beeico.bixi.api.HttpExchange::close).context("/after-headers", ex -> {
       ex.sendResponseHeaders(200, 2);
       ex.getResponseBody().write("ok".getBytes(StandardCharsets.US_ASCII));
       throw new IllegalStateException("late failure");
@@ -53,7 +51,7 @@ public class H1HandlerException500Test {
     server.start();
   }
 
-  @AfterMethod
+  @AfterEach
   void tearDown() {
     if (server != null) {
       server.stop();
@@ -64,46 +62,46 @@ public class H1HandlerException500Test {
   public void exceptionBeforeHeadersYields500AndCloses() throws Exception {
     String response = rawGet("GET /boom HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n");
     String head = response.substring(0, response.indexOf("\r\n\r\n"));
-    Assert.assertTrue(head.startsWith("HTTP/1.1 500"), "expected 500, got: " + head);
-    Assert.assertTrue(head.toLowerCase().contains("connection: close"), "500 must close the connection: " + head);
-    Assert.assertFalse(response.contains("HTTP/1.1 200"), "no second response expected");
+    Assertions.assertTrue(head.startsWith("HTTP/1.1 500"), "expected 500, got: " + head);
+    Assertions.assertTrue(head.toLowerCase().contains("connection: close"), "500 must close the connection: " + head);
+    Assertions.assertFalse(response.contains("HTTP/1.1 200"), "no second response expected");
   }
 
   @Test
   public void exceptionBeforeHeadersHeadYields500WithoutBody() throws Exception {
     String response = rawGet("HEAD /boom HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
     String head = response.substring(0, response.indexOf("\r\n\r\n"));
-    Assert.assertTrue(head.startsWith("HTTP/1.1 500"), "expected 500, got: " + head);
-    Assert.assertEquals(response.substring(response.indexOf("\r\n\r\n") + 4), "", "HEAD 500 must carry no body");
+    Assertions.assertTrue(head.startsWith("HTTP/1.1 500"), "expected 500, got: " + head);
+    Assertions.assertEquals(response.substring(response.indexOf("\r\n\r\n") + 4), "", "HEAD 500 must carry no body");
   }
 
   @Test
   public void closedExchangeWithoutHeadersClosesConnection() throws Exception {
     String response = rawGet("GET /boom-closed HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
-    Assert.assertEquals(response, "", "a handler-closed exchange without headers cannot be answered");
+    Assertions.assertEquals(response, "", "a handler-closed exchange without headers cannot be answered");
   }
 
   @Test
   public void exceptionAfterHeadersDoesNotWriteASecondStatus() throws Exception {
     String response = rawGet("GET /after-headers HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
-    Assert.assertTrue(response.startsWith("HTTP/1.1 200"), "committed response must survive: " + response);
-    Assert.assertFalse(response.contains("HTTP/1.1 500"), "no 500 may be appended after a committed 200: " + response);
-    Assert.assertTrue(response.endsWith("ok"), "body must be intact: " + response);
+    Assertions.assertTrue(response.startsWith("HTTP/1.1 200"), "committed response must survive: " + response);
+    Assertions.assertFalse(response.contains("HTTP/1.1 500"), "no 500 may be appended after a committed 200: " + response);
+    Assertions.assertTrue(response.endsWith("ok"), "body must be intact: " + response);
   }
 
   @Test
   public void exceptionAfterHeadersOnChunkedResponseClosesWithoutStatus() throws Exception {
     String response = rawGet("GET /after-headers-open HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
-    Assert.assertTrue(response.startsWith("HTTP/1.1 200"), "committed response must survive: " + response);
-    Assert.assertFalse(response.contains("HTTP/1.1 500"), "no 500 may be appended after a committed 200: " + response);
+    Assertions.assertTrue(response.startsWith("HTTP/1.1 200"), "committed response must survive: " + response);
+    Assertions.assertFalse(response.contains("HTTP/1.1 500"), "no 500 may be appended after a committed 200: " + response);
   }
 
   @Test
   public void exceptionViaIOExceptionYields500AndCloses() throws Exception {
     String response = rawGet("GET /boom-io HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n");
     String head = response.substring(0, response.indexOf("\r\n\r\n"));
-    Assert.assertTrue(head.startsWith("HTTP/1.1 500"), "checked IOException must answer 500 too, got: " + head);
-    Assert.assertTrue(head.toLowerCase().contains("connection: close"), "500 must close the connection: " + head);
+    Assertions.assertTrue(head.startsWith("HTTP/1.1 500"), "checked IOException must answer 500 too, got: " + head);
+    Assertions.assertTrue(head.toLowerCase().contains("connection: close"), "500 must close the connection: " + head);
   }
 
   @Test
@@ -112,8 +110,8 @@ public class H1HandlerException500Test {
     String response = rawGet("POST /boom-post HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n" + "Content-Length: "
         + body.length() + "\r\n\r\n" + body);
     String head = response.substring(0, response.indexOf("\r\n\r\n"));
-    Assert.assertTrue(head.startsWith("HTTP/1.1 500"), "expected 500, got: " + head);
-    Assert.assertTrue(head.toLowerCase().contains("connection: close"),
+    Assertions.assertTrue(head.startsWith("HTTP/1.1 500"), "expected 500, got: " + head);
+    Assertions.assertTrue(head.toLowerCase().contains("connection: close"),
         "an unread request body must not let the connection be reused after a 500: " + head);
   }
 
@@ -124,12 +122,12 @@ public class H1HandlerException500Test {
       response = rawGet("POST /after-headers-keepalive HTTP/1.1\r\nHost: localhost\r\nConnection: keep-alive\r\n"
           + "Content-Length: 2\r\n\r\nhi");
     } catch (java.net.SocketTimeoutException e) {
-      Assert.fail("connection was reused after a handler exception on a committed keep-alive response");
+      Assertions.fail("connection was reused after a handler exception on a committed keep-alive response");
       return;
     }
-    Assert.assertTrue(response.startsWith("HTTP/1.1 200"), "committed response must survive: " + response);
-    Assert.assertFalse(response.contains("HTTP/1.1 500"), "no 500 may be appended after a committed 200: " + response);
-    Assert.assertTrue(response.endsWith("ok"), "body must be intact: " + response);
+    Assertions.assertTrue(response.startsWith("HTTP/1.1 200"), "committed response must survive: " + response);
+    Assertions.assertFalse(response.contains("HTTP/1.1 500"), "no 500 may be appended after a committed 200: " + response);
+    Assertions.assertTrue(response.endsWith("ok"), "body must be intact: " + response);
   }
 
   private String rawGet(String raw) throws IOException {

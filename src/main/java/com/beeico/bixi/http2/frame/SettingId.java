@@ -1,5 +1,6 @@
 package com.beeico.bixi.http2.frame;
 
+/** SettingId. */
 public enum SettingId {
 
   SETTINGS_HEADER_TABLE_SIZE(0x1),
@@ -10,31 +11,36 @@ public enum SettingId {
   SETTINGS_MAX_HEADER_LIST_SIZE(0x6),
   SETTINGS_NONE(0x0); // Not part of RFC // RFC
 
-  int value;
+  /** value. */
+  final int value;
 
-  SettingId(int value) {
+  /** values. */
+  static final SettingId[] _values = SettingId.values();
+
+  SettingId(final int value) {
     this.value = value;
   }
 
   public int getValue() { return value; }
 
-  static final SettingId[] _values = SettingId.values();
-
-  public static SettingId getEnum(int value) {
+  /** getEnum. */
+  public static SettingId getEnum(final int value) {
     SettingId result = SettingId.SETTINGS_NONE;
 
-    for (SettingId e : _values) {
-      if (e.getValue() == value)
+    for (final SettingId e : _values) {
+      if (e.getValue() == value) {
         result = e;
+      }
     }
     return result;
   }
 
-  public boolean validateValue(long value) {
+  /** validateValue. */
+  public boolean validateValue(final long value) {
     return switch (this) {
       case SETTINGS_HEADER_TABLE_SIZE, SETTINGS_INITIAL_WINDOW_SIZE -> true;
       // INITIAL_WINDOW_SIZE is hackish: it must be checked in the application, since a different error must be thrown
-      case SETTINGS_MAX_FRAME_SIZE -> value >= 16384 && value <= 16777215;
+      case SETTINGS_MAX_FRAME_SIZE -> value >= 16_384 && value <= 16_777_215;
       case SETTINGS_MAX_HEADER_LIST_SIZE -> value >= 0;
       // RFC 9113 6.5.2 bounds the domain to {0, 1}; 1 merely GRANTS a push
       // permission this server never uses, so accepting it costs nothing

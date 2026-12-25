@@ -1,6 +1,6 @@
 package com.beeico.bixi;
 
-import com.beeico.bixi.api.Filter;
+import com.beeico.bixi.api.AbstractFilter;
 import com.beeico.bixi.api.HeaderMap;
 import com.beeico.bixi.api.RequestTarget;
 import com.beeico.bixi.internal.UnsyncedBufferedInputStream;
@@ -17,8 +17,19 @@ import static java.nio.charset.StandardCharsets.ISO_8859_1;
 /** package-private: h1 connection-level request loop, extracted from ServerImpl */
 class Http1ConnectionRunner implements Runnable {
 
+  /** CONTENT_LENGTH. */
+  private static final String CONTENT_LENGTH = "Content-length";
+
+  /** CONNECTION_HEADER. */
+  private static final String CONNECTION_HEADER = "Connection";
+
+  /** HTTP_1_1. */
+  private static final String HTTP_1_1 = "HTTP/1.1";
+
+  /** server. */
   final ServerImpl server;
 
+  /** connection. */
   final HttpConnection connection;
 
   /**
@@ -30,13 +41,50 @@ class Http1ConnectionRunner implements Runnable {
    */
   private static final int TARGET_MEMO_SIZE = 8;
 
+  /** targetStrings. */
   private final String[] targetStrings = new String[TARGET_MEMO_SIZE];
 
+  /** targets. */
   private final RequestTarget[] targets = new RequestTarget[TARGET_MEMO_SIZE];
 
+  /** targetStamps. */
   private final long[] targetStamps = new long[TARGET_MEMO_SIZE];
 
+  /** targetClock. */
   private long targetClock;
+
+  /** COMMON_METHODS. */
+  private static final String[] COMMON_METHODS = {"GET", "POST", "HEAD", "PUT", "DELETE", "PATCH", "OPTIONS"};
+
+  /** rawin. */
+  InputStream rawin;
+
+  /** rawout. */
+  OutputStream rawout;
+
+  /** protocol. */
+  String protocol;
+
+  /** tx. */
+  ExchangeImpl tx;
+
+  /** ctx. */
+  HttpContextImpl ctx;
+
+  /**
+   * request-boundary output-shrink threshold: a connection whose previous
+   * request started more than this long ago is treated as a polling
+   * client, and the output-side buffer set (16KB output buffer, head
+   * scratch, chunk staging, name table) is released at the request
+   * boundary - the cleaner's idle shrink (quiet >= connection.idleDuration/4,
+   * 7.5s at that row's default) can never
+   * fire for a client polled faster than that (lastActivityTime keeps
+   * refreshing), so the whole set stayed resident between polls. below
+   * the threshold a steady fast poller keeps its buffers: shrinking
+   * per-request would reintroduce exactly the per-request buffer churn
+   * the small staging buffer between requests avoids
+   */
+  private static final long QUIET_OUTPUT_SHRINK_MS = 2000;
 
   /** release the per-connection request-target memo on a quiet-idle shrink */
   private void clearTargetMemo() {
@@ -51,19 +99,17 @@ class Http1ConnectionRunner implements Runnable {
   /** bump the LRU clock, renormalizing stamps before long overflow */
   private long nextTargetStamp() {
     if (targetClock == Long.MAX_VALUE) {
-      for (int i = 0; i < TARGET_MEMO_SIZE; i++) {
-        targetStamps[i] = 0;
-      }
+      java.util.Arrays.fill(targetStamps, 0);
       targetClock = 0;
     }
     return ++targetClock;
   }
 
   /** cached target for this exact request-line slice, or null on a miss */
-  private RequestTarget cachedTarget(String requestLine, int start, int end) {
-    int len = end - start;
+  private RequestTarget cachedTarget(final String requestLine, final int start, final int end) {
+    final int len = end - start;
     for (int i = 0; i < TARGET_MEMO_SIZE; i++) {
-      String cached = targetStrings[i];
+      final String cached = targetStrings[i];
       if (cached != null && cached.length() == len && requestLine.regionMatches(start, cached, 0, len)) {
         targetStamps[i] = nextTargetStamp();
         return targets[i];
@@ -73,7 +119,7 @@ class Http1ConnectionRunner implements Runnable {
   }
 
   /** insert a freshly parsed target, replacing the least recently used slot */
-  private void rememberTarget(String rawTarget, RequestTarget target) {
+  private void rememberTarget(final String rawTarget, final RequestTarget target) {
     int slot = 0;
     long oldest = Long.MAX_VALUE;
     for (int i = 0; i < TARGET_MEMO_SIZE; i++) {
@@ -91,10 +137,8 @@ class Http1ConnectionRunner implements Runnable {
     targetStamps[slot] = nextTargetStamp();
   }
 
-  private static final String[] COMMON_METHODS = {"GET", "POST", "HEAD", "PUT", "DELETE", "PATCH", "OPTIONS"};
-
-  private static String commonMethod(String requestLine, int space) {
-    for (String method : COMMON_METHODS) {
+  private static String commonMethod(final String requestLine, final int space) {
+    for (final String method : COMMON_METHODS) {
       if (space == method.length() && requestLine.regionMatches(0, method, 0, space)) {
         return method;
       }
@@ -103,13 +147,13 @@ class Http1ConnectionRunner implements Runnable {
   }
 
   /** RFC 9110 5.6.2 method = token (1*tchar) */
-  private static boolean isMethodToken(String method) {
+  private static boolean isMethodToken(final String method) {
     if (method.isEmpty()) {
       return false;
     }
     for (int i = 0; i < method.length(); i++) {
-      char c = method.charAt(i);
-      boolean valid = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '!' || c == '#'
+      final char c = method.charAt(i);
+      final boolean valid = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '!' || c == '#'
           || c == '$' || c == '%' || c == '&' || c == '\'' || c == '*' || c == '+' || c == '-' || c == '.' || c == '^'
           || c == '_' || c == '`' || c == '|' || c == '~';
       if (!valid) {
@@ -126,8 +170,8 @@ class Http1ConnectionRunner implements Runnable {
    * other token (e.g. "foo" or "GET *") would give h1 a different routing
    * decision than h2 for the same bytes.
    */
-  private static void validateTargetForm(String requestLine, String method, int start, int end, RequestTarget target)
-      throws IOException {
+  private static void validateTargetForm(final String requestLine, final String method, final int start, final int end,
+      final RequestTarget target) throws IOException {
     if ("CONNECT".equals(method)) {
       // RFC 9112 3.2: CONNECT uses authority-form only (host:port). h2 already
       // rejects a CONNECT carrying :path/:scheme with a stream PROTOCOL_ERROR;
@@ -141,7 +185,7 @@ class Http1ConnectionRunner implements Runnable {
       }
       throw new RequestRejectedException(HttpStatusCode.HTTP_BAD_REQUEST, requestLine, "Invalid request target");
     }
-    char first = requestLine.charAt(start);
+    final char first = requestLine.charAt(start);
     if (first == '/') {
       return; // origin-form (the "//" ambiguity was rejected above)
     }
@@ -161,14 +205,14 @@ class Http1ConnectionRunner implements Runnable {
   }
 
   /** RFC 9112 3.2 authority-form: host ":" port, no userinfo/path/query/fragment */
-  private static boolean isAuthorityFormTarget(String requestLine, int start, int end) {
+  private static boolean isAuthorityFormTarget(final String requestLine, final int start, final int end) {
     for (int i = start; i < end; i++) {
-      char c = requestLine.charAt(i);
+      final char c = requestLine.charAt(i);
       if (c == '/' || c == '?' || c == '#' || c == '@') {
         return false;
       }
     }
-    int colon = requestLine.lastIndexOf(':', end - 1);
+    final int colon = requestLine.lastIndexOf(':', end - 1);
     if (colon <= start || colon >= end - 1) {
       return false;
     }
@@ -180,32 +224,7 @@ class Http1ConnectionRunner implements Runnable {
     return true;
   }
 
-  InputStream rawin;
-
-  OutputStream rawout;
-
-  String protocol;
-
-  ExchangeImpl tx;
-
-  HttpContextImpl ctx;
-
-  /**
-   * request-boundary output-shrink threshold: a connection whose previous
-   * request started more than this long ago is treated as a polling
-   * client, and the output-side buffer set (16KB output buffer, head
-   * scratch, chunk staging, name table) is released at the request
-   * boundary - the cleaner's idle shrink (quiet >= connection.idleDuration/4,
-   * 7.5s at that row's default) can never
-   * fire for a client polled faster than that (lastActivityTime keeps
-   * refreshing), so the whole set stayed resident between polls. below
-   * the threshold a steady fast poller keeps its buffers: shrinking
-   * per-request would reintroduce exactly the per-request buffer churn
-   * the small staging buffer between requests avoids
-   */
-  private static final long QUIET_OUTPUT_SHRINK_MS = 2000;
-
-  Http1ConnectionRunner(ServerImpl server, HttpConnection conn) throws IOException {
+  Http1ConnectionRunner(final ServerImpl server, final HttpConnection conn) {
     this.server = server;
     this.connection = conn;
     this.protocol = server.protocolToken();
@@ -228,34 +247,7 @@ class Http1ConnectionRunner implements Runnable {
     // then, so the added guard is a no-op there.
     while (!connection.lifecycle().isClosed() && connection.lifecycle().http2() == null) {
       try {
-        // between requests: the reader thread owns the input buffer
-        // at this point (no fill() in progress), so it is safe to
-        // shrink it here. the next fill() grows it back on demand
-        if (rawin instanceof UnsyncedBufferedInputStream nis) {
-          nis.shrinkForNextRequest();
-        }
-        // this boundary is the connection VT's own safe point: the
-        // previous response was fully flushed before runPerRequest
-        // returned, so no write is in flight. release the OUTPUT staging
-        // buffer on EVERY request: a parked idle connection then retains
-        // nothing, and staged growth re-allocates only 2KB on the next
-        // request (not 16KB), which is why this needs no QUIET
-        // throttle. the cleaner sends no h1 output-shrink request -
-        // a parked connection is blocked in read() and cannot
-        // consume one until after the next request anyway
-        connection.shrinkOutputBuffer();
-        // the FULL shrink still keeps its QUIET throttle: dropping the
-        // header-name cache, chunk scratch and response-head assembly
-        // buffer on every low-frequency poll cost more than they save
-        long now = System.currentTimeMillis();
-        if (now - lastRequestStart > QUIET_OUTPUT_SHRINK_MS) {
-          connection.shrinkBuffers();
-          // the target memo holds up to 8 RequestTarget values per idle
-          // connection; on a quiet connection release them too. the next
-          // request re-parses once (memo miss) and repopulates as usual.
-          clearTargetMemo();
-        }
-        lastRequestStart = now;
+        lastRequestStart = prepareForNextRequest(lastRequestStart);
         runPerRequest();
       } catch (RequestRejectedException e) {
         // a malformed request: reply and close (sendReply's
@@ -287,6 +279,37 @@ class Http1ConnectionRunner implements Runnable {
     }
   }
 
+  private long prepareForNextRequest(final long lastRequestStart) {
+    // between requests: the reader thread owns the input buffer
+    // at this point (no fill() in progress), so it is safe to
+    // shrink it here. the next fill() grows it back on demand
+    if (rawin instanceof UnsyncedBufferedInputStream nis) {
+      nis.shrinkForNextRequest();
+    }
+    // this boundary is the connection VT's own safe point: the
+    // previous response was fully flushed before runPerRequest
+    // returned, so no write is in flight. release the OUTPUT staging
+    // buffer on EVERY request: a parked idle connection then retains
+    // nothing, and staged growth re-allocates only 2KB on the next
+    // request (not 16KB), which is why this needs no QUIET
+    // throttle. the cleaner sends no h1 output-shrink request -
+    // a parked connection is blocked in read() and cannot
+    // consume one until after the next request anyway
+    connection.shrinkOutputBuffer();
+    // the FULL shrink still keeps its QUIET throttle: dropping the
+    // header-name cache, chunk scratch and response-head assembly
+    // buffer on every low-frequency poll cost more than they save
+    final long now = System.currentTimeMillis();
+    if (now - lastRequestStart > QUIET_OUTPUT_SHRINK_MS) {
+      connection.shrinkBuffers();
+      // the target memo holds up to 8 RequestTarget values per idle
+      // connection; on a quiet connection release them too. the next
+      // request re-parses once (memo miss) and repopulates as usual.
+      clearTargetMemo();
+    }
+    return now;
+  }
+
   /**
    * the handler failed: answer 500 when nothing has been committed yet and
    * the exchange can still be answered, otherwise just close the connection.
@@ -299,7 +322,7 @@ class Http1ConnectionRunner implements Runnable {
       // a fresh status line is safe here because nothing was written yet -
       // interim 1xx excepted, which may legally precede the final status
       server.logReply(500, tx.getRequestMethod() + " " + tx.target().rawTarget(), null);
-      String body = "<h1>500" + HttpStatusCode.msg(500) + "</h1>";
+      final String body = "<h1>500" + HttpStatusCode.msg(500) + "</h1>";
       sendReply(500, true, body, "HEAD".equals(tx.getRequestMethod()));
     } else {
       server.closeConnection(connection);
@@ -312,7 +335,7 @@ class Http1ConnectionRunner implements Runnable {
 
     connection.endRequest();
 
-    HttpRequestParser req;
+    final HttpRequestParser req;
     final String requestLine;
     try {
       // the connection's parse buffers: reused across its requests, with the
@@ -328,7 +351,7 @@ class Http1ConnectionRunner implements Runnable {
       // reports every header-line failure as "Request line too
       // long" (the differential harness hit that on the blank-line
       // cap)
-      int code = e instanceof HttpRequestParser.RequestLineTooLongException ? HttpStatusCode.HTTP_REQ_TOO_LONG
+      final int code = e instanceof HttpRequestParser.RequestLineTooLongException ? HttpStatusCode.HTTP_REQ_TOO_LONG
           : HttpStatusCode.HTTP_BAD_REQUEST;
       throw new RequestRejectedException(code, "-", e.getMessage() == null ? "malformed request" : e.getMessage(), e);
     }
@@ -346,7 +369,7 @@ class Http1ConnectionRunner implements Runnable {
       }
       // protocol-specific TCP_NODELAY (see beeico.bixi.http2.tcpNoDelayEnabled)
       connection.getSocket().setTcpNoDelay(server.config().getHttp2TcpNoDelayEnabled());
-      Http2ConnectionRunner exchange = server.newHttp2Handler(connection);
+      final Http2ConnectionRunner exchange = server.newHttp2Handler(connection);
       // clear the upgrade-window marker: the h2 connection is now
       // registered, and its busy state is tracked by
       // requestsInProgress (the cleaner's h2 branch). leaving
@@ -378,7 +401,7 @@ class Http1ConnectionRunner implements Runnable {
     if (space == -1) {
       throw new RequestRejectedException(HttpStatusCode.HTTP_BAD_REQUEST, requestLine, "Bad request line");
     }
-    String method = commonMethod(requestLine, space);
+    final String method = commonMethod(requestLine, space);
     // RFC 9112 3: method = token, single SP separators, non-empty target.
     // a lenient parse lets a malformed request line through that a strict
     // front proxy rejects (request-smuggling differential) and can be
@@ -386,7 +409,7 @@ class Http1ConnectionRunner implements Runnable {
     if (!isMethodToken(method)) {
       throw new RequestRejectedException(HttpStatusCode.HTTP_BAD_REQUEST, requestLine, "Bad request method");
     }
-    int start = space + 1;
+    final int start = space + 1;
     space = requestLine.indexOf(' ', start);
     if (space == -1 || space == start) {
       throw new RequestRejectedException(HttpStatusCode.HTTP_BAD_REQUEST, requestLine, "Bad request line");
@@ -402,8 +425,8 @@ class Http1ConnectionRunner implements Runnable {
     }
     RequestTarget target = cachedTarget(requestLine, start, space);
     if (target == null) {
-      String rawTarget = requestLine.substring(start, space);
-      URI uri;
+      final String rawTarget = requestLine.substring(start, space);
+      final URI uri;
       try {
         uri = new URI(rawTarget);
       } catch (URISyntaxException e3) {
@@ -416,17 +439,17 @@ class Http1ConnectionRunner implements Runnable {
     // req.protocol() already cached the same substring at Request
     // construction (lastIndexOf(' ')+1): substringing it again here
     // allocated a second String + byte[] per request
-    String version = req.protocol();
-    if (!"HTTP/1.1".equals(version) && !"HTTP/1.0".equals(version)) {
+    final String version = req.protocol();
+    if (!HTTP_1_1.equals(version) && !"HTTP/1.0".equals(version)) {
       // the h2c PRI line was already handled above; anything else
       // is an unsupported protocol version
       throw new RequestRejectedException(HttpStatusCode.HTTP_VERSION, requestLine, "Unsupported HTTP version");
     }
-    HeaderMap headers;
+    final HeaderMap headers;
     try {
       headers = req.headers();
     } catch (IOException e) {
-      int code = e instanceof HttpRequestParser.HeaderTooLargeException ? HttpStatusCode.HTTP_REQ_HEADER_FIELDS_TOO_LARGE
+      final int code = e instanceof HttpRequestParser.HeaderTooLargeException ? HttpStatusCode.HTTP_REQ_HEADER_FIELDS_TOO_LARGE
           : HttpStatusCode.HTTP_BAD_REQUEST;
       throw new RequestRejectedException(code, requestLine, "Malformed header line", e);
     }
@@ -440,16 +463,16 @@ class Http1ConnectionRunner implements Runnable {
     // same bytes differently, which is the differential a front proxy caches
     // on - an absolute-form target naming one authority while Host names
     // another gets served/cached under the wrong key
-    if ("HTTP/1.1".equals(version)) {
-      java.util.List<String> hosts = headers.get("Host");
+    if (HTTP_1_1.equals(version)) {
+      final java.util.List<String> hosts = headers.get("Host");
       if (hosts == null || hosts.isEmpty()) {
         throw new RequestRejectedException(HttpStatusCode.HTTP_BAD_REQUEST, requestLine, "Missing Host header");
       }
       if (hosts.size() > 1) {
         throw new RequestRejectedException(HttpStatusCode.HTTP_BAD_REQUEST, requestLine, "Multiple Host headers");
       }
-      String authority = target.authority();
-      if (authority != null && !hostOnly(authority).equalsIgnoreCase(hostOnly(hosts.get(0)))) {
+      final String authority = target.authority();
+      if (authority != null && !hostOnly(authority).equalsIgnoreCase(hostOnly(hosts.getFirst()))) {
         // only the SITE identity is compared: an upstream proxy that rewrote
         // the target through a port mapping legitimately carries a Host
         // without that port, and RFC 9110 7.2 leaves the port question to the
@@ -459,18 +482,18 @@ class Http1ConnectionRunner implements Runnable {
       }
     }
 
-    long clen = resolveBodyLength(requestLine, version, headers);
+    final long clen = resolveBodyLength(requestLine, version, headers);
 
     // a declared large body: switch to the full-size read buffer so
     // the body is consumed in 16KB reads, not 2KB
     if (clen > UnsyncedBufferedInputStream.GROW_BODY_THRESHOLD && rawin instanceof UnsyncedBufferedInputStream nis) {
       nis.growBuffer();
     }
-    long bodySizeLimit = server.config().getRequestMaxBodySize();
+    final long bodySizeLimit = server.config().getRequestMaxBodySize();
     if (RequestAdmission.exceedsDeclaredBodyLimit(clen, bodySizeLimit)) {
       // declared Content-Length over the opt-in body cap. chunked
       // bodies without a declared length are bounded incrementally
-      // in FramedInputStream
+      // in AbstractFramedInputStream
       throw new RequestRejectedException(HttpStatusCode.HTTP_ENTITY_TOO_LARGE, requestLine,
           "Request body exceeds the configured maximum of " + bodySizeLimit + " bytes");
     }
@@ -495,7 +518,7 @@ class Http1ConnectionRunner implements Runnable {
       throw new RequestRejectedException(HttpStatusCode.HTTP_INTERNAL_ERROR, requestLine, "No handler for context");
     }
     tx = new ExchangeImpl(method, target, req, clen, connection);
-    HeaderMap rheaders = tx.getResponseHeaders();
+    final HeaderMap rheaders = tx.getResponseHeaders();
 
     // the Connection header is a comma-separated token list and may span
     // several header lines (RFC 9112 7.6.1): a 'close' (or, for 1.0, a
@@ -504,34 +527,34 @@ class Http1ConnectionRunner implements Runnable {
     // string, so "keep-alive, close" would keep the connection alive with no
     // 'Connection: close' on the response, and the client waits out the idle
     // timeout on a connection it had closed
-    boolean connectionClose = headers.containsTokenNormalized("Connection", "close");
-    boolean connectionKeepAlive = headers.containsTokenNormalized("Connection", "keep-alive");
+    final boolean connectionClose = headers.containsTokenNormalized(CONNECTION_HEADER, "close");
+    final boolean connectionKeepAlive = headers.containsTokenNormalized(CONNECTION_HEADER, "keep-alive");
 
     if (connectionClose) {
       tx.close = true;
     }
     if (version.equalsIgnoreCase("http/1.0")) {
       tx.http10 = true;
-      if (!connectionClose && !connectionKeepAlive) {
-        tx.close = true;
-      } else if (connectionKeepAlive) {
-        rheaders.setNormalized("Connection", "keep-alive");
+      if (connectionKeepAlive) {
+        rheaders.setNormalized(CONNECTION_HEADER, "keep-alive");
         // the advertised number is in whole seconds while the window is a duration, and RFC 9112 9.4
         // defines it as the MINIMUM the sender will hold the socket, so it rounds DOWN: a 1500ms
         // window advertised as timeout=1 only ever means the client hangs up a moment early, while
         // timeout=2 hands the client a number the window cannot reach and it reuses a socket this
         // side already dropped at 1.5s. A sub-second window has no honest seconds in it, so it says
         // nothing instead of claiming timeout=1 on a connection that dies in 400ms
-        long idleMillis = server.config().getConnectionIdleDuration();
+        final long idleMillis = server.config().getConnectionIdleDuration();
         if (idleMillis >= 1000) {
-          long idleSeconds = Math.min(idleMillis / 1000, Integer.MAX_VALUE);
+          final long idleSeconds = Math.min(idleMillis / 1000, Integer.MAX_VALUE);
           rheaders.setNormalized("Keep-alive", "timeout=" + idleSeconds);
         }
+      } else if (!connectionClose) {
+        tx.close = true;
       }
     }
 
     if (tx.close) {
-      rheaders.setNormalized("Connection", "close");
+      rheaders.setNormalized(CONNECTION_HEADER, "close");
     }
 
     /*
@@ -557,13 +580,13 @@ class Http1ConnectionRunner implements Runnable {
     /* set up the two stream references */
     tx.getRequestBody();
     tx.getResponseBody();
-    Filter.Chain uc = server.buildChain(ctx);
+    final AbstractFilter.Chain uc = server.buildChain(ctx);
     try {
       server.doFilterTracked(uc, tx);
     } catch (IOException handlerFailure) {
-      // a handler's IOException must not fall through to run()'s
-      // catch(IOException), which treats it as a client socket error and only
-      // closes the connection: answer 500 when uncommitted instead
+      // A handler's IOException must not reach run()'s generic IOException
+      // handler, which treats it as a client socket error and merely closes
+      // the connection. Answer 500 when the response is still uncommitted
       server.logger().log(Level.WARNING, "h1 handler IOException", handlerFailure);
       failExchange();
       return;
@@ -576,7 +599,7 @@ class Http1ConnectionRunner implements Runnable {
     if (tx.close) {
       server.closeConnection(connection);
     } else {
-      FramedInputStream is = tx.getOriginalInputStream();
+      final AbstractFramedInputStream is = tx.getOriginalInputStream();
       if (is == null || !is.isEOF()) {
         // the request body was not fully consumed (or the connection
         // was upgraded), so the connection cannot be safely reused
@@ -591,17 +614,17 @@ class Http1ConnectionRunner implements Runnable {
    * the host portion of an authority: userinfo and port dropped, brackets kept
    * on an IPv6 literal
    */
-  static String hostOnly(String authority) {
+  static String hostOnly(final String authority) {
     String value = authority.trim();
-    int at = value.lastIndexOf('@');
+    final int at = value.lastIndexOf('@');
     if (at >= 0) {
       value = value.substring(at + 1);
     }
     if (value.startsWith("[")) {
-      int close = value.indexOf(']');
+      final int close = value.indexOf(']');
       return close > 0 ? value.substring(0, close + 1) : value;
     }
-    int colon = value.lastIndexOf(':');
+    final int colon = value.lastIndexOf(':');
     return colon > 0 ? value.substring(0, colon) : value;
   }
 
@@ -610,44 +633,20 @@ class Http1ConnectionRunner implements Runnable {
    * Transfer-Encoding headers: 0 = none, -1 = chunked. throws
    * RequestRejectedException on conflicting or malformed values
    */
-  private long resolveBodyLength(String requestLine, String version, HeaderMap headers) throws IOException {
-    int clCount = headers.countNormalized("Content-length");
-    int teCount = headers.countNormalized("Transfer-encoding");
+  private long resolveBodyLength(final String requestLine, final String version, final HeaderMap headers) throws IOException {
+    final int clCount = headers.countNormalized(CONTENT_LENGTH);
+    final int teCount = headers.countNormalized("Transfer-encoding");
     if (clCount > 0 && teCount > 0) {
       throw new RequestRejectedException(HttpStatusCode.HTTP_BAD_REQUEST, requestLine,
           "Conflicting or malformed headers detected");
     }
     if (clCount > 1) {
-      // RFC 9112 3.3.3: duplicated Content-Length is accepted only when every
-      // value is the same; differing values MUST be rejected. an identical
-      // duplicate is unambiguous framing, refusing it would break senders
-      // that legitimately repeat the header
-      java.util.List<String> lengths = headers.get("Content-length");
-      String first = lengths.get(0).trim();
-      for (String other : lengths) {
-        if (!other.trim().equals(first)) {
-          throw new RequestRejectedException(HttpStatusCode.HTTP_BAD_REQUEST, requestLine,
-              "Conflicting or malformed headers detected");
-        }
-      }
+      checkDuplicateContentLength(headers.get(CONTENT_LENGTH), requestLine);
     }
     if (teCount > 0) {
-      // RFC 9112 6.3: chunked is an HTTP/1.1 transfer coding. a 1.0 message
-      // carrying it has no defined framing, so a front entity that ignores the
-      // field and this server treating the same bytes as a body are two
-      // different messages - the rejection must happen here, at parse time
-      if (!"HTTP/1.1".equalsIgnoreCase(version)) {
-        throw new RequestRejectedException(HttpStatusCode.HTTP_BAD_REQUEST, requestLine,
-            "Transfer-Encoding is not valid for " + version);
-      }
-      String teValue = headers.getFirstNormalized("Transfer-encoding");
-      if (teCount == 1 && "chunked".equalsIgnoreCase(teValue)) {
-        return -1L;
-      }
-      throw new RequestRejectedException(HttpStatusCode.HTTP_NOT_IMPLEMENTED, requestLine,
-          "Unsupported Transfer-Encoding value");
+      return resolveTransferEncoding(teCount, version, headers, requestLine);
     }
-    String headerValue = headers.getFirstNormalized("Content-length");
+    final String headerValue = headers.getFirstNormalized(CONTENT_LENGTH);
     if (headerValue != null) {
       // RFC 7230 5.3: Content-Length is 1*DIGIT only - the JDK's
       // parseLong also accepts a leading '+' or '-'
@@ -663,17 +662,53 @@ class Http1ConnectionRunner implements Runnable {
     return 0L;
   }
 
+  private static void checkDuplicateContentLength(final java.util.List<String> lengths, final String requestLine)
+      throws IOException {
+    // RFC 9112 3.3.3: duplicated Content-Length is accepted only when every
+    // value is the same; differing values MUST be rejected. an identical
+    // duplicate is unambiguous framing, refusing it would break senders
+    // that legitimately repeat the header
+    if (lengths == null || lengths.isEmpty()) {
+      throw new RequestRejectedException(HttpStatusCode.HTTP_BAD_REQUEST, requestLine,
+          "Conflicting or malformed headers detected");
+    }
+    final String first = lengths.getFirst().trim();
+    for (final String other : lengths) {
+      if (!other.trim().equals(first)) {
+        throw new RequestRejectedException(HttpStatusCode.HTTP_BAD_REQUEST, requestLine,
+            "Conflicting or malformed headers detected");
+      }
+    }
+  }
+
+  private static long resolveTransferEncoding(final int teCount, final String version, final HeaderMap headers,
+      final String requestLine) throws IOException {
+    // RFC 9112 6.3: chunked is an HTTP/1.1 transfer coding. a 1.0 message
+    // carrying it has no defined framing, so a front entity that ignores the
+    // field and this server treating the same bytes as a body are two
+    // different messages - the rejection must happen here, at parse time
+    if (!HTTP_1_1.equalsIgnoreCase(version)) {
+      throw new RequestRejectedException(HttpStatusCode.HTTP_BAD_REQUEST, requestLine,
+          "Transfer-Encoding is not valid for " + version);
+    }
+    final String teValue = headers.getFirstNormalized("Transfer-encoding");
+    if (teCount == 1 && "chunked".equalsIgnoreCase(teValue)) {
+      return -1L;
+    }
+    throw new RequestRejectedException(HttpStatusCode.HTTP_NOT_IMPLEMENTED, requestLine, "Unsupported Transfer-Encoding value");
+  }
+
   /**
    * a request was rejected during parsing: run()'s catch replies and
    * closes, so a rejection anywhere in runPerRequest exits through that
    * one path instead of a local reject+return pair
    */
-  private static boolean isDigits(String s) {
+  private static boolean isDigits(final String s) {
     if (s.isEmpty()) {
       return false;
     }
     for (int i = 0; i < s.length(); i++) {
-      char c = s.charAt(i);
+      final char c = s.charAt(i);
       if (c < '0' || c > '9') {
         return false;
       }
@@ -681,21 +716,24 @@ class Http1ConnectionRunner implements Runnable {
     return true;
   }
 
+  /** RequestRejectedException. */
   private static class RequestRejectedException extends IOException {
 
     private static final long serialVersionUID = 8410134731992176435L;
 
+    /** code. */
     final int code;
 
+    /** requestLine. */
     final String requestLine;
 
-    RequestRejectedException(int code, String requestLine, String message) {
+    RequestRejectedException(final int code, final String requestLine, final String message) {
       super(message);
       this.code = code;
       this.requestLine = requestLine;
     }
 
-    RequestRejectedException(int code, String requestLine, String message, Throwable cause) {
+    RequestRejectedException(final int code, final String requestLine, final String message, final Throwable cause) {
       super(message, cause);
       this.code = code;
       this.requestLine = requestLine;
@@ -703,44 +741,44 @@ class Http1ConnectionRunner implements Runnable {
 
   }
 
-  void reject(int code, String requestStr, String message) {
+  void reject(final int code, final String requestStr, final String message) {
     server.logReply(code, requestStr, message);
     // the rejected-request listener events must match the dispatched
     // request shape (method, path, protocol): split the raw (possibly
     // garbage) request line, "-" for anything unparsable
     String method = "-";
     String path = "-";
-    String protocol = "-";
+    String reqProtocol = "-";
     if (requestStr != null) {
-      String[] tokens = requestStr.split(" ");
+      final String[] tokens = requestStr.split(" ");
       if (tokens.length >= 2 && !tokens[0].isEmpty() && !tokens[1].isEmpty()) {
         method = tokens[0];
         path = tokens[1];
         if (tokens.length >= 3 && tokens[2].startsWith("HTTP/")) {
-          protocol = tokens[2];
+          reqProtocol = tokens[2];
         }
       }
     }
-    server.fireRejected(method, path, protocol, code);
+    server.fireRejected(method, path, reqProtocol, code);
     // RFC 9110 9.3.2: a HEAD response carries the same headers as the GET
     // would, but MUST NOT carry content. the reject page is built so the
     // Content-length stays truthful; only the body bytes are suppressed.
-    boolean head = requestStr != null && requestStr.startsWith("HEAD ");
+    final boolean head = requestStr != null && requestStr.startsWith("HEAD ");
     sendReply(code, true, ErrorHtmlBuilder.htmlString(code, message), head);
   }
 
-  void sendReply(int code, boolean closeNow, String text) {
+  void sendReply(final int code, final boolean closeNow, final String text) {
     sendReply(code, closeNow, text, false);
   }
 
-  void sendReply(int code, boolean closeNow, String text, boolean head) {
+  void sendReply(final int code, final boolean closeNow, String text, final boolean head) {
     try {
-      StringBuilder builder = new StringBuilder(512);
+      final StringBuilder builder = new StringBuilder(512);
       builder.append("HTTP/1.1 ").append(code).append(HttpStatusCode.msg(code)).append("\r\n");
 
-      var informational = (code >= 100 && code < 200);
+      final var informational = code >= 100 && code < 200;
 
-      if (text != null && text.length() != 0) {
+      if (text != null && !text.isEmpty()) {
         builder.append("Content-length: ").append(text.length()).append("\r\nContent-type: text/html\r\n");
       } else {
         if (!informational) {
@@ -755,7 +793,7 @@ class Http1ConnectionRunner implements Runnable {
       builder.append("\r\n");
       rawout.write(builder.toString().getBytes(ISO_8859_1));
       // a HEAD response carries the same headers but no body bytes
-      if (!head && text.length() != 0) {
+      if (!head && !text.isEmpty()) {
         rawout.write(text.getBytes(ISO_8859_1));
       }
       rawout.flush();

@@ -2,7 +2,7 @@ package com.beeico.bixi;
 
 import com.beeico.bixi.api.AttributeStore;
 import com.beeico.bixi.api.HeaderMap;
-import com.beeico.bixi.api.HttpContext;
+import com.beeico.bixi.api.AbstractHttpContext;
 import com.beeico.bixi.api.HttpExchange;
 import com.beeico.bixi.api.HttpPrincipal;
 import com.beeico.bixi.api.RequestTarget;
@@ -41,10 +41,10 @@ public class StubHttpExchange implements HttpExchange {
   public String getRequestMethod() { return null; }
 
   @Override
-  public HttpContext getHttpContext() { return null; }
+  public AbstractHttpContext getHttpContext() { return null; }
 
   @Override
-  public void close() {}
+  public void close() { /* no-op callback */ }
 
   @Override
   public InputStream getRequestBody() { return null; }
@@ -53,7 +53,7 @@ public class StubHttpExchange implements HttpExchange {
   public OutputStream getResponseBody() { return null; }
 
   @Override
-  public void sendResponseHeaders(int rCode, long responseLength) {}
+  public void sendResponseHeaders(int rCode, long responseLength) { /* no-op callback */ }
 
   @Override
   public InetSocketAddress getRemoteAddress() { return null; }

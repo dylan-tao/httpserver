@@ -1,10 +1,10 @@
 package com.beeico.bixi.websockets;
 
-import com.beeico.bixi.api.HttpServer;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import com.beeico.bixi.api.AbstractHttpServer;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -18,15 +18,15 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 public class WebSocketLifecycleHardeningTest {
 
-  private HttpServer server;
+  private AbstractHttpServer server;
 
-  private final AtomicReference<WebSocket> serverWebSocket = new AtomicReference<>();
+  private final AtomicReference<AbstractWebSocket> serverWebSocket = new AtomicReference<>();
 
   private CountDownLatch closeLatch = new CountDownLatch(1);
 
   private final AtomicReference<String> closeInfo = new AtomicReference<>();
 
-  @BeforeMethod
+  @BeforeEach
   void setUp() throws IOException {
     serverWebSocket.set(null);
     // reset per test (a second latch-consuming test would otherwise
@@ -34,11 +34,11 @@ public class WebSocketLifecycleHardeningTest {
     closeLatch = new CountDownLatch(1);
     closeInfo.set(null);
     server = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
-    server.createContext("/ws", new WebSocketHandler() {
+    server.createContext("/ws", new AbstractWebSocketHandler() {
 
       @Override
-      protected WebSocket openWebSocket(com.beeico.bixi.api.HttpExchange exchange) {
-        WebSocket ws = new WebSocket(exchange) {
+      protected AbstractWebSocket openWebSocket(com.beeico.bixi.api.HttpExchange exchange) {
+        AbstractWebSocket ws = new AbstractWebSocket(exchange) {
 
           @Override
           protected void onClose(CloseCode code, String reason, boolean initiatedByRemote) {
@@ -47,7 +47,7 @@ public class WebSocketLifecycleHardeningTest {
           }
 
           @Override
-          protected void onMessage(WebSocketFrame message) {}
+          protected void onMessage(WebSocketFrame message) { /* no-op callback */ }
 
         };
         serverWebSocket.set(ws);
@@ -58,16 +58,16 @@ public class WebSocketLifecycleHardeningTest {
     server.start();
   }
 
-  @AfterMethod
+  @AfterEach
   void tearDown() {
     if (server != null) {
       server.stop(0);
     }
   }
 
-  private WebSocket awaitServerWebSocket() throws InterruptedException {
+  private AbstractWebSocket awaitServerWebSocket() throws InterruptedException {
     long deadline = System.currentTimeMillis() + 5000;
-    WebSocket ws = serverWebSocket.get();
+    AbstractWebSocket ws = serverWebSocket.get();
     while (ws == null && System.currentTimeMillis() < deadline) {
       Thread.sleep(10);
       ws = serverWebSocket.get();
@@ -83,23 +83,23 @@ public class WebSocketLifecycleHardeningTest {
   @Test
   public void testSendAfterCloseRejected() throws Exception {
     var client = TestWebSocketClient.of(server.getAddress().getPort(), "/ws", s -> {}, null);
-    WebSocket ws = awaitServerWebSocket();
-    Assert.assertNotNull(ws);
-    ws.close(CloseCode.NormalClosure, "bye");
+    AbstractWebSocket ws = awaitServerWebSocket();
+    Assertions.assertNotNull(ws);
+    ws.close(CloseCode.NORMAL_CLOSURE, "bye");
     try {
       ws.send("late");
-      Assert.fail("a data frame sent after close() must be rejected");
+      Assertions.fail("a data frame sent after close() must be rejected");
     } catch (IOException expected) {
-      Assert.assertTrue(expected.getMessage().contains("clos"), expected.getMessage());
+      Assertions.assertTrue(expected.getMessage().contains("clos"), expected.getMessage());
     }
     client.sendClose(1000, "done").join();
-    Assert.assertTrue(closeLatch.await(5, TimeUnit.SECONDS), "the close handshake must still complete");
+    Assertions.assertTrue(closeLatch.await(5, TimeUnit.SECONDS), "the close handshake must still complete");
   }
 
   /**
    * a send refused against the closing handshake (the RFC 6455 5.5.1 guard
    * firing in an echoing onMessage that races a user-thread close()) must
-   * not overwrite the recorded close code: the session closed NormalClosure,
+   * not overwrite the recorded close code: the session closed NORMAL_CLOSURE,
    * and the rejected echo is the guard working, not an abnormal end
    */
   @Test
@@ -108,12 +108,12 @@ public class WebSocketLifecycleHardeningTest {
     java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
     java.util.concurrent.CountDownLatch closed = new java.util.concurrent.CountDownLatch(1);
     AtomicReference<CloseCode> observed = new AtomicReference<>();
-    AtomicReference<WebSocket> holder = new AtomicReference<>();
-    server.createContext("/echo-ws", new WebSocketHandler() {
+    AtomicReference<AbstractWebSocket> holder = new AtomicReference<>();
+    server.createContext("/echo-ws", new AbstractWebSocketHandler() {
 
       @Override
-      protected WebSocket openWebSocket(com.beeico.bixi.api.HttpExchange exchange) {
-        WebSocket ws = new WebSocket(exchange) {
+      protected AbstractWebSocket openWebSocket(com.beeico.bixi.api.HttpExchange exchange) {
+        AbstractWebSocket ws = new AbstractWebSocket(exchange) {
 
           @Override
           protected void onMessage(WebSocketFrame message) throws WebSocketException {
@@ -124,7 +124,7 @@ public class WebSocketLifecycleHardeningTest {
             } catch (InterruptedException e) {
               Thread.currentThread().interrupt();
             } catch (IOException sendFailure) {
-              throw new WebSocketException(CloseCode.AbnormalClosure, sendFailure.getMessage());
+              throw new WebSocketException(CloseCode.ABNORMAL_CLOSURE, sendFailure.getMessage());
             }
           }
 
@@ -142,14 +142,15 @@ public class WebSocketLifecycleHardeningTest {
     });
     var client = TestWebSocketClient.of(server.getAddress().getPort(), "/echo-ws", s -> {}, null);
     client.sendText("hi", true).join();
-    Assert.assertTrue(inMessage.await(5, TimeUnit.SECONDS), "the handler must be inside onMessage");
-    WebSocket ws = holder.get();
-    Assert.assertNotNull(ws);
-    ws.close(CloseCode.NormalClosure, "bye");
+    Assertions.assertTrue(inMessage.await(5, TimeUnit.SECONDS), "the handler must be inside onMessage");
+    AbstractWebSocket ws = holder.get();
+    Assertions.assertNotNull(ws);
+    ws.close(CloseCode.NORMAL_CLOSURE, "bye");
     release.countDown();
     client.sendClose(1000, "done").join();
-    Assert.assertTrue(closed.await(5, TimeUnit.SECONDS), "the close must complete");
-    Assert.assertEquals(observed.get(), CloseCode.NormalClosure, "the refused echo must not replace the recorded close code");
+    Assertions.assertTrue(closed.await(5, TimeUnit.SECONDS), "the close must complete");
+    Assertions.assertEquals(observed.get(), CloseCode.NORMAL_CLOSURE,
+        "the refused echo must not replace the recorded close code");
   }
 
   /** close(code, null) is a legal call and must not NPE */
@@ -157,11 +158,11 @@ public class WebSocketLifecycleHardeningTest {
   public void testCloseWithNullReason() throws Exception {
     var client = TestWebSocketClient.of(server.getAddress().getPort(), "/ws", s -> {}, null);
     {
-      WebSocket ws = awaitServerWebSocket();
-      Assert.assertNotNull(ws);
-      ws.close(CloseCode.NormalClosure, null); // CloseFrame must tolerate a null reason
+      AbstractWebSocket ws = awaitServerWebSocket();
+      Assertions.assertNotNull(ws);
+      ws.close(CloseCode.NORMAL_CLOSURE, null); // CloseFrame must tolerate a null reason
       client.sendClose(1000, "done").join();
-      Assert.assertTrue(closeLatch.await(5, TimeUnit.SECONDS), "onClose must fire");
+      Assertions.assertTrue(closeLatch.await(5, TimeUnit.SECONDS), "onClose must fire");
     }
   }
 
@@ -172,15 +173,15 @@ public class WebSocketLifecycleHardeningTest {
   @Test
   public void testReservedCloseCodesSanitized() {
     // must not be sent: 1005, 1006, 1015, unassigned 1016-2999
-    Assert.assertNull(WebSocket.sanitizeCloseCode(CloseCode.NoStatusRcvd), "1005");
-    Assert.assertNull(WebSocket.sanitizeCloseCode(CloseCode.AbnormalClosure), "1006");
-    Assert.assertNull(WebSocket.sanitizeCloseCode(CloseCode.TLSHandshake), "1015");
-    Assert.assertNull(WebSocket.sanitizeCloseCode(CloseCode.find(2000)), "unassigned 2000");
-    Assert.assertNull(WebSocket.sanitizeCloseCode(null), "null stays null (codeless)");
+    Assertions.assertNull(AbstractWebSocket.sanitizeCloseCode(CloseCode.NO_STATUS_RCVD), "1005");
+    Assertions.assertNull(AbstractWebSocket.sanitizeCloseCode(CloseCode.ABNORMAL_CLOSURE), "1006");
+    Assertions.assertNull(AbstractWebSocket.sanitizeCloseCode(CloseCode.TLS_HANDSHAKE), "1015");
+    Assertions.assertNull(AbstractWebSocket.sanitizeCloseCode(CloseCode.find(2000)), "unassigned 2000");
+    Assertions.assertNull(AbstractWebSocket.sanitizeCloseCode(null), "null stays null (codeless)");
     // legal to send: 1000-1003, 1007-1011, 3000-4999
-    Assert.assertEquals(WebSocket.sanitizeCloseCode(CloseCode.NormalClosure), CloseCode.NormalClosure);
-    Assert.assertEquals(WebSocket.sanitizeCloseCode(CloseCode.ProtocolError), CloseCode.ProtocolError);
-    Assert.assertEquals(WebSocket.sanitizeCloseCode(CloseCode.find(4000)), CloseCode.find(4000));
+    Assertions.assertEquals(AbstractWebSocket.sanitizeCloseCode(CloseCode.NORMAL_CLOSURE), CloseCode.NORMAL_CLOSURE);
+    Assertions.assertEquals(AbstractWebSocket.sanitizeCloseCode(CloseCode.PROTOCOL_ERROR), CloseCode.PROTOCOL_ERROR);
+    Assertions.assertEquals(AbstractWebSocket.sanitizeCloseCode(CloseCode.find(4000)), CloseCode.find(4000));
   }
 
   /**
@@ -210,10 +211,10 @@ public class WebSocketLifecycleHardeningTest {
         break;
       }
     }
-    Assert.assertTrue(head.toString().startsWith("HTTP/1.1 101"), "handshake must succeed");
-    WebSocket ws = awaitServerWebSocket();
-    Assert.assertNotNull(ws);
-    ws.close(CloseCode.NormalClosure, "bye");
+    Assertions.assertTrue(head.toString().startsWith("HTTP/1.1 101"), "handshake must succeed");
+    AbstractWebSocket ws = awaitServerWebSocket();
+    Assertions.assertNotNull(ws);
+    ws.close(CloseCode.NORMAL_CLOSURE, "bye");
 
     // read the server's close frame, then answer with a masked, codeless close
     int b0 = in.read();
@@ -222,11 +223,8 @@ public class WebSocketLifecycleHardeningTest {
     if (len == 126) {
       len = (in.read() & 0xFF) << 8 | (in.read() & 0xFF);
     }
-    byte[] payload = new byte[len];
-    for (int i = 0; i < len; i++) {
-      payload[i] = (byte) in.read();
-    }
-    Assert.assertEquals(b0 & 0x0F, 0x8, "expected a close frame from the server");
+    in.skipNBytes(len); // consume the close payload
+    Assertions.assertEquals(b0 & 0x0F, 0x8, "expected a close frame from the server");
     java.io.ByteArrayOutputStream echo = new java.io.ByteArrayOutputStream();
     echo.write(0x88); // FIN + close opcode
     echo.write(0x80); // masked, zero-length payload
@@ -237,8 +235,8 @@ public class WebSocketLifecycleHardeningTest {
     out.write(echo.toByteArray());
     out.flush();
 
-    Assert.assertTrue(closeLatch.await(5, TimeUnit.SECONDS), "onClose must fire");
-    Assert.assertEquals(closeInfo.get(), "code=NormalClosure, reason=bye, remote=false",
+    Assertions.assertTrue(closeLatch.await(5, TimeUnit.SECONDS), "onClose must fire");
+    Assertions.assertEquals(closeInfo.get(), "code=NORMAL_CLOSURE, reason=bye, remote=false",
         "the locally recorded close code/reason must survive a codeless echo");
     socket.close();
   }

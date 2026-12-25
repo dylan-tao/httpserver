@@ -1,7 +1,7 @@
 package com.beeico.bixi.extras;
 
-import org.testng.Assert;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -19,9 +19,9 @@ public class FormParserTest {
   public void testBasic() throws IOException {
     Map<String, List<String>> params =
         FormParser.parse("UTF-8", new ByteArrayInputStream("a=1&b=two".getBytes(StandardCharsets.UTF_8)));
-    Assert.assertEquals(params.size(), 2);
-    Assert.assertEquals(params.get("a"), List.of("1"));
-    Assert.assertEquals(params.get("b"), List.of("two"));
+    Assertions.assertEquals(params.size(), 2);
+    Assertions.assertEquals(params.get("a"), List.of("1"));
+    Assertions.assertEquals(params.get("b"), List.of("two"));
   }
 
   /** keys are decoded BEFORE grouping: "a=1" and "%61=2" merge (servlet semantics) */
@@ -29,8 +29,8 @@ public class FormParserTest {
   public void testKeyDecodedBeforeGrouping() throws IOException {
     Map<String, List<String>> params =
         FormParser.parse("UTF-8", new ByteArrayInputStream("a=1&%61=2".getBytes(StandardCharsets.UTF_8)));
-    Assert.assertEquals(params.size(), 1);
-    Assert.assertEquals(params.get("a"), List.of("1", "2"));
+    Assertions.assertEquals(params.size(), 1);
+    Assertions.assertEquals(params.get("a"), List.of("1", "2"));
   }
 
   /** the _charset_ field declares the encoding of the other values */
@@ -38,19 +38,21 @@ public class FormParserTest {
   public void testCharsetParam() throws IOException {
     Map<String, List<String>> params = FormParser.parse("ISO-8859-1",
         new ByteArrayInputStream("_charset_=UTF-8&k=%E4%B8%AD".getBytes(StandardCharsets.UTF_8)));
-    Assert.assertEquals(params.get("k"), List.of("中"));
+    Assertions.assertEquals(params.get("k"), List.of("中"));
   }
 
   /** malformed percent encoding is a client error, not an uncaught IAE */
-  @Test(expectedExceptions = IOException.class)
+  @Test
   public void testInvalidPercentEncoding() throws IOException {
-    FormParser.parse("UTF-8", new ByteArrayInputStream("a=%zz".getBytes(StandardCharsets.UTF_8)));
+    Assertions.assertThrows(IOException.class, () -> {
+      FormParser.parse("UTF-8", new ByteArrayInputStream("a=%zz".getBytes(StandardCharsets.UTF_8)));
+    });
   }
 
   @Test
   public void testEmptyBody() throws IOException {
     Map<String, List<String>> params = FormParser.parse("UTF-8", new ByteArrayInputStream(new byte[0]));
-    Assert.assertTrue(params.isEmpty());
+    Assertions.assertTrue(params.isEmpty());
   }
 
   /**
@@ -63,9 +65,9 @@ public class FormParserTest {
   public void testValuelessKeyAndTrailingAmpersand() throws IOException {
     Map<String, List<String>> params =
         FormParser.parse("UTF-8", new ByteArrayInputStream("flag&x=1&".getBytes(StandardCharsets.UTF_8)));
-    Assert.assertEquals(params.size(), 2);
-    Assert.assertEquals(params.get("flag"), List.of(""), "valueless keys are kept with an empty value");
-    Assert.assertEquals(params.get("x"), List.of("1"));
+    Assertions.assertEquals(params.size(), 2);
+    Assertions.assertEquals(params.get("flag"), List.of(""), "valueless keys are kept with an empty value");
+    Assertions.assertEquals(params.get("x"), List.of("1"));
   }
 
   /** '=' inside the value stays in the value (split("=", 2) semantics) */
@@ -73,7 +75,7 @@ public class FormParserTest {
   public void testEncodedEqualsInValue() throws IOException {
     Map<String, List<String>> params =
         FormParser.parse("UTF-8", new ByteArrayInputStream("expr=a%3Db".getBytes(StandardCharsets.UTF_8)));
-    Assert.assertEquals(params.get("expr"), List.of("a=b"));
+    Assertions.assertEquals(params.get("expr"), List.of("a=b"));
   }
 
   /**
@@ -83,10 +85,10 @@ public class FormParserTest {
    * property override
    */
   @Test
-  public void testMaxFormBytesCap() throws Exception {
+  public void testMaxFormBytesCap() {
     int cap = 1024 * 1024;
     var over = new byte[cap + 1];
-    Assert.assertThrows(IOException.class, () -> FormParser.parse("UTF-8", new ByteArrayInputStream(over)));
+    Assertions.assertThrows(IOException.class, () -> FormParser.parse("UTF-8", new ByteArrayInputStream(over)));
   }
 
 }

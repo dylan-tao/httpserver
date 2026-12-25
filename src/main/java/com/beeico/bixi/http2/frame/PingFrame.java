@@ -8,41 +8,47 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.util.List;
 
-public class PingFrame extends BaseFrame {
+/** PingFrame. */
+public class PingFrame extends AbstractBaseFrame {
 
+  /** body. */
   public final byte[] body;
 
-  public PingFrame(FrameHeader header, byte[] body) {
+  /** PingFrame. */
+  public PingFrame(final FrameHeader header, final byte[] body) {
     super(header);
     this.body = body;
   }
 
+  /** PingFrame. */
   public PingFrame() {
     super(new FrameHeader(8, FrameType.PING, FrameFlag.NONE, 0));
     body = new byte[8];
   }
 
   /** keepalive probe carrying a payload the peer must echo back in its ACK */
-  public PingFrame(long payload) {
+  public PingFrame(final long payload) {
     this(new FrameHeader(8, FrameType.PING, FrameFlag.NONE, 0), new byte[8]);
     FrameWireBytes.writeInt(body, 0, (int) (payload >>> 32), 4);
     FrameWireBytes.writeInt(body, 4, (int) payload, 4);
   }
 
-  public PingFrame(PingFrame toBeAcked) {
+  /** PingFrame. */
+  public PingFrame(final PingFrame toBeAcked) {
     super(new FrameHeader(toBeAcked.body.length, FrameType.PING, FlagSet.of(FrameFlag.ACK), 0));
     body = toBeAcked.body;
   }
 
   @Override
-  public void writeTo(OutputStream os) throws IOException {
+  public void writeTo(final OutputStream os) throws IOException {
     getHeader().writeTo(os);
     // a PING frame declares an 8 byte payload: omitting it would corrupt
     // the frame stream (the header claims 8 bytes that never follow)
     os.write(body);
   }
 
-  public static BaseFrame parse(byte[] body, FrameHeader frameHeader) throws Http2Exception {
+  /** parse. */
+  public static AbstractBaseFrame parse(final byte[] body, final FrameHeader frameHeader) throws Http2Exception {
     if (frameHeader.streamIdentifier() != 0) {
       throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR);
     }

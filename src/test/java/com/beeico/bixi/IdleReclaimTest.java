@@ -8,9 +8,9 @@ import com.beeico.bixi.api.ServerBuilder;
 import com.beeico.bixi.api.ServerConfig;
 import com.beeico.bixi.api.ServerListener;
 import com.beeico.bixi.api.ServerOptions;
-import org.testng.Assert;
-import org.testng.SkipException;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Assertions;
+import org.opentest4j.TestAbortedException;
+import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -139,19 +139,20 @@ public class IdleReclaimTest {
     server.start();
     try {
       get(server, "/");
-      Assert.assertTrue(probe.reclaimed.await(15, TimeUnit.SECONDS), "the idle pass never ran once the server went quiet");
-      Assert.assertEquals(probe.queued.get(), 1, "arming queued more than one pass for a single idle entry");
-      Assert.assertEquals(pool.sweeps.get(), 1, "the pass did not reach the registered Reclaimable handler");
+      Assertions.assertTrue(probe.reclaimed.await(15, TimeUnit.SECONDS), "the idle pass never ran once the server went quiet");
+      Assertions.assertEquals(probe.queued.get(), 1, "arming queued more than one pass for a single idle entry");
+      Assertions.assertEquals(pool.sweeps.get(), 1, "the pass did not reach the registered Reclaimable handler");
       IdleReclaimReport report = probe.report.get();
-      Assert.assertTrue(report.quietMillis() >= 1000, "the pass ran before the window elapsed: " + report.quietMillis());
-      Assert.assertEquals(report.handlersSwept(), 1);
-      Assert.assertEquals(report.handlerResources(), SWEPT, "the report dropped what the handler returned");
-      Assert.assertEquals(report.connectionsQuiet(), 0, "the closed client connection is still counted");
-      Assert.assertNull(report.heap(), "a server with the heap step switched off must never be able to make the JVM collect");
+      Assertions.assertTrue(report.quietMillis() >= 1000, "the pass ran before the window elapsed: " + report.quietMillis());
+      Assertions.assertEquals(report.handlersSwept(), 1);
+      Assertions.assertEquals(report.handlerResources(), SWEPT, "the report dropped what the handler returned");
+      Assertions.assertEquals(report.connectionsQuiet(), 0, "the closed client connection is still counted");
+      Assertions.assertNull(report.heap(),
+          "a server with the heap step switched off must never be able to make the JVM collect");
       // the whole point of one-shot: another window of silence reclaims nothing new
       Thread.sleep(3000);
-      Assert.assertEquals(probe.queued.get(), 1, "a dormant server keeps re-arming the pass");
-      Assert.assertEquals(pool.sweeps.get(), 1, "the reclaim pass runs periodically instead of once");
+      Assertions.assertEquals(probe.queued.get(), 1, "a dormant server keeps re-arming the pass");
+      Assertions.assertEquals(pool.sweeps.get(), 1, "the reclaim pass runs periodically instead of once");
     } finally {
       server.stop();
     }
@@ -162,10 +163,10 @@ public class IdleReclaimTest {
    * pause ceiling must never make the JVM collect, and one that does must reach the heap
    * step after the sweeps, so the collection sees what this pass made unreachable
    */
-  @Test(dependsOnMethods = "quietWindowRunsOnePassThatSweepsReclaimableHandlers")
+  @Test
   public void abudgetedPassReachesTheHeapStep() throws Exception {
     if (!heapStepIsDrivenHere()) {
-      throw new SkipException("this JVM runs no G1 or ignores explicit collections: the heap step gives up by design");
+      throw new TestAbortedException("this JVM runs no G1 or ignores explicit collections: the heap step gives up by design");
     }
     strandHeap();
     Pool pool = new Pool();
@@ -174,14 +175,14 @@ public class IdleReclaimTest {
     server.start();
     try {
       get(server, "/");
-      Assert.assertTrue(probe.reclaimed.await(15, TimeUnit.SECONDS), "the idle pass never ran once the server went quiet");
+      Assertions.assertTrue(probe.reclaimed.await(15, TimeUnit.SECONDS), "the idle pass never ran once the server went quiet");
       IdleReclaimReport report = probe.report.get();
-      Assert.assertEquals(report.handlersSwept(), 1, "the heap step displaced the handler sweep");
-      Assert.assertEquals(report.handlerResources(), SWEPT);
+      Assertions.assertEquals(report.handlersSwept(), 1, "the heap step displaced the handler sweep");
+      Assertions.assertEquals(report.handlerResources(), SWEPT);
       IdleReclaimReport.Heap heap = report.heap();
-      Assert.assertNotNull(heap, "a stranded committed heap and a pause budget on file, yet the pass reported no heap");
-      Assert.assertTrue(heap.pauseMillis() >= 0);
-      Assert.assertTrue(heap.committedBeforeMb() >= heap.committedAfterMb(),
+      Assertions.assertNotNull(heap, "a stranded committed heap and a pause budget on file, yet the pass reported no heap");
+      Assertions.assertTrue(heap.pauseMillis() >= 0);
+      Assertions.assertTrue(heap.committedBeforeMb() >= heap.committedAfterMb(),
           "a collection cannot commit more heap than it started with: " + heap);
     } finally {
       server.stop();
@@ -201,9 +202,9 @@ public class IdleReclaimTest {
     props.setProperty("idleReclaim.gcEnabled", "false");
     props.setProperty("idleReclaim.gcPauseDuration", "60s");
     List<String> bad = ServerConfig.from(props).violations();
-    Assert.assertEquals(bad.size(), 1, "only the gate should be refused: " + bad);
-    Assert.assertTrue(bad.get(0).startsWith("beeico.bixi.idleReclaim.gcPauseDuration"), bad.get(0));
-    Assert.assertTrue(bad.get(0).contains("beeico.bixi.idleReclaim.gcEnabled"), bad.get(0));
+    Assertions.assertEquals(bad.size(), 1, "only the gate should be refused: " + bad);
+    Assertions.assertTrue(bad.getFirst().startsWith("beeico.bixi.idleReclaim.gcPauseDuration"), bad.getFirst());
+    Assertions.assertTrue(bad.getFirst().contains("beeico.bixi.idleReclaim.gcEnabled"), bad.getFirst());
   }
 
   /** {@code idleReclaim.enabled=false} removes the whole pass: no arm, no sweep, no report */
@@ -218,8 +219,8 @@ public class IdleReclaimTest {
     try {
       get(server, "/");
       Thread.sleep(4000);
-      Assert.assertEquals(probe.queued.get(), 0, "a disabled reclaim still queued a pass");
-      Assert.assertEquals(pool.sweeps.get(), 0, "a disabled reclaim still swept the handler");
+      Assertions.assertEquals(probe.queued.get(), 0, "a disabled reclaim still queued a pass");
+      Assertions.assertEquals(pool.sweeps.get(), 0, "a disabled reclaim still swept the handler");
     } finally {
       server.stop();
     }
@@ -294,10 +295,10 @@ public class IdleReclaimTest {
    * sweep that stays quiet, does collect, so a null heap below is the re-check rather than a
    * gate that never opened
    */
-  @Test(dependsOnMethods = "abudgetedPassReachesTheHeapStep")
+  @Test
   public void trafficLandingInsideTheSweepCancelsTheCollection() throws Exception {
     if (!heapStepIsDrivenHere()) {
-      throw new SkipException("this JVM runs no G1 or ignores explicit collections: the heap step gives up by design");
+      throw new TestAbortedException("this JVM runs no G1 or ignores explicit collections: the heap step gives up by design");
     }
     strandHeap();
     Probe control = new Probe();
@@ -305,8 +306,8 @@ public class IdleReclaimTest {
     idle.start();
     try {
       get(idle, "/");
-      Assert.assertTrue(control.reclaimed.await(15, TimeUnit.SECONDS), "the control pass never ran");
-      Assert.assertNotNull(control.report.get().heap(),
+      Assertions.assertTrue(control.reclaimed.await(15, TimeUnit.SECONDS), "the control pass never ran");
+      Assertions.assertNotNull(control.report.get().heap(),
           "the control pass declined to collect, so nothing the next half reports can be attributed to the re-check");
     } finally {
       idle.stop();
@@ -323,12 +324,13 @@ public class IdleReclaimTest {
     busy.port = server.getAddress().getPort();
     try {
       get(busy.port, "/");
-      Assert.assertTrue(probe.reclaimed.await(15, TimeUnit.SECONDS), "the idle pass never ran once the server went quiet");
+      Assertions.assertTrue(probe.reclaimed.await(15, TimeUnit.SECONDS), "the idle pass never ran once the server went quiet");
       IdleReclaimReport report = probe.report.get();
-      Assert.assertEquals(report.handlersSwept(), 1, "the heap step displaced the handler sweep");
-      Assert.assertEquals(report.handlerResources(), SWEPT);
-      Assert.assertFalse(busy.idleAtSweepEnd, "no request was in flight when the sweep ended, so this ran the plain idle path");
-      Assert.assertNull(report.heap(),
+      Assertions.assertEquals(report.handlersSwept(), 1, "the heap step displaced the handler sweep");
+      Assertions.assertEquals(report.handlerResources(), SWEPT);
+      Assertions.assertFalse(busy.idleAtSweepEnd,
+          "no request was in flight when the sweep ended, so this ran the plain idle path");
+      Assertions.assertNull(report.heap(),
           "a request in flight at the heap step was paused by a collection meant for an idle server");
     } finally {
       busy.release.countDown();
@@ -358,13 +360,14 @@ public class IdleReclaimTest {
       Arrays.fill(chunk, (byte) i);
       chunks.add(chunk);
     }
+    Assertions.assertEquals(chunks.size(), GATE_MILLIONS, "heap pressure chunks allocated");
     chunks.clear();
     for (int round = 0; round < 3; round++) {
       List<byte[]> churn = new ArrayList<>();
       for (int i = 0; i < 24; i++) {
         churn.add(new byte[1 << 20]);
       }
-      Assert.assertEquals(churn.size(), 24);
+      Assertions.assertEquals(churn.size(), 24);
     }
   }
 
@@ -394,7 +397,8 @@ public class IdleReclaimTest {
         client.getOutputStream().write(request);
         client.getOutputStream().flush();
         readKeepAliveResponse(in);
-        Assert.assertEquals(probe.queued.get(), 0, "the pass was queued while requests were landing on the parked connection");
+        Assertions.assertEquals(probe.queued.get(), 0,
+            "the pass was queued while requests were landing on the parked connection");
       }
       // the same server, with real silence: once no byte has moved for the quiescence window,
       // a tick must arm the pass
@@ -402,8 +406,8 @@ public class IdleReclaimTest {
       while (System.currentTimeMillis() < quietDeadline && probe.queued.get() == 0) {
         Thread.sleep(50);
       }
-      Assert.assertEquals(probe.queued.get(), 1, "silence on a parked keep-alive connection queued nothing");
-      Assert.assertEquals(pool.sweeps.get(), 0, "a pass ran although its quiet window is 300s");
+      Assertions.assertEquals(probe.queued.get(), 1, "silence on a parked keep-alive connection queued nothing");
+      Assertions.assertEquals(pool.sweeps.get(), 0, "a pass ran although its quiet window is 300s");
     } finally {
       server.stop();
     }
@@ -414,11 +418,11 @@ public class IdleReclaimTest {
     int lineBreaks = 0;
     while (lineBreaks < 4) {
       int b = in.read();
-      Assert.assertTrue(b >= 0, "the server closed the keep-alive connection mid-burst");
+      Assertions.assertTrue(b >= 0, "the server closed the keep-alive connection mid-burst");
       lineBreaks = b == '\r' || b == '\n' ? lineBreaks + 1 : 0;
     }
-    Assert.assertTrue(in.read() >= 0);
-    Assert.assertTrue(in.read() >= 0);
+    Assertions.assertTrue(in.read() >= 0);
+    Assertions.assertTrue(in.read() >= 0);
   }
 
   /**
@@ -438,10 +442,10 @@ public class IdleReclaimTest {
         get(server, "/");
         Thread.sleep(150);
       }
-      Assert.assertEquals(pool.sweeps.get(), 0, "the reclaim pass ran while requests were still arriving");
-      Assert.assertTrue(probe.reclaimed.await(15, TimeUnit.SECONDS), "the pass never ran once the traffic stopped");
-      Assert.assertEquals(pool.sweeps.get(), 1);
-      Assert.assertTrue(probe.report.get().quietMillis() >= 3000,
+      Assertions.assertEquals(pool.sweeps.get(), 0, "the reclaim pass ran while requests were still arriving");
+      Assertions.assertTrue(probe.reclaimed.await(15, TimeUnit.SECONDS), "the pass never ran once the traffic stopped");
+      Assertions.assertEquals(pool.sweeps.get(), 1);
+      Assertions.assertTrue(probe.report.get().quietMillis() >= 3000,
           "the window restarts at the last request, not at the first arm");
     } finally {
       server.stop();
@@ -466,10 +470,10 @@ public class IdleReclaimTest {
         client.getOutputStream().flush();
         readAll(client.getInputStream());
       }
-      Assert.assertTrue(awaitTrue(() -> server.server.idlePassQueued(), 5000), "the last connection closing queued no pass");
+      Assertions.assertTrue(awaitTrue(server.server::idlePassQueued, 5000), "the last connection closing queued no pass");
       server.stop(0);
-      Assert.assertFalse(server.server.idlePassQueued(), "stop left a reclaim pass queued on a stopped server");
-      Assert.assertEquals(pool.sweeps.get(), 0, "a stopped server ran its reclaim pass");
+      Assertions.assertFalse(server.server.idlePassQueued(), "stop left a reclaim pass queued on a stopped server");
+      Assertions.assertEquals(pool.sweeps.get(), 0, "a stopped server ran its reclaim pass");
     } finally {
       server.stop(0);
     }
@@ -497,21 +501,21 @@ public class IdleReclaimTest {
         client.getOutputStream().flush();
         readAll(client.getInputStream());
       }
-      Assert.assertTrue(awaitTrue(() -> server.server.idlePassQueued(), 5000), "the last connection closing queued no pass");
+      Assertions.assertTrue(awaitTrue(server.server::idlePassQueued, 5000), "the last connection closing queued no pass");
       var queued = server.server.idleQueuedTask();
-      Assert.assertNotNull(queued, "the armed pass itself is missing");
+      Assertions.assertNotNull(queued, "the armed pass itself is missing");
       queued.run();
-      Assert.assertEquals(pool.sweeps.get(), 0, "a pass inside the quiet window must not sweep");
-      Assert.assertFalse(server.server.idlePassQueued(), "the gate-skipped pass kept the latch armed");
+      Assertions.assertEquals(pool.sweeps.get(), 0, "a pass inside the quiet window must not sweep");
+      Assertions.assertFalse(server.server.idlePassQueued(), "the gate-skipped pass kept the latch armed");
       server.server.armIdleReclaim();
-      Assert.assertTrue(server.server.idlePassQueued(), "the server refused to re-arm after a skipped pass");
+      Assertions.assertTrue(server.server.idlePassQueued(), "the server refused to re-arm after a skipped pass");
     } finally {
       server.stop(0);
     }
   }
 
   /**
-   * A quiet WebSocket tunnel keeps its connection inRequest=true for its
+   * A quiet AbstractWebSocket tunnel keeps its connection inRequest=true for its
    * whole life (handOffStreams only sets streamsHandedOff). ConnectionCleanerTask
    * exempts such tunnels with !streamsHandedOff; noConnectionBusy() must do
    * the same. Otherwise the cleaner sees a permanently busy registry and
@@ -535,9 +539,9 @@ public class IdleReclaimTest {
       // read just the 101 status line + headers, not to EOF (the tunnel stays open)
       byte[] head = new byte[512];
       int n = ws.getInputStream().read(head);
-      Assert.assertTrue(n > 0 && new String(head, 0, n, StandardCharsets.ISO_8859_1).startsWith("HTTP/1.1 101"),
+      Assertions.assertTrue(n > 0 && new String(head, 0, n, StandardCharsets.ISO_8859_1).startsWith("HTTP/1.1 101"),
           "websocket handshake must succeed");
-      Assert.assertTrue(awaitTrue(() -> server.server.fullyIdle(), 3000),
+      Assertions.assertTrue(awaitTrue(server.server::fullyIdle, 3000),
           "a quiet websocket tunnel must not pin the server out of deep-idle " + "(activeExchanges="
               + server.server.activeExchangeCount() + ", noBusy=" + server.server.noConnectionBusy() + ")");
     } finally {

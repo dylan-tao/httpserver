@@ -1,6 +1,5 @@
 package com.beeico.bixi.http2.frame;
 
-import com.beeico.bixi.http2.Http2Exception;
 import com.beeico.bixi.http2.frame.FrameFlag.FlagSet;
 
 import java.io.IOException;
@@ -33,28 +32,29 @@ public record FrameHeader(int length, FrameType type, FlagSet flags, int streamI
    * max frame size happens in FrameParser.deserialize; stream id
    * ordering in Http2Connection.processFrames
    * @param tmpBuffer 9 bytes frame header
-   * @return
+   * @return the parsed frame header
    */
-  public static FrameHeader parse(byte[] tmpBuffer) throws Http2Exception, java.io.IOException {
+  public static FrameHeader parse(final byte[] tmpBuffer) throws java.io.IOException {
     int readIndex = 0;
-    int length = FrameWireBytes.readInt(tmpBuffer, readIndex, 3);
+    final int length = FrameWireBytes.readInt(tmpBuffer, readIndex, 3);
     readIndex += 3;
 
-    FrameType type = FrameType.getEnum(tmpBuffer[readIndex]);
+    final FrameType type = FrameType.getEnum(tmpBuffer[readIndex]);
     readIndex++;
 
-    FlagSet flag = FrameFlag.getEnumSet(tmpBuffer[readIndex], type);
+    final FlagSet flag = FrameFlag.getEnumSet(tmpBuffer[readIndex], type);
     readIndex++;
 
     // RFC 7540 4.1: the reserved high bit must be ignored
-    int streamIdentifier = FrameWireBytes.readInt(tmpBuffer, readIndex) & 0x7FFFFFFF;
+    final int streamIdentifier = FrameWireBytes.readInt(tmpBuffer, readIndex) & 0x7FFFFFFF;
 
     return new FrameHeader(length, type, flag, streamIdentifier);
   }
 
-  public static String debug(byte[] header) {
+  /** debug. */
+  public static String debug(final byte[] header) {
     try {
-      var type = FrameType.getEnum(header[3]);
+      final var type = FrameType.getEnum(header[3]);
       return "length=" + FrameWireBytes.readInt(header, 0, 3) + ", type " + type + ", flags "
           + FrameFlag.getEnumSet(header[4], type) + ", stream " + FrameWireBytes.readInt(header, 5);
     } catch (Exception ex) {
@@ -65,24 +65,29 @@ public record FrameHeader(int length, FrameType type, FlagSet flags, int streamI
     }
   }
 
-  public void writeTo(OutputStream os) throws IOException {
+  /** writeTo. */
+  public void writeTo(final OutputStream os) throws IOException {
     writeTo(os, length, type, flags, streamIdentifier);
   }
 
-  public static void writeTo(OutputStream os, int length, FrameType frameType, FlagSet flags, int streamId) throws IOException {
+  /** writeTo. */
+  public static void writeTo(final OutputStream os, final int length, final FrameType frameType, final FlagSet flags,
+      final int streamId) throws IOException {
     // build the 9 byte header in one array and write it once: writing it
     // byte by byte crosses two stream layers per byte
-    byte[] header = new byte[9];
+    final byte[] header = new byte[9];
     encodeInto(header, length, frameType, flags, streamId);
     os.write(header);
   }
 
+  /** encode. */
   public byte[] encode() {
     return encode(length, type, flags, streamIdentifier);
   }
 
-  public static byte[] encode(int length, FrameType frameType, FlagSet flags, int streamId) {
-    byte[] buffer = new byte[9];
+  /** encode. */
+  public static byte[] encode(final int length, final FrameType frameType, final FlagSet flags, final int streamId) {
+    final byte[] buffer = new byte[9];
     encodeInto(buffer, length, frameType, flags, streamId);
     return buffer;
   }
@@ -90,7 +95,7 @@ public record FrameHeader(int length, FrameType type, FlagSet flags, int streamI
   /**
    * encode into an existing byte array
    */
-  public byte[] encode(byte[] buffer) {
+  public byte[] encode(final byte[] buffer) {
     encodeInto(buffer, length, type, flags, streamIdentifier);
     return buffer;
   }
@@ -100,7 +105,8 @@ public record FrameHeader(int length, FrameType type, FlagSet flags, int streamI
    * avoids the 9-byte allocation of encode() when the caller already has
    * the target array (HPACK frame assembly, the locked DATA write path)
    */
-  public static void encodeInto(byte[] buffer, int length, FrameType frameType, FlagSet flags, int streamId) {
+  public static void encodeInto(final byte[] buffer, final int length, final FrameType frameType, final FlagSet flags,
+      final int streamId) {
     FrameWireBytes.writeInt(buffer, 0, length, 3);
     buffer[3] = (byte) (frameType.value & 0xFF);
     buffer[4] = flags.value();

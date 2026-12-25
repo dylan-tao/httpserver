@@ -1,11 +1,11 @@
 package com.beeico.bixi.http2;
 
 import com.beeico.bixi.TestServers;
-import com.beeico.bixi.api.HttpServer;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import com.beeico.bixi.api.AbstractHttpServer;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -26,7 +26,7 @@ import java.util.logging.Logger;
  */
 public class H2HeadSemanticsTest {
 
-  private HttpServer server;
+  private AbstractHttpServer server;
 
   private final List<LogRecord> warnings = new CopyOnWriteArrayList<>();
 
@@ -34,23 +34,23 @@ public class H2HeadSemanticsTest {
 
   private Handler capture;
 
-  @BeforeMethod
+  @BeforeEach
   void setUp() throws Exception {
     rootLogger = Logger.getLogger("com.beeico.bixi");
     capture = new Handler() {
 
       @Override
-      public void publish(LogRecord record) {
-        if (record.getLevel().intValue() >= Level.WARNING.intValue()) {
-          warnings.add(record);
+      public void publish(LogRecord logRecord) {
+        if (logRecord.getLevel().intValue() >= Level.WARNING.intValue()) {
+          warnings.add(logRecord);
         }
       }
 
       @Override
-      public void flush() {}
+      public void flush() { /* no-op callback */ }
 
       @Override
-      public void close() {}
+      public void close() { /* no-op callback */ }
 
     };
     capture.setLevel(Level.ALL);
@@ -74,7 +74,7 @@ public class H2HeadSemanticsTest {
     server.start();
   }
 
-  @AfterMethod
+  @AfterEach
   void tearDown() {
     if (capture != null) {
       rootLogger.removeHandler(capture);
@@ -89,18 +89,18 @@ public class H2HeadSemanticsTest {
     try (H2Client client = new H2Client(server.getAddress().getPort())) {
       int head = client.sendRequest("HEAD", "/head", true);
       var headResponse = client.awaitResponse(head);
-      Assert.assertEquals(headResponse.status(), 200, "HEAD stream must be answered");
-      Assert.assertEquals(headResponse.data().length, 0, "HEAD must not carry a DATA body");
-      Assert.assertNull(headResponse.rstErrorCode(), "HEAD must not be reset");
-      Assert.assertFalse(headResponse.goaway(), "HEAD body suppression must not send GOAWAY");
+      Assertions.assertEquals(headResponse.status(), 200, "HEAD stream must be answered");
+      Assertions.assertEquals(headResponse.data().length, 0, "HEAD must not carry a DATA body");
+      Assertions.assertNull(headResponse.rstErrorCode(), "HEAD must not be reset");
+      Assertions.assertFalse(headResponse.goaway(), "HEAD body suppression must not send GOAWAY");
 
       // the connection must survive for the next stream
       int next = client.sendRequest("GET", "/ok", true);
       var nextResponse = client.awaitResponse(next);
-      Assert.assertEquals(nextResponse.status(), 200, "a following GET on the same connection must be served");
-      Assert.assertEquals(new String(nextResponse.data(), StandardCharsets.US_ASCII), "ok");
+      Assertions.assertEquals(nextResponse.status(), 200, "a following GET on the same connection must be served");
+      Assertions.assertEquals(new String(nextResponse.data(), StandardCharsets.US_ASCII), "ok");
 
-      Assert.assertTrue(warnings.isEmpty(), "HEAD body suppression must not log WARNING: "
+      Assertions.assertTrue(warnings.isEmpty(), "HEAD body suppression must not log WARNING: "
           + warnings.stream().map(r -> r.getLevel() + " " + r.getLoggerName() + " " + r.getMessage()).toList());
     }
   }
@@ -110,19 +110,19 @@ public class H2HeadSemanticsTest {
     try (H2Client client = new H2Client(server.getAddress().getPort())) {
       int get = client.sendRequest("GET", "/head", true);
       var getResponse = client.awaitResponse(get);
-      Assert.assertEquals(getResponse.status(), 200);
-      Assert.assertEquals(new String(getResponse.data(), StandardCharsets.US_ASCII), "hello");
+      Assertions.assertEquals(getResponse.status(), 200);
+      Assertions.assertEquals(new String(getResponse.data(), StandardCharsets.US_ASCII), "hello");
 
       int head = client.sendRequest("HEAD", "/head", true);
       var headResponse = client.awaitResponse(head);
-      Assert.assertEquals(headResponse.status(), 200);
-      Assert.assertEquals(headResponse.data().length, 0);
+      Assertions.assertEquals(headResponse.status(), 200);
+      Assertions.assertEquals(headResponse.data().length, 0);
 
       // decode both header blocks and compare the content-length value
       String getLength = headerValue(getResponse.headers(), "content-length");
       String headLength = headerValue(headResponse.headers(), "content-length");
-      Assert.assertEquals(headLength, getLength, "HEAD Content-length must match GET");
-      Assert.assertEquals(headLength, "5");
+      Assertions.assertEquals(headLength, getLength, "HEAD Content-length must match GET");
+      Assertions.assertEquals(headLength, "5");
     }
   }
 

@@ -1,7 +1,7 @@
 package com.beeico.bixi.api;
 
 /**
- * Outcome of an {@link Authenticator} decision.
+ * Outcome of an {@link AbstractAuthenticator} decision.
  * <p>A result is one of three explicit cases: the request is authenticated
  * with a principal, it must be retried with credentials, or it is rejected.
  */
@@ -13,9 +13,7 @@ public sealed interface AuthResult permits AuthResult.Authenticated, AuthResult.
    */
   record Authenticated(HttpPrincipal principal) implements AuthResult {
 
-    /**
-     * Validates the principal and binds it to the result.
-     */
+    /* Validates the principal and binds it to the result. */
     public Authenticated {
       java.util.Objects.requireNonNull(principal, "null principal");
     }
@@ -35,9 +33,7 @@ public sealed interface AuthResult permits AuthResult.Authenticated, AuthResult.
       this(401);
     }
 
-    /**
-     * Validates the status code.
-     */
+    /* Validates the status code. */
     public Retry {
       if (status < 100 || status > 599) {
         throw new IllegalArgumentException("invalid status: " + status);
@@ -59,9 +55,7 @@ public sealed interface AuthResult permits AuthResult.Authenticated, AuthResult.
       this(403);
     }
 
-    /**
-     * Validates the status code.
-     */
+    /* Validates the status code. */
     public Rejected {
       if (status < 100 || status > 599) {
         throw new IllegalArgumentException("invalid status: " + status);

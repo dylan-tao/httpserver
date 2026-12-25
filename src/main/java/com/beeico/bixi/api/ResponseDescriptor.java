@@ -7,19 +7,25 @@ package com.beeico.bixi.api;
  */
 public final class ResponseDescriptor {
 
+  /** status. */
   private final int status;
 
+  /** contentLength. */
   private final long contentLength;
 
+  /** bodyMode. */
   private final BodyMode bodyMode;
 
   /** flyweights for the fixed status/length shapes emitted on every response */
   private static final ResponseDescriptor TUNNEL_101 = new ResponseDescriptor(101, 0, BodyMode.RAW_TUNNEL);
 
+  /** NO_BODY. */
   private static final ResponseDescriptor[] NO_BODY = new ResponseDescriptor[600];
 
+  /** NO_BODY_ZERO. */
   private static final ResponseDescriptor[] NO_BODY_ZERO = new ResponseDescriptor[600];
 
+  /** STREAMED_ZERO. */
   private static final ResponseDescriptor[] STREAMED_ZERO = new ResponseDescriptor[600];
 
   static {
@@ -30,7 +36,7 @@ public final class ResponseDescriptor {
     }
   }
 
-  private ResponseDescriptor(int status, long contentLength, BodyMode bodyMode) {
+  private ResponseDescriptor(final int status, final long contentLength, final BodyMode bodyMode) {
     this.status = status;
     this.contentLength = contentLength;
     this.bodyMode = bodyMode;
@@ -44,10 +50,8 @@ public final class ResponseDescriptor {
    * @param protocol request protocol used to recognise HTTP/2
    * @return the normalized descriptor, possibly a shared instance
    */
-  public static ResponseDescriptor of(int status, long requestedLength, String method, String protocol) {
-    boolean head = "HEAD".equalsIgnoreCase(method);
-    boolean connect = "CONNECT".equalsIgnoreCase(method);
-    boolean h2 = "HTTP/2".equalsIgnoreCase(protocol);
+  public static ResponseDescriptor of(final int status, final long requestedLength, final String method,
+      final String protocol) {
 
     if (status == 101) {
       return TUNNEL_101;
@@ -55,26 +59,37 @@ public final class ResponseDescriptor {
     if (status >= 100 && status < 200) {
       return new ResponseDescriptor(status, requestedLength, BodyMode.INFORMATIONAL);
     }
-    boolean cached = status >= 0 && status < NO_BODY.length;
-    if (status == 204 || status == 205 || status == 304) {
+    final boolean cached = status >= 0 && status < NO_BODY.length;
+    if (isNoBodyStatus(status)) {
       return cached ? NO_BODY[status] : new ResponseDescriptor(status, -1, BodyMode.NO_BODY);
     }
+    final boolean h2 = "HTTP/2".equalsIgnoreCase(protocol);
+    final boolean connect = "CONNECT".equalsIgnoreCase(method);
     if (connect && !h2) {
       return new ResponseDescriptor(status, requestedLength, BodyMode.RAW_TUNNEL);
     }
+    final boolean head = "HEAD".equalsIgnoreCase(method);
     if (head || requestedLength < 0) {
-      if (cached && requestedLength == -1) {
-        return NO_BODY[status];
-      }
-      if (cached && requestedLength == 0) {
-        return NO_BODY_ZERO[status];
-      }
-      return new ResponseDescriptor(status, requestedLength, BodyMode.NO_BODY);
+      return noBodyDescriptor(status, requestedLength, cached);
     }
     if (requestedLength == 0) {
       return cached ? STREAMED_ZERO[status] : new ResponseDescriptor(status, 0, BodyMode.STREAMED);
     }
     return new ResponseDescriptor(status, requestedLength, BodyMode.FIXED_LENGTH);
+  }
+
+  private static boolean isNoBodyStatus(final int status) {
+    return status == 204 || status == 205 || status == 304;
+  }
+
+  private static ResponseDescriptor noBodyDescriptor(final int status, final long requestedLength, final boolean cached) {
+    if (cached && requestedLength == -1) {
+      return NO_BODY[status];
+    }
+    if (cached && requestedLength == 0) {
+      return NO_BODY_ZERO[status];
+    }
+    return new ResponseDescriptor(status, requestedLength, BodyMode.NO_BODY);
   }
 
   /**

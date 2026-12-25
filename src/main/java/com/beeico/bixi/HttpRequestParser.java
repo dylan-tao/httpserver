@@ -39,29 +39,22 @@ import java.util.Arrays;
  */
 class HttpRequestParser {
 
+  /** CR. */
   static final char CR = 13;
-
-  static final char LF = 10;
 
   /** RFC 7230 tchar: the only bytes legal in a header field name */
   private static final boolean[] TCHAR = new boolean[128];
-  static {
-    for (char c = '0'; c <= '9'; c++)
-      TCHAR[c] = true;
-    for (char c = 'a'; c <= 'z'; c++)
-      TCHAR[c] = true;
-    for (char c = 'A'; c <= 'Z'; c++)
-      TCHAR[c] = true;
-    for (char c : "!#$%&'*+-.^_`|~".toCharArray())
-      TCHAR[c] = true;
-  }
 
+  /** SP. */
   private static final byte[] SP = {' '};
 
+  /** is. */
   private final UnsyncedBufferedInputStream is;
 
+  /** os. */
   private final OutputStream os;
 
+  /** requestLine. */
   private final String requestLine;
 
   /**
@@ -70,14 +63,70 @@ class HttpRequestParser {
    */
   private final String protocol;
 
+  /** config. */
   private final ServerConfig config;
 
-  HttpRequestParser(InputStream rawInputStream, OutputStream rawout) throws IOException {
+  /** buffers. */
+  private final ParseBuffers buffers;
+
+  /** hdrs. */
+  HeaderMap hdrs;
+
+  /**
+   * a request with an extraordinary header count grows the table well
+   * past the common size; do not pin that capacity for the connection's
+   * lifetime (the same policy the parse builders apply)
+   */
+  private static final int HEADER_TABLE_RETAIN_LIMIT = 64;
+
+  /**
+   * cumulative raw header block beyond which the 2KB read buffer is grown
+   * to hold the rest of a browser-sized header block in one read
+   */
+  private static final int HEADER_BLOCK_GROW_THRESHOLD = 2048;
+
+  /** normalized common names: the parser already emits this exact shape (first char upper, rest lower) */
+  private static final String[] COMMON_HEADER_NAMES = {"Host", "Content-length", "Connection", "Transfer-encoding",
+      "User-agent", "Accept", "Accept-encoding", "Cache-control", "Cookie", "Set-cookie", "Content-type", "Authorization",
+      "Upgrade", "Sec-websocket-key", "Origin", "Referer", "Accept-language", "Sec-fetch-dest", "Sec-fetch-mode",
+      "Sec-fetch-site", "Sec-fetch-user", "Upgrade-insecure-requests", "X-requested-with", "X-forwarded-for", "Dnt", "Pragma",
+      "Range", "If-none-match", "If-modified-since"};
+
+  /**
+   * common field values that repeat verbatim across browser requests.
+   * only short, high-frequency literals belong here; long or unique values
+   * (Cookie, User-Agent, Referer) cost more to compare than to construct.
+   */
+  private static final String[] COMMON_HEADER_VALUES =
+      {"gzip, deflate, br", "gzip, deflate", "keep-alive", "close", "max-age=0", "no-cache", "text/html", "application/json",
+          "document", "navigate", "none", "same-origin", "empty", "cors", "XMLHttpRequest", "1", "?1", "true"};
+
+  /** COMMON_HEADER_NAME_BYTES. */
+  private static final byte[][] COMMON_HEADER_NAME_BYTES = new byte[COMMON_HEADER_NAMES.length][];
+
+  /** COMMON_HEADER_VALUE_BYTES. */
+  private static final byte[][] COMMON_HEADER_VALUE_BYTES = new byte[COMMON_HEADER_VALUES.length][];
+  static {
+    for (char c = '0'; c <= '9'; c++) {
+      TCHAR[c] = true;
+    }
+    for (char c = 'a'; c <= 'z'; c++) {
+      TCHAR[c] = true;
+    }
+    for (char c = 'A'; c <= 'Z'; c++) {
+      TCHAR[c] = true;
+    }
+    for (final char c : "!#$%&'*+-.^_`|~".toCharArray()) {
+      TCHAR[c] = true;
+    }
+  }
+
+  HttpRequestParser(final InputStream rawInputStream, final OutputStream rawout) throws IOException {
     this(rawInputStream, rawout, new ParseBuffers(), ServerConfig.defaults());
   }
 
-  HttpRequestParser(InputStream rawInputStream, OutputStream rawout, ParseBuffers buffers, ServerConfig config)
-      throws IOException {
+  HttpRequestParser(final InputStream rawInputStream, final OutputStream rawout, final ParseBuffers buffers,
+      final ServerConfig config) throws IOException {
     this.config = config;
     // the bulk line reader needs the internal buffer access; production
     // always passes the connection's UnsyncedBufferedInputStream, other
@@ -91,16 +140,16 @@ class HttpRequestParser {
     // nginx-style boundary: the request line is charged to the header block
     // budget, but an over-long request line is a 414, not a 431. readLine's
     // own 64KB cap already produces 414; this catches the 8KB..64KB range
-    int headerBudget = config.getRequestMaxHeaderBlockSize();
+    final int headerBudget = config.getRequestMaxHeaderBlockSize();
     if (headerBudget != ServerConfig.UNLIMITED && requestLine.length() + 2L > headerBudget) {
       throw new RequestLineTooLongException("request line too long (limit " + headerBudget + " bytes)");
     }
-    int lastSpace = requestLine.lastIndexOf(' ');
+    final int lastSpace = requestLine.lastIndexOf(' ');
     if (lastSpace < 0) {
       protocol = "";
     } else {
-      int start = lastSpace + 1;
-      int len = requestLine.length() - start;
+      final int start = lastSpace + 1;
+      final int len = requestLine.length() - start;
       if (len == 8 && requestLine.regionMatches(start, "HTTP/1.1", 0, 8)) {
         protocol = "HTTP/1.1";
       } else if (len == 8 && requestLine.regionMatches(start, "HTTP/1.0", 0, 8)) {
@@ -136,14 +185,19 @@ class HttpRequestParser {
      */
     static final int VALUE_MEMO_SIZE = 8;
 
+    /** memoValues. */
     final String[] memoValues = new String[VALUE_MEMO_SIZE];
 
+    /** memoValueBytes. */
     final byte[][] memoValueBytes = new byte[VALUE_MEMO_SIZE][];
 
+    /** memoValueStamps. */
     final long[] memoValueStamps = new long[VALUE_MEMO_SIZE];
 
+    /** memoValueClock. */
     long memoValueClock;
 
+    /** headerTable. */
     HeaderMap headerTable;
 
     /**
@@ -153,13 +207,14 @@ class HttpRequestParser {
      */
     HeaderMap pooledHeaderTable;
 
+    /** BufferedBuilder. */
     final BufferedBuilder[] builders = {new BufferedBuilder(64), new BufferedBuilder(32), new BufferedBuilder(128)};
 
     ParseBuffers() {
       this(16);
     }
 
-    ParseBuffers(int capacityHint) {
+    ParseBuffers(final int capacityHint) {
       this.headerTableCapacityHint = capacityHint;
       this.headerTable = new HeaderMap(capacityHint);
     }
@@ -169,7 +224,7 @@ class HttpRequestParser {
      * table is detached. the connection owns the learning; ParseBuffers is
      * the long-lived snapshot that hands capacity to each new HeaderMap.
      */
-    void updateCapacityHint(int hint) {
+    void updateCapacityHint(final int hint) {
       this.headerTableCapacityHint = hint;
     }
 
@@ -182,17 +237,15 @@ class HttpRequestParser {
      */
     private long nextValueStamp() {
       if (memoValueClock == Long.MAX_VALUE) {
-        for (int i = 0; i < VALUE_MEMO_SIZE; i++) {
-          memoValueStamps[i] = 0;
-        }
+        Arrays.fill(memoValueStamps, 0);
         memoValueClock = 0;
       }
       return ++memoValueClock;
     }
 
-    String memoizeValue(byte[] src, int start, int len) {
+    String memoizeValue(final byte[] src, final int start, final int len) {
       for (int i = 0; i < VALUE_MEMO_SIZE; i++) {
-        byte[] cached = memoValueBytes[i];
+        final byte[] cached = memoValueBytes[i];
         if (cached != null && cached.length == len && regionMatchesBytes(cached, 0, src, start, len)) {
           memoValueStamps[i] = nextValueStamp();
           return memoValues[i];
@@ -202,7 +255,7 @@ class HttpRequestParser {
     }
 
     /** miss path: remember a freshly decoded value, evicting the oldest slot */
-    void rememberValue(String value, byte[] src, int start, int len) {
+    void rememberValue(final String value, final byte[] src, final int start, final int len) {
       int slot = 0;
       long oldest = Long.MAX_VALUE;
       for (int i = 0; i < VALUE_MEMO_SIZE; i++) {
@@ -216,13 +269,13 @@ class HttpRequestParser {
         }
       }
       memoValues[slot] = value;
-      byte[] copy = new byte[len];
+      final byte[] copy = new byte[len];
       System.arraycopy(src, start, copy, 0, len);
       memoValueBytes[slot] = copy;
       memoValueStamps[slot] = nextValueStamp();
     }
 
-    private static boolean regionMatchesBytes(byte[] a, int aOff, byte[] b, int bOff, int len) {
+    private static boolean regionMatchesBytes(final byte[] a, final int aOff, final byte[] b, final int bOff, final int len) {
       for (int i = 0; i < len; i++) {
         if (a[aOff + i] != b[bOff + i]) {
           return false;
@@ -233,12 +286,12 @@ class HttpRequestParser {
 
   }
 
-  private final ParseBuffers buffers;
-
+  /** inputStream. */
   public InputStream inputStream() {
     return is;
   }
 
+  /** outputStream. */
   public OutputStream outputStream() {
     return os;
   }
@@ -260,56 +313,14 @@ class HttpRequestParser {
     bb.reset();
     int emptyLines = 0;
     while (true) {
-      int len;
-      try {
-        len = is.readLine(config.getRequestMaxLineSize());
-      } catch (RequestLineTooLongException e) {
-        throw e;
-      } catch (IOException e) {
-        if (e.getMessage() != null && e.getMessage().startsWith("line too long (limit ")) {
-          // readLine's maxLen failure on the request line: 414, not 400
-          throw new RequestLineTooLongException(e.getMessage(), e);
-        }
-        // the peer disconnected mid-line: not a protocol error. a
-        // 400 attempt on the dead socket is log noise and pollutes
-        // the reply-error stats - close silently, like EOF
-        if (e instanceof java.net.SocketException || e instanceof java.io.EOFException) {
-          return "";
-        }
-        throw e;
-      }
+      final int len = readLineToleratingDisconnect();
       if (len < 0) {
         // EOF: a partial line is discarded rather than returned, so the
         // caller sees an empty line
         return "";
       }
-      byte[] raw = is.lineBuffer();
-      int off = is.lineBufferOffset();
-      // RFC 9112 2.2: a line terminator is CRLF. readLine() returns the
-      // byte count BEFORE the LF, so a bare LF leaves no trailing CR and
-      // a bare-LF empty line returns len==0. Accepting either is a
-      // request-smuggling differential: a strict front proxy that only
-      // honors CRLF sees a different message boundary than we do. A
-      // leading empty line (len==0) is allowed ONLY when it was CRLF,
-      // which readLine reports as len==1 with a single CR.
-      if (len == 0 || raw[off + len - 1] != CR) {
-        throw new IOException("bare LF in request line");
-      }
-      if (len > 0 && raw[off + len - 1] == CR && (len == 1 || raw[off + len - 2] != CR)) {
-        len--;
-      }
-      if (len > 0) {
-        // keep-alive connections repeat the same request line thousands of
-        // times. compare the raw slice before paying for a builder copy +
-        // String allocation; the memo is per-connection so no cross-thread
-        // or lifecycle exposure.
-        String memo = buffers.memoRequestLine;
-        if (memo != null && memo.length() == len && regionMatchesIso(memo, raw, off, len)) {
-          return memo;
-        }
-        bb.appendBytes(raw, off, len);
-        String line = bb.trimmed();
-        buffers.memoRequestLine = line;
+      final String line = finishRequestLine(bb, len);
+      if (line != null) {
         return line;
       }
       // empty line: skip it (RFC 9112 3), but bound the count - an
@@ -321,8 +332,62 @@ class HttpRequestParser {
     }
   }
 
+  private int readLineToleratingDisconnect() throws IOException {
+    try {
+      return is.readLine(config.getRequestMaxLineSize());
+    } catch (RequestLineTooLongException e) {
+      throw e;
+    } catch (IOException e) {
+      if (e.getMessage() != null && e.getMessage().startsWith("line too long (limit ")) {
+        // readLine's maxLen failure on the request line: 414, not 400
+        throw new RequestLineTooLongException(e.getMessage(), e);
+      }
+      // the peer disconnected mid-line: not a protocol error. a
+      // 400 attempt on the dead socket is log noise and pollutes
+      // the reply-error stats - close silently, like EOF
+      if (e instanceof java.net.SocketException || e instanceof java.io.EOFException) {
+        return -1;
+      }
+      throw e;
+    }
+  }
+
+  /** returns the decoded line, or null when the line was empty and should be skipped */
+  private String finishRequestLine(final BufferedBuilder bb, int len) throws IOException {
+    final byte[] raw = is.lineBuffer();
+    final int off = is.lineBufferOffset();
+    // RFC 9112 2.2: a line terminator is CRLF. readLine() returns the
+    // byte count BEFORE the LF, so a bare LF leaves no trailing CR and
+    // a bare-LF empty line returns len==0. Accepting either is a
+    // request-smuggling differential: a strict front proxy that only
+    // honors CRLF sees a different message boundary than we do. A
+    // leading empty line (len==0) is allowed ONLY when it was CRLF,
+    // which readLine reports as len==1 with a single CR.
+    if (len == 0 || raw[off + len - 1] != CR) {
+      throw new IOException("bare LF in request line");
+    }
+    if (len == 1 || raw[off + len - 2] != CR) {
+      len--;
+    }
+    if (len == 0) {
+      return null;
+    }
+    // keep-alive connections repeat the same request line thousands of
+    // times. compare the raw slice before paying for a builder copy +
+    // String allocation; the memo is per-connection so no cross-thread
+    // or lifecycle exposure.
+    final String memo = buffers.memoRequestLine;
+    if (memo != null && memo.length() == len && regionMatchesIso(memo, raw, off, len)) {
+      return memo;
+    }
+    bb.appendBytes(raw, off, len);
+    final String line = bb.trimmed();
+    buffers.memoRequestLine = line;
+    return line;
+  }
+
   /** true when the ISO_8859_1 String equals raw[off .. off+len) */
-  private static boolean regionMatchesIso(String s, byte[] raw, int off, int len) {
+  private static boolean regionMatchesIso(final String s, final byte[] raw, final int off, final int len) {
     for (int i = 0; i < len; i++) {
       if (s.charAt(i) != (raw[off + i] & 0xFF)) {
         return false;
@@ -338,27 +403,12 @@ class HttpRequestParser {
     return requestLine;
   }
 
-  HeaderMap hdrs = null;
-
-  /**
-   * a request with an extraordinary header count grows the table well
-   * past the common size; do not pin that capacity for the connection's
-   * lifetime (the same policy the parse builders apply)
-   */
-  private static final int HEADER_TABLE_RETAIN_LIMIT = 64;
-
-  /**
-   * cumulative raw header block beyond which the 2KB read buffer is grown
-   * to hold the rest of a browser-sized header block in one read
-   */
-  private static final int HEADER_BLOCK_GROW_THRESHOLD = 2048;
-
   /** header block exceeds config.getRequestMaxHeaderBlockSize(): reply 431 */
   static final class HeaderTooLargeException extends IOException {
 
     private static final long serialVersionUID = 1L;
 
-    HeaderTooLargeException(String message) {
+    HeaderTooLargeException(final String message) {
       super(message);
     }
 
@@ -369,35 +419,15 @@ class HttpRequestParser {
 
     private static final long serialVersionUID = 1L;
 
-    RequestLineTooLongException(String message) {
+    RequestLineTooLongException(final String message) {
       super(message);
     }
 
-    RequestLineTooLongException(String message, Throwable cause) {
+    RequestLineTooLongException(final String message, final Throwable cause) {
       super(message, cause);
     }
 
   }
-
-  /** normalized common names: the parser already emits this exact shape (first char upper, rest lower) */
-  private static final String[] COMMON_HEADER_NAMES = {"Host", "Content-length", "Connection", "Transfer-encoding",
-      "User-agent", "Accept", "Accept-encoding", "Cache-control", "Cookie", "Set-cookie", "Content-type", "Authorization",
-      "Upgrade", "Sec-websocket-key", "Origin", "Referer", "Accept-language", "Sec-fetch-dest", "Sec-fetch-mode",
-      "Sec-fetch-site", "Sec-fetch-user", "Upgrade-insecure-requests", "X-requested-with", "X-forwarded-for", "Dnt", "Pragma",
-      "Range", "If-none-match", "If-modified-since"};
-
-  /**
-   * common field values that repeat verbatim across browser requests.
-   * only short, high-frequency literals belong here; long or unique values
-   * (Cookie, User-Agent, Referer) cost more to compare than to construct.
-   */
-  private static final String[] COMMON_HEADER_VALUES =
-      {"gzip, deflate, br", "gzip, deflate", "keep-alive", "close", "max-age=0", "no-cache", "text/html", "application/json",
-          "document", "navigate", "none", "same-origin", "empty", "cors", "XMLHttpRequest", "1", "?1", "true"};
-
-  private static final byte[][] COMMON_HEADER_NAME_BYTES = new byte[COMMON_HEADER_NAMES.length][];
-
-  private static final byte[][] COMMON_HEADER_VALUE_BYTES = new byte[COMMON_HEADER_VALUES.length][];
 
   static {
     for (int i = 0; i < COMMON_HEADER_NAMES.length; i++) {
@@ -408,22 +438,26 @@ class HttpRequestParser {
     }
   }
 
+  /** BufferedBuilder. */
   private static final class BufferedBuilder {
 
+    /** buffer. */
     private byte[] buffer;
 
+    /** capacity. */
     private int capacity;
 
+    /** count. */
     private int count;
 
-    BufferedBuilder(int capacity) {
+    BufferedBuilder(final int capacity) {
       buffer = new byte[capacity];
       this.capacity = capacity;
     }
 
     boolean isEmpty() { return count == 0; }
 
-    void append(char c) {
+    void append(final char c) {
       if (count == capacity) {
         capacity *= 2;
         buffer = Arrays.copyOf(buffer, capacity);
@@ -431,7 +465,7 @@ class HttpRequestParser {
       buffer[count++] = (byte) c;
     }
 
-    void appendBytes(byte[] src, int off, int len) {
+    void appendBytes(final byte[] src, final int off, final int len) {
       if (count + len > capacity) {
         capacity = Math.max(capacity * 2, count + len);
         buffer = Arrays.copyOf(buffer, capacity);
@@ -453,17 +487,20 @@ class HttpRequestParser {
       }
     }
 
+    /** trimmed. */
     public String trimmed() {
       int start = 0;
-      while (start < count && buffer[start] == ' ')
+      while (start < count && buffer[start] == ' ') {
         start++;
+      }
       int end = count;
       // RFC 9110 5.5: a field value excludes leading AND trailing
       // whitespace, and OWS is SP or HTAB - stripping only SP let a
       // trailing tab leak into every consumer ("Content-Length: 5\t"
       // was rejected as non-digits, "Connection: close\t" ignored)
-      while (end > 0 && (buffer[end - 1] == ' ' || buffer[end - 1] == '\t'))
+      while (end > 0 && (buffer[end - 1] == ' ' || buffer[end - 1] == '\t')) {
         end--;
+      }
       count = 0;
       // an all-spaces line is reachable on the REQUEST line (the
       // skip-empty-lines loop checks raw emptiness): without the clamp
@@ -480,20 +517,22 @@ class HttpRequestParser {
      * one immutable String instead of allocating a copy each time. long or
      * unique values (Cookie, User-Agent, Referer) are never in the table.
      */
-    String trimmedValue(ParseBuffers buffers) {
+    String trimmedValue(final ParseBuffers buffers) {
       int start = 0;
-      while (start < count && buffer[start] == ' ')
+      while (start < count && buffer[start] == ' ') {
         start++;
+      }
       int end = count;
-      while (end > 0 && (buffer[end - 1] == ' ' || buffer[end - 1] == '\t'))
+      while (end > 0 && (buffer[end - 1] == ' ' || buffer[end - 1] == '\t')) {
         end--;
+      }
       count = 0;
       if (end < start) {
         end = start;
       }
-      int len = end - start;
+      final int len = end - start;
       for (int i = 0; i < COMMON_HEADER_VALUES.length; i++) {
-        byte[] candidate = COMMON_HEADER_VALUE_BYTES[i];
+        final byte[] candidate = COMMON_HEADER_VALUE_BYTES[i];
         if (candidate.length == len && matches(candidate, start, len)) {
           return COMMON_HEADER_VALUES[i];
         }
@@ -501,12 +540,12 @@ class HttpRequestParser {
       // long/unique values (Cookie, User-Agent, Referer): reuse the exact
       // String decoded on a previous request on this connection.
       if (buffers != null) {
-        String memo = buffers.memoizeValue(buffer, start, len);
+        final String memo = buffers.memoizeValue(buffer, start, len);
         if (memo != null) {
           return memo;
         }
       }
-      String fresh = new String(buffer, start, len, StandardCharsets.ISO_8859_1);
+      final String fresh = new String(buffer, start, len, StandardCharsets.ISO_8859_1);
       if (buffers != null) {
         buffers.rememberValue(fresh, buffer, start, len);
       }
@@ -526,10 +565,10 @@ class HttpRequestParser {
       if (end < start) {
         end = start;
       }
-      int len = end - start;
+      final int len = end - start;
       count = 0;
       for (int i = 0; i < COMMON_HEADER_NAMES.length; i++) {
-        byte[] candidate = COMMON_HEADER_NAME_BYTES[i];
+        final byte[] candidate = COMMON_HEADER_NAME_BYTES[i];
         if (candidate.length == len && matches(candidate, start, len)) {
           return COMMON_HEADER_NAMES[i];
         }
@@ -537,7 +576,7 @@ class HttpRequestParser {
       return new String(buffer, start, len, StandardCharsets.ISO_8859_1);
     }
 
-    private boolean matches(byte[] candidate, int start, int len) {
+    private boolean matches(final byte[] candidate, final int start, final int len) {
       for (int i = 0; i < len; i++) {
         if (candidate[i] != buffer[start + i]) {
           return false;
@@ -550,7 +589,7 @@ class HttpRequestParser {
 
   /** hands the parsed table to the exchange and installs a fresh one for the next request */
   HeaderMap detachHeaders() {
-    HeaderMap detached = hdrs;
+    final HeaderMap detached = hdrs;
     if (detached == null) {
       return new HeaderMap(buffers.headerTableCapacityHint);
     }
@@ -565,7 +604,7 @@ class HttpRequestParser {
   }
 
   /** opt-in: an exchange that promises not to retain its request headers can return the table here */
-  void recycleRequestHeaders(HeaderMap map) {
+  void recycleRequestHeaders(final HeaderMap map) {
     if (!config.getConnectionHeaderPoolingEnabled() || map == null || map.size() > HEADER_TABLE_RETAIN_LIMIT) {
       return;
     }
@@ -586,27 +625,27 @@ class HttpRequestParser {
     }
     hdrs = table;
 
-    BufferedBuilder[] builders = buffers.builders;
-    BufferedBuilder key = builders[1];
-    BufferedBuilder value = builders[2];
+    final BufferedBuilder[] builders = buffers.builders;
+    final BufferedBuilder key = builders[1];
+    final BufferedBuilder value = builders[2];
     key.reset();
     value.reset();
-    int headerCount = 0;
-    int limit = config.getRequestMaxLineSize();
+    final int headerCount = 0;
+    final int limit = config.getRequestMaxLineSize();
     // the raw line cap: key(limit) + ':' + value(limit) is the largest
     // line the per-builder checks accept. without the cap, whitespace runs
     // (obs-fold leading, post-colon) grow a line unbounded; the
     // line cap rejects such pathological lines with the
     // "header line too long" error
-    int lineLimit = 2 * limit + 2;
+    final int lineLimit = 2 * limit + 2;
     // total header block budget (RFC 9113 SETTINGS_MAX_HEADER_LIST_SIZE
     // accounting): request line + every raw line + 32 per pair. without
     // it the per-line and count limits alone allow ~25MB per request
-    int budget = config.getRequestMaxHeaderBlockSize();
+    final int budget = config.getRequestMaxHeaderBlockSize();
     long consumed = (requestLine == null ? 0 : requestLine.length()) + 32L;
 
     while (true) {
-      int len = is.readLine(lineLimit);
+      final int len = is.readLine(lineLimit);
       if (len < 0) {
         // EOF with a parsed-but-unflushed header line pending: dropping it
         // silently dispatches the request with the
@@ -626,15 +665,15 @@ class HttpRequestParser {
         // every field line is short, so readLine()'s "single line spans
         // the small buffer" trigger never fires. grow from the actual
         // accounting total so the rest of the block arrives in one read
-        is.growBufferTo((int) Math.min(budget != ServerConfig.UNLIMITED ? budget : Integer.MAX_VALUE, consumed + 1024L));
+        is.growBufferTo((int) Math.min(budget == ServerConfig.UNLIMITED ? Integer.MAX_VALUE : budget, consumed + 1024L));
       }
       if (budget != ServerConfig.UNLIMITED && consumed > budget) {
         throw new HeaderTooLargeException("Maximum header size (" + budget + ") exceeded");
       }
-      byte[] raw = is.lineBuffer();
+      final byte[] raw = is.lineBuffer();
       // the line may be a zero-copy view into the stream buffer: all
       // indexes below are offset-relative
-      int off = is.lineBufferOffset();
+      final int off = is.lineBufferOffset();
       // RFC 9112 2.2: every header line (including the blank terminator)
       // ends in CRLF. readLine() returns the byte count before the LF, so
       // a bare LF leaves no trailing CR (or len==0 for a bare-LF blank
@@ -658,7 +697,7 @@ class HttpRequestParser {
       if (end == off) {
         // blank line: end of headers, flushing a pending header first
         if (!key.isEmpty() || !value.isEmpty()) {
-          addHeader(table, key, value, ++headerCount);
+          addHeader(table, key, value, headerCount + 1);
         }
         break;
       }
@@ -683,7 +722,7 @@ class HttpRequestParser {
       }
       // a new header line: flush the pending one
       if (!key.isEmpty() || !value.isEmpty()) {
-        addHeader(table, key, value, ++headerCount);
+        addHeader(table, key, value, headerCount + 1);
       }
       consumed += 32; // per-pair overhead, RFC 9113 accounting
       // name up to the FIRST colon (first char upper, rest lower, the
@@ -707,24 +746,22 @@ class HttpRequestParser {
       // whitespace between a header field name and colon." a lenient
       // trim of "KEY : VAL" is a request-smuggling differential against
       // RFC-compliant front proxies, which 400 it
-      int nameEnd = colon;
+      final int nameEnd = colon;
       if (nameEnd > off && (raw[nameEnd - 1] == ' ' || raw[nameEnd - 1] == '\t')) {
         throw new IOException("whitespace between header field name and colon");
       }
       for (int j = off; j < nameEnd; j++) {
-        char c = (char) (raw[j] & 0xFF);
+        final char c = (char) (raw[j] & 0xFF);
         if (c >= 128 || !TCHAR[c]) {
           throw new IOException("invalid character in header name");
         }
         key.append(j == off ? Character.toUpperCase(c) : Character.toLowerCase(c));
       }
-      if (colon < end) {
-        int v = colon + 1;
-        while (v < end && (raw[v] == ' ' || raw[v] == '\t')) {
-          v++;
-        }
-        appendLimited(value, raw, v, end - v, limit);
+      int v = colon + 1;
+      while (v < end && (raw[v] == ' ' || raw[v] == '\t')) {
+        v++;
       }
+      appendLimited(value, raw, v, end - v, limit);
     }
     return hdrs;
   }
@@ -735,7 +772,8 @@ class HttpRequestParser {
    * name path raises: one header line past request.maxLineSize, answered 431
    * as the README states - a plain IOException here would demote it to 400
    */
-  private void appendLimited(BufferedBuilder b, byte[] src, int off, int len, int limit) throws IOException {
+  private void appendLimited(final BufferedBuilder b, final byte[] src, final int off, final int len, final int limit)
+      throws IOException {
     if (b.count + len > limit) {
       throw new HeaderTooLargeException("header line too long (limit " + limit + " bytes)");
     }
@@ -744,7 +782,7 @@ class HttpRequestParser {
     // rejected. h2 already enforces this, and a lenient h1 path is a
     // request-smuggling differential against a strict front proxy.
     for (int i = off; i < off + len; i++) {
-      int c = src[i] & 0xFF;
+      final int c = src[i] & 0xFF;
       if ((c < 0x20 && c != '\t') || c == 0x7F) {
         throw new IOException("illegal control character in header value");
       }
@@ -759,7 +797,8 @@ class HttpRequestParser {
    * validating TCHAR (first char upper, rest lower), so the redundant
    * normalize scan in add() is skipped (addNormalized)
    */
-  private void addHeader(HeaderMap table, BufferedBuilder key, BufferedBuilder value, int count) throws IOException {
+  private void addHeader(final HeaderMap table, final BufferedBuilder key, final BufferedBuilder value, final int count)
+      throws IOException {
     if (count > config.getRequestMaxHeaderCount()) {
       throw new IOException("too many request headers (limit " + config.getRequestMaxHeaderCount() + ")");
     }

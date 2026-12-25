@@ -33,8 +33,10 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 
+/** ContextRegistry. */
 class ContextRegistry {
 
+  /** list. */
   private final List<HttpContextImpl> list = new CopyOnWriteArrayList<>();
 
   /**
@@ -53,9 +55,12 @@ class ContextRegistry {
    */
   private final Object lock = new Object();
 
-  public void add(HttpContextImpl ctx) {
+  /** add. */
+  public void add(final HttpContextImpl ctx) {
     synchronized (lock) {
-      assert ctx.getPath() != null;
+      if (ctx.getPath() == null) {
+        throw new IllegalArgumentException("context path must not be null");
+      }
       if (contains(ctx)) {
         throw new IllegalArgumentException("cannot add context to list");
       }
@@ -69,7 +74,7 @@ class ContextRegistry {
     }
   }
 
-  boolean contains(HttpContextImpl ctx) {
+  boolean contains(final HttpContextImpl ctx) {
     return findContext(ctx.getProtocol(), ctx.getPath(), true) != null;
   }
 
@@ -78,8 +83,8 @@ class ContextRegistry {
    * iteration, so a concurrent createContext needs no lock here
    */
   List<HttpHandler> handlers() {
-    List<HttpHandler> out = new ArrayList<>(list.size());
-    for (HttpContextImpl ctx : list) {
+    final List<HttpHandler> out = new ArrayList<>(list.size());
+    for (final HttpContextImpl ctx : list) {
       out.add(ctx.getHandler());
     }
     return out;
@@ -89,10 +94,11 @@ class ContextRegistry {
    * initially contexts are located only by protocol:path.
    * Context with longest prefix matches (currently case-sensitive)
    */
-  HttpContextImpl findContext(String protocol, String path) {
+  HttpContextImpl findContext(final String protocol, final String path) {
     var ctx = cache.get(path);
-    if (ctx != null)
+    if (ctx != null) {
       return ctx;
+    }
     ctx = findContext(protocol, path, false);
     // only cache exact matches, otherwise path parameters will
     // explode memory
@@ -113,19 +119,15 @@ class ContextRegistry {
     return ctx;
   }
 
-  HttpContextImpl findContext(String protocol, String path, boolean exact) {
+  HttpContextImpl findContext(final String protocol, final String path, final boolean exact) {
     String longest = "";
     HttpContextImpl lc = null;
-    for (HttpContextImpl ctx : list) {
+    for (final HttpContextImpl ctx : list) {
       // case-insensitive without toLowerCase(): the protocol token is a
       // small fixed set, equalsIgnoreCase avoids one String per lookup
-      if (!ctx.getProtocol().equalsIgnoreCase(protocol)) {
-        continue;
-      }
-      String cpath = ctx.getPath();
-      if (exact && !cpath.equals(path)) {
-        continue;
-      } else if (!exact && !pathStartsWithSegment(path, cpath)) {
+      final String cpath = ctx.getPath();
+      if (!ctx.getProtocol().equalsIgnoreCase(protocol)
+          || (exact ? !cpath.equals(path) : !pathStartsWithSegment(path, cpath))) {
         continue;
       }
       if (cpath.length() > longest.length()) {
@@ -140,24 +142,25 @@ class ContextRegistry {
    * Prefix match on path-segment boundaries: a context of "/foo" must not
    * capture "/foobar". The root context "/" matches every path.
    */
-  private static boolean pathStartsWithSegment(String path, String contextPath) {
+  private static boolean pathStartsWithSegment(final String path, final String contextPath) {
     if (contextPath.equals("/")) {
       return true;
     }
-    String base = contextPath.endsWith("/") ? contextPath.substring(0, contextPath.length() - 1) : contextPath;
+    final String base = contextPath.endsWith("/") ? contextPath.substring(0, contextPath.length() - 1) : contextPath;
     if (path.equals(base)) {
       return true;
     }
     if (!path.startsWith(base)) {
       return false;
     }
-    char next = path.charAt(base.length());
+    final char next = path.charAt(base.length());
     return next == '/' || next == '?' || next == '#';
   }
 
-  public void remove(String protocol, String path) throws IllegalArgumentException {
+  /** remove. */
+  public void remove(final String protocol, final String path) {
     synchronized (lock) {
-      HttpContextImpl ctx = findContext(protocol, path, true);
+      final HttpContextImpl ctx = findContext(protocol, path, true);
       if (ctx == null) {
         throw new IllegalArgumentException("cannot remove element from list");
       }
@@ -167,9 +170,10 @@ class ContextRegistry {
     }
   }
 
-  public void remove(HttpContextImpl context) throws IllegalArgumentException {
+  /** remove. */
+  public void remove(final HttpContextImpl context) {
     synchronized (lock) {
-      for (HttpContextImpl ctx : list) {
+      for (final HttpContextImpl ctx : list) {
         if (ctx.equals(context)) {
           list.remove(ctx);
           // invalidate cached lookups pointing at the removed context

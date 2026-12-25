@@ -22,8 +22,8 @@ package com.beeico.bixi;
  * questions.
  */
 
-import com.beeico.bixi.api.Filter;
-import com.beeico.bixi.api.HttpContext;
+import com.beeico.bixi.api.AbstractFilter;
+import com.beeico.bixi.api.AbstractHttpContext;
 import com.beeico.bixi.api.HttpExchange;
 
 import java.io.BufferedOutputStream;
@@ -34,7 +34,7 @@ import java.io.PrintStream;
 import java.time.Instant;
 import java.time.format.DateTimeFormatter;
 
-public class LogFilter extends Filter {
+public class LogFilter extends AbstractFilter {
 
   PrintStream ps;
 
@@ -68,20 +68,22 @@ public class LogFilter extends Filter {
   /**
    * The filter's implementation, which is invoked by the serve r
    */
-  public void doFilter(HttpExchange t, Filter.Chain chain) throws IOException {
+  public void doFilter(HttpExchange t, AbstractFilter.Chain chain) throws IOException {
     chain.doFilter(t);
     String sb = timestamp() + " " + t.getRequestMethod() + " " + t.target().rawTarget() + " " + t.getResponseCode() + " "
         + t.getRemoteAddress();
     ps.println(sb);
   }
 
-  public void init(HttpContext ctx) {}
+  public void init(AbstractHttpContext ctx) {
+    // no-op
+  }
 
   public String description() {
     return "Request logger";
   }
 
-  public void destroy(HttpContext c) {
+  public void destroy(AbstractHttpContext c) {
     ps.close();
   }
 

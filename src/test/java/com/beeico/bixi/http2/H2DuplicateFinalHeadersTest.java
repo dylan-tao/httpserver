@@ -1,9 +1,9 @@
 package com.beeico.bixi.http2;
 
 import com.beeico.bixi.TestServers;
-import com.beeico.bixi.api.HttpServer;
-import org.testng.Assert;
-import org.testng.annotations.Test;
+import com.beeico.bixi.api.AbstractHttpServer;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -25,7 +25,7 @@ public class H2DuplicateFinalHeadersTest {
     // still running its post-commit sequence: without this latch the client
     // thread could assert on references the handler has not assigned yet
     java.util.concurrent.CountDownLatch handlerDone = new java.util.concurrent.CountDownLatch(1);
-    HttpServer server = TestServers.createH2c(new InetSocketAddress("127.0.0.1", 0), 0);
+    AbstractHttpServer server = TestServers.createH2c(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext("/dup", exchange -> {
       try {
         exchange.sendResponseHeaders(200, 0);
@@ -46,11 +46,12 @@ public class H2DuplicateFinalHeadersTest {
     try (H2Client client = new H2Client(server.getAddress().getPort())) {
       int stream = client.sendRequest("GET", "/dup", true);
       var response = client.awaitResponse(stream);
-      Assert.assertEquals(response.status(), 200, "first final response must be delivered");
-      Assert.assertTrue(handlerDone.await(5, java.util.concurrent.TimeUnit.SECONDS), "the handler must reach the second send");
-      Assert.assertEquals(secondSendError.get(), "headers already sent",
+      Assertions.assertEquals(response.status(), 200, "first final response must be delivered");
+      Assertions.assertTrue(handlerDone.await(5, java.util.concurrent.TimeUnit.SECONDS),
+          "the handler must reach the second send");
+      Assertions.assertEquals(secondSendError.get(), "headers already sent",
           "a second final sendResponseHeaders on h2 must throw like h1");
-      Assert.assertEquals(statusAfterRejectedSend.get(), "200",
+      Assertions.assertEquals(statusAfterRejectedSend.get(), "200",
           "a rejected second send must not overwrite the committed :status header");
     } finally {
       server.stop(0);

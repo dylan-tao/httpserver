@@ -1,9 +1,9 @@
 package com.beeico.bixi.websockets;
 
 import com.beeico.bixi.api.HttpExchange;
-import com.beeico.bixi.api.HttpServer;
-import org.testng.Assert;
-import org.testng.annotations.Test;
+import com.beeico.bixi.api.AbstractHttpServer;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -30,23 +30,23 @@ public class WebSocketCloseHandshakeTimeoutTest {
   public void silentPeerIsDroppedOnTheConfiguredBound() throws Exception {
     java.util.Properties props = new java.util.Properties();
     props.setProperty("webSocket.closeHandshakeTimeout", "500ms");
-    HttpServer server = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0, props);
+    AbstractHttpServer server = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0, props);
     CountDownLatch opened = new CountDownLatch(1);
-    AtomicReference<WebSocket> session = new AtomicReference<>();
-    server.createContext("/ws", new WebSocketHandler() {
+    AtomicReference<AbstractWebSocket> session = new AtomicReference<>();
+    server.createContext("/ws", new AbstractWebSocketHandler() {
 
       @Override
-      protected WebSocket openWebSocket(HttpExchange exchange) {
-        WebSocket ws = new WebSocket(exchange) {
+      protected AbstractWebSocket openWebSocket(HttpExchange exchange) {
+        AbstractWebSocket ws = new AbstractWebSocket(exchange) {
 
           @Override
-          protected void onClose(CloseCode code, String reason, boolean initiatedByRemote) {}
+          protected void onClose(CloseCode code, String reason, boolean initiatedByRemote) { /* no-op callback */ }
 
           @Override
-          protected void onMessage(WebSocketFrame message) {}
+          protected void onMessage(WebSocketFrame message) { /* no-op callback */ }
 
           @Override
-          protected void onPong(WebSocketFrame pong) {}
+          protected void onPong(WebSocketFrame pong) { /* no-op callback */ }
 
         };
         session.set(ws);
@@ -62,25 +62,24 @@ public class WebSocketCloseHandshakeTimeoutTest {
               + "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n")
                   .getBytes(StandardCharsets.US_ASCII));
       socket.getOutputStream().flush();
-      Assert.assertTrue(opened.await(5, TimeUnit.SECONDS), "the upgrade must reach the handler");
+      Assertions.assertTrue(opened.await(5, TimeUnit.SECONDS), "the upgrade must reach the handler");
       InputStream in = socket.getInputStream();
-      Assert.assertTrue(readHead(in).startsWith("HTTP/1.1 101"), "the handshake must succeed");
+      Assertions.assertTrue(readHead(in).startsWith("HTTP/1.1 101"), "the handshake must succeed");
 
-      session.get().close(CloseCode.NormalClosure, "bye");
-      Assert.assertEquals(in.read(), 0x88, "the close frame must reach the peer");
+      session.get().close(CloseCode.NORMAL_CLOSURE, "bye");
+      Assertions.assertEquals(in.read(), 0x88, "the close frame must reach the peer");
 
       socket.setSoTimeout(3000);
       long started = System.currentTimeMillis();
       try {
-        while (in.read() != -1) {
-          // the peer stays silent on purpose: only the watchdog can end this
-        }
+        // the peer stays silent on purpose: only the watchdog can end this
+        in.transferTo(java.io.OutputStream.nullOutputStream());
       } catch (SocketTimeoutException e) {
         throw new AssertionError("a silent peer was still held after the configured 500ms bound", e);
       }
       // the watchdog allows itself one 1s retry when a stalled write holds the session lock, so
       // a 500ms bound is measured against a window of up to 3s
-      Assert.assertTrue(System.currentTimeMillis() - started < 3000,
+      Assertions.assertTrue(System.currentTimeMillis() - started < 3000,
           "the socket must be dropped on the server's own close-handshake bound");
     } finally {
       server.stop(0);
@@ -90,23 +89,23 @@ public class WebSocketCloseHandshakeTimeoutTest {
   /** the bound is per-server: the same silent peer survives far longer behind a default server */
   @Test
   public void anotherKeepsItsOwnBound() throws Exception {
-    HttpServer relaxed = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
-    AtomicReference<WebSocket> session = new AtomicReference<>();
+    AbstractHttpServer relaxed = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    AtomicReference<AbstractWebSocket> session = new AtomicReference<>();
     CountDownLatch opened = new CountDownLatch(1);
-    relaxed.createContext("/ws", new WebSocketHandler() {
+    relaxed.createContext("/ws", new AbstractWebSocketHandler() {
 
       @Override
-      protected WebSocket openWebSocket(HttpExchange exchange) {
-        WebSocket ws = new WebSocket(exchange) {
+      protected AbstractWebSocket openWebSocket(HttpExchange exchange) {
+        AbstractWebSocket ws = new AbstractWebSocket(exchange) {
 
           @Override
-          protected void onClose(CloseCode code, String reason, boolean initiatedByRemote) {}
+          protected void onClose(CloseCode code, String reason, boolean initiatedByRemote) { /* no-op callback */ }
 
           @Override
-          protected void onMessage(WebSocketFrame message) {}
+          protected void onMessage(WebSocketFrame message) { /* no-op callback */ }
 
           @Override
-          protected void onPong(WebSocketFrame pong) {}
+          protected void onPong(WebSocketFrame pong) { /* no-op callback */ }
 
         };
         session.set(ws);
@@ -122,12 +121,12 @@ public class WebSocketCloseHandshakeTimeoutTest {
               + "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n")
                   .getBytes(StandardCharsets.US_ASCII));
       socket.getOutputStream().flush();
-      Assert.assertTrue(opened.await(5, TimeUnit.SECONDS), "the upgrade must reach the handler");
+      Assertions.assertTrue(opened.await(5, TimeUnit.SECONDS), "the upgrade must reach the handler");
       InputStream in = socket.getInputStream();
-      Assert.assertTrue(readHead(in).startsWith("HTTP/1.1 101"), "the handshake must succeed");
+      Assertions.assertTrue(readHead(in).startsWith("HTTP/1.1 101"), "the handshake must succeed");
 
-      session.get().close(CloseCode.NormalClosure, "bye");
-      Assert.assertEquals(in.read(), 0x88, "the close frame must reach the peer");
+      session.get().close(CloseCode.NORMAL_CLOSURE, "bye");
+      Assertions.assertEquals(in.read(), 0x88, "the close frame must reach the peer");
       readFrameBody(in);
 
       socket.setSoTimeout(1200);
@@ -138,7 +137,7 @@ public class WebSocketCloseHandshakeTimeoutTest {
         // the point of the pair: 1.2s into a 10s bound, a default server is still waiting
         return;
       }
-      Assert.fail("a default server dropped a silent peer after 1.2s, as if it read the other server's bound: " + next);
+      Assertions.fail("a default server dropped a silent peer after 1.2s, as if it read the other server's bound: " + next);
     } finally {
       relaxed.stop(0);
     }

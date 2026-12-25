@@ -21,17 +21,15 @@
  * questions.
  */
 
-/**
+/*
  *          read the request body and sends back a reply with no content, or when
  *          the client closes its outputstream while the server tries to drains
  *          its content.
  */
 
-import com.beeico.bixi.api.HttpExchange;
-import com.beeico.bixi.api.HttpHandler;
-import com.beeico.bixi.api.HttpServer;
+import com.beeico.bixi.api.AbstractHttpServer;
 import com.beeico.bixi.testutil.RawClient;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Test;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -49,9 +47,9 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 public class InputNotRead {
 
-  private static final int msgCode = 200;
+  private static final int MSG_CODE = 200;
 
-  private static final String someContext = "/context";
+  private static final String SOME_CONTEXT = "/context";
 
   static class ServerThreadFactory implements ThreadFactory {
 
@@ -75,35 +73,30 @@ public class InputNotRead {
   public void testSendResponse() throws Exception {
     System.out.println("testSendResponse()");
     InetAddress loopback = InetAddress.getLoopbackAddress();
-    HttpServer server = com.beeico.bixi.TestServers.create(new InetSocketAddress(loopback, 0), 0);
+    AbstractHttpServer server = com.beeico.bixi.TestServers.create(new InetSocketAddress(loopback, 0), 0);
     ExecutorService executor = Executors.newCachedThreadPool(new ServerThreadFactory());
     server.setExecutor(executor);
     try {
-      server.createContext(someContext, new HttpHandler() {
-
-        @Override
-        public void handle(HttpExchange msg) throws IOException {
-          System.err.println("Handling request: " + msg.target().rawTarget());
-          byte[] reply = new byte[0];
+      server.createContext(SOME_CONTEXT, msg -> {
+        System.err.println("Handling request: " + msg.target().rawTarget());
+        try {
+          msg.getRequestBody().read();
           try {
-            msg.getRequestBody().read();
-            try {
-              msg.sendResponseHeaders(msgCode, reply.length == 0 ? -1 : reply.length);
-            } catch (IOException ioe) {
-              ioe.printStackTrace();
-            }
-          } finally {
-            // don't close the exchange and don't close any stream
-            // to trigger the assertion.
-            System.err.println("Request handled: " + msg.target().rawTarget());
+            msg.sendResponseHeaders(MSG_CODE, -1);
+          } catch (IOException ioe) {
+            System.err.println("error: " + ioe);
           }
+        } finally {
+          // don't close the exchange and don't close any stream
+          // to trigger the assertion.
+          System.err.println("Request handled: " + msg.target().rawTarget());
         }
-
       });
       server.start();
       System.out.println("Server started at port " + server.getAddress().getPort());
 
-      RawClient.runRawSocketHttpClient(loopback, server.getAddress().getPort(), someContext, "I will send all of the data", -1);
+      RawClient.runRawSocketHttpClient(loopback, server.getAddress().getPort(), SOME_CONTEXT, "I will send all of the data",
+          -1);
     } finally {
       System.out.println("shutting server down");
       executor.shutdown();
@@ -116,37 +109,32 @@ public class InputNotRead {
   public void testCloseOutputStream() throws Exception {
     System.out.println("testCloseOutputStream()");
     InetAddress loopback = InetAddress.getLoopbackAddress();
-    HttpServer server = com.beeico.bixi.TestServers.create(new InetSocketAddress(loopback, 0), 0);
+    AbstractHttpServer server = com.beeico.bixi.TestServers.create(new InetSocketAddress(loopback, 0), 0);
     ExecutorService executor = Executors.newCachedThreadPool(new ServerThreadFactory());
     server.setExecutor(executor);
     try {
-      server.createContext(someContext, new HttpHandler() {
-
-        @Override
-        public void handle(HttpExchange msg) throws IOException {
-          System.err.println("Handling request: " + msg.target().rawTarget());
-          byte[] reply = "Here is my reply!".getBytes(UTF_8);
+      server.createContext(SOME_CONTEXT, msg -> {
+        System.err.println("Handling request: " + msg.target().rawTarget());
+        byte[] reply = "Here is my reply!".getBytes(UTF_8);
+        try {
+          BufferedReader r = new BufferedReader(new InputStreamReader(msg.getRequestBody()));
+          r.read();
           try {
-            BufferedReader r = new BufferedReader(new InputStreamReader(msg.getRequestBody()));
-            r.read();
-            try {
-              msg.sendResponseHeaders(msgCode, reply.length == 0 ? -1 : reply.length);
-              msg.getResponseBody().write(reply);
-              msg.getResponseBody().close();
-              Thread.sleep(50);
-            } catch (IOException | InterruptedException ie) {
-              ie.printStackTrace();
-            }
-          } finally {
-            System.err.println("Request handled: " + msg.target().rawTarget());
+            msg.sendResponseHeaders(MSG_CODE, reply.length == 0 ? -1 : reply.length);
+            msg.getResponseBody().write(reply);
+            msg.getResponseBody().close();
+            Thread.sleep(50);
+          } catch (IOException | InterruptedException ie) {
+            System.err.println("error: " + ie);
           }
+        } finally {
+          System.err.println("Request handled: " + msg.target().rawTarget());
         }
-
       });
       server.start();
       System.out.println("Server started at port " + server.getAddress().getPort());
 
-      RawClient.runRawSocketHttpClient(loopback, server.getAddress().getPort(), someContext,
+      RawClient.runRawSocketHttpClient(loopback, server.getAddress().getPort(), SOME_CONTEXT,
           "send some data to trigger the output", 64 * 1024 + 16);
     } finally {
       System.out.println("shutting server down");

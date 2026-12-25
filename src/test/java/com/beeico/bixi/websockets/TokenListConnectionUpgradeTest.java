@@ -1,10 +1,10 @@
 package com.beeico.bixi.websockets;
 
-import com.beeico.bixi.api.HttpServer;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import com.beeico.bixi.api.AbstractHttpServer;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -25,23 +25,23 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 public class TokenListConnectionUpgradeTest {
 
-  private HttpServer server;
+  private AbstractHttpServer server;
 
   private final CountDownLatch messageLatch = new CountDownLatch(1);
 
   private final AtomicReference<String> received = new AtomicReference<>();
 
-  @BeforeMethod
+  @BeforeEach
   void setUp() throws IOException {
     server = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
-    server.createContext("/ws", new WebSocketHandler() {
+    server.createContext("/ws", new AbstractWebSocketHandler() {
 
       @Override
-      protected WebSocket openWebSocket(com.beeico.bixi.api.HttpExchange exchange) {
-        WebSocket ws = new WebSocket(exchange) {
+      protected AbstractWebSocket openWebSocket(com.beeico.bixi.api.HttpExchange exchange) {
+        return new AbstractWebSocket(exchange) {
 
           @Override
-          protected void onClose(CloseCode code, String reason, boolean initiatedByRemote) {}
+          protected void onClose(CloseCode code, String reason, boolean initiatedByRemote) { /* no-op callback */ }
 
           @Override
           protected void onMessage(WebSocketFrame message) {
@@ -50,14 +50,13 @@ public class TokenListConnectionUpgradeTest {
           }
 
         };
-        return ws;
       }
 
     });
     server.start();
   }
 
-  @AfterMethod
+  @AfterEach
   void tearDown() {
     if (server != null) {
       server.stop(0);
@@ -76,7 +75,7 @@ public class TokenListConnectionUpgradeTest {
       out.flush();
 
       String head = readHead(s.getInputStream());
-      Assert.assertTrue(head.startsWith("HTTP/1.1 101"), "handshake must succeed: " + head);
+      Assertions.assertTrue(head.startsWith("HTTP/1.1 101"), "handshake must succeed: " + head);
 
       // a masked text frame AFTER the 101 must be delivered (failure
       // shape: instant EOF right after the handshake)
@@ -90,8 +89,9 @@ public class TokenListConnectionUpgradeTest {
       }
       out.flush();
 
-      Assert.assertTrue(messageLatch.await(5, TimeUnit.SECONDS), "the session must survive the handshake: no message received");
-      Assert.assertEquals(received.get(), "hello");
+      Assertions.assertTrue(messageLatch.await(5, TimeUnit.SECONDS),
+          "the session must survive the handshake: no message received");
+      Assertions.assertEquals(received.get(), "hello");
     }
   }
 

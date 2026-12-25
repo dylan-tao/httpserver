@@ -2,7 +2,7 @@ package com.beeico.bixi;
 
 import com.beeico.bixi.api.ServerBuilder;
 import com.beeico.bixi.api.ServerListener;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -11,8 +11,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Properties;
 
-import static org.testng.Assert.assertEquals;
-import static org.testng.Assert.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * rejected requests never reach the filter chain but still fire the

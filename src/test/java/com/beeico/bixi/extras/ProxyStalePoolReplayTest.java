@@ -1,10 +1,10 @@
 package com.beeico.bixi.extras;
 
-import com.beeico.bixi.api.HttpServer;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import com.beeico.bixi.api.AbstractHttpServer;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -24,13 +24,13 @@ import java.nio.charset.StandardCharsets;
  */
 public class ProxyStalePoolReplayTest {
 
-  private HttpServer front;
+  private AbstractHttpServer front;
 
   private ServerSocket upstream;
 
   private Socket served;
 
-  @BeforeMethod
+  @BeforeEach
   void setUp() throws IOException {
     upstream = new ServerSocket(0, 16, InetAddress.getLoopbackAddress());
     front = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -38,7 +38,7 @@ public class ProxyStalePoolReplayTest {
     front.start();
   }
 
-  @AfterMethod
+  @AfterEach
   void tearDown() throws IOException {
     if (front != null) {
       front.stop(0);
@@ -95,12 +95,12 @@ public class ProxyStalePoolReplayTest {
     Thread first = new Thread(() -> {
       try {
         answerOnce("one");
-      } catch (IOException ignored) {}
+      } catch (IOException ignored) { /* best-effort close; failure is not actionable */ }
     });
     first.start();
     String response = proxyGet();
-    Assert.assertTrue(response.startsWith("HTTP/1.1 200"), response);
-    Assert.assertTrue(response.endsWith("one"));
+    Assertions.assertTrue(response.startsWith("HTTP/1.1 200"), response);
+    Assertions.assertTrue(response.endsWith("one"));
     first.join(5000);
 
     // the upstream finishes its side of the keep-alive connection: the proxy
@@ -110,13 +110,13 @@ public class ProxyStalePoolReplayTest {
     Thread second = new Thread(() -> {
       try {
         answerOnce("two");
-      } catch (IOException ignored) {}
+      } catch (IOException ignored) { /* best-effort close; failure is not actionable */ }
     });
     second.start();
     String replayed = proxyGet();
     second.join(5000);
-    Assert.assertTrue(replayed.startsWith("HTTP/1.1 200"), "the retryable GET must be replayed, got: " + replayed);
-    Assert.assertTrue(replayed.endsWith("two"), replayed);
+    Assertions.assertTrue(replayed.startsWith("HTTP/1.1 200"), "the retryable GET must be replayed, got: " + replayed);
+    Assertions.assertTrue(replayed.endsWith("two"), replayed);
   }
 
   /**
@@ -135,13 +135,13 @@ public class ProxyStalePoolReplayTest {
         peer.getOutputStream()
             .write(("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nhiEXTRA").getBytes(StandardCharsets.ISO_8859_1));
         peer.getOutputStream().flush();
-      } catch (IOException ignored) {}
+      } catch (IOException ignored) { /* best-effort close; failure is not actionable */ }
     });
     first.start();
     String response = proxyGet();
     first.join(5000);
-    Assert.assertTrue(response.startsWith("HTTP/1.1 200"), response);
-    Assert.assertTrue(response.endsWith("hi"), "the client gets exactly the declared body: " + response);
+    Assertions.assertTrue(response.startsWith("HTTP/1.1 200"), response);
+    Assertions.assertTrue(response.endsWith("hi"), "the client gets exactly the declared body: " + response);
 
     // if the broken socket were pooled, this answer would never be reached
     // (the proxy would read "EXTRA" as the response) and this accept would
@@ -149,12 +149,12 @@ public class ProxyStalePoolReplayTest {
     Thread second = new Thread(() -> {
       try {
         answerOnce("two");
-      } catch (IOException ignored) {}
+      } catch (IOException ignored) { /* best-effort close; failure is not actionable */ }
     });
     second.start();
     String next = proxyGet();
     second.join(5000);
-    Assert.assertTrue(next.startsWith("HTTP/1.1 200") && next.endsWith("two"),
+    Assertions.assertTrue(next.startsWith("HTTP/1.1 200") && next.endsWith("two"),
         "the surplus bytes must not poison the next response, got: " + next);
   }
 

@@ -53,7 +53,7 @@ public interface HttpExchange extends AutoCloseable {
    * @return the request path
    */
   default String getRequestPath() {
-    String path = target().path();
+    final String path = target().path();
     return path == null ? "/" : path;
   }
 
@@ -62,7 +62,7 @@ public interface HttpExchange extends AutoCloseable {
    * @return the raw request path
    */
   default String getRequestRawPath() {
-    String path = target().rawPath();
+    final String path = target().rawPath();
     return path == null ? "/" : path;
   }
 
@@ -106,7 +106,7 @@ public interface HttpExchange extends AutoCloseable {
    * Returns the routing context that serves this exchange.
    * @return the context
    */
-  HttpContext getHttpContext();
+  AbstractHttpContext getHttpContext();
 
   /**
    * the configuration of the server handling this exchange, which is what every size and timeout on
@@ -120,7 +120,7 @@ public interface HttpExchange extends AutoCloseable {
    * Primary facade alias for the routing context.
    * @return the routing context
    */
-  default HttpContext context() {
+  default AbstractHttpContext context() {
     return getHttpContext();
   }
 
@@ -190,7 +190,7 @@ public interface HttpExchange extends AutoCloseable {
    * @param key identity-based attribute key
    * @return the attribute value, or {@code null} when absent
    */
-  default <T> T getAttribute(AttributeKey<T> key) {
+  default <T> T getAttribute(final AttributeKey<T> key) {
     Objects.requireNonNull(key, "null attribute key");
     return attributes().get(key);
   }
@@ -201,7 +201,7 @@ public interface HttpExchange extends AutoCloseable {
    * @param key identity-based attribute key
    * @param value value to store, or {@code null} to remove
    */
-  default <T> void setAttribute(AttributeKey<T> key, T value) {
+  default <T> void setAttribute(final AttributeKey<T> key, final T value) {
     Objects.requireNonNull(key, "null attribute key");
     attributes().set(key, value);
   }
@@ -239,11 +239,10 @@ public interface HttpExchange extends AutoCloseable {
    * @param headerValues replacement values
    * @return a view with the header replaced
    */
-  default HttpExchange with(String headerName, List<String> headerValues) {
-    if (headerName == null || headerValues == null) {
-      throw new NullPointerException("headerName/headerValues");
-    }
-    HeaderMap headers = getRequestHeaders().overlayNormalized(HeaderMap.normalize(headerName), headerValues);
+  default HttpExchange with(final String headerName, final List<String> headerValues) {
+    Objects.requireNonNull(headerName, "headerName/headerValues");
+    Objects.requireNonNull(headerValues, "headerName/headerValues");
+    final HeaderMap headers = getRequestHeaders().overlayNormalized(HeaderMap.normalize(headerName), headerValues);
     return new HeaderOverrideExchange(this, headers);
   }
 

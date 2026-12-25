@@ -24,19 +24,26 @@ public final class HeaderEntryTable {
    */
   public static final int LOAD_FACTOR_RECIPROCAL = 2;
 
+  /** capacity. */
   private int capacity;
 
+  /** mask. */
   private int mask;
 
+  /** size. */
   private int size;
 
+  /** used. */
   private int used;
 
+  /** keys. */
   private String[] keys;
 
+  /** values. */
   private Object[] values;
 
-  public HeaderEntryTable(int capacity) {
+  /** HeaderEntryTable. */
+  public HeaderEntryTable(final int capacity) {
     int c = Math.max(1, capacity) - 1;
     c |= c >> 1;
     c |= c >> 2;
@@ -50,12 +57,12 @@ public final class HeaderEntryTable {
     this.values = new Object[c];
   }
 
-  private static int hash(int hash) {
+  private static int hash(final int hash) {
     return hash ^ (hash >>> 16);
   }
 
   /** returns the old raw value, with null meaning absent (or a removal) */
-  public Object put(String key, Object value) {
+  public Object put(final String key, final Object value) {
     if (used >= capacity / LOAD_FACTOR_RECIPROCAL) {
       resize();
     }
@@ -65,13 +72,9 @@ public final class HeaderEntryTable {
     String k;
     while ((k = keys[index]) != null) {
       if (k.equals(key)) {
-        Object oldValue = values[index];
+        final Object oldValue = values[index];
         values[index] = value;
-        if (value == null && oldValue != null) {
-          size--;
-        } else if (value != null && oldValue == null) {
-          size++;
-        }
+        adjustSizeOnReplace(oldValue, value);
         return oldValue;
       } else if (values[index] == null) {
         sentinel = index;
@@ -87,7 +90,7 @@ public final class HeaderEntryTable {
     if (value == null) {
       return null;
     }
-    int slot = sentinel == -1 ? index : sentinel;
+    final int slot = sentinel == -1 ? index : sentinel;
     keys[slot] = key;
     values[slot] = value;
     size++;
@@ -97,10 +100,18 @@ public final class HeaderEntryTable {
     return null;
   }
 
+  private void adjustSizeOnReplace(final Object oldValue, final Object value) {
+    if (value == null && oldValue != null) {
+      size--;
+    } else if (value != null && oldValue == null) {
+      size++;
+    }
+  }
+
   private void resize() {
-    String[] oldKeys = keys;
-    Object[] oldValues = values;
-    int newCapacity = capacity << 1;
+    final String[] oldKeys = keys;
+    final Object[] oldValues = values;
+    final int newCapacity = capacity << 1;
     keys = new String[newCapacity];
     values = new Object[newCapacity];
     capacity = newCapacity;
@@ -114,9 +125,10 @@ public final class HeaderEntryTable {
     }
   }
 
-  public Object get(String key) {
+  /** get. */
+  public Object get(final String key) {
     int index = hash(key.hashCode()) & mask;
-    int start = index;
+    final int start = index;
     String k;
     while ((k = keys[index]) != null) {
       if (k.equals(key)) {
@@ -134,6 +146,7 @@ public final class HeaderEntryTable {
     return size;
   }
 
+  /** clear. */
   public void clear() {
     Arrays.fill(keys, null);
     Arrays.fill(values, null);
@@ -142,7 +155,7 @@ public final class HeaderEntryTable {
   }
 
   /** next live slot at or after {@code from}, or -1 */
-  public int nextEntry(int from) {
+  public int nextEntry(final int from) {
     for (int i = from; i < keys.length; i++) {
       if (keys[i] != null && values[i] != null) {
         return i;
@@ -151,11 +164,13 @@ public final class HeaderEntryTable {
     return -1;
   }
 
-  public String keyAt(int slot) {
+  /** keyAt. */
+  public String keyAt(final int slot) {
     return keys[slot];
   }
 
-  public Object valueAt(int slot) {
+  /** valueAt. */
+  public Object valueAt(final int slot) {
     return values[slot];
   }
 

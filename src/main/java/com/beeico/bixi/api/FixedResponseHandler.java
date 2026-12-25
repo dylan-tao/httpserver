@@ -14,11 +14,11 @@ public final class FixedResponseHandler {
    * @param body body text, encoded as UTF-8
    * @return a reusable handler
    */
-  public static HttpHandler of(int status, HeaderMap headers, String body) {
-    byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+  public static HttpHandler of(final int status, final HeaderMap headers, final String body) {
+    final byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
     // snapshot: the handler may be invoked concurrently and a live reference
     // would let copyInto observe (or materialize) the caller's map mid-mutation
-    HeaderMap snapshot = headers.snapshot();
+    final HeaderMap snapshot = headers.snapshot();
     return exchange -> {
       snapshot.copyInto(exchange.getResponseHeaders());
       exchange.sendResponseHeaders(status, bytes.length == 0 ? -1 : bytes.length);

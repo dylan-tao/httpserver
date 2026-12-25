@@ -3,9 +3,9 @@ package com.beeico.bixi;
 import com.beeico.bixi.api.HttpExchange;
 import com.beeico.bixi.api.ServerBuilder;
 import com.beeico.bixi.api.ServerLifecycle;
-import org.testng.SkipException;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.Test;
+import org.opentest4j.TestAbortedException;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -16,9 +16,9 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 
-import static org.testng.Assert.assertEquals;
-import static org.testng.Assert.assertFalse;
-import static org.testng.Assert.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * an ephemeral wildcard bind can silently own nothing. macOS and the BSDs let a
@@ -34,7 +34,7 @@ public class LoopbackOwnershipTest {
 
   private ServerLifecycle server;
 
-  @AfterMethod
+  @AfterEach
   void tearDown() {
     if (server != null) {
       server.stop();
@@ -53,7 +53,7 @@ public class LoopbackOwnershipTest {
       wildcard.bind(new InetSocketAddress(0));
       int port = wildcard.getLocalPort();
       if (!ServerImpl.loopbackIsUnclaimed(port)) {
-        throw new SkipException("this stack folds IPv4 into the wildcard bind, so there is no shadow to detect");
+        throw new TestAbortedException("this stack folds IPv4 into the wildcard bind, so there is no shadow to detect");
       }
       try (ServerSocket shadow = new ServerSocket()) {
         shadow.bind(new InetSocketAddress("127.0.0.1", port));

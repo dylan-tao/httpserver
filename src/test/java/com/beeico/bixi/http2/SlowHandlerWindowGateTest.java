@@ -1,10 +1,10 @@
 package com.beeico.bixi.http2;
 
-import com.beeico.bixi.api.HttpServer;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import com.beeico.bixi.api.AbstractHttpServer;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -31,7 +31,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public class SlowHandlerWindowGateTest {
 
-  private HttpServer server;
+  private AbstractHttpServer server;
 
   private final AtomicInteger okRequests = new AtomicInteger();
 
@@ -55,7 +55,7 @@ public class SlowHandlerWindowGateTest {
    * of relying on a process default (the default is 1mb, and the suite JVM
    * sets it explicitly for RequestBodyCapTest)
    */
-  @BeforeMethod
+  @BeforeEach
   void setUp() throws IOException {
     java.util.Properties props = com.beeico.bixi.TestServers.h2cProperties();
     props.setProperty("beeico.bixi.request.maxBodySize", "-1");
@@ -67,7 +67,7 @@ public class SlowHandlerWindowGateTest {
     server.start();
   }
 
-  @AfterMethod
+  @AfterEach
   void tearDown() {
     if (server != null) {
       server.stop(0);
@@ -143,20 +143,20 @@ public class SlowHandlerWindowGateTest {
         sent += FRAME;
       }
       release.countDown();
-      Assert.assertTrue(gateConfirmed, "the gate must trip: the client pushed " + sent
+      Assertions.assertTrue(gateConfirmed, "the gate must trip: the client pushed " + sent
           + " bytes into a parked handler with no withheld credit (unbounded backlog)");
       // the bound: the gate (2x target) + the credit already granted before
       // the gate tripped (at most one more target's worth, the topped-up
       // window) + a frame of reader-transient margin. 3x the auto-tune cap
       // + slack; the un-gated flood would be the full budget
-      Assert.assertTrue(sent <= 3L * AUTO_TUNE_CAP + 4L * FRAME,
+      Assertions.assertTrue(sent <= 3L * AUTO_TUNE_CAP + 4L * FRAME,
           "slow-handler backlog must be bounded at the gate, but the client pushed " + sent + " bytes");
       // and the server must still be alive and serving (the client never
       // oversent, so no FLOW_CONTROL_ERROR GOAWAY ever fired)
       int ok = client.sendRequest("GET", "/ok", true);
       var okResp = client.awaitResponse(ok);
-      Assert.assertEquals(okResp.status(), 200, "a gated connection must stay perfectly usable");
-      Assert.assertFalse(okResp.goaway());
+      Assertions.assertEquals(okResp.status(), 200, "a gated connection must stay perfectly usable");
+      Assertions.assertFalse(okResp.goaway());
     }
   }
 
@@ -185,7 +185,7 @@ public class SlowHandlerWindowGateTest {
       client.streamSendWindow = INITIAL_WINDOW;
       int streamId = client.sendRequest("POST", "/slowdrain", false);
       long total = 2 * 1024 * 1024;
-      Assert.assertTrue(total > 4 * INITIAL_WINDOW, "test needs headroom above the initial window (total=" + total + ")");
+      Assertions.assertTrue(total > 4 * INITIAL_WINDOW, "test needs headroom above the initial window (total=" + total + ")");
       long sent = 0;
       byte[] frame = new byte[FRAME];
       boolean gateConfirmed = false;
@@ -199,13 +199,13 @@ public class SlowHandlerWindowGateTest {
 
         sent += FRAME;
       }
-      Assert.assertTrue(gateConfirmed, "phase 1 must confirm the gate before the drain (pushed " + sent + ")");
+      Assertions.assertTrue(gateConfirmed, "phase 1 must confirm the gate before the drain (pushed " + sent + ")");
       // phase 2: release the handler. the drain must re-open the window
       // via the consumption-side recovery - a missing recovery leaves both
       // windows dry forever and the probe times out
       release.countDown();
       while (sent < total) {
-        Assert.assertTrue(topUpWindows(client, streamId, 15_000),
+        Assertions.assertTrue(topUpWindows(client, streamId, 15_000),
             "the recovery path must return the withheld stream credit (sent=" + sent + ")");
         client.sendData(streamId, frame, false);
         client.streamSendWindow -= FRAME; // (connSendWindow is decremented inside sendData)
@@ -214,8 +214,8 @@ public class SlowHandlerWindowGateTest {
       }
       client.sendData(streamId, new byte[0], true);
       var r = client.awaitResponse(streamId, 30_000);
-      Assert.assertEquals(r.status(), 200, "the gated stream must complete after the handler drains");
-      Assert.assertFalse(r.goaway());
+      Assertions.assertEquals(r.status(), 200, "the gated stream must complete after the handler drains");
+      Assertions.assertFalse(r.goaway());
     }
   }
 
@@ -240,7 +240,7 @@ public class SlowHandlerWindowGateTest {
       long total = 1024 * 1024;
       byte[] frame = new byte[FRAME];
       while (sent < total) {
-        Assert.assertTrue(topUpWindows(client, streamId, 15_000),
+        Assertions.assertTrue(topUpWindows(client, streamId, 15_000),
             "a fast handler must never be starved of credit (sent=" + sent + ")");
         client.sendData(streamId, frame, false);
         client.streamSendWindow -= FRAME; // (connSendWindow is decremented inside sendData)
@@ -249,8 +249,8 @@ public class SlowHandlerWindowGateTest {
       }
       client.sendData(streamId, new byte[0], true);
       var r = client.awaitResponse(streamId, 30_000);
-      Assert.assertEquals(r.status(), 200, "fast handler upload must complete");
-      Assert.assertFalse(r.goaway());
+      Assertions.assertEquals(r.status(), 200, "fast handler upload must complete");
+      Assertions.assertFalse(r.goaway());
     }
   }
 

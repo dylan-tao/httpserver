@@ -34,7 +34,7 @@ package com.beeico.bixi.websockets;
  */
 
 /**
- * WebSocket frame opcodes (RFC 6455 5.2): Continuation, Text, Binary and
+ * AbstractWebSocket frame opcodes (RFC 6455 5.2): Continuation, Text, Binary and
  * the control frames Close, Ping, Pong.
  */
 public enum OpCode {
@@ -42,38 +42,42 @@ public enum OpCode {
   /**
    * Continuation of a fragmented message (0x0).
    */
-  Continuation(0),
+  CONTINUATION(0),
   /**
    * UTF-8 text frame (0x1).
    */
-  Text(1),
+  TEXT(1),
   /**
    * Binary frame (0x2).
    */
-  Binary(2),
+  BINARY(2),
   /**
    * Connection close control frame (0x8).
    */
-  Close(8),
+  CLOSE(8),
   /**
    * Ping control frame (0x9).
    */
-  Ping(9),
+  PING(9),
   /**
    * Pong control frame (0xA).
    */
-  Pong(10);
+  PONG(10);
 
   // cached: values() clones the array, and find() runs per received frame
+  /** values. */
   private static final OpCode[] _values = OpCode.values();
+
+  /** code. */
+  private final byte code;
 
   /**
    * the opcode for a wire value, or null for reserved/unknown values
    * @param value the wire opcode value
    * @return the matching opcode, or {@code null} for reserved values
    */
-  public static OpCode find(byte value) {
-    for (OpCode opcode : _values) {
+  public static OpCode find(final byte value) {
+    for (final OpCode opcode : _values) {
       if (opcode.getValue() == value) {
         return opcode;
       }
@@ -81,9 +85,7 @@ public enum OpCode {
     return null;
   }
 
-  private final byte code;
-
-  OpCode(int code) {
+  OpCode(final int code) {
     this.code = (byte) code;
   }
 
@@ -96,8 +98,8 @@ public enum OpCode {
   /**
    * true for Close/Ping/Pong: control frames must not be fragmented and
    * their payload is capped at 125 bytes (RFC 6455 5.5)
-   * @return {@code true} for Close, Ping and Pong
+   * @return {@code true} for CLOSE, PING and PONG
    */
-  public boolean isControlFrame() { return this == Close || this == Ping || this == Pong; }
+  public boolean isControlFrame() { return this == CLOSE || this == PING || this == PONG; }
 
 }

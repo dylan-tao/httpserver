@@ -25,16 +25,17 @@
 
 import com.beeico.bixi.api.AttributeStore;
 import com.beeico.bixi.api.HeaderMap;
-import com.beeico.bixi.api.HttpContext;
+import com.beeico.bixi.api.AbstractHttpContext;
 import com.beeico.bixi.api.HttpExchange;
 import com.beeico.bixi.api.HttpHandler;
 import com.beeico.bixi.api.HttpPrincipal;
-import com.beeico.bixi.api.HttpServer;
+import com.beeico.bixi.api.AbstractHttpServer;
 import com.beeico.bixi.api.RequestTarget;
 import com.beeico.bixi.api.ServerConfig;
 import com.beeico.bixi.testutil.URIBuilder;
-import org.testng.annotations.DataProvider;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -53,11 +54,11 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 
 import static java.net.http.HttpClient.Builder.NO_PROXY;
-import static org.testng.Assert.assertEquals;
-import static org.testng.Assert.assertFalse;
-import static org.testng.Assert.assertSame;
-import static org.testng.Assert.assertThrows;
-import static org.testng.Assert.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Tests for the project-owned HeaderMap API (no Map compatibility surface). */
 public class HeadersTest {
@@ -69,12 +70,12 @@ public class HeadersTest {
   static final Class<NullPointerException> NPE = NullPointerException.class;
 
   @Test
-  public static void testDefaultConstructor() {
+  public void testDefaultConstructor() {
     assertTrue(new HeaderMap().isEmpty());
   }
 
   @Test
-  public static void testNormalizeFastPathAndSnapshot() {
+  public void testNormalizeFastPathAndSnapshot() {
     String canonical = "Content-type";
     assertSame(HeaderMap.normalize(canonical), canonical);
     assertEquals(HeaderMap.normalize("content-TYPE"), canonical);
@@ -88,7 +89,7 @@ public class HeadersTest {
   }
 
   @Test
-  public static void testWithUsesOverlayWithoutMutatingSource() {
+  public void testWithUsesOverlayWithoutMutatingSource() {
     HeaderMap source = new HeaderMap();
     source.set("Host", "example.com");
     source.set("X-Test", "a");
@@ -97,8 +98,8 @@ public class HeadersTest {
     HeaderMap view = adapted.getRequestHeaders();
     assertEquals(view.getFirst("X-Test"), "b");
     assertEquals(view.getFirst("Host"), "example.com");
-    assertEquals("a", source.getFirst("X-Test"));
-    assertEquals(2, source.size());
+    assertEquals(source.getFirst("X-Test"), "a");
+    assertEquals(source.size(), 2);
 
     view.set("X-Added", "c");
     assertEquals(view.getFirst("X-Added"), "c");
@@ -107,7 +108,7 @@ public class HeadersTest {
   }
 
   @Test
-  public static void testOverlayIterationAndSnapshotBeforeMutation() {
+  public void testOverlayIterationAndSnapshotBeforeMutation() {
     HeaderMap source = new HeaderMap();
     source.set("Host", "example.com");
     source.set("X-Test", "a");
@@ -128,7 +129,7 @@ public class HeadersTest {
   }
 
   @Test
-  public static void testOverlayEmptyValuesAndRemoveAreIsolated() {
+  public void testOverlayEmptyValuesAndRemoveAreIsolated() {
     HeaderMap source = new HeaderMap();
     source.set("Host", "example.com");
     source.set("X-Remove", "old");
@@ -146,7 +147,7 @@ public class HeadersTest {
   }
 
   @Test
-  public static void testNestedOverlayAndSnapshotIsolation() {
+  public void testNestedOverlayAndSnapshotIsolation() {
     HeaderMap base = HeaderMap.of("Host", "a", "X-One", "1");
     HeaderMap first = new HeaderOnlyExchange(base).with("x-one", List.of("2")).requestHeaders();
     HeaderMap second = new HeaderOnlyExchange(first).with("host", List.of("b")).requestHeaders();
@@ -172,7 +173,7 @@ public class HeadersTest {
   }
 
   @Test
-  public static void testSnapshotIsMutableAndIndependent() {
+  public void testSnapshotIsMutableAndIndependent() {
     HeaderMap source = HeaderMap.of("Host", "example.com", "X-Test", "a");
     HeaderMap snapshot = source.snapshot();
 
@@ -188,7 +189,7 @@ public class HeadersTest {
   }
 
   @Test
-  public static void testOverlayAddPutRemoveStayIsolated() {
+  public void testOverlayAddPutRemoveStayIsolated() {
     HeaderMap source = HeaderMap.of("Host", "example.com", "X-Test", "a");
     HeaderMap view = new HeaderOnlyExchange(source).with("x-test", List.of("b", "c")).requestHeaders();
 
@@ -207,7 +208,7 @@ public class HeadersTest {
   }
 
   @Test
-  public static void testOverlayDoesNotAliasCallerValueList() {
+  public void testOverlayDoesNotAliasCallerValueList() {
     HeaderMap source = HeaderMap.of("X", "base");
     List<String> values = new ArrayList<>(List.of("a", "b"));
     HeaderMap view = new HeaderOnlyExchange(source).with("x", values).requestHeaders();
@@ -218,7 +219,7 @@ public class HeadersTest {
   }
 
   @Test
-  public static void testChainedOverlayMaterializationStable() {
+  public void testChainedOverlayMaterializationStable() {
     HeaderMap base = HeaderMap.of("A", "1", "B", "1", "B", "2");
     HeaderMap first = new HeaderOnlyExchange(base).with("b", List.of("3")).requestHeaders();
     HeaderMap second = new HeaderOnlyExchange(first).with("c", List.of("4")).requestHeaders();
@@ -237,7 +238,7 @@ public class HeadersTest {
   }
 
   @Test
-  public static void testOverlayMaterializingReads() {
+  public void testOverlayMaterializingReads() {
     HeaderMap source = HeaderMap.of("Host", "a", "X", "1");
     HeaderMap view = new HeaderOnlyExchange(source).with("x", List.of("2")).requestHeaders();
 
@@ -255,7 +256,7 @@ public class HeadersTest {
   }
 
   @Test
-  public static void testNullAndCrLfValidation() {
+  public void testNullAndCrLfValidation() {
     HeaderMap h = new HeaderMap();
     h.add("Foo", "Bar");
 
@@ -282,7 +283,7 @@ public class HeadersTest {
   }
 
   @Test
-  public static void testCaseInsensitiveNormalization() {
+  public void testCaseInsensitiveNormalization() {
     for (String name : List.of("Accept-Encoding", "accept-encoding", "AccePT-ENCoding", "ACCEPT-ENCODING")) {
       HeaderMap h = new HeaderMap();
       h.set(name, "gzip, deflate");
@@ -295,7 +296,7 @@ public class HeadersTest {
   }
 
   @Test
-  public static void testMultiValueAndNormalizedAccess() {
+  public void testMultiValueAndNormalizedAccess() {
     HeaderMap h = new HeaderMap();
     h.add("Foo", "Bar");
     h.addNormalized("Foo", "Bazz");
@@ -310,7 +311,7 @@ public class HeadersTest {
   }
 
   @Test
-  public static void testTokenLookup() {
+  public void testTokenLookup() {
     HeaderMap h = HeaderMap.of("Connection", "keep-alive, CLOSE", "Connection", "\tupgrade ");
     assertTrue(h.containsTokenNormalized("Connection", "close"));
     assertTrue(h.containsTokenNormalized("Connection", "Keep-Alive"));
@@ -319,7 +320,7 @@ public class HeadersTest {
   }
 
   @Test
-  public static void testForEachRawValue() {
+  public void testForEachRawValue() {
     HeaderMap h = HeaderMap.of("X", "a", "X", "b", "Y", "c");
     StringBuilder seen = new StringBuilder();
     h.forEachRawValue("X", seen::append);
@@ -330,7 +331,7 @@ public class HeadersTest {
   }
 
   @Test
-  public static void testCopyInto() {
+  public void testCopyInto() {
     HeaderMap source = HeaderMap.of("a", "1", "b", "1", "b", "2");
     HeaderMap target = new HeaderMap();
     source.copyInto(target);
@@ -341,7 +342,7 @@ public class HeadersTest {
   }
 
   @Test
-  public static void testRawSlotApi() {
+  public void testRawSlotApi() {
     HeaderMap h = HeaderMap.of("Content-length", "5", "X-Test", "a");
     StringBuilder seen = new StringBuilder();
     for (int slot = h.nextEntry(0); slot >= 0; slot = h.nextEntry(slot + 1)) {
@@ -356,7 +357,7 @@ public class HeadersTest {
   }
 
   @Test
-  public static void testOf() {
+  public void testOf() {
     HeaderMap h = HeaderMap.of("a", "1", "b", "1", "b", "2", "b", "3");
     assertEquals(h.size(), 2);
     assertTrue(h.containsKey("A"));
@@ -367,28 +368,27 @@ public class HeadersTest {
   }
 
   @Test
-  public static void testToString() {
+  public void testToString() {
     HeaderMap h = new HeaderMap();
     h.set("Accept-Encoding", "gzip, deflate");
     assertEquals(h.toString(), "HeaderMap { {Accept-encoding=gzip, deflate} }");
   }
 
-  @DataProvider
-  public Object[][] responseHeaders() {
+  public static Object[][] responseHeaders() {
     LinkedList<String> listWithNull = new LinkedList<>();
     listWithNull.add(null);
     return new Object[][] {{null, List.of("Bar")}, {"Foo", null}, {"Foo", listWithNull}};
   }
 
   /** Confirms sendResponseHeaders throws NPE for a null key or value; h1 answers the failed exchange with 500. */
-  @Test(dataProvider = "responseHeaders")
+  @ParameterizedTest
+  @MethodSource("responseHeaders")
   public void testNullResponseHeaders(String headerKey, List<String> headerVal) throws Exception {
     var handler = new Handler(headerKey, headerVal);
     var server = com.beeico.bixi.TestServers.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
     server.createContext("/", handler);
     server.start();
-    try {
-      var client = HttpClient.newBuilder().proxy(NO_PROXY).build();
+    try (var client = HttpClient.newBuilder().proxy(NO_PROXY).build()) {
       var request = HttpRequest.newBuilder(uri(server, "")).build();
       HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
       assertEquals(response.statusCode(), 500, "handler exception before commit must answer 500");
@@ -421,7 +421,7 @@ public class HeadersTest {
 
   }
 
-  private static URI uri(HttpServer server, String path) {
+  private static URI uri(AbstractHttpServer server, String path) {
     return URIBuilder.newBuilder().host("localhost").port(server.getAddress().getPort()).scheme("http").path("/" + path)
         .buildUnchecked();
   }
@@ -468,7 +468,7 @@ public class HeadersTest {
     public String getProtocol() { return "HTTP/1.1"; }
 
     @Override
-    public HttpContext getHttpContext() { return null; }
+    public AbstractHttpContext getHttpContext() { return null; }
 
     @Override
     public InputStream getRequestBody() { return null; }
@@ -480,7 +480,7 @@ public class HeadersTest {
     public int getResponseCode() { return -1; }
 
     @Override
-    public void sendResponseHeaders(int rCode, long responseLength) {}
+    public void sendResponseHeaders(int rCode, long responseLength) { /* no-op callback */ }
 
     @Override
     public InetSocketAddress getRemoteAddress() { return null; }
@@ -492,7 +492,7 @@ public class HeadersTest {
     public HttpPrincipal getPrincipal() { return null; }
 
     @Override
-    public void close() {}
+    public void close() { /* no-op callback */ }
 
   }
 

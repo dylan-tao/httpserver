@@ -27,7 +27,7 @@ public final class StaticFileResponder {
    * @param contentType the Content-Type to set, or null to leave unset
    * @throws java.io.IOException if writing the response fails
    */
-  public static void serve(HttpExchange ex, Path file, String contentType) throws IOException {
+  public static void serve(final HttpExchange ex, final Path file, final String contentType) throws IOException {
     if (file == null || !Files.exists(file)) {
       ex.sendResponseHeaders(404, -1);
       return;
@@ -45,7 +45,7 @@ public final class StaticFileResponder {
       // only the HEAD path needs the size here: sendFile() stats the file
       // itself for the body path, so calling Files.size up front doubled
       // the stat on every non-HEAD response
-      long len = Files.size(file);
+      final long len = Files.size(file);
       ex.getResponseHeaders().set("Content-Length", Long.toString(len));
       ex.responseBody().status(200).noBody();
       ex.responseBody().asOutputStream().flush();

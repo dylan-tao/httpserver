@@ -3,7 +3,9 @@ package com.beeico.bixi;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.util.Arrays;
 import java.util.Locale;
+import java.util.Objects;
 
 /**
  * The RFC 9110 Date header clock, refreshed on demand from the response
@@ -21,18 +23,10 @@ import java.util.Locale;
  * and the cost the Date caching exists to avoid is the
  * DateTimeFormatter format, not the read.
  */
-class DateHeaderCache {
+final class DateHeaderCache {
 
   /** RFC 9110 IMF-fixdate, e.g. "Sun, 06 Nov 1994 08:49:37 GMT" */
   private static final DateTimeFormatter HTTP_DATE = DateTimeFormatter.ofPattern("EEE, dd MMM yyyy HH:mm:ss 'GMT'", Locale.US);
-
-  /**
-   * immutable snapshot of (now, date string, encoded bytes): ONE
-   * volatile publish per refresh, so a reader can never pair the string
-   * of one generation with the bytes of another (the wire Date header and
-   * getResponseHeaders().getFirst("Date") could differ by a refresh)
-   */
-  public record ClockValue(long now, String dateAndTime, byte[] dateAndTimeBytes) {}
 
   /** the current snapshot */
   private static volatile ClockValue current = initialClockValue();
@@ -44,12 +38,45 @@ class DateHeaderCache {
    */
   private static final Object REFRESH_LOCK = new Object();
 
+  private DateHeaderCache() {}
+
+  /**
+   * immutable snapshot of (now, date string, encoded bytes): ONE
+   * volatile publish per refresh, so a reader can never pair the string
+   * of one generation with the bytes of another (the wire Date header and
+   * getResponseHeaders().getFirst("Date") could differ by a refresh)
+   */
+  public record ClockValue(long now, String dateAndTime, byte[] dateAndTimeBytes) {
+
+    @Override
+    public boolean equals(final Object o) {
+      if (o == null || getClass() != o.getClass()) {
+        return false;
+      }
+      final ClockValue other = (ClockValue) o;
+      return now == other.now && Objects.equals(dateAndTime, other.dateAndTime)
+          && Arrays.equals(dateAndTimeBytes, other.dateAndTimeBytes);
+    }
+
+    @Override
+    public int hashCode() {
+      return Objects.hash(now, dateAndTime, Arrays.hashCode(dateAndTimeBytes));
+    }
+
+    @Override
+    public String toString() {
+      return "ClockValue[now=" + now + ", dateAndTime=" + dateAndTime + ", dateAndTimeBytes="
+          + Arrays.toString(dateAndTimeBytes) + "]";
+    }
+
+  }
+
   /**
    * format once: an initializer that called formatDate() twice could
    * pair two different seconds into the very first snapshot
    */
   private static ClockValue initialClockValue() {
-    String s = formatDate();
+    final String s = formatDate();
     return new ClockValue(System.currentTimeMillis(), s, s.getBytes(java.nio.charset.StandardCharsets.ISO_8859_1));
   }
 
@@ -84,7 +111,7 @@ class DateHeaderCache {
         // another thread refreshed while we waited for the lock
         return c;
       }
-      String fresh = formatDate();
+      final String fresh = formatDate();
       c = new ClockValue(now, fresh, fresh.getBytes(java.nio.charset.StandardCharsets.ISO_8859_1));
       current = c;
       return c;

@@ -39,17 +39,19 @@ import java.util.Objects;
 
 class CloseDelimitedOutputStream extends FilterOutputStream {
 
-  private boolean closed = false;
+  /** closed. */
+  private boolean closed;
 
+  /** t. */
   ExchangeImpl t;
 
-  CloseDelimitedOutputStream(ExchangeImpl t, OutputStream src) {
+  CloseDelimitedOutputStream(final ExchangeImpl t, final OutputStream src) {
     super(src);
     this.t = t;
   }
 
   @Override
-  public void write(int b) throws IOException {
+  public void write(final int b) throws IOException {
     if (closed) {
       throw new IOException("stream closed");
     }
@@ -57,7 +59,7 @@ class CloseDelimitedOutputStream extends FilterOutputStream {
   }
 
   @Override
-  public void write(byte[] b, int off, int len) throws IOException {
+  public void write(final byte[] b, final int off, final int len) throws IOException {
     Objects.checkFromIndexSize(off, len, b.length);
     if (len == 0) {
       return;

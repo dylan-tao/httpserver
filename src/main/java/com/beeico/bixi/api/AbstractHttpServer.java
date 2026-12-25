@@ -2,15 +2,14 @@ package com.beeico.bixi.api;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
-import java.time.Duration;
 import java.util.Objects;
 import java.util.concurrent.Executor;
 
 /** HTTP server entry point. */
-public abstract class HttpServer implements ServerLifecycle {
+public abstract class AbstractHttpServer implements ServerLifecycle {
 
   /** Creates a server for subclassing. */
-  public HttpServer() {}
+  protected AbstractHttpServer() { /* no-op */ }
 
   /**
    * Binds the listening socket to the given address with the given backlog.
@@ -41,32 +40,20 @@ public abstract class HttpServer implements ServerLifecycle {
    */
   public abstract void stop(int delay);
 
-  @Override
-  public abstract void stop();
-
-  @Override
-  public abstract void stop(Duration delay);
-
-  @Override
-  public abstract boolean isRunning();
-
-  @Override
-  public abstract void awaitTermination() throws InterruptedException;
-
   /**
    * Creates and registers a context under the given path, served by the given handler.
    * @param path context path
    * @param handler handler serving the context
    * @return the registered context
    */
-  public abstract HttpContext createContext(String path, HttpHandler handler);
+  public abstract AbstractHttpContext createContext(String path, HttpHandler handler);
 
   /**
    * Creates and registers a context under the given path with a default handler.
    * @param path context path
    * @return the registered context
    */
-  public abstract HttpContext createContext(String path);
+  public abstract AbstractHttpContext createContext(String path);
 
   /**
    * Register an immutable, fully materialized response for {@code path}.
@@ -82,7 +69,7 @@ public abstract class HttpServer implements ServerLifecycle {
    * @param response immutable pre-rendered response
    * @return the registered context
    */
-  public HttpContext createPreRendered(String path, PreRenderedResponse response) {
+  public AbstractHttpContext createPreRendered(final String path, final PreRenderedResponse response) {
     Objects.requireNonNull(path, "null path parameter");
     Objects.requireNonNull(response, "null response parameter");
     return createContext(path, preRenderedHandler(response));
@@ -96,10 +83,10 @@ public abstract class HttpServer implements ServerLifecycle {
    * @param response immutable pre-rendered response
    * @return a handler that serves it
    */
-  protected static HttpHandler preRenderedHandler(PreRenderedResponse response) {
+  protected static HttpHandler preRenderedHandler(final PreRenderedResponse response) {
     return exchange -> {
       response.copyHeadersInto(exchange.getResponseHeaders());
-      int len = response.bodyLength();
+      final int len = response.bodyLength();
       exchange.sendResponseHeaders(response.status(), len == 0 ? -1 : len);
       // HEAD keeps the header semantics of the response but never carries
       // the body: writing it would trip the framework's body suppression
@@ -114,16 +101,14 @@ public abstract class HttpServer implements ServerLifecycle {
   /**
    * Removes the context registered under the given path.
    * @param path context path
-   * @throws java.lang.IllegalArgumentException if no such context exists
    */
-  public abstract void removeContext(String path) throws IllegalArgumentException;
+  public abstract void removeContext(String path);
 
   /**
    * Removes the given context.
    * @param context context to remove
-   * @throws java.lang.IllegalArgumentException if the context is not registered
    */
-  public abstract void removeContext(HttpContext context) throws IllegalArgumentException;
+  public abstract void removeContext(AbstractHttpContext context);
 
   /**
    * Returns the bound local address, or {@code null} before binding.

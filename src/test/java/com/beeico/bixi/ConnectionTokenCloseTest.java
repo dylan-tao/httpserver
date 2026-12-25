@@ -1,10 +1,10 @@
 package com.beeico.bixi;
 
-import com.beeico.bixi.api.HttpServer;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import com.beeico.bixi.api.AbstractHttpServer;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -29,11 +29,11 @@ import java.nio.charset.StandardCharsets;
  */
 public class ConnectionTokenCloseTest {
 
-  private HttpServer server;
+  private AbstractHttpServer server;
 
   private int port;
 
-  @BeforeMethod
+  @BeforeEach
   void setUp() throws IOException {
     server = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext("/", exchange -> {
@@ -46,7 +46,7 @@ public class ConnectionTokenCloseTest {
     port = server.getAddress().getPort();
   }
 
-  @AfterMethod
+  @AfterEach
   void tearDown() {
     if (server != null) {
       server.stop(0);
@@ -56,26 +56,26 @@ public class ConnectionTokenCloseTest {
   @Test
   public void testCloseTokenInListClosesConnection() throws Exception {
     Result result = request("GET / HTTP/1.1\r\nHost: x\r\nConnection: keep-alive, close\r\n\r\n");
-    Assert.assertTrue(result.response().toLowerCase().contains("connection: close"),
+    Assertions.assertTrue(result.response().toLowerCase().contains("connection: close"),
         "a 'close' token in the Connection list must be honored: " + result.response());
-    Assert.assertTrue(result.serverClosed(), "the connection must be closed after the response");
+    Assertions.assertTrue(result.serverClosed(), "the connection must be closed after the response");
   }
 
   @Test
   public void testCloseTokenInSecondHeaderLineClosesConnection() throws Exception {
     Result result = request("GET / HTTP/1.1\r\nHost: x\r\nConnection: keep-alive\r\nConnection: close\r\n\r\n");
-    Assert.assertTrue(result.response().toLowerCase().contains("connection: close"),
+    Assertions.assertTrue(result.response().toLowerCase().contains("connection: close"),
         "a 'close' token on any Connection header line must be honored: " + result.response());
-    Assert.assertTrue(result.serverClosed(), "the connection must be closed after the response");
+    Assertions.assertTrue(result.serverClosed(), "the connection must be closed after the response");
   }
 
   /** control: the single-value form keeps working */
   @Test
   public void testSingleCloseValueClosesConnection() throws Exception {
     Result result = request("GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
-    Assert.assertTrue(result.response().toLowerCase().contains("connection: close"),
+    Assertions.assertTrue(result.response().toLowerCase().contains("connection: close"),
         "the single-value close form must keep working: " + result.response());
-    Assert.assertTrue(result.serverClosed(), "the connection must be closed after the response");
+    Assertions.assertTrue(result.serverClosed(), "the connection must be closed after the response");
   }
 
   private record Result(String response, boolean serverClosed) {}

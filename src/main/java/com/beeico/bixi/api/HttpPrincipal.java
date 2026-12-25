@@ -23,7 +23,7 @@ public record HttpPrincipal(String username, String realm) implements Principal 
   }
 
   @Override
-  public boolean equals(Object other) {
+  public boolean equals(final Object other) {
     return other instanceof HttpPrincipal(String username1, String realm1) && username.equals(username1)
         && realm.equals(realm1);
   }

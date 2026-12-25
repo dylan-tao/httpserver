@@ -2,7 +2,7 @@ package com.beeico.bixi.bench;
 
 import com.beeico.bixi.api.HttpExchange;
 import com.beeico.bixi.api.HttpHandler;
-import com.beeico.bixi.api.HttpServer;
+import com.beeico.bixi.api.AbstractHttpServer;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -32,14 +32,14 @@ public class BenchServer {
     // createH2c, not create: the class advertises "(h1 + h2)" and the cleartext-h2
     // gate is read from the server's own config, so a plain server here answers the
     // h2c preface with 505 and the h2 paths never get exercised
-    HttpServer server = com.beeico.bixi.TestServers.createH2c(new InetSocketAddress("127.0.0.1", port), 1024);
+    AbstractHttpServer server = com.beeico.bixi.TestServers.createH2c(new InetSocketAddress("127.0.0.1", port), 1024);
     byte[] helloBody = new byte[128];
     Arrays.fill(helloBody, (byte) 'h');
     server.createPreRendered("/hello", com.beeico.bixi.api.PreRenderedResponse.of(200,
         com.beeico.bixi.api.HeaderMap.of("Content-Type", "text/plain"), helloBody));
     // H2Bench upload contract: "ok {bytes}"
     server.createContext("/echo", ex -> {
-      long n = 0;
+      long n;
       try (InputStream in = ex.getRequestBody()) {
         n = in.transferTo(OutputStream.nullOutputStream());
       }
@@ -107,21 +107,24 @@ public class BenchServer {
       }
     });
     // WS echo endpoint for the P2 mask/frame writer benchmarks
-    server.createContext("/ws", new com.beeico.bixi.websockets.WebSocketHandler() {
+    server.createContext("/ws", new com.beeico.bixi.websockets.AbstractWebSocketHandler() {
 
       @Override
-      protected com.beeico.bixi.websockets.WebSocket openWebSocket(HttpExchange ex) {
-        return new com.beeico.bixi.websockets.WebSocket(ex) {
+      protected com.beeico.bixi.websockets.AbstractWebSocket openWebSocket(HttpExchange ex) {
+        return new com.beeico.bixi.websockets.AbstractWebSocket(ex) {
 
           @Override
           protected void onMessage(com.beeico.bixi.websockets.WebSocketFrame message) {
             try {
               sendFrame(message);
-            } catch (IOException e) {}
+            } catch (IOException e) {
+              // bench: drop failed sends
+            }
           }
 
           @Override
-          protected void onClose(com.beeico.bixi.websockets.CloseCode code, String reason, boolean remote) {}
+          protected void onClose(com.beeico.bixi.websockets.CloseCode code, String reason,
+              boolean remote) { /* no-op callback */ }
 
         };
       }

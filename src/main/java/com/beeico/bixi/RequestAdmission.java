@@ -10,12 +10,12 @@ final class RequestAdmission {
   private RequestAdmission() {}
 
   /** true when a declared body length exceeds the opt-in request body cap */
-  static boolean exceedsDeclaredBodyLimit(long declaredLength, long limit) {
+  static boolean exceedsDeclaredBodyLimit(final long declaredLength, final long limit) {
     return limit != ServerConfig.UNLIMITED && declaredLength > limit;
   }
 
   /** parse a declared Content-Length; returns -1 when malformed (the parser rejects it later) */
-  static long parseDeclaredContentLength(String value) {
+  static long parseDeclaredContentLength(final String value) {
     try {
       return Long.parseLong(value.trim());
     } catch (NumberFormatException e) {

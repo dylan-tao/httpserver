@@ -4,8 +4,8 @@ import com.beeico.bixi.TestServers;
 import com.beeico.bixi.api.ServerBuilder;
 import com.beeico.bixi.api.ServerConfig;
 import com.beeico.bixi.api.ServerLifecycle;
-import org.testng.Assert;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
 
 import java.util.Properties;
 import java.util.concurrent.CountDownLatch;
@@ -41,7 +41,7 @@ public class H2StreamMaxReqTimeTest {
     server.start();
     try (var client = new H2Client(server.address().getPort())) {
       int stream = client.sendRequest("GET", "/hang", true);
-      Assert.assertTrue(entered.await(5, TimeUnit.SECONDS), "the held stream never started");
+      Assertions.assertTrue(entered.await(5, TimeUnit.SECONDS), "the held stream never started");
 
       // a PING every 300ms keeps the CONNECTION clock permanently fresh: a check
       // that only reads that clock never sees this request as overdue, so
@@ -52,7 +52,7 @@ public class H2StreamMaxReqTimeTest {
         client.writeRawFrame(H2Client.TYPE_PING, 0, 0, new byte[8]);
         reclaimed = client.awaitConnectionTeardown(400);
       }
-      Assert.assertTrue(reclaimed,
+      Assertions.assertTrue(reclaimed,
           "a stream past request.timeout must be reclaimed even while the peer keeps the connection active (stream " + stream
               + " is still parked)");
     } finally {

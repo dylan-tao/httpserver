@@ -12,9 +12,10 @@ import java.util.Objects;
  */
 public final class ServerOptions {
 
+  /** gracefulStopDelay. */
   private final Duration gracefulStopDelay;
 
-  private ServerOptions(Duration gracefulStopDelay) {
+  private ServerOptions(final Duration gracefulStopDelay) {
     this.gracefulStopDelay = gracefulStopDelay;
   }
 
@@ -39,7 +40,7 @@ public final class ServerOptions {
    * @param delay new non-negative delay
    * @return a copy with the given delay
    */
-  public ServerOptions withGracefulStopDelay(Duration delay) {
+  public ServerOptions withGracefulStopDelay(final Duration delay) {
     Objects.requireNonNull(delay, "null delay");
     if (delay.isNegative()) {
       throw new IllegalArgumentException("negative delay");

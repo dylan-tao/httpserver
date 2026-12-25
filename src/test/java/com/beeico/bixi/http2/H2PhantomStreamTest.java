@@ -1,10 +1,10 @@
 package com.beeico.bixi.http2;
 
-import com.beeico.bixi.api.HttpServer;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import com.beeico.bixi.api.AbstractHttpServer;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -34,9 +34,9 @@ public class H2PhantomStreamTest {
 
   private static final int PROTOCOL_ERROR = 0x1;
 
-  private HttpServer server;
+  private AbstractHttpServer server;
 
-  @BeforeMethod
+  @BeforeEach
   void setUp() throws IOException {
     server = com.beeico.bixi.TestServers.createH2c(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext("/echo", exchange -> {
@@ -49,7 +49,7 @@ public class H2PhantomStreamTest {
     server.start();
   }
 
-  @AfterMethod
+  @AfterEach
   void tearDown() {
     if (server != null) {
       server.stop(0);
@@ -68,8 +68,8 @@ public class H2PhantomStreamTest {
     try (H2Client client = new H2Client(server.getAddress().getPort())) {
       client.writeWindowUpdate(1, 1000);
       var response = client.awaitResponse(1);
-      Assert.assertTrue(response.goaway(), "WU on an idle stream must be a connection error");
-      Assert.assertEquals(client.goawayErrorCode, PROTOCOL_ERROR, "the GOAWAY must carry PROTOCOL_ERROR");
+      Assertions.assertTrue(response.goaway(), "WU on an idle stream must be a connection error");
+      Assertions.assertEquals(client.goawayErrorCode, PROTOCOL_ERROR, "the GOAWAY must carry PROTOCOL_ERROR");
     }
   }
 
@@ -79,8 +79,8 @@ public class H2PhantomStreamTest {
     try (H2Client client = new H2Client(server.getAddress().getPort())) {
       client.writeRawFrame(H2Client.TYPE_DATA, 0, 101, new byte[] {'x'});
       var response = client.awaitResponse(101);
-      Assert.assertTrue(response.goaway(), "DATA on an idle stream must be a connection error");
-      Assert.assertEquals(client.goawayErrorCode, PROTOCOL_ERROR, "the GOAWAY must carry PROTOCOL_ERROR");
+      Assertions.assertTrue(response.goaway(), "DATA on an idle stream must be a connection error");
+      Assertions.assertEquals(client.goawayErrorCode, PROTOCOL_ERROR, "the GOAWAY must carry PROTOCOL_ERROR");
     }
   }
 
@@ -100,7 +100,7 @@ public class H2PhantomStreamTest {
 
       client.sendRequest(101, "GET", "/echo", true);
       var refused = client.awaitResponse(101);
-      Assert.assertEquals(refused.rstErrorCode(), Integer.valueOf(REFUSED_STREAM), "stream 101 must be refused");
+      Assertions.assertEquals(refused.rstErrorCode(), Integer.valueOf(REFUSED_STREAM), "stream 101 must be refused");
 
       // a WINDOW_UPDATE the client may legally still have in flight for
       // the refused stream (sent before the RST was seen)
@@ -109,9 +109,9 @@ public class H2PhantomStreamTest {
       // the connection survives: the in-flight stream completes
       client.sendData(1, "done".getBytes(StandardCharsets.UTF_8), true);
       var response = client.awaitResponse(1);
-      Assert.assertFalse(response.goaway(), "in-flight WU on a refused stream must not GOAWAY the connection");
-      Assert.assertEquals(response.status(), 200, "the in-flight stream must complete");
-      Assert.assertEquals(new String(response.data(), StandardCharsets.UTF_8), "done");
+      Assertions.assertFalse(response.goaway(), "in-flight WU on a refused stream must not GOAWAY the connection");
+      Assertions.assertEquals(response.status(), 200, "the in-flight stream must complete");
+      Assertions.assertEquals(new String(response.data(), StandardCharsets.UTF_8), "done");
     }
   }
 
@@ -124,15 +124,15 @@ public class H2PhantomStreamTest {
 
       client.sendRequest(101, "GET", "/echo", true);
       var refused = client.awaitResponse(101);
-      Assert.assertEquals(refused.rstErrorCode(), Integer.valueOf(REFUSED_STREAM), "stream 101 must be refused");
+      Assertions.assertEquals(refused.rstErrorCode(), Integer.valueOf(REFUSED_STREAM), "stream 101 must be refused");
 
       client.writeRawFrame(H2Client.TYPE_DATA, 0, 101, new byte[] {'x'});
 
       client.sendData(1, "done".getBytes(StandardCharsets.UTF_8), true);
       var response = client.awaitResponse(1);
-      Assert.assertFalse(response.goaway(), "in-flight DATA on a refused stream must not GOAWAY the connection");
-      Assert.assertEquals(response.status(), 200, "the in-flight stream must complete");
-      Assert.assertEquals(new String(response.data(), StandardCharsets.UTF_8), "done");
+      Assertions.assertFalse(response.goaway(), "in-flight DATA on a refused stream must not GOAWAY the connection");
+      Assertions.assertEquals(response.status(), 200, "the in-flight stream must complete");
+      Assertions.assertEquals(new String(response.data(), StandardCharsets.UTF_8), "done");
     }
   }
 
@@ -152,7 +152,7 @@ public class H2PhantomStreamTest {
       }
       int refused = client.sendRequest("POST", "/echo", false); // stream id 257
       var refusal = client.awaitResponse(refused);
-      Assert.assertEquals(refusal.rstErrorCode(), Integer.valueOf(REFUSED_STREAM), "the 129th stream must be refused");
+      Assertions.assertEquals(refusal.rstErrorCode(), Integer.valueOf(REFUSED_STREAM), "the 129th stream must be refused");
 
       // free one slot: the RST is processed synchronously by the reader,
       // so the registry has already dipped before the next frame arrives
@@ -171,10 +171,10 @@ public class H2PhantomStreamTest {
         }
       }
       var first = client.awaitResponse(1, 15_000);
-      Assert.assertFalse(first.goaway(), "in-flight DATA on a refused stream must not GOAWAY the connection");
-      Assert.assertEquals(first.status(), 200, "the connection must keep serving accepted streams");
+      Assertions.assertFalse(first.goaway(), "in-flight DATA on a refused stream must not GOAWAY the connection");
+      Assertions.assertEquals(first.status(), 200, "the connection must keep serving accepted streams");
       var last = client.awaitResponse(255, 15_000);
-      Assert.assertEquals(last.status(), 200, "the last accepted stream must complete too");
+      Assertions.assertEquals(last.status(), 200, "the last accepted stream must complete too");
     }
   }
 
@@ -187,7 +187,7 @@ public class H2PhantomStreamTest {
       }
       int refused = client.sendRequest("POST", "/echo", false); // stream id 257
       var refusal = client.awaitResponse(refused);
-      Assert.assertEquals(refusal.rstErrorCode(), Integer.valueOf(REFUSED_STREAM), "the 129th stream must be refused");
+      Assertions.assertEquals(refusal.rstErrorCode(), Integer.valueOf(REFUSED_STREAM), "the 129th stream must be refused");
 
       client.sendRstStream(3, H2Client.CANCEL);
       client.writeWindowUpdate(refused, 1000);
@@ -199,10 +199,10 @@ public class H2PhantomStreamTest {
         }
       }
       var first = client.awaitResponse(1, 15_000);
-      Assert.assertFalse(first.goaway(), "in-flight WU on a refused stream must not GOAWAY the connection");
-      Assert.assertEquals(first.status(), 200, "the connection must keep serving accepted streams");
+      Assertions.assertFalse(first.goaway(), "in-flight WU on a refused stream must not GOAWAY the connection");
+      Assertions.assertEquals(first.status(), 200, "the connection must keep serving accepted streams");
       var last = client.awaitResponse(255, 15_000);
-      Assert.assertEquals(last.status(), 200, "the last accepted stream must complete too");
+      Assertions.assertEquals(last.status(), 200, "the last accepted stream must complete too");
     }
   }
 

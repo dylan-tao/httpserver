@@ -1,11 +1,11 @@
 package com.beeico.bixi.http2;
 
 import com.beeico.bixi.api.HttpExchange;
-import com.beeico.bixi.api.HttpServer;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import com.beeico.bixi.api.AbstractHttpServer;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -19,16 +19,16 @@ import java.net.Socket;
  */
 public class Review3Test {
 
-  private HttpServer server;
+  private AbstractHttpServer server;
 
-  @BeforeMethod
+  @BeforeEach
   void setUp() throws IOException {
     server = com.beeico.bixi.TestServers.createH2c(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext("/echo", Review3Test::echo);
     server.start();
   }
 
-  @AfterMethod
+  @AfterEach
   void tearDown() {
     if (server != null) {
       server.stop(0);
@@ -49,13 +49,13 @@ public class Review3Test {
       client.sendTrailer(stream1, "x-trailer", "value", true);
 
       var response3 = client.awaitResponse(stream3);
-      Assert.assertFalse(response3.goaway(), "interleaved trailer must not trigger GOAWAY");
-      Assert.assertEquals(response3.status(), 200, "stream 3 must complete");
+      Assertions.assertFalse(response3.goaway(), "interleaved trailer must not trigger GOAWAY");
+      Assertions.assertEquals(response3.status(), 200, "stream 3 must complete");
 
       var response1 = client.awaitResponse(stream1);
-      Assert.assertFalse(response1.goaway());
-      Assert.assertNull(response1.rstErrorCode());
-      Assert.assertEquals(response1.status(), 200, "stream 1 must complete after its trailer");
+      Assertions.assertFalse(response1.goaway());
+      Assertions.assertNull(response1.rstErrorCode());
+      Assertions.assertEquals(response1.status(), 200, "stream 1 must complete after its trailer");
     }
   }
 
@@ -70,7 +70,7 @@ public class Review3Test {
       socket.getOutputStream().write("GET /echo HTTP/1.1\nHost: h\n\n".getBytes());
       socket.getOutputStream().flush();
       String head = readHead(socket);
-      Assert.assertTrue(head.startsWith("HTTP/1.1 400"), "bare-LF request line must be rejected, got: " + head);
+      Assertions.assertTrue(head.startsWith("HTTP/1.1 400"), "bare-LF request line must be rejected, got: " + head);
     }
   }
 

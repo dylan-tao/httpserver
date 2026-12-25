@@ -1,11 +1,11 @@
 package com.beeico.bixi.internal;
 
 import com.beeico.bixi.api.IdleReclaimReport;
-import org.testng.Assert;
-import org.testng.SkipException;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Assertions;
+import org.opentest4j.TestAbortedException;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.lang.management.GarbageCollectorMXBean;
 import java.lang.management.ManagementFactory;
@@ -35,12 +35,12 @@ public class IdleGcTriggerTest {
   /** bytes held reachable for the body of a test, so a collection has nothing to return */
   private final List<byte[]> live = new ArrayList<>();
 
-  @BeforeMethod
+  @BeforeEach
   void resetLatch() {
     IdleGcTrigger.resetForTests();
   }
 
-  @AfterMethod
+  @AfterEach
   void resetLatchWhenDone() {
     live.clear();
     IdleGcTrigger.resetForTests();
@@ -50,16 +50,16 @@ public class IdleGcTriggerTest {
   @Test
   public void anUnconfiguredBudgetAsksForNothing() {
     strand();
-    Assert.assertTrue(IdleGcTrigger.worthIt(IdleGcTrigger.heapCommitted(), FLOOR_BYTES),
+    Assertions.assertTrue(IdleGcTrigger.worthIt(IdleGcTrigger.heapCommitted(), FLOOR_BYTES),
         "dead committed capacity did not open the gate on this JVM");
     GarbageCollectorMXBean oldGen = IdleGcTrigger.g1OldGen();
     long collections = oldGen == null ? -1 : oldGen.getCollectionCount();
-    Assert.assertNull(IdleGcTrigger.reclaim(0, FLOOR_BYTES), "budget 0 must not collect");
-    Assert.assertNull(IdleGcTrigger.reclaim(-1, FLOOR_BYTES), "a negative budget must not collect");
+    Assertions.assertNull(IdleGcTrigger.reclaim(0, FLOOR_BYTES), "budget 0 must not collect");
+    Assertions.assertNull(IdleGcTrigger.reclaim(-1, FLOOR_BYTES), "a negative budget must not collect");
     if (oldGen != null) {
-      Assert.assertEquals(oldGen.getCollectionCount(), collections, "an off switch asked the JVM to collect anyway");
+      Assertions.assertEquals(oldGen.getCollectionCount(), collections, "an off switch asked the JVM to collect anyway");
     }
-    Assert.assertFalse(IdleGcTrigger.isDisabled(),
+    Assertions.assertFalse(IdleGcTrigger.isDisabled(),
         "declining because the feature is off says nothing about this JVM: it must not disable it for the process");
   }
 
@@ -72,11 +72,12 @@ public class IdleGcTriggerTest {
     }
     GarbageCollectorMXBean oldGen = IdleGcTrigger.g1OldGen();
     if (anyG1) {
-      Assert.assertNotNull(oldGen, "G1 is running but no old-generation bean was found: the pass would give up for nothing");
-      Assert.assertTrue(oldGen.getName().contains("Old"),
+      Assertions.assertNotNull(oldGen,
+          "G1 is running but no old-generation bean was found: the pass would give up for nothing");
+      Assertions.assertTrue(oldGen.getName().contains("Old"),
           "the pause is measured on the collector a full collection reports to: " + oldGen.getName());
     } else {
-      Assert.assertNull(oldGen, "ZGC and Shenandoah uncommit on their own, Serial and Parallel never return memory");
+      Assertions.assertNull(oldGen, "ZGC and Shenandoah uncommit on their own, Serial and Parallel never return memory");
     }
   }
 
@@ -91,26 +92,26 @@ public class IdleGcTriggerTest {
         heap += pool.getUsage().getCommitted();
       }
     }
-    Assert.assertEquals(IdleGcTrigger.heapCommitted(), heap, "the pass must read the same sum the report claims");
-    Assert.assertTrue(everything > heap, "no non-heap pools are visible on this run, so the guard is untested");
+    Assertions.assertEquals(IdleGcTrigger.heapCommitted(), heap, "the pass must read the same sum the report claims");
+    Assertions.assertTrue(everything > heap, "no non-heap pools are visible on this run, so the guard is untested");
   }
 
   /** an open gate plus a budget the pause fits inside is the only case that reports a heap */
   @Test
   public void anOpenGateReportsCommittedAndPause() {
     strand();
-    Assert.assertTrue(IdleGcTrigger.worthIt(IdleGcTrigger.heapCommitted(), FLOOR_BYTES),
+    Assertions.assertTrue(IdleGcTrigger.worthIt(IdleGcTrigger.heapCommitted(), FLOOR_BYTES),
         "the gate stayed shut, so the reporting branch is untested");
     IdleReclaimReport.Heap heap = IdleGcTrigger.reclaim(60_000, FLOOR_BYTES);
     if (heap == null) {
-      Assert.assertTrue(IdleGcTrigger.isDisabled(), "an open gate that declines must be a JVM this feature cannot serve");
+      Assertions.assertTrue(IdleGcTrigger.isDisabled(), "an open gate that declines must be a JVM this feature cannot serve");
       return;
     }
-    Assert.assertTrue(heap.pauseMillis() >= 0);
-    Assert.assertTrue(heap.committedBeforeMb() >= heap.committedAfterMb(),
+    Assertions.assertTrue(heap.pauseMillis() >= 0);
+    Assertions.assertTrue(heap.committedBeforeMb() >= heap.committedAfterMb(),
         "a collection cannot commit more heap than it started with: " + heap);
-    Assert.assertTrue(heap.returnedMb() >= 0);
-    Assert.assertFalse(IdleGcTrigger.isDisabled(), "an in-budget collection must not disable the behaviour");
+    Assertions.assertTrue(heap.returnedMb() >= 0);
+    Assertions.assertFalse(IdleGcTrigger.isDisabled(), "an in-budget collection must not disable the behaviour");
   }
 
   /**
@@ -125,18 +126,19 @@ public class IdleGcTriggerTest {
       Arrays.fill(chunk, (byte) i);
       live.add(chunk);
     }
+    Assertions.assertEquals(live.size(), GATE_MILLIONS, "live chunks held");
     IdleReclaimReport.Heap heap = IdleGcTrigger.reclaim(60_000, FLOOR_BYTES);
     if (heap == null) {
-      Assert.assertTrue(IdleGcTrigger.isDisabled(), "an open gate that declines must be a JVM this feature cannot serve");
+      Assertions.assertTrue(IdleGcTrigger.isDisabled(), "an open gate that declines must be a JVM this feature cannot serve");
       return;
     }
-    Assert.assertFalse(IdleGcTrigger.worthIt(IdleGcTrigger.heapCommitted(), FLOOR_BYTES),
+    Assertions.assertFalse(IdleGcTrigger.worthIt(IdleGcTrigger.heapCommitted(), FLOOR_BYTES),
         "a heap that was just collected and is still mostly live is worth collecting again: " + heap);
     GarbageCollectorMXBean oldGen = IdleGcTrigger.g1OldGen();
     long collections = oldGen == null ? -1 : oldGen.getCollectionCount();
-    Assert.assertNull(IdleGcTrigger.reclaim(60_000, FLOOR_BYTES), "the pass asked again about a heap it had just settled");
+    Assertions.assertNull(IdleGcTrigger.reclaim(60_000, FLOOR_BYTES), "the pass asked again about a heap it had just settled");
     if (oldGen != null) {
-      Assert.assertEquals(oldGen.getCollectionCount(), collections, "a settled heap was collected a second time");
+      Assertions.assertEquals(oldGen.getCollectionCount(), collections, "a settled heap was collected a second time");
     }
   }
 
@@ -153,12 +155,13 @@ public class IdleGcTriggerTest {
     long collections = oldGen == null ? -1 : oldGen.getCollectionCount();
     IdleReclaimReport.Heap heap = IdleGcTrigger.reclaim(1, FLOOR_BYTES);
     if (heap != null) {
-      Assert.assertTrue(heap.pauseMillis() <= 1, "a pause over the budget was reported as if it had been paid for: " + heap);
-      Assert.assertFalse(IdleGcTrigger.isDisabled());
+      Assertions.assertTrue(heap.pauseMillis() <= 1,
+          "a pause over the budget was reported as if it had been paid for: " + heap);
+      Assertions.assertFalse(IdleGcTrigger.isDisabled());
       return;
     }
     if (oldGen != null && oldGen.getCollectionCount() != collections) {
-      Assert.assertTrue(IdleGcTrigger.isDisabled(),
+      Assertions.assertTrue(IdleGcTrigger.isDisabled(),
           "a collection that happened and goes unreported must have cost the process the feature");
     }
   }
@@ -173,19 +176,19 @@ public class IdleGcTriggerTest {
   public void theFloorIsTheCallersToMove() {
     strand();
     long committed = IdleGcTrigger.heapCommitted();
-    Assert.assertTrue(IdleGcTrigger.worthIt(committed, 0), "a zero floor refused the heap it was handed");
-    Assert.assertTrue(IdleGcTrigger.worthIt(committed, FLOOR_BYTES),
+    Assertions.assertTrue(IdleGcTrigger.worthIt(committed, 0), "a zero floor refused the heap it was handed");
+    Assertions.assertTrue(IdleGcTrigger.worthIt(committed, FLOOR_BYTES),
         "the default floor stayed shut on " + (committed >> 20) + "MB of stranded dead committed heap");
-    Assert.assertFalse(IdleGcTrigger.worthIt(committed, committed + (512L << 20)),
+    Assertions.assertFalse(IdleGcTrigger.worthIt(committed, committed + (512L << 20)),
         "a floor past every committed byte on hand still opened the gate");
     GarbageCollectorMXBean oldGen = IdleGcTrigger.g1OldGen();
     long collections = oldGen == null ? -1 : oldGen.getCollectionCount();
-    Assert.assertNull(IdleGcTrigger.reclaim(60_000, committed + (512L << 20)),
+    Assertions.assertNull(IdleGcTrigger.reclaim(60_000, committed + (512L << 20)),
         "an unreachable floor still paid for a collection");
     if (oldGen != null) {
-      Assert.assertEquals(oldGen.getCollectionCount(), collections, "an unreachable floor asked the JVM to collect anyway");
+      Assertions.assertEquals(oldGen.getCollectionCount(), collections, "an unreachable floor asked the JVM to collect anyway");
     }
-    Assert.assertFalse(IdleGcTrigger.isDisabled(),
+    Assertions.assertFalse(IdleGcTrigger.isDisabled(),
         "declining because the caller priced the ask too high says nothing about this JVM: it must not disable it for the process");
   }
 
@@ -196,7 +199,7 @@ public class IdleGcTriggerTest {
    */
   private void strand() {
     if (Runtime.getRuntime().maxMemory() < 256L << 20) {
-      throw new SkipException("the test JVM heap cannot be grown past the pass's 64MB floor on purpose");
+      throw new TestAbortedException("the test JVM heap cannot be grown past the pass's 64MB floor on purpose");
     }
     List<byte[]> chunks = new ArrayList<>();
     for (int i = 0; i < GATE_MILLIONS; i++) {
@@ -204,10 +207,12 @@ public class IdleGcTriggerTest {
       Arrays.fill(chunk, (byte) i);
       chunks.add(chunk);
     }
+    Assertions.assertEquals(chunks.size(), GATE_MILLIONS, "heap pressure chunks allocated");
     chunks.clear();
     for (int i = 0; i < 64; i++) {
       byte[] shortLived = new byte[4 << 20];
       shortLived[0] = (byte) i;
+      shortLived[1] = shortLived[0];
     }
   }
 

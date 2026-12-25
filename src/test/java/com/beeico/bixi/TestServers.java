@@ -1,7 +1,7 @@
 package com.beeico.bixi;
 
-import com.beeico.bixi.api.HttpServer;
-import com.beeico.bixi.api.HttpsServer;
+import com.beeico.bixi.api.AbstractHttpServer;
+import com.beeico.bixi.api.AbstractHttpsServer;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -15,16 +15,17 @@ public final class TestServers {
 
   private TestServers() {}
 
-  public static HttpServer create() throws IOException {
+  public static AbstractHttpServer create() throws IOException {
     return new HttpServerImpl(new InetSocketAddress(0), 0);
   }
 
-  public static HttpServer create(InetSocketAddress address, int backlog) throws IOException {
+  public static AbstractHttpServer create(InetSocketAddress address, int backlog) throws IOException {
     return new HttpServerImpl(address, backlog);
   }
 
   /** a server whose lifecycle intervals come from per-server config, not JVM properties */
-  public static HttpServer create(InetSocketAddress address, int backlog, java.util.Properties props) throws IOException {
+  public static AbstractHttpServer create(InetSocketAddress address, int backlog, java.util.Properties props)
+      throws IOException {
     return new HttpServerImpl(address, backlog, com.beeico.bixi.api.ServerOptions.defaults(),
         com.beeico.bixi.api.ServerConfig.from(props));
   }
@@ -42,12 +43,12 @@ public final class TestServers {
   }
 
   /** an h2c-capable cleartext server, independent of any JVM property */
-  public static HttpServer createH2c(InetSocketAddress address, int backlog) throws IOException {
+  public static AbstractHttpServer createH2c(InetSocketAddress address, int backlog) throws IOException {
     return new HttpServerImpl(address, backlog, com.beeico.bixi.api.ServerOptions.defaults(),
         com.beeico.bixi.api.ServerConfig.from(h2cProperties()));
   }
 
-  public static HttpsServer createHttps(InetSocketAddress address, int backlog) throws IOException {
+  public static AbstractHttpsServer createHttps(InetSocketAddress address, int backlog) throws IOException {
     return new HttpsServerImpl(address, backlog);
   }
 

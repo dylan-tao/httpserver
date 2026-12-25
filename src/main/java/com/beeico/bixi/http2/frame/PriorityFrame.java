@@ -6,9 +6,11 @@ import com.beeico.bixi.http2.Http2Exception;
 import java.io.IOException;
 import java.io.OutputStream;
 
-public class PriorityFrame extends BaseFrame {
+/** PriorityFrame. */
+public class PriorityFrame extends AbstractBaseFrame {
 
-  public PriorityFrame(FrameHeader header) {
+  /** PriorityFrame. */
+  public PriorityFrame(final FrameHeader header) {
     super(header);
   }
 
@@ -22,12 +24,12 @@ public class PriorityFrame extends BaseFrame {
     throw new UnsupportedOperationException("PRIORITY frames are parse-only (priority scheduling is not implemented)");
   }
 
-  static BaseFrame parse(byte[] body, FrameHeader frameHeader) throws Http2Exception, java.io.IOException {
-    var frame = new PriorityFrame(frameHeader);
+  static AbstractBaseFrame parse(final byte[] body, final FrameHeader frameHeader) throws Http2Exception, java.io.IOException {
+    final var frame = new PriorityFrame(frameHeader);
     if (body.length != 5) {
       throw new Http2Exception(Http2ErrorCode.FRAME_SIZE_ERROR);
     }
-    int streamDependency = FrameWireBytes.readInt(body, 0, 4) & 0x7FFFFFFF;
+    final int streamDependency = FrameWireBytes.readInt(body, 0, 4) & 0x7FFFFFFF;
     // the exclusive bit (0x80000000) and the weight byte below are consumed
     // per RFC 7540 6.3 but nothing downstream uses them
     if (streamDependency == frameHeader.streamIdentifier()) {

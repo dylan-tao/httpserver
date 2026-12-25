@@ -1,11 +1,11 @@
 package com.beeico.bixi.websockets;
 
 import com.beeico.bixi.api.HttpExchange;
-import com.beeico.bixi.api.HttpServer;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import com.beeico.bixi.api.AbstractHttpServer;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -27,25 +27,27 @@ import java.nio.charset.StandardCharsets;
  */
 public class WebSocketInvalidCloseCodeTest {
 
-  private HttpServer server;
+  private AbstractHttpServer server;
 
-  @BeforeMethod
+  @BeforeEach
   void setUp() throws IOException {
     server = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
-    server.createContext("/ws", new WebSocketHandler() {
+    server.createContext("/ws", new AbstractWebSocketHandler() {
 
       @Override
-      protected com.beeico.bixi.websockets.WebSocket openWebSocket(HttpExchange exchange) {
-        return new com.beeico.bixi.websockets.WebSocket(exchange) {
+      protected com.beeico.bixi.websockets.AbstractWebSocket openWebSocket(HttpExchange exchange) {
+        return new com.beeico.bixi.websockets.AbstractWebSocket(exchange) {
 
           @Override
-          protected void onOpen() {}
+          protected void onOpen() {
+            // no-op
+          }
 
           @Override
-          protected void onClose(CloseCode code, String reason, boolean initiatedByRemote) {}
+          protected void onClose(CloseCode code, String reason, boolean initiatedByRemote) { /* no-op callback */ }
 
           @Override
-          protected void onMessage(WebSocketFrame message) {}
+          protected void onMessage(WebSocketFrame message) { /* no-op callback */ }
 
         };
       }
@@ -54,7 +56,7 @@ public class WebSocketInvalidCloseCodeTest {
     server.start();
   }
 
-  @AfterMethod
+  @AfterEach
   void tearDown() {
     if (server != null) {
       server.stop(0);
@@ -70,19 +72,19 @@ public class WebSocketInvalidCloseCodeTest {
           + "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n")
               .getBytes(StandardCharsets.ISO_8859_1));
       out.flush();
-      Assert.assertTrue(readResponseHead(socket).startsWith("HTTP/1.1 101"), "the websocket handshake must succeed");
+      Assertions.assertTrue(readResponseHead(socket).startsWith("HTTP/1.1 101"), "the websocket handshake must succeed");
 
       // a masked Close frame carrying the unassigned code 2000
       byte[] key = {1, 2, 3, 4};
-      WebSocketFrame close = new WebSocketFrame(OpCode.Close, true, new byte[] {0x07, (byte) 0xD0});
+      WebSocketFrame close = new WebSocketFrame(OpCode.CLOSE, true, new byte[] {0x07, (byte) 0xD0});
       close.setMaskingKey(key);
       close.write(out);
 
       // the server must answer with a Close frame carrying 1002
       WebSocketFrame reply = WebSocketFrame.read(socket.getInputStream());
-      Assert.assertEquals(reply.getOpCode(), OpCode.Close, "the reply must be a Close frame");
+      Assertions.assertEquals(reply.getOpCode(), OpCode.CLOSE, "the reply must be a Close frame");
       var replyClose = new CloseFrame(reply);
-      Assert.assertEquals(replyClose.getCloseCode(), CloseCode.ProtocolError,
+      Assertions.assertEquals(replyClose.getCloseCode(), CloseCode.PROTOCOL_ERROR,
           "an unassigned close code must be answered with 1002, got: " + replyClose.getCloseCode());
     }
   }
@@ -101,18 +103,18 @@ public class WebSocketInvalidCloseCodeTest {
           + "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n")
               .getBytes(StandardCharsets.ISO_8859_1));
       out.flush();
-      Assert.assertTrue(readResponseHead(socket).startsWith("HTTP/1.1 101"), "the websocket handshake must succeed");
+      Assertions.assertTrue(readResponseHead(socket).startsWith("HTTP/1.1 101"), "the websocket handshake must succeed");
 
       byte[] key = {1, 2, 3, 4};
       // a masked Close frame carrying the non-status code 999
-      WebSocketFrame close = new WebSocketFrame(OpCode.Close, true, new byte[] {0x03, (byte) 0xE7});
+      WebSocketFrame close = new WebSocketFrame(OpCode.CLOSE, true, new byte[] {0x03, (byte) 0xE7});
       close.setMaskingKey(key);
       close.write(out);
 
       WebSocketFrame reply = WebSocketFrame.read(socket.getInputStream());
-      Assert.assertEquals(reply.getOpCode(), OpCode.Close, "the reply must be a Close frame");
+      Assertions.assertEquals(reply.getOpCode(), OpCode.CLOSE, "the reply must be a Close frame");
       var replyClose = new CloseFrame(reply);
-      Assert.assertEquals(replyClose.getCloseCode(), CloseCode.ProtocolError,
+      Assertions.assertEquals(replyClose.getCloseCode(), CloseCode.PROTOCOL_ERROR,
           "a close code outside 1000-4999 must be answered with 1002, got: " + replyClose.getCloseCode());
     }
   }

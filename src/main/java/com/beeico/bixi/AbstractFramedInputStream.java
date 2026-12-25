@@ -44,29 +44,57 @@ import java.io.InputStream;
  * <p>
  * isEOF() returns true, when all expected bytes have been read
  */
-abstract class FramedInputStream extends FilterInputStream {
+abstract class AbstractFramedInputStream extends FilterInputStream {
 
+  /** t. */
   final ExchangeImpl t;
 
+  /** server. */
   final ServerImpl server;
 
-  protected volatile boolean closed = false;
+  /** closed. */
+  protected volatile boolean closed;
 
-  protected volatile boolean eof = false;
+  /** eof. */
+  protected volatile boolean eof;
 
+  /** one. */
   byte[] one = new byte[1];
-
-  protected FramedInputStream(ExchangeImpl t, InputStream src) {
-    super(src);
-    this.t = t;
-    this.server = t.getServerImpl();
-  }
 
   /**
    * guards read/skip/close against each other. a plain monitor suffices:
    * JEP 491 (JDK 24) removed virtual-thread pinning on synchronized.
    */
   private final Object lock = new Object();
+
+  /**
+   * total body bytes delivered through this stream: enforces the opt-in
+   * request.maxBodySize cap incrementally for chunked bodies (a declared
+   * Content-Length is rejected up front in the request parser)
+   */
+  private long totalRead;
+
+  // lazily allocated: fully-consumed bodies and bodyless requests never
+  // drain, so a per-exchange 16KB buffer here was the single largest
+  // allocation on the request path. sized to the connection read buffer:
+  // draining a capped 64KB body in 2KB chunks cost ~32 readImpl rounds per
+  // teardown; at buffer granularity the syscall count drops to the
+  // socket-buffer refill minimum
+  /** drainBuffer. */
+  private byte[] drainBuffer;
+
+  /** DRAIN_TIMEOUT. */
+  private static final long DRAIN_TIMEOUT = -1;
+
+  /** DRAIN_EOF. */
+  private static final long DRAIN_EOF = -2;
+
+  /** AbstractFramedInputStream. */
+  protected AbstractFramedInputStream(final ExchangeImpl t, final InputStream src) {
+    super(src);
+    this.t = t;
+    this.server = t.getServerImpl();
+  }
 
   /**
    * matches read(): a concurrent close (e.g. from a timeout task) must not
@@ -102,13 +130,14 @@ abstract class FramedInputStream extends FilterInputStream {
   }
 
   @Override
-  public void mark(int l) {}
+  public void mark(int l) { /* no-op */ }
 
   @Override
   public void reset() throws IOException {
     throw new IOException("mark/reset not supported");
   }
 
+  /** readImpl. */
   protected abstract int readImpl(byte[] b, int off, int len) throws IOException;
 
   /**
@@ -126,11 +155,11 @@ abstract class FramedInputStream extends FilterInputStream {
       if (closed) {
         throw new EOFException("Stream is closed");
       }
-      int c = readImpl(one, 0, 1);
+      final int c = readImpl(one, 0, 1);
       if (c == -1) {
         return c;
       }
-      long cap = server.config().getRequestMaxBodySize();
+      final long cap = server.config().getRequestMaxBodySize();
       if (cap != ServerConfig.UNLIMITED && ++totalRead > cap) {
         throw new IOException("request body exceeds the configured maximum of " + cap + " bytes");
       }
@@ -138,23 +167,17 @@ abstract class FramedInputStream extends FilterInputStream {
     }
   }
 
-  /**
-   * total body bytes delivered through this stream: enforces the opt-in
-   * request.maxBodySize cap incrementally for chunked bodies (a declared
-   * Content-Length is rejected up front in the request parser)
-   */
-  private long totalRead;
-
   @Override
-  public int read(byte[] b, int off, int len) throws IOException {
+  public int read(final byte[] b, final int off, final int len) throws IOException {
     synchronized (lock) {
       if (closed) {
         throw new EOFException("Stream is closed");
       }
-      int n = readImpl(b, off, len);
+      final int n = readImpl(b, off, len);
       if (n > 0) {
-        long cap = server.config().getRequestMaxBodySize();
-        if (cap != ServerConfig.UNLIMITED && (totalRead += n) > cap) {
+        final long cap = server.config().getRequestMaxBodySize();
+        totalRead += n;
+        if (cap != ServerConfig.UNLIMITED && totalRead > cap) {
           throw new IOException("request body exceeds the configured maximum of " + cap + " bytes");
         }
       }
@@ -169,13 +192,13 @@ abstract class FramedInputStream extends FilterInputStream {
    * readImpl instead
    */
   @Override
-  public long skip(long n) throws IOException {
+  public long skip(final long n) throws IOException {
     synchronized (lock) {
       if (closed) {
         throw new EOFException("Stream is closed");
       }
       long remaining = n;
-      byte[] buffer = drainBuffer();
+      final byte[] buffer = drainBuffer();
       while (remaining > 0) {
         int len = (int) Math.min(buffer.length, remaining);
         len = readImpl(buffer, 0, len);
@@ -185,8 +208,9 @@ abstract class FramedInputStream extends FilterInputStream {
         // the same incremental body cap the read paths enforce: a skip()
         // that bypasses it lets a handler discarding the body
         // consume an unbounded chunked stream
-        long cap = server.config().getRequestMaxBodySize();
-        if (cap != ServerConfig.UNLIMITED && (totalRead += len) > cap) {
+        final long cap = server.config().getRequestMaxBodySize();
+        totalRead += len;
+        if (cap != ServerConfig.UNLIMITED && totalRead > cap) {
           throw new IOException("request body exceeds the configured maximum of " + cap + " bytes");
         }
         remaining -= len;
@@ -195,18 +219,10 @@ abstract class FramedInputStream extends FilterInputStream {
     }
   }
 
-  // lazily allocated: fully-consumed bodies and bodyless requests never
-  // drain, so a per-exchange 16KB buffer here was the single largest
-  // allocation on the request path. sized to the connection read buffer:
-  // draining a capped 64KB body in 2KB chunks cost ~32 readImpl rounds per
-  // teardown; at buffer granularity the syscall count drops to the
-  // socket-buffer refill minimum
-  private byte[] drainBuffer;
-
   private byte[] drainBuffer() {
     byte[] buffer = drainBuffer;
     if (buffer == null) {
-      int configured = server.config().getConnectionBufferSize();
+      final int configured = server.config().getConnectionBufferSize();
       buffer = new byte[Math.max(UnsyncedBufferedInputStream.STAGING_BUFFER_SIZE, configured)];
       drainBuffer = buffer;
     }
@@ -229,16 +245,13 @@ abstract class FramedInputStream extends FilterInputStream {
       eof = true;
       return true;
     }
-    long waitMillis = server.config().getConnectionDrainTimeout();
+    final long waitMillis = server.config().getConnectionDrainTimeout();
     final long deadline = System.currentTimeMillis() + waitMillis;
-    var socket = t.connection.getSocket();
-    int previousTimeout = socket.getSoTimeout();
+    final var socket = t.connection.getSocket();
+    final int previousTimeout = socket.getSoTimeout();
     try {
       socket.setSoTimeout((int) waitMillis);
-      while (l > 0) {
-        if (server.isFinishing()) {
-          break;
-        }
+      while (l > 0 && !server.isFinishing()) {
         if (atEof()) {
           // the stream is at eof without needing to read (e.g. a
           // zero length request body): readImpl would never be
@@ -246,58 +259,14 @@ abstract class FramedInputStream extends FilterInputStream {
           eof = true;
           return true;
         }
-        int available = in.available();
-        if (available <= 0) {
-          // nothing has arrived yet: block for the remaining window
-          // instead of 10ms polling. one bounded read reacts
-          // instantly to straggler bytes; polling at 10ms costs up to
-          // 100 sleep/wake cycles plus ~100 available() calls per
-          // teardown. the socket read timeout is set to the
-          // remaining window and restored afterwards
-          long remaining = deadline - System.currentTimeMillis();
-          if (remaining <= 0) {
-            break;
-          }
-          t.connection.markDraining();
-          socket.setSoTimeout((int) Math.min(remaining, Integer.MAX_VALUE));
-          try {
-            byte[] buffer = drainBuffer();
-            int len = readImpl(buffer, 0, (int) Math.min(buffer.length, l));
-            if (len == -1) {
-              eof = true;
-              return true;
-            }
-            l -= len;
-          } catch (java.net.SocketTimeoutException e) {
-            break;
-          }
-          continue;
+        final int available = in.available();
+        l = available <= 0 ? drainNoData(l, deadline, socket) : drainWithData(l, available, deadline, socket);
+        if (l == DRAIN_TIMEOUT) {
+          return false;
         }
-        t.connection.markDraining();
-        // the buffered bytes may not complete the chunk framing
-        // (a withheld CRLF makes readImpl block in a socket read):
-        // bound it with the same SoTimeout the empty branch uses, or
-        // connection.drainTimeout is bypassed and the connection VT is
-        // pinned until the cleaner's next connection.cleanerInterval pass
-        int len;
-        // the REMAINING budget (deadline already includes the
-        // wait): counting the wait twice (remaining + MAX) goes NEGATIVE
-        // once elapsed exceeds 2s (a drip-fed chunked body
-        // reaches that), and setSoTimeout(<0) throws
-        // IllegalArgumentException; clamp to >=1ms
-        socket.setSoTimeout((int) Math.max(deadline - System.currentTimeMillis(), 1));
-        try {
-          byte[] buffer = drainBuffer();
-          len = (int) Math.min(Math.min(buffer.length, available), l);
-          len = readImpl(buffer, 0, len);
-        } catch (java.net.SocketTimeoutException e) {
-          break;
-        }
-        if (len == -1) {
+        if (l == DRAIN_EOF) {
           eof = true;
           return true;
-        } else {
-          l = l - len;
         }
       }
       return false;
@@ -307,6 +276,58 @@ abstract class FramedInputStream extends FilterInputStream {
       } finally {
         t.connection.clearDraining();
       }
+    }
+  }
+
+  private long drainNoData(final long l, final long deadline, final java.net.Socket socket) throws IOException {
+    // nothing has arrived yet: block for the remaining window
+    // instead of 10ms polling. one bounded read reacts
+    // instantly to straggler bytes; polling at 10ms costs up to
+    // 100 sleep/wake cycles plus ~100 available() calls per
+    // teardown. the socket read timeout is set to the
+    // remaining window and restored afterwards
+    final long remaining = deadline - System.currentTimeMillis();
+    if (remaining <= 0) {
+      return DRAIN_TIMEOUT;
+    }
+    t.connection.markDraining();
+    final int len = drainRead(socket, l, Integer.MAX_VALUE, (int) Math.min(remaining, Integer.MAX_VALUE));
+    if (len == 0) {
+      return DRAIN_TIMEOUT;
+    }
+    return len == -1 ? DRAIN_EOF : l - len;
+  }
+
+  private long drainWithData(final long l, final int available, final long deadline, final java.net.Socket socket)
+      throws IOException {
+    t.connection.markDraining();
+    // the buffered bytes may not complete the chunk framing
+    // (a withheld CRLF makes readImpl block in a socket read):
+    // bound it with the same SoTimeout the empty branch uses, or
+    // connection.drainTimeout is bypassed and the connection VT is
+    // pinned until the cleaner's next connection.cleanerInterval pass
+    // the REMAINING budget (deadline already includes the
+    // wait): counting the wait twice (remaining + MAX) goes NEGATIVE
+    // once elapsed exceeds 2s (a drip-fed chunked body
+    // reaches that), and setSoTimeout(<0) throws
+    // IllegalArgumentException; clamp to >=1ms
+    final int len = drainRead(socket, l, available, (int) Math.max(deadline - System.currentTimeMillis(), 1));
+    if (len == 0) {
+      return DRAIN_TIMEOUT;
+    }
+    return len == -1 ? DRAIN_EOF : l - len;
+  }
+
+  /** returns bytes read (>0), 0 on socket timeout, -1 on EOF */
+  private int drainRead(final java.net.Socket socket, final long l, final int limit, final int soTimeoutMillis)
+      throws IOException {
+    socket.setSoTimeout(soTimeoutMillis);
+    try {
+      final byte[] buffer = drainBuffer();
+      final int len = (int) Math.min(Math.min(buffer.length, limit), l);
+      return readImpl(buffer, 0, len);
+    } catch (java.net.SocketTimeoutException e) {
+      return 0;
     }
   }
 

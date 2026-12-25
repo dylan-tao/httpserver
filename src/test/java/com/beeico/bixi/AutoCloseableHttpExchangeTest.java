@@ -24,10 +24,10 @@ package com.beeico.bixi;
 
 import com.beeico.bixi.api.HttpExchange;
 import com.beeico.bixi.api.HttpHandler;
-import com.beeico.bixi.api.HttpServer;
+import com.beeico.bixi.api.AbstractHttpServer;
 import com.beeico.bixi.testutil.URIBuilder;
-import org.testng.Assert;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -51,9 +51,8 @@ public class AutoCloseableHttpExchangeTest {
     public void handle(HttpExchange exchange) throws IOException {
       InputStream is = exchange.getRequestBody();
       try (HttpExchange e = exchange) {
-        while (is.read() != -1) {
-          // drain
-        }
+        // drain
+        is.transferTo(java.io.OutputStream.nullOutputStream());
         exchange.sendResponseHeaders(200, -1);
       }
       try {
@@ -73,7 +72,7 @@ public class AutoCloseableHttpExchangeTest {
     CountDownLatch latch = new CountDownLatch(connectionCount);
     AtomicBoolean closeFail = new AtomicBoolean();
     ExecutorService executor = Executors.newFixedThreadPool(connectionCount);
-    HttpServer server = TestServers.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+    AbstractHttpServer server = TestServers.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
     server.createContext("/test", new Handler(latch, closeFail));
     server.setExecutor(executor);
     server.start();
@@ -82,13 +81,12 @@ public class AutoCloseableHttpExchangeTest {
         URL url = URIBuilder.newBuilder().scheme("http").loopback().port(server.getAddress().getPort()).path("/test").toURL();
         HttpURLConnection connection = (HttpURLConnection) url.openConnection(Proxy.NO_PROXY);
         try (InputStream is = connection.getInputStream()) {
-          while (is.read() != -1) {
-            // drain
-          }
+          // drain
+          is.transferTo(java.io.OutputStream.nullOutputStream());
         }
       }
-      Assert.assertTrue(latch.await(10, TimeUnit.SECONDS), "all exchanges must complete");
-      Assert.assertFalse(closeFail.get(), "the exchange was not closed properly");
+      Assertions.assertTrue(latch.await(10, TimeUnit.SECONDS), "all exchanges must complete");
+      Assertions.assertFalse(closeFail.get(), "the exchange was not closed properly");
     } finally {
       server.stop(0);
       executor.shutdown();

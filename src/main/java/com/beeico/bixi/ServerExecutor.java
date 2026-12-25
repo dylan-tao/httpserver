@@ -43,9 +43,10 @@ final class ServerExecutor implements Executor {
   /** set on the platform-thread path, which needs the idle-thread reaping */
   private final ExecutorService executor;
 
+  /** shutdown. */
   private volatile boolean shutdown;
 
-  ServerExecutor(ServerConfig config) {
+  ServerExecutor(final ServerConfig config) {
     if (config.getDispatchVirtualThreadEnabled()) {
       virtualFactory = Thread.ofVirtual().name("beeico-bixi-vt-", 0).factory();
       executor = null;
@@ -61,7 +62,7 @@ final class ServerExecutor implements Executor {
   }
 
   @Override
-  public void execute(Runnable task) {
+  public void execute(final Runnable task) {
     if (shutdown) {
       throw new RejectedExecutionException("executor is shut down");
     }
@@ -72,6 +73,7 @@ final class ServerExecutor implements Executor {
     executor.execute(task);
   }
 
+  /** shutdown. */
   public void shutdown() {
     shutdown = true;
     if (executor != null) {

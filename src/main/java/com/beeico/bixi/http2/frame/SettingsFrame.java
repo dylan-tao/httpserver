@@ -7,37 +7,41 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 
-public class SettingsFrame extends BaseFrame {
+/** SettingsFrame. */
+public class SettingsFrame extends AbstractBaseFrame {
 
+  /** params. */
   ArrayList<SettingEntry> params = new ArrayList<>();
 
-  public SettingsFrame(FrameHeader header) {
+  /** SettingsFrame. */
+  public SettingsFrame(final FrameHeader header) {
     super(header);
   }
 
-  public ArrayList<SettingEntry> getSettingParameters() { return params; }
+  /** getSettingParameters. */
+  public List<SettingEntry> getSettingParameters() { return params; }
 
-  public static SettingsFrame parse(byte[] frameBody, FrameHeader header) throws Http2Exception {
+  /** parse. */
+  public static SettingsFrame parse(final byte[] frameBody, final FrameHeader header) throws Http2Exception {
     if (header.streamIdentifier() != 0) {
       throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR);
     }
 
-    if (header.flags().contains(FrameFlag.ACK)) {
-      if (header.length() != 0) {
-        throw new Http2Exception(Http2ErrorCode.FRAME_SIZE_ERROR);
-      }
+    if (header.flags().contains(FrameFlag.ACK) && header.length() != 0) {
+      throw new Http2Exception(Http2ErrorCode.FRAME_SIZE_ERROR);
     }
 
     if (frameBody.length % 6 != 0) {
       throw new Http2Exception(Http2ErrorCode.FRAME_SIZE_ERROR);
     }
 
-    SettingsFrame result = new SettingsFrame(header);
+    final SettingsFrame result = new SettingsFrame(header);
     int paramIndex = 0;
 
     while (paramIndex < frameBody.length) {
-      var param = SettingEntry.parse(Arrays.copyOfRange(frameBody, paramIndex, paramIndex + 6));
+      final var param = SettingEntry.parse(Arrays.copyOfRange(frameBody, paramIndex, paramIndex + 6));
       if (param != null) {
         result.params.add(param);
       }
@@ -47,16 +51,16 @@ public class SettingsFrame extends BaseFrame {
   }
 
   @Override
-  public void writeTo(OutputStream os) throws IOException {
+  public void writeTo(final OutputStream os) throws IOException {
 
-    int settingBodySize = params.size() * SettingEntry.PARAMETER_SIZE;
+    final int settingBodySize = params.size() * SettingEntry.PARAMETER_SIZE;
 
-    FrameHeader header =
+    final FrameHeader header =
         new FrameHeader(settingBodySize, FrameType.SETTINGS, getHeader().flags(), getHeader().streamIdentifier());
     header.writeTo(os);
 
-    for (int i = 0; i < params.size(); i++) {
-      params.get(i).writeTo(os);
+    for (final SettingEntry param : params) {
+      param.writeTo(os);
     }
   }
 

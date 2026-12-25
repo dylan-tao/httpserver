@@ -29,27 +29,29 @@ import java.io.IOException;
 
 /**
  * Project-owned middleware that authenticates every request through an
- * {@link Authenticator} before the handler runs: on success the authenticated
+ * {@link AbstractAuthenticator} before the handler runs: on success the authenticated
  * {@link HttpPrincipal} is exposed via {@code HttpExchange.getPrincipal()};
  * on failure the middleware answers with the authenticator's 401/403 result
  * and the handler is never invoked. It is installed internally by
- * {@code HttpContext.setAuthenticator(...)} and can also be registered
+ * {@code AbstractHttpContext.setAuthenticator(...)} and can also be registered
  * explicitly through {@code ServerBuilder.middleware(...)}.
  */
-public class AuthFilter extends Filter {
+public class AuthFilter extends AbstractFilter {
 
   // volatile: setAuthenticator runs on admin threads while request threads
   // read the field - without the happens-before edge an in-flight
   // connection could serve unauthenticated on a stale null forever, and a
   // concurrent null-set could NPE between the check and the call
-  private volatile Authenticator authenticator;
+  /** authenticator. */
+  private volatile AbstractAuthenticator authenticator;
 
   /**
    * create the filter around the given authenticator; it may be
    * replaced later via {@link #setAuthenticator}
    * @param authenticator the authenticator to consult, may be {@code null}
    */
-  public AuthFilter(Authenticator authenticator) {
+  public AuthFilter(final AbstractAuthenticator authenticator) {
+    super();
     this.authenticator = authenticator;
   }
 
@@ -63,15 +65,15 @@ public class AuthFilter extends Filter {
    * replace the authenticator (takes effect for subsequent requests)
    * @param a the replacement authenticator, may be {@code null}
    */
-  public void setAuthenticator(Authenticator a) { authenticator = a; }
+  public void setAuthenticator(final AbstractAuthenticator a) { authenticator = a; }
 
   /**
    * The filter's implementation, which is invoked by the server
    */
   @Override
-  public void doFilter(HttpExchange t, Filter.Chain chain) throws IOException {
+  public void doFilter(final HttpExchange t, final AbstractFilter.Chain chain) throws IOException {
     if (authenticator != null) {
-      AuthResult r = authenticator.authenticate(t);
+      final AuthResult r = authenticator.authenticate(t);
       if (r instanceof AuthResult.Authenticated(HttpPrincipal principal)) {
         t.setPrincipal(principal);
         chain.doFilter(t);

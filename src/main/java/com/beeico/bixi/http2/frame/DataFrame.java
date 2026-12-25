@@ -7,26 +7,30 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.util.Arrays;
 
-public class DataFrame extends BaseFrame {
+/** DataFrame. */
+public class DataFrame extends AbstractBaseFrame {
 
+  /** body. */
   public final byte[] body;
 
-  public DataFrame(FrameHeader header, byte[] body) {
+  /** DataFrame. */
+  public DataFrame(final FrameHeader header, final byte[] body) {
     super(header);
     this.body = body;
   }
 
   @Override
-  public void writeTo(OutputStream outputStream) throws IOException {
+  public void writeTo(final OutputStream outputStream) throws IOException {
     outputStream.write(body);
   }
 
-  public static BaseFrame parse(byte[] body, FrameHeader frameHeader) throws Http2Exception {
+  /** parse. */
+  public static AbstractBaseFrame parse(final byte[] body, final FrameHeader frameHeader) throws Http2Exception {
     if (frameHeader.flags().contains(FrameFlag.PADDED)) {
       if (body.length == 0) {
         throw new Http2Exception(Http2ErrorCode.PROTOCOL_ERROR, "PADDED DATA frame with empty body");
       }
-      int padLength = body[0] & 0xFF;
+      final int padLength = body[0] & 0xFF;
       // the frame layout is [Pad Length][data][padding] (RFC 7540 6.1):
       // total padding = the pad length octet itself + padLength octets
       if (padLength + 1 > body.length) {

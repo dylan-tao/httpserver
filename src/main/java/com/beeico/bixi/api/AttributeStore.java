@@ -5,7 +5,7 @@ import java.util.Objects;
 
 /**
  * Exchange-scoped typed attribute view.
- * <p>This store is intentionally separate from {@link HttpContext#getAttributes()}.
+ * <p>This store is intentionally separate from {@link AbstractHttpContext#getAttributes()}.
  * Context attributes are shared by all exchanges routed to one context; values
  * stored here belong to a single exchange and are discarded when it closes.</p>
  */
@@ -55,21 +55,21 @@ public interface AttributeStore {
    */
   final class MemoryAttributeStore implements AttributeStore {
 
-    /** Creates an empty store. */
-    public MemoryAttributeStore() {}
+    /** NULL_ATTRIBUTE_KEY. */
+    private static final String NULL_ATTRIBUTE_KEY = "null attribute key";
 
+    /** values. */
     private IdentityHashMap<AttributeKey<?>, Object> values;
 
     @Override
-    @SuppressWarnings("unchecked")
-    public <T> T get(AttributeKey<T> key) {
-      Objects.requireNonNull(key, "null attribute key");
+    public <T> T get(final AttributeKey<T> key) {
+      Objects.requireNonNull(key, NULL_ATTRIBUTE_KEY);
       return values == null ? null : (T) values.get(key);
     }
 
     @Override
-    public <T> void set(AttributeKey<T> key, T value) {
-      Objects.requireNonNull(key, "null attribute key");
+    public <T> void set(final AttributeKey<T> key, final T value) {
+      Objects.requireNonNull(key, NULL_ATTRIBUTE_KEY);
       if (values == null) {
         if (value == null) {
           return;
@@ -84,13 +84,12 @@ public interface AttributeStore {
     }
 
     @Override
-    @SuppressWarnings("unchecked")
-    public <T> T remove(AttributeKey<T> key) {
-      Objects.requireNonNull(key, "null attribute key");
+    public <T> T remove(final AttributeKey<T> key) {
+      Objects.requireNonNull(key, NULL_ATTRIBUTE_KEY);
       if (values == null) {
         return null;
       }
-      T previous = (T) values.remove(key);
+      final T previous = (T) values.remove(key);
       if (values.isEmpty()) {
         values = null;
       }
@@ -98,8 +97,8 @@ public interface AttributeStore {
     }
 
     @Override
-    public boolean contains(AttributeKey<?> key) {
-      Objects.requireNonNull(key, "null attribute key");
+    public boolean contains(final AttributeKey<?> key) {
+      Objects.requireNonNull(key, NULL_ATTRIBUTE_KEY);
       return values != null && values.containsKey(key);
     }
 

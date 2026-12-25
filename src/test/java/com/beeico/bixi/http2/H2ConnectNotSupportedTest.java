@@ -1,11 +1,15 @@
 package com.beeico.bixi.http2;
 
+import java.util.concurrent.TimeUnit;
+
+import org.junit.jupiter.api.Timeout;
+
 import com.beeico.bixi.TestServers;
-import com.beeico.bixi.api.HttpServer;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import com.beeico.bixi.api.AbstractHttpServer;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -21,9 +25,9 @@ import java.util.concurrent.Executors;
  */
 public class H2ConnectNotSupportedTest {
 
-  private HttpServer server;
+  private AbstractHttpServer server;
 
-  @BeforeMethod
+  @BeforeEach
   void setUp() throws Exception {
     server = TestServers.createH2c(new InetSocketAddress("127.0.0.1", 0), 0);
     server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
@@ -35,7 +39,7 @@ public class H2ConnectNotSupportedTest {
     server.start();
   }
 
-  @AfterMethod
+  @AfterEach
   void tearDown() {
     if (server != null) {
       server.stop(0);
@@ -47,9 +51,9 @@ public class H2ConnectNotSupportedTest {
     try (H2Client client = new H2Client(server.getAddress().getPort())) {
       int id = client.sendRawRequest(":method", "CONNECT", ":authority", "example.com:443");
       var r = client.awaitResponse(id);
-      Assert.assertNull(r.rstErrorCode(), "CONNECT must be answered, not reset");
-      Assert.assertEquals(r.status(), 501, "CONNECT must be refused with 501");
-      Assert.assertTrue(r.data().length > 0, "the standard error page body accompanies the status");
+      Assertions.assertNull(r.rstErrorCode(), "CONNECT must be answered, not reset");
+      Assertions.assertEquals(r.status(), 501, "CONNECT must be refused with 501");
+      Assertions.assertTrue(r.data().length > 0, "the standard error page body accompanies the status");
     }
   }
 
@@ -58,9 +62,9 @@ public class H2ConnectNotSupportedTest {
     try (H2Client client = new H2Client(server.getAddress().getPort())) {
       int id = client.sendRequest("CONNECT", "/", true);
       var r = client.awaitResponse(id);
-      Assert.assertEquals(r.status(), -1, "CONNECT with :path must not reach a handler");
-      Assert.assertNotNull(r.rstErrorCode(), "CONNECT with :path must be reset");
-      Assert.assertEquals((int) r.rstErrorCode(), H2Client.PROTOCOL_ERROR);
+      Assertions.assertEquals(r.status(), -1, "CONNECT with :path must not reach a handler");
+      Assertions.assertNotNull(r.rstErrorCode(), "CONNECT with :path must be reset");
+      Assertions.assertEquals((int) r.rstErrorCode(), H2Client.PROTOCOL_ERROR);
     }
   }
 
@@ -69,33 +73,34 @@ public class H2ConnectNotSupportedTest {
     try (H2Client client = new H2Client(server.getAddress().getPort())) {
       int bad = client.sendRequest("GET", "/", true, ":protocol", "websocket");
       var badResp = client.awaitResponse(bad);
-      Assert.assertNotNull(badResp.rstErrorCode(), ":protocol without the setting must be rejected");
-      Assert.assertFalse(badResp.goaway(), ":protocol must not GOAWAY the connection");
+      Assertions.assertNotNull(badResp.rstErrorCode(), ":protocol without the setting must be rejected");
+      Assertions.assertFalse(badResp.goaway(), ":protocol must not GOAWAY the connection");
       int ok = client.sendRequest("GET", "/", true);
       var okResp = client.awaitResponse(ok);
-      Assert.assertEquals(okResp.status(), 200, "connection must stay usable for other streams");
-      Assert.assertEquals(new String(okResp.data(), StandardCharsets.US_ASCII), "ok");
+      Assertions.assertEquals(okResp.status(), 200, "connection must stay usable for other streams");
+      Assertions.assertEquals(new String(okResp.data(), StandardCharsets.US_ASCII), "ok");
     }
   }
 
-  @Test(timeOut = 60_000)
+  @Test
+  @Timeout(value = 60_000, unit = TimeUnit.MILLISECONDS)
   public void malformedConnectFloodLeavesTheConnectionHealthy() throws Exception {
     try (H2Client client = new H2Client(server.getAddress().getPort())) {
       for (int i = 0; i < 60; i++) {
         int connect = client.sendRawRequest(":method", "CONNECT", ":authority", "example.com:443");
         var connectResp = client.awaitResponse(connect);
-        Assert.assertEquals(connectResp.status(), 501, "iteration " + i);
-        Assert.assertFalse(connectResp.goaway(), "CONNECT must stay stream scoped");
+        Assertions.assertEquals(connectResp.status(), 501, "iteration " + i);
+        Assertions.assertFalse(connectResp.goaway(), "CONNECT must stay stream scoped");
 
         int bad = client.sendRequest("GET", "/", true, ":protocol", "websocket");
         var badResp = client.awaitResponse(bad);
-        Assert.assertNotNull(badResp.rstErrorCode(), ":protocol must be rejected per stream at iteration " + i);
-        Assert.assertFalse(badResp.goaway(), ":protocol rejection must not GOAWAY at iteration " + i);
+        Assertions.assertNotNull(badResp.rstErrorCode(), ":protocol must be rejected per stream at iteration " + i);
+        Assertions.assertFalse(badResp.goaway(), ":protocol rejection must not GOAWAY at iteration " + i);
 
         int ok = client.sendRequest("GET", "/", true);
         var okResp = client.awaitResponse(ok);
-        Assert.assertEquals(okResp.status(), 200, "normal stream must survive at iteration " + i);
-        Assert.assertEquals(new String(okResp.data(), StandardCharsets.US_ASCII), "ok");
+        Assertions.assertEquals(okResp.status(), 200, "normal stream must survive at iteration " + i);
+        Assertions.assertEquals(new String(okResp.data(), StandardCharsets.US_ASCII), "ok");
       }
     }
   }

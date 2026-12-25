@@ -4,9 +4,9 @@ import com.beeico.bixi.TestServers;
 import com.beeico.bixi.api.ServerBuilder;
 import com.beeico.bixi.api.ServerConfig;
 import com.beeico.bixi.api.ServerLifecycle;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -53,7 +53,7 @@ public class H2StreamErrorScopingTest {
     server.start();
   }
 
-  @AfterMethod
+  @AfterEach
   void tearDown() {
     hold.countDown();
     if (server != null) {
@@ -71,12 +71,12 @@ public class H2StreamErrorScopingTest {
     try (H2Client client = new H2Client(server.address().getPort())) {
       int stream = client.sendRequest("GET", "/echo", true, "upgrade", "websocket");
       var response = client.awaitResponse(stream);
-      Assert.assertFalse(response.goaway(),
+      Assertions.assertFalse(response.goaway(),
           "a connection-specific field must not tear down the connection (goaway code " + client.goawayErrorCode + ")");
-      Assert.assertEquals(response.rstErrorCode(), Integer.valueOf(H2Client.PROTOCOL_ERROR));
+      Assertions.assertEquals(response.rstErrorCode(), Integer.valueOf(H2Client.PROTOCOL_ERROR));
 
       int next = client.sendRequest("GET", "/echo", true);
-      Assert.assertEquals(client.awaitResponse(next).status(), 200, "the connection must stay usable");
+      Assertions.assertEquals(client.awaitResponse(next).status(), 200, "the connection must stay usable");
     }
   }
 
@@ -101,9 +101,9 @@ public class H2StreamErrorScopingTest {
       client.writeRawFrame(H2Client.TYPE_HEADERS, H2Client.FLAG_END_STREAM, 3, refused);
       client.writeRawFrame(H2Client.TYPE_CONTINUATION, H2Client.FLAG_END_HEADERS, 3, new byte[0]);
       var rejection = client.awaitResponse(3);
-      Assert.assertEquals(rejection.rstErrorCode(), Integer.valueOf(H2Client.REFUSED_STREAM),
+      Assertions.assertEquals(rejection.rstErrorCode(), Integer.valueOf(H2Client.REFUSED_STREAM),
           "expected a REFUSED_STREAM reset, got " + rejection + " (goaway code " + client.goawayErrorCode + ")");
-      Assert.assertFalse(rejection.goaway());
+      Assertions.assertFalse(rejection.goaway());
 
       hold.countDown();
       client.awaitResponse(1);
@@ -117,8 +117,8 @@ public class H2StreamErrorScopingTest {
       client.sendData(5, body, true);
 
       var response = client.awaitResponse(5);
-      Assert.assertEquals(response.status(), 200);
-      Assert.assertEquals(new String(response.data(), StandardCharsets.UTF_8), new String(body, StandardCharsets.UTF_8),
+      Assertions.assertEquals(response.status(), 200);
+      Assertions.assertEquals(new String(response.data(), StandardCharsets.UTF_8), new String(body, StandardCharsets.UTF_8),
           "the refused stream's END_STREAM must not truncate the next stream's request body");
     }
   }
@@ -134,12 +134,12 @@ public class H2StreamErrorScopingTest {
     try (H2Client client = new H2Client(server.address().getPort())) {
       int stream = client.sendRequest("POST", "/echo", false, "content-length", "4", "content-length", "11");
       var response = client.awaitResponse(stream);
-      Assert.assertFalse(response.goaway(),
+      Assertions.assertFalse(response.goaway(),
           "a conflicting Content-Length must stay stream-scoped (goaway code " + client.goawayErrorCode + ")");
-      Assert.assertEquals(response.rstErrorCode(), Integer.valueOf(H2Client.PROTOCOL_ERROR));
+      Assertions.assertEquals(response.rstErrorCode(), Integer.valueOf(H2Client.PROTOCOL_ERROR));
 
       int next = client.sendRequest("GET", "/echo", true);
-      Assert.assertEquals(client.awaitResponse(next).status(), 200, "the connection must stay usable");
+      Assertions.assertEquals(client.awaitResponse(next).status(), 200, "the connection must stay usable");
     }
   }
 
@@ -162,12 +162,12 @@ public class H2StreamErrorScopingTest {
       // the point is a peer that ignores the credit it was given
       client.writeRawFrame(H2Client.TYPE_DATA, H2Client.FLAG_END_STREAM, stream, new byte[body]);
       var response = client.awaitResponse(stream);
-      Assert.assertFalse(response.goaway(),
+      Assertions.assertFalse(response.goaway(),
           "a stream over its own window must not tear down the connection (goaway code " + client.goawayErrorCode + ")");
-      Assert.assertEquals(response.rstErrorCode(), Integer.valueOf(H2Client.FLOW_CONTROL_ERROR));
+      Assertions.assertEquals(response.rstErrorCode(), Integer.valueOf(H2Client.FLOW_CONTROL_ERROR));
 
       int next = client.sendRequest("GET", "/echo", true);
-      Assert.assertEquals(client.awaitResponse(next).status(), 200, "the connection must stay usable");
+      Assertions.assertEquals(client.awaitResponse(next).status(), 200, "the connection must stay usable");
     }
   }
 
@@ -199,16 +199,16 @@ public class H2StreamErrorScopingTest {
       client.writeRawFrame(H2Client.TYPE_HEADERS, H2Client.FLAG_END_STREAM | H2Client.FLAG_END_HEADERS, stream, block);
 
       var response = client.awaitResponse(stream);
-      Assert.assertFalse(response.goaway(), "a stale trailer must stay stream-scoped, not GOAWAY the connection");
-      Assert.assertEquals(response.rstErrorCode(), Integer.valueOf(H2Client.STREAM_CLOSED),
+      Assertions.assertFalse(response.goaway(), "a stale trailer must stay stream-scoped, not GOAWAY the connection");
+      Assertions.assertEquals(response.rstErrorCode(), Integer.valueOf(H2Client.STREAM_CLOSED),
           "the detection reset must carry STREAM_CLOSED");
-      Assert.assertEquals(client.rstCount(stream), 1, "exactly one RST_STREAM must go out per stream");
+      Assertions.assertEquals(client.rstCount(stream), 1, "exactly one RST_STREAM must go out per stream");
 
       // the HPACK block was decoded and the stream state cleared: a new stream
       // must still be serviced on this connection
       int next = client.sendRequest("GET", "/echo", true);
       var nextResponse = client.awaitResponse(next);
-      Assert.assertEquals(nextResponse.status(), 200, "the connection must stay usable after the stale trailer (goaway="
+      Assertions.assertEquals(nextResponse.status(), 200, "the connection must stay usable after the stale trailer (goaway="
           + client.goawayReceived + " code=" + client.goawayErrorCode + " rst=" + client.rstCount(next) + ")");
     }
   }

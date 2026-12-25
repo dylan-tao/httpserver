@@ -1,10 +1,10 @@
 package com.beeico.bixi.http2;
 
-import com.beeico.bixi.api.HttpServer;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import com.beeico.bixi.api.AbstractHttpServer;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -19,9 +19,9 @@ import java.net.InetSocketAddress;
  */
 public class MultiConnectionH2Test {
 
-  private HttpServer server;
+  private AbstractHttpServer server;
 
-  @BeforeMethod
+  @BeforeEach
   void setUp() throws IOException {
     server = com.beeico.bixi.TestServers.createH2c(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext("/echo", exchange -> {
@@ -36,7 +36,7 @@ public class MultiConnectionH2Test {
     server.start();
   }
 
-  @AfterMethod
+  @AfterEach
   void tearDown() {
     if (server != null) {
       server.stop(0);
@@ -64,11 +64,11 @@ public class MultiConnectionH2Test {
       for (int c = 0; c < conns; c++) {
         for (int s = 0; s < streamsPerConn; s++) {
           var response = clients[c].awaitResponse(streamIds[c][s]);
-          Assert.assertFalse(response.goaway(), "connection " + c + " must not see a GOAWAY");
-          Assert.assertNull(response.rstErrorCode(), "stream " + s + " on connection " + c + " must not be reset");
-          Assert.assertEquals(response.status(), 200, "stream " + s + " on connection " + c);
+          Assertions.assertFalse(response.goaway(), "connection " + c + " must not see a GOAWAY");
+          Assertions.assertNull(response.rstErrorCode(), "stream " + s + " on connection " + c + " must not be reset");
+          Assertions.assertEquals(response.status(), 200, "stream " + s + " on connection " + c);
           String expected = "/echo/conn" + c + "-stream" + s;
-          Assert.assertEquals(new String(response.data(), java.nio.charset.StandardCharsets.UTF_8), expected,
+          Assertions.assertEquals(new String(response.data(), java.nio.charset.StandardCharsets.UTF_8), expected,
               "response bleed on connection " + c + " stream " + s);
         }
       }

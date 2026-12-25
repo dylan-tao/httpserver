@@ -1,7 +1,7 @@
 package com.beeico.bixi;
 
-import com.beeico.bixi.api.HttpServer;
-import com.beeico.bixi.api.HttpsServer;
+import com.beeico.bixi.api.AbstractHttpServer;
+import com.beeico.bixi.api.AbstractHttpsServer;
 import com.beeico.bixi.api.ServerConfig;
 import com.beeico.bixi.api.ServerListener;
 import com.beeico.bixi.api.ServerOptions;
@@ -17,13 +17,15 @@ public final class ServerFactory {
 
   private ServerFactory() {}
 
-  public static HttpServer createHttpServer(InetSocketAddress address, int backlog, ServerOptions options, ServerConfig config,
-      ServerListener listener) throws IOException {
+  /** createHttpServer. */
+  public static AbstractHttpServer createHttpServer(final InetSocketAddress address, final int backlog,
+      final ServerOptions options, final ServerConfig config, final ServerListener listener) throws IOException {
     return new HttpServerImpl(address, backlog, options, config, listener);
   }
 
-  public static HttpsServer createHttpsServer(InetSocketAddress address, int backlog, ServerOptions options,
-      ServerConfig config, ServerListener listener) throws IOException {
+  /** createHttpsServer. */
+  public static AbstractHttpsServer createHttpsServer(final InetSocketAddress address, final int backlog,
+      final ServerOptions options, final ServerConfig config, final ServerListener listener) throws IOException {
     return new HttpsServerImpl(address, backlog, options, config, listener);
   }
 

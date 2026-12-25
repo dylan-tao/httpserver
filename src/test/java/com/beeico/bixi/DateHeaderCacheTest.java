@@ -1,8 +1,8 @@
 package com.beeico.bixi;
 
 import com.beeico.bixi.testutil.Await;
-import org.testng.Assert;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -32,11 +32,11 @@ public class DateHeaderCacheTest {
 
   /** the snapshot's own wall clock and its formatted Date must be the same second */
   private static void assertCoherent(DateHeaderCache.ClockValue c) {
-    Assert.assertEquals(new String(c.dateAndTimeBytes(), StandardCharsets.ISO_8859_1), c.dateAndTime(),
+    Assertions.assertEquals(new String(c.dateAndTimeBytes(), StandardCharsets.ISO_8859_1), c.dateAndTime(),
         "the header bytes and the header string came from different generations");
-    Assert.assertTrue(IMF_FIXDATE.matcher(c.dateAndTime()).matches(), "not an IMF-fixdate: " + c.dateAndTime());
+    Assertions.assertTrue(IMF_FIXDATE.matcher(c.dateAndTime()).matches(), "not an IMF-fixdate: " + c.dateAndTime());
     Instant formatted = ZonedDateTime.parse(c.dateAndTime(), DateTimeFormatter.RFC_1123_DATE_TIME).toInstant();
-    Assert.assertTrue(Duration.between(formatted, Instant.ofEpochMilli(c.now())).abs().toMillis() < 1_000,
+    Assertions.assertTrue(Duration.between(formatted, Instant.ofEpochMilli(c.now())).abs().toMillis() < 1_000,
         "Date " + c.dateAndTime() + " does not describe the snapshot's own instant " + c.now());
   }
 
@@ -59,11 +59,11 @@ public class DateHeaderCacheTest {
       DateHeaderCache.ClockValue a = DateHeaderCache.snapshot();
       DateHeaderCache.ClockValue b = DateHeaderCache.snapshot();
       if (a.now() / 1_000 == b.now() / 1_000) {
-        Assert.assertSame(b, a, "a within-second read reallocated the clock value");
+        Assertions.assertSame(b, a, "a within-second read reallocated the clock value");
         observed = true;
       }
     }
-    Assert.assertTrue(observed, "never caught two reads inside one second");
+    Assertions.assertTrue(observed, "never caught two reads inside one second");
   }
 
   /**
@@ -73,11 +73,11 @@ public class DateHeaderCacheTest {
   @Test
   public void cachedSecondIsRefreshedByTheFirstReadAfterTheBoundary() throws InterruptedException {
     DateHeaderCache.ClockValue stale = DateHeaderCache.snapshot();
-    Assert.assertTrue(Await.until(3_000, () -> DateHeaderCache.snapshot() != stale),
+    Assertions.assertTrue(Await.until(3_000, () -> DateHeaderCache.snapshot() != stale),
         "the clock never advanced past " + stale.dateAndTime() + ": the on-demand refresh is broken");
     DateHeaderCache.ClockValue fresh = DateHeaderCache.snapshot();
-    Assert.assertTrue(fresh.now() / 1_000 > stale.now() / 1_000, "the snapshot instant did not move forward");
-    Assert.assertNotEquals(fresh.dateAndTime(), stale.dateAndTime(), "second-resolution Date must change with the second");
+    Assertions.assertTrue(fresh.now() / 1_000 > stale.now() / 1_000, "the snapshot instant did not move forward");
+    Assertions.assertNotEquals(fresh.dateAndTime(), stale.dateAndTime(), "second-resolution Date must change with the second");
     assertCoherent(fresh);
   }
 
@@ -85,10 +85,10 @@ public class DateHeaderCacheTest {
   public void accessorAndSnapshotAgree() {
     String viaAccessor = DateHeaderCache.dateAndTime();
     DateHeaderCache.ClockValue c = DateHeaderCache.snapshot();
-    Assert.assertTrue(IMF_FIXDATE.matcher(viaAccessor).matches(), "dateAndTime() returned: " + viaAccessor);
+    Assertions.assertTrue(IMF_FIXDATE.matcher(viaAccessor).matches(), "dateAndTime() returned: " + viaAccessor);
     // the two calls may straddle a boundary, so compare instants rather than identity
     Instant a = ZonedDateTime.parse(viaAccessor, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant();
-    Assert.assertTrue(Duration.between(a, Instant.ofEpochMilli(c.now())).abs().toMillis() < 1_000,
+    Assertions.assertTrue(Duration.between(a, Instant.ofEpochMilli(c.now())).abs().toMillis() < 1_000,
         "dateAndTime() " + viaAccessor + " is more than a second from snapshot() " + c.dateAndTime());
   }
 
@@ -104,6 +104,7 @@ public class DateHeaderCacheTest {
     AtomicReference<Throwable> failure = new AtomicReference<>();
     List<Set<String>> observed = new ArrayList<>();
     long[] samples = new long[threads];
+    Instant windowStart = Instant.now();
     for (int t = 0; t < threads; t++) {
       Set<String> dates = new HashSet<>();
       observed.add(dates);
@@ -129,9 +130,10 @@ public class DateHeaderCacheTest {
     }
     for (Thread worker : workers) {
       worker.join(30_000);
-      Assert.assertFalse(worker.isAlive(), "a clock reader never finished");
+      Assertions.assertFalse(worker.isAlive(), "a clock reader never finished");
     }
-    Assert.assertNull(failure.get(), "a concurrent reader failed: " + failure.get());
+    Instant windowEnd = Instant.now();
+    Assertions.assertNull(failure.get(), "a concurrent reader failed: " + failure.get());
 
     long total = 0;
     Set<String> distinct = new HashSet<>();
@@ -139,16 +141,23 @@ public class DateHeaderCacheTest {
       total += samples[t];
       distinct.addAll(observed.get(t));
     }
-    Assert.assertTrue(total > 100_000, "the readers barely sampled: " + total);
+    Assertions.assertTrue(total > 100_000, "the readers barely sampled: " + total);
     // the cache exists to bound formatting: hammering for ~1.5s may only ever
     // see the handful of second-resolutions that elapsed
-    Assert.assertTrue(distinct.size() <= 5,
+    Assertions.assertTrue(distinct.size() <= 5,
         "the boundary produced " + distinct.size() + " distinct Dates in ~1.5s: " + distinct);
-    Instant now = Instant.now();
+    // every Date a reader saw must fall inside the actual sampling window
+    // (allowing one second for IMF-fixdate truncation at the lower bound and
+    // one clock tick at the upper); a frozen/stale cache from before the
+    // window would still be caught, but delayed virtual-thread scheduling
+    // that stretches the window must not be mistaken for staleness
+    Instant earliest = windowStart.minusSeconds(1);
+    Instant latest = windowEnd.plusSeconds(1);
     for (String date : distinct) {
-      Assert.assertTrue(IMF_FIXDATE.matcher(date).matches(), "a reader saw: " + date);
+      Assertions.assertTrue(IMF_FIXDATE.matcher(date).matches(), "a reader saw: " + date);
       Instant formatted = ZonedDateTime.parse(date, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant();
-      Assert.assertTrue(Duration.between(formatted, now).abs().toMillis() < 2_000, "stale Date on the wire: " + date);
+      Assertions.assertTrue(!formatted.isBefore(earliest) && !formatted.isAfter(latest),
+          "stale Date on the wire: " + date + " outside [" + earliest + ", " + latest + "]");
     }
   }
 

@@ -1,11 +1,11 @@
 package com.beeico.bixi.websockets;
 
 import com.beeico.bixi.api.HttpExchange;
-import com.beeico.bixi.api.HttpServer;
-import org.testng.Assert;
-import org.testng.annotations.AfterMethod;
-import org.testng.annotations.BeforeMethod;
-import org.testng.annotations.Test;
+import com.beeico.bixi.api.AbstractHttpServer;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -25,12 +25,12 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 public class WebSocketFrameValidationTest {
 
-  private HttpServer server;
+  private AbstractHttpServer server;
 
-  // TestNG reuses one instance for every method. The fields are only the
-  // current test's view; the handler captures its OWN locals so a late onClose
-  // from a previous test's websocket cannot write into this test's state.
-  private AtomicReference<WebSocket> serverWebSocket;
+  // JUnit Jupiter creates a fresh instance per test method, but a late onClose
+  // from a previous test's websocket is still asynchronous; the handler captures
+  // its OWN locals so it cannot write into this test's state.
+  private AtomicReference<AbstractWebSocket> serverWebSocket;
 
   private AtomicReference<String> receivedText;
 
@@ -40,9 +40,9 @@ public class WebSocketFrameValidationTest {
 
   private CountDownLatch closeLatch;
 
-  @BeforeMethod
+  @BeforeEach
   void setUp() throws IOException {
-    AtomicReference<WebSocket> wsRef = new AtomicReference<>();
+    AtomicReference<AbstractWebSocket> wsRef = new AtomicReference<>();
     AtomicReference<String> textRef = new AtomicReference<>();
     AtomicReference<String> closeRef = new AtomicReference<>();
     CountDownLatch msgLatch = new CountDownLatch(1);
@@ -53,11 +53,11 @@ public class WebSocketFrameValidationTest {
     messageLatch = msgLatch;
     closeLatch = closeCountDown;
     server = com.beeico.bixi.TestServers.create(new InetSocketAddress("127.0.0.1", 0), 0);
-    server.createContext("/ws", new WebSocketHandler() {
+    server.createContext("/ws", new AbstractWebSocketHandler() {
 
       @Override
-      protected WebSocket openWebSocket(HttpExchange exchange) {
-        WebSocket ws = new WebSocket(exchange) {
+      protected AbstractWebSocket openWebSocket(HttpExchange exchange) {
+        AbstractWebSocket ws = new AbstractWebSocket(exchange) {
 
           @Override
           protected void onClose(CloseCode code, String reason, boolean initiatedByRemote) {
@@ -72,7 +72,7 @@ public class WebSocketFrameValidationTest {
           }
 
           @Override
-          protected void onPong(WebSocketFrame pong) {}
+          protected void onPong(WebSocketFrame pong) { /* no-op callback */ }
 
         };
         wsRef.set(ws);
@@ -83,7 +83,7 @@ public class WebSocketFrameValidationTest {
     server.start();
   }
 
-  @AfterMethod
+  @AfterEach
   void tearDown() {
     if (server != null) {
       server.stop(0);
@@ -100,8 +100,8 @@ public class WebSocketFrameValidationTest {
       // "é" = 0xC3 0xA9, split across two fragments
       client.sendFrame(0x1, false, new byte[] {(byte) 0xC3});
       client.sendFrame(0x0, true, new byte[] {(byte) 0xA9});
-      Assert.assertTrue(messageLatch.await(5, TimeUnit.SECONDS), "message must be delivered");
-      Assert.assertEquals(receivedText.get(), "é", "the split code point must reassemble");
+      Assertions.assertTrue(messageLatch.await(5, TimeUnit.SECONDS), "message must be delivered");
+      Assertions.assertEquals(receivedText.get(), "é", "the split code point must reassemble");
     }
   }
 
@@ -111,7 +111,7 @@ public class WebSocketFrameValidationTest {
     try (RawWsClient client = new RawWsClient(server.getAddress().getPort())) {
       awaitServerWebSocket();
       client.sendUnmaskedFrame(0x1, "x".getBytes(StandardCharsets.UTF_8));
-      Assert.assertEquals(client.awaitCloseCode(), 1002, "RFC 6455 5.5.1 close frame must precede EOF");
+      Assertions.assertEquals(client.awaitCloseCode(), 1002, "RFC 6455 5.5.1 close frame must precede EOF");
     }
   }
 
@@ -121,7 +121,7 @@ public class WebSocketFrameValidationTest {
     try (RawWsClient client = new RawWsClient(server.getAddress().getPort())) {
       awaitServerWebSocket();
       client.sendFrame(0x1, true, new byte[] {(byte) 0xFF});
-      Assert.assertEquals(client.awaitCloseCode(), 1007);
+      Assertions.assertEquals(client.awaitCloseCode(), 1007);
     }
   }
 
@@ -135,21 +135,23 @@ public class WebSocketFrameValidationTest {
     try (RawWsClient client = new RawWsClient(server.getAddress().getPort())) {
       client.sendFrame(0x1, false, new byte[] {(byte) 0xC3});
       client.sendFrame(0x0, true, new byte[] {(byte) 0xA9, (byte) 0xFF});
-      Assert.assertTrue(closeLatch.await(5, TimeUnit.SECONDS), "onClose must fire");
-      Assert.assertTrue(closeInfo.get().contains("code=InvalidFramePayloadData"),
+      Assertions.assertTrue(closeLatch.await(5, TimeUnit.SECONDS), "onClose must fire");
+      Assertions.assertTrue(closeInfo.get().contains("code=INVALID_FRAME_PAYLOAD_DATA"),
           "invalid UTF-8 must close with 1007, got: " + closeInfo.get());
-      Assert.assertEquals(client.awaitCloseCode(), 1007, "close frame must carry 1007 on the wire");
+      Assertions.assertEquals(client.awaitCloseCode(), 1007, "close frame must carry 1007 on the wire");
     }
   }
 
   /** control frame payloads are capped at 125 bytes (RFC 6455 5.5) */
-  @Test(expectedExceptions = IllegalArgumentException.class)
+  @Test
   public void testPingPayloadOver125Rejected() throws Exception {
-    try (RawWsClient client = new RawWsClient(server.getAddress().getPort())) {
-      WebSocket ws = awaitServerWebSocket();
-      Assert.assertNotNull(ws, "websocket must be open after the handshake");
-      ws.ping(new byte[200]);
-    }
+    Assertions.assertThrows(IllegalArgumentException.class, () -> {
+      try (RawWsClient client = new RawWsClient(server.getAddress().getPort())) {
+        AbstractWebSocket ws = awaitServerWebSocket();
+        Assertions.assertNotNull(ws, "websocket must be open after the handshake");
+        ws.ping(new byte[200]);
+      }
+    });
   }
 
   /**
@@ -161,8 +163,8 @@ public class WebSocketFrameValidationTest {
   public void testApplicationCloseCodeSurfaces() throws Exception {
     var client = TestWebSocketClient.of(server.getAddress().getPort(), "/ws", s -> {}, null);
     client.sendClose(4000, "session expired").join();
-    Assert.assertTrue(closeLatch.await(5, TimeUnit.SECONDS), "onClose must fire");
-    Assert.assertEquals(closeInfo.get(), "code=null, reason=session expired, remote=true",
+    Assertions.assertTrue(closeLatch.await(5, TimeUnit.SECONDS), "onClose must fire");
+    Assertions.assertEquals(closeInfo.get(), "code=null, reason=session expired, remote=true",
         "the real reason and initiator must be reported (code is null for unmapped 3xxx/4xxx codes)");
     // the codeless close reply lets the JDK client complete its handshake
   }
@@ -170,13 +172,13 @@ public class WebSocketFrameValidationTest {
   /**
    * the 101 response does not synchronize with the server-side
    * openWebSocket callback: under parallel suite load the handler may not
-   * have published the WebSocket yet when the client finishes its
+   * have published the AbstractWebSocket yet when the client finishes its
    * handshake, so poll briefly instead of asserting immediately (this
    * flaked ~1 run in 10 before)
    */
-  private WebSocket awaitServerWebSocket() throws InterruptedException {
+  private AbstractWebSocket awaitServerWebSocket() throws InterruptedException {
     long deadline = System.currentTimeMillis() + 5000;
-    WebSocket ws = serverWebSocket.get();
+    AbstractWebSocket ws = serverWebSocket.get();
     while (ws == null && System.currentTimeMillis() < deadline) {
       Thread.sleep(10);
       ws = serverWebSocket.get();
@@ -203,7 +205,7 @@ public class WebSocketFrameValidationTest {
               .getBytes(StandardCharsets.ISO_8859_1));
       out.flush();
       String head = readHead();
-      Assert.assertTrue(head.startsWith("HTTP/1.1 101"), "handshake must succeed: " + head);
+      Assertions.assertTrue(head.startsWith("HTTP/1.1 101"), "handshake must succeed: " + head);
     }
 
     /** send a masked client frame (all client frames must be masked) */
@@ -246,7 +248,7 @@ public class WebSocketFrameValidationTest {
       while (true) {
         int b0 = in.read();
         int b1 = in.read();
-        Assert.assertNotEquals(b0, -1, "connection closed without a close frame");
+        Assertions.assertNotEquals(b0, -1, "connection closed without a close frame");
         int opcode = b0 & 0x0F;
         int len = b1 & 0x7F;
         if (len == 126) {
@@ -262,7 +264,7 @@ public class WebSocketFrameValidationTest {
           payload[i] = (byte) in.read();
         }
         if (opcode == 0x8) {
-          Assert.assertTrue(len >= 2, "close frame must carry a status code");
+          Assertions.assertTrue(len >= 2, "close frame must carry a status code");
           return (payload[0] & 0xFF) << 8 | payload[1] & 0xFF;
         }
       }
