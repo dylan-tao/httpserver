@@ -312,8 +312,11 @@ public class H1HardeningTest {
       java.util.Arrays.fill(body, (byte) 'x');
       String headers =
           "POST /ignore-body HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-length: " + body.length + "\r\n\r\n";
-      socket.getOutputStream().write(headers.getBytes(StandardCharsets.ISO_8859_1));
-      socket.getOutputStream().write(body);
+      byte[] head = headers.getBytes(StandardCharsets.ISO_8859_1);
+      byte[] frame = new byte[head.length + body.length];
+      System.arraycopy(head, 0, frame, 0, head.length);
+      System.arraycopy(body, 0, frame, head.length, body.length);
+      socket.getOutputStream().write(frame);
       socket.getOutputStream().flush();
       String response;
       try {
@@ -340,8 +343,11 @@ public class H1HardeningTest {
       byte[] body = new byte[96 * 1024];
       java.util.Arrays.fill(body, (byte) 'y');
       String headers = "POST /echo HTTP/1.1\r\nHost: x\r\nContent-length: 2\r\nContent-length: 3\r\n\r\n";
-      socket.getOutputStream().write(headers.getBytes(StandardCharsets.ISO_8859_1));
-      socket.getOutputStream().write(body);
+      byte[] head = headers.getBytes(StandardCharsets.ISO_8859_1);
+      byte[] frame = new byte[head.length + body.length];
+      System.arraycopy(head, 0, frame, 0, head.length);
+      System.arraycopy(body, 0, frame, head.length, body.length);
+      socket.getOutputStream().write(frame);
       socket.getOutputStream().flush();
       String response;
       try {
